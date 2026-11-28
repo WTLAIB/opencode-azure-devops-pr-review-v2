@@ -6380,6 +6380,12 @@ test('a saved review\'s sessions whose deletion was never answered are tried aga
   await eventually(() => tried.includes(unanswered), 'Tried again at the pass after the load.');
   const typed = () => g.commands.get('pr-comment').execute({ sessionID: unanswered, prompt: { text: '--list' }, delivery: 'steer' });
   await assert.rejects(typed(), /This reviewer session is being deleted/);
+  // Another process saves the review meanwhile: what it saved stays.
+  const other = await createReviewStore({ root: f.stateDirectory });
+  const [saved] = (await other.load()).filter(item => item.id === review);
+  await other.save({ ...saved, usedAt: '2030-01-01T00:00:00.000Z' });
+  const newer = await readFile(file, 'utf8');
+  assert.notEqual(newer, before);
   refuse = false;
   assert.match(await g.command('pr-check'), /\] READY\n/);
   await eventually(() => tried.filter(id => id === unanswered).length === 2, 'And again at the pass after a run.');
@@ -6387,7 +6393,25 @@ test('a saved review\'s sessions whose deletion was never answered are tried aga
   await g.cleanup();
   assert.equal(tried.filter(id => id === unanswered).length, 2, 'Once OpenCode said it is gone, it is not tried again here.');
   await assert.rejects(typed(), /This reviewer session is being deleted/);
-  assert.equal(await readFile(file, 'utf8'), before, 'The review\'s record is not written for this.');
+  assert.equal(await readFile(file, 'utf8'), newer, 'The review\'s record is not written for this.');
+});
+
+test('a run whose cleanup could not put a session that is still there on a record keeps its own record, marked as ended', async t => {
+  // The session that keeps the draft stays, and no record of sessions can be written (the state directory refuses it).
+  const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, answer: garbled });
+  await chmod(join(f.stateDirectory, 'sessions'), 0o500);
+  let receipt;
+  try { receipt = await f.command(); } finally { await chmod(join(f.stateDirectory, 'sessions'), 0o700); }
+  assert.match(receipt, /\] PARTIAL/);
+  const run = reviewId(receipt);
+  assert.deepEqual(await runFiles(f), [`${run}.json`]);
+  const record = JSON.parse(await readFile(join(f.stateDirectory, 'runs', `${run}.json`), 'utf8'));
+  assert.equal(record.ended, true);
+  assert.ok(record.stages.every(stage => stage.status !== 'RUNNING'), 'Every stage had ended.');
+  // Where the records can be written, nothing stays.
+  const g = await fixture(t, { settings: s => { s.debug.enabled = false; }, answer: garbled });
+  assert.match(await g.command(), /\] PARTIAL/);
+  assert.deepEqual(await runFiles(g), []);
 });
 
 test('a receipt names what the run could not save, as it stands when the receipt goes out', async t => {
