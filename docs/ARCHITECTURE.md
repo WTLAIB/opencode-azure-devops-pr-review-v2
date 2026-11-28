@@ -808,9 +808,11 @@ no session is forgotten and none is taken from a command that needs it:
   had not answered when AZPR stopped waiting may still be carried out, so
   that session stays among `closingSessions`: commands are refused there, also
   by a restarted plugin. The pass below tries to delete it again, without
-  writing the review (another process may have saved it since); once OpenCode
-  says it is gone, that process does not try again, and a refusal or no answer
-  leaves it closing. The review's record names it until the review goes.
+  writing the review (another process may have saved it since): it goes by the
+  review's record on disk, and leaves alone a review that a run's record names,
+  whose cleanup can still give such a session back. Once OpenCode says it is
+  gone, that process does not try again, and a refusal or no answer leaves it
+  closing. The review's record names it until the review goes.
 - A session a command needs is left alone: the one it answers in, from the
   moment it is typed until its last notice is out, and while its run is active
   the run's conversation and its stages' sessions.
@@ -849,8 +851,7 @@ no session is forgotten and none is taken from a command that needs it:
 A process can also end while a run is still under way (OpenCode is stopped,
 or the machine or the WSL distribution restarts), before the run has
 recorded its sessions anywhere else. So every run is on a record of its own
-(`runs/<id>.json`) from before its STARTED notice until right before its
-receipt:
+(`runs/<id>.json`) from before its STARTED notice until its cleanup is done:
 
 - The record names the run, where its receipt goes, the place (directory and
   workspace) and the process: its pid, on Linux its start time and boot, and
@@ -859,41 +860,58 @@ receipt:
   It holds no PR content and no setting. Its first write creates the file only
   where none of that name exists; STARTED waits for that write, and a prompt
   for the write of its session (a run stopped meanwhile sends none).
-- Right before the receipt the record goes, where every session it names was
-  deleted, put on another record or kept on purpose. Where a write that would
-  have recorded a session failed, it stays, marked as ended. A process that
-  ends between this and the delivery leaves the run without a receipt.
-- Where the record cannot be written, the run goes on as before, and its
-  receipt says that it could not be kept on record.
+- Once the cleanup's last state is saved, and before the run chooses the
+  current review (so that nothing is awaited between that choice and the
+  receipt but its save), the record goes: where every session the run created
+  that is still there is on another record, or sessions are not deleted at
+  all. Otherwise it stays, marked as ended. A process that ends between this
+  and the delivery leaves the run without a receipt.
+- Where the record cannot be made, or a session was prompted while no write
+  named it, the run goes on as before and its receipt says that it could not
+  be kept on record.
+
+The state directory is AZPR's own: a directory of the user that no one else
+can write to, with no link inside it. A fallback directory of the predictable
+name that is someone else's gives way to a private one of the process. The
+records of runs have a directory of their own; where it cannot be made, the
+rest of the store works as before.
 
 The next AZPR that loads at the run's place deals with it, in the background,
 once that load has succeeded:
 
-- Only a record of this version, of this place and machine, whose process has
-  ended: its pid is gone, or the boot or the pid's start time is another, so
-  that a pid another process took since is no reason to wait. Where only the
-  pid can be compared and it is taken, or the identity cannot be read, the
-  record waits for a later load; a malformed record, or one of another
-  format, is left as it is. Where the saved reviews or the records of
-  sessions cannot be read, no run is dealt with at that load. Every session a
-  run record names is a private session from the load on.
+- Only a record of this place and machine, as this version writes it and as a
+  run is (a check has no session; a session is one of AZPR's roles and neither
+  the conversation nor where the receipt goes), whose process has ended: its
+  pid is gone, or the boot or the pid's start time is another, so that a pid
+  another process took since is no reason to wait. Where only the pid can be
+  compared and it is taken, or the identity cannot be read, the record waits
+  for a later load. Every session such a record names is a private session
+  from the load on.
 - The loader claims the run by renaming its record to a name that carries the
   loader's identity; of two that rename it, one succeeds, and a claim whose
-  loader ended is claimed again.
-- The run's sessions that a saved review or another record names are left to
-  it. The others go on records of the run's own (`…-<id>i.json`, apart from
-  any its cleanup wrote), with the loader's settings: deleted after being
-  recorded as still to be deleted, kept while debugging (as the newest of the
-  unfinished runs), or, where sessions are not deleted, nowhere. Where a write
-  fails, the claim stays for a later load.
+  loader ended is claimed again. The claimed record is read again: what the
+  run's process wrote last decides.
+- What owns sessions is read from disk then: the run's review and every record
+  of sessions. Where any of it cannot be read, nothing is decided and the
+  claim is given back under the run's own name for a later load, as it is
+  wherever the run cannot be dealt with whole. The run's sessions that the
+  review or another record names are left to it. The others, together with
+  what an earlier recovery of the run left on its own records
+  (`…-<id>i.json`, which the passes leave alone until this one is done), go
+  on those records with the loader's settings: closed to commands and recorded
+  as still to be deleted, then deleted; kept while debugging (as the newest of
+  the unfinished runs, and a pass then keeps the newest twenty); or, where
+  sessions are not deleted, nowhere.
 - Then the claim goes and the run's receipt is delivered where its receipt
   would have gone, as every receipt is: `[AZPR <id>] INTERRUPTED`, or for a
   comment run `INTERRUPTED; source review=<id>`. It says that AZPR did not
   finish reporting the command, lists each session with the status the record
   holds for its stage (INTERRUPTED where it had not ended), names a saved
-  review of the run, and for a comment run where its preview can be read
-  before anything is published again. It does not make a review the current
-  one. A run whose record was marked as ended gets none.
+  review of the run (or, for a comment run whose review is not saved, says to
+  run the review again), and for a comment run where its preview can be read
+  before anything is published again. It counts sessions as gone, or as still
+  there. It does not make a review the current one. A run whose record was
+  marked as ended gets none.
 - A plugin unload waits for this work.
 
 After a restart of the OpenCode service, a session kept while debugging can
@@ -902,9 +920,11 @@ of that turn was sent to a model.
 
 Not covered: a state directory shared by several machines (a host name tells
 no more), by OpenCode profiles with other databases, or across PID
-namespaces; a session that OpenCode created in the moment its process ended,
-before AZPR had its ID; and a place whose AZPR never loads again. Their
-titles (`[AZPR <id>] …`) and `metadata.azpr` identify such sessions.
+namespaces; a session that OpenCode created before a write of the run's record
+named it, which is until that session's write succeeded; a record that the
+machine had not yet written to disk when it lost power; and a place whose AZPR
+never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
+identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a
 restart, when the process no longer knows which sessions it created: the

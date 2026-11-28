@@ -4784,10 +4784,14 @@ test('a preview\'s receipt offers the preview it shows, also when that preview i
     remove: () => { if (watching) cleaned = true; },
     async during({ role }) { if (ROLES[role].format === 'comment-plan') planned++; } });
   const review = reviewId(await f.command());
-  // The save of the review's record that follows the cleanup of the preview run's sessions stalls: it is the last
-  // thing that run waits for before its receipt is delivered.
+  // The save of the review's record with the choice of the current review stalls: it is the last thing that run
+  // waits for before its receipt is delivered, after the text and the offer were made (the saves of its cleanup
+  // carry the earlier choice).
+  let usedAtCleanup;
   fsPromises.writeFile = async (file, data, ...rest) => {
-    if (cleaned && !held && String(file).includes(`${review}.json`)) { held = true; entered.resolve(); await gate.promise; }
+    const used = String(file).includes(`${review}.json`) ? (() => { try { return JSON.parse(JSON.parse(data).body).usedAt; } catch { return undefined; } })() : undefined;
+    if (used !== undefined && !cleaned) usedAtCleanup = used;
+    else if (used !== undefined && !held && used !== usedAtCleanup) { held = true; entered.resolve(); await gate.promise; }
     return original(file, data, ...rest);
   };
   syncBuiltinESMExports();
@@ -6131,7 +6135,7 @@ test('a command of AZPR\'s that arrives as an ordinary prompt is stopped before 
 });
 
 // ---------------------------------------------------------------- what a run leaves when its process ends first
-const runFiles = async f => (await readdir(join(f.stateDirectory, 'runs')).catch(() => [])).sort();
+const runFiles = async f => (await readdir(join(f.stateDirectory, 'runs'))).sort();
 // Above the largest pid Linux hands out: no process has it.
 const GONE = 4194305;
 // The record of a run that an earlier process left under way, in the form a run writes it (the first test below
@@ -6233,7 +6237,7 @@ test('the next load at a run\'s place deals with a run whose process ended: its 
   assert.equal(one.sessionID, 'ordinary');
   assert.equal(one.text, '[AZPR aaaa0001] INTERRUPTED\nReason: OpenCode ended while /pr-review was under way, so AZPR did not finish reporting it.\n'
     + '- azpr-review-reviewer: INTERRUPTED; session=ses_left_aaaa0001\n\nRun /pr-review again for a review of the PR.\n'
-    + '\nSession notice: 1 reviewer session(s) of this run were deleted after OpenCode restarted.\n'
+    + '\nSession notice: 1 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).\n'
     + '\nThis command has ended and all reviewer grants have been revoked. outputLanguage=en.');
   assert.ok(two.text.includes('\n- azpr-review-reviewer [shard 1/2]: COMPLETE; session=ses_one\n- azpr-review-reviewer [shard 2/2]: INTERRUPTED; session=ses_two\n'), two.text);
   assert.deepEqual(g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID).sort(), ['ses_left_aaaa0001', 'ses_one', 'ses_two']);
@@ -6251,7 +6255,7 @@ test('a run\'s sessions are kept on record while debugging, or left where sessio
   const { first } = await leave(t, directory => [leftRun(directory, 'aaaa0003')]);
   const g = await fixture(t, { directory: first.directory, azure: first.azure });
   await g.waitFor(() => interruptedReceipts(g).length === 1);
-  assert.ok(interruptedReceipts(g)[0].text.includes('\nSession notice: the 1 reviewer session(s) of this run are kept while debug.enabled is on, like those of a review that did not complete.\n'));
+  assert.ok(interruptedReceipts(g)[0].text.includes('\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n'));
   assert.equal(g.calls.filter(call => call.kind === 'remove').length, 0);
   assert.deepEqual((await sessionRecords(g)).kept, [['ses_left_aaaa0003']]);
   assert.ok((await sessionRecords(g)).names[0].endsWith('-aaaa0003i.json'), 'A record of its own, apart from any its cleanup wrote.');
@@ -6265,7 +6269,7 @@ test('a run\'s sessions are kept on record while debugging, or left where sessio
   await store.runs.create(leftRun(first.directory, 'aaaa0004'));
   const i = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.deletePrivateSessions = false; } });
   await i.waitFor(() => interruptedReceipts(i).length === 1);
-  assert.ok(interruptedReceipts(i)[0].text.includes('\nSession notice: the 1 reviewer session(s) of this run stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n'));
+  assert.ok(interruptedReceipts(i)[0].text.includes('\nSession notice: the reviewer sessions of this run that are still there stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n'));
   assert.deepEqual((await sessionRecords(i)).kept, [['ses_left_aaaa0003']], 'Nothing more is recorded.');
   assert.deepEqual(await runFiles(i), []);
 });
@@ -6336,22 +6340,32 @@ test('an interrupted run says what its record knows: a saved review, a comment r
   await store.runs.create(leftRun(f.directory, review, { stages: [{ sessionID: report, role: 'azpr-review-rating', status: 'COMPLETE' }, { sessionID: 'ses_extra', role: 'azpr-review-reviewer', status: 'COMPLETE' }] }));
   await store.runs.create(leftRun(f.directory, 'dddd0001', { mode: 'comment', review, publishes: true, stages: [{ sessionID: 'ses_page', role: 'azpr-review-comment-plan', label: 'page 1/1', status: 'RUNNING' }] }));
   await store.runs.create(leftRun(f.directory, 'dddd0002', { mode: 'comment', review, publishes: false, stages: [] }));
-  // One that had delivered its receipt, whose cleanup could not record a session; one whose session a kept record owns.
+  // One that had delivered its receipt, whose cleanup could not record a session; one whose session a kept record
+  // owns; a check, which has no session; and records that contradict what a run is: a stage that is the conversation
+  // itself, a check with a session, a stage of a role that is none of AZPR's.
   await store.runs.create(leftRun(f.directory, 'dddd0003', { ended: true }));
   await store.keepSessions('eeee0001', ['ses_left_dddd0004']);
-  await store.runs.create(leftRun(f.directory, 'dddd0004', { mode: 'check' }));
+  await store.runs.create(leftRun(f.directory, 'dddd0004'));
+  await store.runs.create(leftRun(f.directory, 'dddd0005', { mode: 'check', stages: [] }));
+  await store.runs.create(leftRun(f.directory, 'dddd0006', { stages: [{ sessionID: 'ordinary', role: 'azpr-review-reviewer', status: 'RUNNING' }] }));
+  await store.runs.create(leftRun(f.directory, 'dddd0007', { mode: 'check' }));
+  await store.runs.create(leftRun(f.directory, 'dddd0008', { stages: [{ sessionID: 'ses_build', role: 'build', status: 'RUNNING' }] }));
   const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: s => { s.debug.enabled = false; } });
   await g.cleanup();
   const text = run => interruptedReceipts(g).find(notice => notice.text.startsWith(`[AZPR ${run}]`))?.text;
   assert.ok(text(review).includes(`\nReview ${review} was saved before OpenCode ended: /pr-comment ${review} --show shows its saved preview, or says how to plan one.\n`), text(review));
-  assert.ok(text('dddd0001').startsWith(`[AZPR dddd0001] INTERRUPTED; source review=${review}\nReason: OpenCode ended while /pr-comment was under way, so AZPR did not finish reporting it.\n- azpr-review-comment-plan [page 1/1]: INTERRUPTED; session=ses_page\nActed on review ${review} (/pr-review) of PR #123 in proj/repo.\n\nComments it posted before OpenCode ended stay on the PR. Read the saved preview with /pr-comment ${review} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`), text('dddd0001'));
-  assert.ok(text('dddd0002').includes(`\nIt posted nothing (a preview): /pr-comment ${review} --show shows a preview that was saved before OpenCode ended, and /pr-comment ${review} plans one again.\n`), text('dddd0002'));
+  assert.ok(text('dddd0001').startsWith(`[AZPR dddd0001] INTERRUPTED; source review=${review}\nReason: OpenCode ended while /pr-comment was under way, so AZPR did not finish reporting it.\n- azpr-review-comment-plan [page 1/1]: INTERRUPTED; session=ses_page\nActed on review ${review} (/pr-review) of PR #123 in proj/repo.\n\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${review} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`), text('dddd0001'));
+  assert.ok(text('dddd0002').includes(`\nIt posted nothing (a preview). /pr-comment ${review} --show shows the review's saved preview if there is one, and /pr-comment ${review} plans one.\n`), text('dddd0002'));
   assert.equal(text('dddd0003'), undefined, 'A run that had its receipt gets none.');
-  assert.ok(text('dddd0004').includes('\nRun /pr-check again.\n') && !text('dddd0004').includes('Session notice'), text('dddd0004'));
+  assert.ok(text('dddd0004').includes('\nRun /pr-review again for a review of the PR.\n') && !text('dddd0004').includes('Session notice'), text('dddd0004'));
+  assert.ok(text('dddd0005').includes('\nRun /pr-check again.\n'), text('dddd0005'));
+  for (const run of ['dddd0006', 'dddd0007', 'dddd0008']) assert.equal(text(run), undefined, run);
   const removed = g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
-  assert.deepEqual(removed.filter(id => [report, 'ses_left_dddd0004'].includes(id)), [], 'What another record owns is left to it.');
+  assert.deepEqual(removed.filter(id => [report, 'ses_left_dddd0004', 'ordinary', 'ses_left_dddd0007', 'ses_build'].includes(id)), [], 'What another record owns, or a record that is no run\'s names, is left alone.');
+  // A record that contradicts what a run is names no private session: the conversation takes its commands.
+  assert.match(await (async () => { const h = await fixture(t, { directory: f.directory, azure: f.azure }); try { return await h.command('pr-check'); } finally { await h.cleanup(); } })(), /\] READY\n/);
   for (const id of ['ses_extra', 'ses_page', 'ses_left_dddd0003']) assert.ok(removed.includes(id), id);
-  assert.deepEqual(await runFiles(g), []);
+  assert.deepEqual(await runFiles(g), ['dddd0006.json', 'dddd0007.json', 'dddd0008.json']);
   // The review's own session works as before.
   const h = await fixture(t, { directory: f.directory, azure: f.azure });
   assert.match(await h.command('pr-comment', '--list', report), /Reviews saved for this conversation \(1\)/);
@@ -6487,4 +6501,166 @@ test('a receipt names what the run could not save, as it stands when the receipt
   assert.equal(failed, 1, 'The run\'s last save failed.');
   assert.match(comment, /\] PREVIEW; source review=/);
   assert.doesNotMatch(comment, /Save notice|choice could not be saved/, comment);
+});
+
+test('a comment run retires its record before it chooses its review, so that the receipt that arrives last names the review commands act on', async t => {
+  let hold = false;
+  const held = deferred(), entered = deferred();
+  const f = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'retire' && hold) { hold = false; entered.resolve(); await held.promise; } } });
+  const first = reviewId(await f.command());
+  const second = reviewId(await f.command('pr-review', f.azure.prUrl(), 'ordinary'));
+  hold = true;
+  const preview = f.command('pr-comment', first);
+  try {
+    await entered.promise;
+    // Meanwhile a person shows the other review's preview: that review is the current one for now.
+    assert.match(await f.command('pr-comment', `${second} --show`), new RegExp(`^\\[AZPR\\] (?:Saved preview of review ${second}|Review ${second} has no saved preview)`));
+  } finally { held.resolve(); }
+  assert.match(await preview, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${first}\\n`));
+  // The receipt that arrived last is the first review's, and that is the review a command without an ID acts on.
+  assert.match(await f.command('pr-comment', '--show'), new RegExp(`^\\[AZPR\\] Saved preview of review ${first}\\b`));
+});
+
+test('a recovery acts on the record it claimed, as it is then, and on what owns sessions as the disk says then', async t => {
+  const { first, store } = await leave(t, directory => [leftRun(directory, 'ffff0001'), leftRun(directory, 'ffff0002', { stages: [{ sessionID: 'ses_report', role: 'azpr-review-rating', status: 'COMPLETE' }] })]);
+  const paused = deferred(), go = deferred();
+  let asked = 0;
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; },
+    async processState(identity, current) { if (asked++ === 0) { paused.resolve(); await go.promise; } return processState(identity, current); } });
+  try {
+    await paused.promise;
+    // After this load read the records, their process wrote them once more before it ended: one now names a second
+    // session, and the other saved its review, whose report session it is.
+    await store.runs.write(leftRun(first.directory, 'ffff0001', { stages: [{ sessionID: 'ses_left_ffff0001', role: 'azpr-review-reviewer', status: 'COMPLETE' }, { sessionID: 'ses_later', role: 'azpr-review-reviewerb', status: 'RUNNING' }] }));
+    await store.save({ id: 'ffff0002', origin: 'ordinary', completedAt: '2026-11-29T00:00:00.000Z', reportSessions: new Set(['ses_report']), publication: new Map(), final: { dispositions: [] }, profile: 'review', verification: 'none', method: { kind: 'reviewers' } });
+  } finally { go.resolve(); }
+  await g.cleanup();
+  const removed = g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID).sort();
+  assert.deepEqual(removed, ['ses_later', 'ses_left_ffff0001']);
+  const text = run => interruptedReceipts(g).find(notice => notice.text.startsWith(`[AZPR ${run}]`))?.text ?? '';
+  assert.ok(text('ffff0001').includes('\n- azpr-review-reviewer: COMPLETE; session=ses_left_ffff0001\n- azpr-review-reviewerb: INTERRUPTED; session=ses_later\n'), text('ffff0001'));
+  assert.ok(text('ffff0002').includes('\nReview ffff0002 was saved before OpenCode ended'), text('ffff0002'));
+  // A review whose file cannot be read decides nothing: the run is given back under its own name for a later load.
+  await store.runs.create(leftRun(first.directory, 'ffff0003'));
+  await store.save({ id: 'ffff0003', origin: 'ordinary', completedAt: '2026-11-29T00:00:01.000Z', reportSessions: new Set(['ses_other']), publication: new Map(), final: { dispositions: [] } });
+  const file = join(first.stateDirectory, 'reviews', 'ffff0003.json');
+  await chmod(file, 0o000);
+  let h;
+  try { h = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; } }); await h.cleanup(); }
+  finally { await chmod(file, 0o600); }
+  assert.deepEqual([interruptedReceipts(h).length, h.calls.filter(call => call.kind === 'remove' && call.sessionID === 'ses_left_ffff0003').length], [0, 0]);
+  assert.deepEqual(await runFiles(h), ['ffff0003.json']);
+});
+
+test('a recovery that ended before it was done is taken up with what it had left, by the next loader alone', async t => {
+  const own = processIdentity();
+  const { first, store } = await leave(t, directory => [leftRun(directory, 'ffff0004', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: 'RUNNING' }, { sessionID: 'ses_b', role: 'azpr-review-reviewerb', status: 'RUNNING' }] })]);
+  // The loader before deleted ses_b, could not delete ses_a, recorded that, and ended with its claim in place.
+  await store.retrySessions('ffff0004i', ['ses_a']);
+  await store.runs.claim('ffff0004.json', { pid: GONE, host: own.host });
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; },
+    remove(sessionID) { if (sessionID === 'ses_a') throw new Error('Fixture deletion refused'); } });
+  await g.cleanup();
+  assert.equal(interruptedReceipts(g).length, 1);
+  assert.deepEqual((await sessionRecords(g)).retried, [['ses_a']], 'What could not be deleted is still on record.');
+  assert.ok(interruptedReceipts(g)[0].text.includes(' 1 could not be deleted yet: they take no commands, and AZPR tries again after every run.'), interruptedReceipts(g)[0].text);
+  assert.deepEqual(await runFiles(g), []);
+});
+
+test('the pass leaves alone a saved review that a run record names, and tries only what the review on disk lists as still to go', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; } });
+  const review = reviewId(await f.command());
+  await f.cleanup();
+  const store = await createReviewStore({ root: f.stateDirectory });
+  const [saved] = (await store.load()).filter(item => item.id === review);
+  await store.save({ ...saved, closingSessions: new Set(['ses_closing', 'ses_given_back']) });
+  // A run of this review is under way in another process: its cleanup can still give a session back.
+  await store.runs.create(leftRun(f.directory, review, { process: processIdentity() }));
+  const tried = [];
+  const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: s => { s.debug.enabled = false; }, remove(sessionID) { tried.push(sessionID); } });
+  assert.match(await g.command('pr-check'), /\] READY\n/);
+  assert.deepEqual(tried.filter(id => ['ses_closing', 'ses_given_back'].includes(id)), [], 'Not while a run record names the review.');
+  // That run ends, and its cleanup gave one of them back: the record on disk says so, whatever this process holds.
+  await store.save({ ...saved, closingSessions: new Set(['ses_closing']), reportSessions: new Set([...saved.reportSessions, 'ses_given_back']) });
+  await store.runs.remove(review);
+  assert.match(await g.command('pr-check'), /\] READY\n/);
+  await eventually(() => tried.includes('ses_closing'), 'The pass tries what the review lists as still to go.');
+  await g.cleanup();
+  assert.equal(tried.includes('ses_given_back'), false);
+});
+
+test('what a receipt says was not saved is what no save of the whole review carried, whichever command made the save', async t => {
+  // 1. Every save of the comment run fails, and the save of the choice that follows it succeeds: it carries the
+  //    preview too, and nothing is lost.
+  const f = await fixture(t, { files: ['/src/Main.java'] });
+  const review = reviewId(await f.command());
+  const original = fsPromises.writeFile;
+  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
+  t.after(restore);
+  const reviewFile = file => String(file).startsWith(join(f.stateDirectory, 'reviews', `${review}.json.`));
+  let counting = 0;
+  fsPromises.writeFile = async (file, data, ...rest) => { if (reviewFile(file)) counting++; return original(file, data, ...rest); };
+  syncBuiltinESMExports();
+  try { assert.match(await f.command('pr-comment', review), /\] PREVIEW; source review=/); } finally { restore(); }
+  let failing = counting, failed = 0;
+  fsPromises.writeFile = async (file, data, ...rest) => {
+    if (reviewFile(file) && failing > 0) { failing--; failed++; throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' }); }
+    return original(file, data, ...rest);
+  };
+  syncBuiltinESMExports();
+  let preview;
+  try { preview = await f.command('pr-comment', review); } finally { restore(); }
+  assert.equal(failed, counting, 'Every save that the run made failed.');
+  assert.match(preview, /\] PREVIEW; source review=/);
+  assert.doesNotMatch(preview, /Save notice|choice could not be saved/, preview);
+  await f.cleanup();
+  const g = await fixture(t, { directory: f.directory, azure: f.azure });
+  assert.match(await g.command('pr-comment', `${review} --show`), new RegExp(`^\\[AZPR\\] Saved preview of review ${review}\\b`));
+  await g.cleanup();
+  // 2. A review that was never saved: a comment run on it says that, not that only the choice is lost.
+  const h = await fixture(t, { files: ['/src/Main.java'] });
+  const reviews = join(h.stateDirectory, 'reviews');
+  await chmod(reviews, 0o500);
+  try {
+    const lost = reviewId(await h.command());
+    const comment = await h.command('pr-comment', lost);
+    assert.ok(comment.includes(`\nSave notice: review ${lost} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`), comment);
+    assert.doesNotMatch(comment, /name the review ID/);
+  } finally { await chmod(reviews, 0o700); }
+});
+
+test('a run\'s receipt says it was not kept on record only where a session was prompted while no write named it', async t => {
+  // The writes of a stage's status after every stage ended fail: every session was named before its prompt.
+  let failed = 0;
+  const f = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind, run, snapshot) {
+    if (kind === 'write' && snapshot.stages.every(stage => stage.status !== 'RUNNING')) { failed++; throw new Error('Fixture status write failed'); }
+  } });
+  assert.doesNotMatch(await f.command(), /Record notice/);
+  assert.ok(failed > 0, 'A status write failed.');
+  // The first session's write fails: that session was prompted while no write named it.
+  let first = true;
+  const g = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'write' && first) { first = false; throw new Error('Fixture session write failed'); } } });
+  assert.match(await g.command(), /\nRecord notice: this run could not be kept on record \(Fixture session write failed\), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart\.\n/);
+});
+
+test('a run keeps its record after its receipt only where a session it created is still there and on no other record', async t => {
+  // Posting a saved preview creates no session: whatever the saves of the review do, no record stays.
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; } });
+  const review = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', review), /\] PREVIEW; source review=/);
+  const reviews = join(f.stateDirectory, 'reviews');
+  await chmod(reviews, 0o500);
+  try { assert.match(await f.command('pr-comment', `${review} --publish`), /\] (?:POSTED|VERIFIED|PARTIALLY_POSTED|INCOMPLETE); source review=/); }
+  finally { await chmod(reviews, 0o700); }
+  assert.deepEqual(await runFiles(f), []);
+});
+
+test('a recovery that keeps sessions while debugging is followed by a pass that keeps the newest unfinished runs only', async t => {
+  const { first, store } = await leave(t, directory => [leftRun(directory, 'ffff0005')]);
+  for (let n = 0; n < 20; n++) await store.keepSessions(`0000${String(n).padStart(4, '0')}`, [`ses_kept_${n}`]);
+  const g = await fixture(t, { directory: first.directory, azure: first.azure });
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  await eventually(() => g.calls.some(call => call.kind === 'remove' && call.sessionID === 'ses_kept_0'), 'The oldest kept run goes once the recovered one counts.');
+  await g.cleanup();
+  assert.equal(g.calls.filter(call => call.kind === 'remove' && /^ses_kept_/.test(call.sessionID)).length, 1);
 });

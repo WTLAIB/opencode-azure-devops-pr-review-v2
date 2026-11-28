@@ -524,17 +524,19 @@ export function renderInterruptedReceipt(record, outcome, settings) {
   if (rows.length) body += `${rows.join('\n')}\n`;
   if (comment) {
     if (outcome.review) body += `Acted on ${outcome.review}.\n`;
-    body += record.publishes
-      ? `\nComments it posted before OpenCode ended stay on the PR. Read the saved preview with /pr-comment ${id} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`
-      : `\nIt posted nothing (a preview): /pr-comment ${id} --show shows a preview that was saved before OpenCode ended, and /pr-comment ${id} plans one again.\n`;
+    body += !outcome.saved
+      ? `\nReview ${id} is not saved, so nothing more can be done with it: run the review again.${record.publishes ? ' Comments posted before OpenCode ended stay on the PR.' : ''}\n`
+      : record.publishes
+        ? `\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${id} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`
+        : `\nIt posted nothing (a preview). /pr-comment ${id} --show shows the review's saved preview if there is one, and /pr-comment ${id} plans one.\n`;
   } else if (record.mode === 'check') body += '\nRun /pr-check again.\n';
   else body += outcome.saved
     ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
     : `\nRun /pr-${record.mode} again for a review of the PR.\n`;
-  if (outcome.deleted || outcome.left) {
-    body += `\nSession notice: ${outcome.deleted} reviewer session(s) of this run were deleted after OpenCode restarted.${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}\n`;
-  } else if (outcome.kept) body += `\nSession notice: the ${outcome.sessions} reviewer session(s) of this run are kept while debug.enabled is on, like those of a review that did not complete.\n`;
-  else if (outcome.notDeleted) body += `\nSession notice: the ${outcome.sessions} reviewer session(s) of this run stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
+  if (outcome.gone || outcome.left) {
+    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}\n`;
+  } else if (outcome.kept) body += `\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n`;
+  else if (outcome.notDeleted) body += `\nSession notice: the reviewer sessions of this run that are still there stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
   return body;
 }

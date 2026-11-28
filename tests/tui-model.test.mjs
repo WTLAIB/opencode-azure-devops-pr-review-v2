@@ -1407,6 +1407,9 @@ test('a run that OpenCode ended before its receipt ends with INTERRUPTED, which 
   // Without its STARTED in view, an INTERRUPTED changes nothing shown.
   const before = [stoppable(COMMENT_RUN, 'pr-check'), `[AZPR ${COMMENT_RUN}] READY\nThis command has ended.`];
   assert.deepEqual(buildPanel(host({ notices: [...before, interrupted] }), CONVERSATION), buildPanel(host({ notices: before }), CONVERSATION));
+  // Where it is all there is (the run ended before it said that it started), it is what the panel shows.
+  const only = buildPanel(host({ notices: [interrupted], sessions }), CONVERSATION);
+  assert.deepEqual([only.run, only.status, Object.hasOwn(only, 'next'), only.rows.map(row => row.state)], [RUN, 'INTERRUPTED', false, ['complete', 'interrupted']]);
   // After the run's own receipt (a record that could not be removed brings a later INTERRUPTED), neither the
   // run's status nor what that receipt offers changes.
   const complete = { text: reviewReceipt({ stages: [['azpr-review-verifier', V]] }), metadata: offer({ plan: true, publish: false, posts: 0 }) };

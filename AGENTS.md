@@ -552,8 +552,8 @@ settings, backups and failure records. Never upload `.local/`.
   AZPR's private agents, which no record has to name (`reviewerByAgent`: a
   command is given no agent, so the session's record is read before the
   command starts; where it cannot be read, the command goes on). A session
-  still to be deleted refuses every AZPR command, and a review's report
-  session keeps its commands. A process without
+  still to be deleted refuses the runtime's commands (`closing`), and a
+  review's report session keeps its commands. A process without
   usable settings (settings of 0.4.x waiting for their update among them)
   loads no runtime and registers no agent, no tool and no hook but the one
   that refuses one of AZPR's commands sent as a prompt (above): a session an
@@ -751,7 +751,15 @@ settings, backups and failure records. Never upload `.local/`.
   after its stage was cancelled), and remove a review's record only after
   its sessions were dealt with, so that a process ending during a cleanup
   forgets none and the next one knows which are still to go.
-- A run is on record from its start until right before its receipt
+- The private state directory is AZPR's own (`privateDirectory` in
+  `store.mjs`): a directory of this user that no one else can write to, and
+  nothing in it a link; a fallback of the predictable name that is not gives
+  way to a private one. A record is acted on only as this version writes it
+  and as a run is (`usableRun`): a check has no stage, a stage is a session
+  of AZPR's roles and neither the conversation nor the session the receipt
+  goes to. The records of runs have a directory of their own, and where it
+  cannot be made the rest of the store works as before.
+- A run is on record from its start until its cleanup is done
   (`runs/<id>.json`, `recordRun` in `runtime.mjs`): the run, where its
   receipt goes, the place (directory and workspace), the process (pid, and
   where Linux says them its start time and boot, and the host name), and
@@ -759,25 +767,40 @@ settings, backups and failure records. Never upload `.local/`.
   write creates the file only where none of that name exists, and STARTED
   waits for that write; a session's prompt waits for its write, and a run
   stopped meanwhile sends none; writes go one after another, and none follows
-  the record's retirement. It goes where every session it names was deleted,
-  put on another record or kept on purpose, and otherwise stays, marked as
-  ended. Where it cannot be written the run goes on, and its receipt says so.
+  the record's retirement. It is retired once the cleanup's last state is
+  saved and before the run chooses the current review, so that nothing is
+  awaited between that choice and the receipt but its save: it goes where
+  every session the run created that is still there is on another record (or
+  sessions are not deleted), and otherwise stays, marked as ended. Where a
+  session was prompted while no write named it (the record could not be
+  made or written), the receipt says so.
 - The next load at a run's place deals with a run whose process ended before
   its receipt (`recoverInterrupted`), once, as a job an unload waits for: only
-  a record of this version, of this place and machine, of a process that
-  ended (its pid is gone, or its boot or start time is another). Where only
-  the pid can be compared and it is taken, or the identity cannot be read,
-  the record waits; where the saved reviews or the records of sessions cannot
-  be read, no run is dealt with at that load. The run is claimed by a rename
-  that carries the claimant, so that one loader deals with it; its sessions
-  that another record owns are left to it, the others go on records of the
-  run's own (`<id>i`), by the loader's settings, like those of a run that
-  saved no review. Then the claim goes, and INTERRUPTED goes where the
-  receipt would have gone, except for a run marked as ended. It says no more
-  than the record does: a stage's status where the record has it, a saved
-  review by its ID, where a comment run's preview can be read. A state
-  directory shared by machines, by profiles with other databases or across
-  PID namespaces is not told apart.
+  a record of this place and machine, of a process that ended (its pid is
+  gone, or its boot or start time is another). Where only the pid can be
+  compared and it is taken, or the identity cannot be read, the record waits.
+  The run is claimed by a rename that carries the claimant, so that one
+  loader deals with it, and the claimed record is read again: what its
+  process wrote last decides. What owns sessions is read from disk then (the
+  run's review and every record of sessions); where any of it cannot be read
+  nothing is decided, and the claim is given back under the run's own name,
+  as it is wherever the run cannot be dealt with whole. Sessions that another
+  record owns are left to it; the others, with what an earlier recovery of the
+  run left on its records (`<id>i`, which the passes leave alone until this
+  one is done), go on those records by the loader's settings, closed to
+  commands before they are written, like those of a run that saved no review.
+  Then the claim goes, and INTERRUPTED goes where the receipt would have gone,
+  except for a run marked as ended. It says no more than the record and the
+  disk do: a stage's status where the record has it, a saved review by its
+  ID, sessions as gone or as still there. A state directory shared by
+  machines, by profiles with other databases or across PID namespaces is not
+  told apart, and a record that a machine lost with its power is not there.
+- A receipt names what its run could not save, as it stands when the receipt
+  goes out (`unsavedOf` in `runtime.mjs`): each change of the run to a review
+  (the review itself, its preview, its publication record, its use as the
+  current one) that no save of the whole review that started after it carried,
+  whichever command made that save; a source review that has no copy on disk;
+  and a run that its record did not cover.
 - A session leaves the records only when it is gone: a confirmed deletion, or
   OpenCode's `Session.NotFoundError`. What is still to be deleted outside a
   saved review is on a retry record, apart from the sessions a run keeps on
@@ -792,10 +815,11 @@ settings, backups and failure records. Never upload `.local/`.
   OpenCode never answered may still be carried out: that session stays among
   `closingSessions`, closed to commands also after a restart. The pass after
   every run and at load tries to delete it again without writing the review,
-  which another process may have saved since: what OpenCode says is gone is
-  not tried again by that process, and a refusal or no answer leaves it
-  closing, never the review's own again. The review's record names it until
-  the review goes.
+  which another process may have saved since: it goes by the review's record on
+  disk, and leaves alone a review that a run record names (a cleanup under way
+  can still give such a session back). What OpenCode says is gone is not tried
+  again by that process, and a refusal or no answer leaves it closing, never
+  the review's own again. The review's record names it until the review goes.
 - Never evict a review, or an unfinished run's record of kept sessions, before
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
@@ -861,9 +885,10 @@ settings, backups and failure records. Never upload `.local/`.
   command's receipt is, wherever it was answered. So it is with
   `INTERRUPTED`, which a later process delivers for a run whose process ended
   before its receipt: a command typed after the restart may have started
-  before it arrived. A run's status is its last receipt other than
-  `INTERRUPTED`, and `INTERRUPTED` only where it has no other. `buildPanel`
-  holds an offer to its kind of document as well.
+  before it arrived. Where it is all there is (the run ended before it said
+  that it started), it is what the panel shows. A run's status is its last
+  receipt other than `INTERRUPTED`, and `INTERRUPTED` only where it has no
+  other. `buildPanel` holds an offer to its kind of document as well.
 - A step's command names its review and, with `--seen`, what that review's
   comments were when the step was offered (`commentToken` in `comments.mjs`:
   the saved preview and the adjustments), so that what is on screen is what

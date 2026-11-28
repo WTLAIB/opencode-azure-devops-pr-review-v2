@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState } from '../src/store.mjs';
@@ -363,7 +364,13 @@ test('a process has ended where its pid is gone, or its boot or start time is an
   const own = processIdentity();
   assert.equal(own.pid, process.pid);
   assert.equal(processState(own, own), 'running');
-  // Linux says when a process started and which boot it is of.
+  // Where the system says when a process started and which boot it is of (Linux), the identity holds both, as /proc
+  // says them; the tests below that depend on them run there.
+  if (existsSync('/proc/self/stat')) {
+    const stat = readFileSync('/proc/self/stat', 'utf8');
+    assert.equal(own.start, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+    assert.equal(own.boot, readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim());
+  } else assert.deepEqual(Object.keys(own).sort(), ['host', 'pid']);
   if (own.start) {
     assert.equal(processState({ ...own, start: String(Number(own.start) + 1) }, own), 'ended', 'Its pid belongs to a process that started at another time.');
   }
@@ -372,4 +379,53 @@ test('a process has ended where its pid is gone, or its boot or start time is an
   // Where only the pid can be compared and it is there, the process may be the same one.
   assert.equal(processState({ pid: process.pid, host: own.host }, own), 'running');
   for (const identity of [null, {}, { pid: 0 }, { pid: -1 }, { pid: 1.5 }, { pid: '1' }]) assert.equal(processState(identity, own), 'unknown');
+});
+
+test('the state directory is private: a directory of this user that no one else can write to, and no link inside it', async t => {
+  const directory = await root(t);
+  // Others could write to it: they cannot any more, and the store works.
+  await chmod(directory, 0o777);
+  await createReviewStore({ root: directory });
+  assert.equal((await stat(directory)).mode & 0o022, 0);
+  // The state directory itself may be reached through a link a person made; a directory inside it may not be a link.
+  const real = await root(t), linked = join(await root(t), 'linked');
+  await symlink(real, linked);
+  await createReviewStore({ root: linked });
+  const other = await root(t), planted = await root(t);
+  await symlink(planted, join(other, 'sessions'));
+  await assert.rejects(createReviewStore({ root: other }), /is not a directory of this user/);
+});
+
+test('where the directory of run records cannot be made, the rest of the store works as before', async t => {
+  const directory = await root(t);
+  const first = await createReviewStore({ root: directory });
+  await first.save(review('aaaaaaaa', '2026-01-01T00:00:00Z'));
+  await rm(join(directory, 'runs'), { recursive: true });
+  await writeFile(join(directory, 'runs'), 'not a directory');
+  const store = await createReviewStore({ root: directory });
+  assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa']);
+  await assert.rejects(store.runs.create(runRecord('bbbbbbbb')));
+  await assert.rejects(store.runs.list());
+});
+
+test('a claim is read as it is now and given back under the run\'s own name; what owns sessions is read strictly', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' });
+  await writeFile(join(directory, 'runs', claim), JSON.stringify({ ...runRecord('aaaaaaaa', { ended: true }), format: 1 }));
+  assert.equal((await store.runs.read(claim)).ended, true);
+  await store.runs.release(claim);
+  assert.deepEqual(await readdir(join(directory, 'runs')), ['aaaaaaaa.json']);
+  // A review that is not saved owns nothing; one whose file holds no saved review cannot be read; a record of
+  // sessions that is no list names nothing.
+  await store.save(review('bbbbbbbb', '2026-01-01T00:00:00Z'));
+  await store.keepSessions('cccccccc', ['ses_x']);
+  await store.retrySessions('cccccccci', ['ses_y']);
+  await writeFile(join(directory, 'sessions', '2026-01-01T00-00-00-000Z-dddddddd.json'), '{"not":"a list"}');
+  const { reviews, records } = await store.owners(['bbbbbbbb', 'eeeeeeee']);
+  assert.deepEqual([[...reviews.get('bbbbbbbb').reportSessions], reviews.get('eeeeeeee')], [['ses_a'], null]);
+  assert.deepEqual(records.map(entry => [entry.key, entry.retry, entry.ids]).sort(), [['cccccccc', false, ['ses_x']], ['cccccccci', true, ['ses_y']], ['dddddddd', false, []]]);
+  await writeFile(join(directory, 'reviews', 'ffffffff.json'), 'damaged');
+  await assert.rejects(store.owners(['ffffffff']), /cannot be read/);
 });

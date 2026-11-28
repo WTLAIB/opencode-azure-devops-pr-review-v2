@@ -8,7 +8,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * - service: the host runs as the managed service runs it (`opencode serve --service`, which `opencode service`
  *   starts), with debug on. That host resumes at boot the session whose execution the killed process left claimed:
  *   it adds its restart message, and AZPR refuses the request of that execution. The session is kept on a record;
- *   a /pr-check typed in it is refused.
+ *   a /pr-check typed in it is refused. With that record gone and the host started once more, a /pr-check there is
+ *   still refused: the session's stored agent, as the host reports it, is one of AZPR's private agents.
  * - serve: the host runs as the other fixtures run it (`opencode serve`), with debug off. The session is deleted,
  *   and no record is left.
  * In both, the conversation receives the run's INTERRUPTED receipt, naming the session, and no model is asked
@@ -16,7 +17,7 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -111,7 +112,8 @@ async function scenario({ name, service, debug }) {
     };
     const inbox = async id => ((await call(`/api/session/${id}/inbox`)).data.data ?? []).map(item => item.payload?.text ?? '');
     const state = join(dirs.state, 'opencode', 'azpr-v2');
-    const listing = async sub => (await readdir(join(state, sub)).catch(() => [])).filter(file => file.endsWith('.json')).sort();
+    // The directories exist from the first load on: a listing that fails is a failure, not an empty directory.
+    const listing = async sub => (await readdir(join(state, sub))).filter(file => file.endsWith('.json')).sort();
 
     // Phase 1: the review starts, and its reviewer waits for the model.
     host = await start();
@@ -150,7 +152,7 @@ async function scenario({ name, service, debug }) {
         const refused = messages.some(message => message.type === 'idle' && message.outcome === 'failed' && /No active command-scoped reviewer authorization/.test(String(message.error?.message ?? '')));
         return resumed && refused && messages.map(message => message.type === 'idle' ? `idle:${message.outcome}` : message.type);
       }, 30000, 'the host\'s resume of the session and AZPR\'s refusal');
-      assert.ok(receipt.includes('\nSession notice: the 1 reviewer session(s) of this run are kept while debug.enabled is on, like those of a review that did not complete.\n'), receipt);
+      assert.ok(receipt.includes('\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n'), receipt);
       const kept = await listing('sessions');
       assert.equal(kept.length, 1, JSON.stringify(kept));
       assert.ok(kept[0].endsWith(`-${run}i.json`), kept[0]);
@@ -159,9 +161,19 @@ async function scenario({ name, service, debug }) {
       const refusal = await call(`/api/session/${reviewer}/command`, { name: 'pr-check', text: prUrl, delivery: 'steer' }, { ok: false });
       assert.equal(refusal.ok, false);
       assert.deepEqual(refusal.data, { _tag: 'CommandExecutionError', command: 'pr-check', message: '[AZPR] Start a new review from your ordinary development session, not a reviewer session.' });
-      Object.assign(outcome, { kept: kept[0], resumed: shapes, check: 'refused' });
+      // Phase 3: no record names the session any more (as after a load that no longer finds one); the host starts once
+      // more. A check typed there is refused by the agent the host has stored for that session.
+      host.proc.kill('SIGKILL'); await once(host.proc, 'exit');
+      children.delete(host.proc);
+      await rm(join(state, 'sessions', kept[0]));
+      host = await start();
+      await until(async () => ((await call('/api/command')).data?.data ?? []).some(command => command.name === 'pr-review'), 60000, 'AZPR to load at the place again');
+      assert.deepEqual(await listing('sessions'), []);
+      const unrecorded = await call(`/api/session/${reviewer}/command`, { name: 'pr-check', text: prUrl, delivery: 'steer' }, { ok: false });
+      assert.deepEqual([unrecorded.ok, unrecorded.data], [false, { _tag: 'CommandExecutionError', command: 'pr-check', message: '[AZPR] Start a new review from your ordinary development session, not a reviewer session.' }]);
+      Object.assign(outcome, { kept: kept[0], resumed: shapes, check: 'refused', unrecordedCheck: 'refused by its stored agent' });
     } else {
-      assert.ok(receipt.includes('\nSession notice: 1 reviewer session(s) of this run were deleted after OpenCode restarted.\n'), receipt);
+      assert.ok(receipt.includes('\nSession notice: 1 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).\n'), receipt);
       const looked = await call(`/api/session/${reviewer}`, undefined, { ok: false });
       assert.equal(looked.status, 404, JSON.stringify(looked.data));
       await until(async () => (await listing('sessions')).length === 0, 30000, 'no record of sessions to be left');
@@ -183,7 +195,7 @@ try {
   for (const each of SCENARIOS) await scenario(each);
   const host = /v(\d+\.\d+\.\d+)/.exec(spawnSync(binary, ['--version'], { encoding: 'utf8' }).stdout)?.[1] ?? 'unknown';
   console.log(JSON.stringify({ status: 'PASS', host,
-    service: 'opencode serve --service, debug on: the host resumed the session and AZPR refused its request; INTERRUPTED in the conversation; the session kept on a record; /pr-check there refused',
+    service: 'opencode serve --service, debug on: the host resumed the session and AZPR refused its request; INTERRUPTED in the conversation; the session kept on a record; /pr-check there refused, also once no record names it',
     serve: 'opencode serve, debug off: INTERRUPTED in the conversation; the session deleted; no record left', results }, null, 2));
 } finally {
   for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');

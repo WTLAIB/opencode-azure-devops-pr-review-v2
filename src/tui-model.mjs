@@ -518,7 +518,9 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // receipt is not what happened last: the command that replaced its preview is, wherever it was answered. So it
   // is with INTERRUPTED, which a later process delivers for a run whose process ended first: a command typed
   // after the restart may have started before it arrived.
-  const subject = notices.findLast(notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text)));
+  // An INTERRUPTED that is all there is (its run ended before it said that it started) is the subject all the same.
+  const subject = notices.findLast(notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text)))
+    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED);
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
   // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run
