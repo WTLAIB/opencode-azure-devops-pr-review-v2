@@ -102,7 +102,9 @@ try {
   const outcomes = {};
   for (const scenario of SCENARIOS) {
     await api(`/api/session/${origin.id}/command`, { name: 'pr-review', text: `${prUrl} output-limit-${scenario}`, delivery: 'steer' });
-    const receipt = (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '').at(-1);
+    // The run's receipt, not whatever notice came last: a progress notice is sent without waiting for it.
+    const receipt = (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '')
+      .filter(text => /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/.test(text)).at(-1);
     receipts.push(receipt);
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)?.[1];
     assert.ok(debug, receipt);
@@ -134,15 +136,15 @@ try {
     'OpenCode recorded the cut step with finish "length", asked the model to go on, and the turn succeeded.');
   assert.match(String(steps(split.messages[cutStage.sessionID])[2].text ?? ''), /output token limit/, 'OpenCode\'s own message asks the model to go on.');
   assert.deepEqual(of('split').map(entry => [entry.files, entry.continued, entry.finish]), [[2, false, 'length'], [2, true, 'stop'], [1, false, 'stop'], [1, false, 'stop']]);
-  // The cut answer and its rest, as OpenCode recorded them in that session, join into the whole answer that each
-  // half gave for its file, of both files: AZPR did not take an answer that it would have taken whole.
+  // Each half answered whole for its own file, and AZPR took that answer. The cut answer and its rest, as OpenCode
+  // recorded them in that session, join into the same answer for both files: AZPR did not take an answer that it would
+  // have taken whole.
   const textParts = message => (message.content ?? []).filter(part => part?.type === 'text').map(part => part.text).join('');
+  const answered = (files, report) => ({ status: 'COMPLETE', coverage: { files, gaps: [] }, findings: [], report });
+  assert.deepEqual(split.reviewers.slice(1).map(stage => steps(split.messages[stage.sessionID]).filter(message => message.type === 'assistant').map(message => JSON.parse(textParts(message)))),
+    files.map(file => [answered([file], 'Reviewed (split).')]), 'Each half answered once, for its own file.');
   const joined = steps(split.messages[cutStage.sessionID]).filter(message => message.type === 'assistant').map(textParts).join('');
-  assert.deepEqual(JSON.parse(joined), { status: 'COMPLETE', coverage: { files, gaps: [] }, findings: [], report: 'Reviewed (split, continued).' }, joined);
-  for (const stage of split.reviewers.slice(1)) {
-    const own = steps(split.messages[stage.sessionID]).filter(message => message.type === 'assistant');
-    assert.deepEqual([own.length, Object.keys(JSON.parse(textParts(own[0])))], [1, ['status', 'coverage', 'findings', 'report']], stage.label);
-  }
+  assert.deepEqual(JSON.parse(joined), answered(files, 'Reviewed (split, continued).'), joined);
 
   // exhausted: OpenCode gives up after two continuations; the shard of two files is split, and each half of one
   // file fails once, not split and not tried in a new session.

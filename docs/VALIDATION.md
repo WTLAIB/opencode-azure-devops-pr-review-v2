@@ -99,20 +99,22 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.4 came as two pull requests: the list of
 findings (`bdbc60b`, merged as `2ec43be`) and the output limit with the
-release preparation (`037a3da`). The host fixture runs below were made on each
-part's commit (the terminal UI runs of the first on `c8cdea6`, after which
-only documents and unit tests changed), on the candidate with both merged
-(`cef1ee2`), and again on `037a3da`, which holds the corrections of the
-second part's last review, with the same results; the controls ran on copies
-of 0.5.3 (`f156ce0`) with the new fixture steps.
+release preparation (`037a3da`). The first part's six terminal UI runs were
+made on its `c8cdea6`, after which only documents and unit tests changed. All
+15 runs were made on the second part's `9b641c1`, before the first part was
+merged into it, on the candidate with both parts (`cef1ee2`), and again on
+`037a3da`, which holds the corrections of the later reviews, with the same
+results. The controls ran on copies of 0.5.3 (`f156ce0`) with the new fixture
+steps.
 
 0.5.4 changes two things. The terminal panel's list of findings answers to
-what is typed by a search of AZPR's own (`byWords`): an ID typed in full lists
-the finding of that ID alone, and no row where the list has none; anything
+what is typed by a search of AZPR's own (`byWords`): an ID typed in full
+(ASCII letters, a hyphen and digits, which a word such as `UTF-8` is too)
+lists the finding of that ID alone, and no row where the list has none; anything
 else lists the rows whose title holds every word typed, compared in lower case
 with a Greek final sigma taken for a sigma, in the order they are listed. And a
-response of a turn that reached the model's output limit, which OpenCode
-records with the finish `length`, is the turn's own outcome: `requestReview`
+response of a turn that OpenCode records with the finish `length`, the model's
+output limit, is the turn's own outcome: `requestReview`
 takes nothing of that turn and fails it as `output-limit`. A compaction
 attempted in the turn makes it `overflow` instead; a person's interrupt, which
 can end the turn by its marker alone, and a later response that ended the turn
@@ -180,7 +182,9 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   split.
 - **What OpenCode does.** Read from the source of OpenCode 2.3.0 and 2.4.2,
   the same in both: a step whose response reached the model's output limit
-  keeps the finish `length` on its message; with nothing else pending,
+  keeps the finish `length` on its message, unless OpenCode fails that step
+  otherwise (a call in it that a person declined, say), which records
+  `error` instead; with nothing else pending,
   OpenCode then writes a message of its own that asks the model to go on and
   runs another step, and when the three latest user or assistant messages
   all ended by the limit, it fails the step instead; where tool calls of the

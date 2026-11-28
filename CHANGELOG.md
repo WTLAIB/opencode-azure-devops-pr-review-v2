@@ -10,11 +10,12 @@ setting is new, and settings and saved reviews are used as they are.
   the terminal panel's list of findings (**Adjust findings…**), OpenCode's
   own search listed the best match first: among twelve findings, `F-1`
   listed F-11 first, and Enter opened F-11. The list now answers by a search
-  of AZPR's own: an ID typed in full lists the finding of that ID alone, and
-  no row where the list has none; anything else lists the rows whose title
-  holds every word typed, in the order they are listed. The list is drawn without
-  its headings ("Findings", "Then"), and each row still shows its level or
-  "left out".
+  of AZPR's own: an ID typed in full (letters A to Z in either case, a
+  hyphen and digits, which a word such as `UTF-8` is too) lists the finding
+  of that ID alone, and no row where the list has none; anything else lists
+  the rows whose title holds every word typed, in the order they are listed.
+  The list is drawn without its headings ("Findings", "Then"), and each row
+  still shows its level or "left out".
 - **An answer that reaches the model's output limit is no longer taken for
   another message.** After a response that reached the model's output
   limit, OpenCode asks the model to go on, with a message of its own. AZPR

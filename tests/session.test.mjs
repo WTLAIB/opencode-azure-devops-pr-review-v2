@@ -736,7 +736,7 @@ test('a response that reached the model\'s output limit fails its turn as output
   // Without such a response the turn is judged as before: that text alone is someone else's message.
   const alone = await run([prompt, notice('msg_limit'), assistant(), idle()]);
   assert.deepEqual([alone.outputLimit, alone.contextChanged, classifyFailure(alone)], [undefined, true, 'transient']);
-  // A compaction attempted in a cut turn says the context was full, also where the turn's marker says it succeeded:
+  // A compaction attempted in a cut turn makes it overflow, also where the turn's marker says it succeeded:
   // OpenCode has the model go on within the step, and takes a `/compact` that was queued meanwhile after it, before
   // the turn's marker.
   const compacted = await run([prompt, cut('msg_cut'), notice('msg_limit'), assistant(), { id: 'cmp_1', type: 'compaction', status: 'failed' }, idle()]);

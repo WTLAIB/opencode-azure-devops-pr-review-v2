@@ -156,8 +156,8 @@ settings, backups and failure records. Never upload `.local/`.
   output limit is its own outcome too: AZPR goes by the finish the host
   records on that assistant message (`OUTPUT_LIMIT_FINISH`), not by what the
   host writes into the session after it, and the turn fails as
-  `output-limit`. A compaction attempted in the turn says instead that its
-  context was full (`overflow`); a person's interrupt, which can end the turn
+  `output-limit`. A compaction attempted in the turn makes it `overflow`
+  instead, as for a full context; a person's interrupt, which can end the turn
   by its marker alone, and a later response that ended it otherwise (a
   provider's error, a broken stream) decide as before. The error names the
   cut response either way. A message of the host passes

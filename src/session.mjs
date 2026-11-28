@@ -414,8 +414,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
     throw responseError(`[AZPR] ${limit}${detail}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
   }
   // A turn that reached the output limit fails for it, as one that did not succeed fails by its outcome: before the
-  // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn says the context
-  // was full, as it does where the turn failed (`classifyFailure`).
+  // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn makes it overflow,
+  // as it does where the turn failed (`classifyFailure`).
   if (cuts) {
     const compaction = compactionIn(turn);
     throw Object.assign(responseError(`[AZPR] ${limit}No output of the turn was accepted.`, answer), { outputLimit: true,

@@ -248,11 +248,11 @@ never whether a defect is real.
    refusal ends nothing: the
    turn goes on, so a later failure is classified by its own cause.
    A response that reaches the model's output limit is another reason to split:
-   OpenCode records that step's assistant message with the finish `length`
-   (`OUTPUT_LIMIT_FINISH` in `host.mjs`), and `requestReview` takes no output
-   of such a turn, whatever came after that response, and fails it as
+   `requestReview` goes by the finish `length` that OpenCode records on that
+   step's assistant message (`OUTPUT_LIMIT_FINISH` in `host.mjs`), takes no
+   output of such a turn, whatever came after that response, and fails it as
    `output-limit`. A compaction attempted in the turn makes it `overflow`
-   instead, since the context was full; a person's interrupt, which can end
+   instead, as any compaction in a turn does; a person's interrupt, which can end
    the turn by its marker alone, and a later response that ended the turn
    otherwise (a provider's error, a broken stream) decide as before; the
    error names the cut response either way. Where a turn fails as
