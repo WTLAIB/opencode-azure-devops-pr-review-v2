@@ -99,11 +99,11 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.4 came as two pull requests: the list of
 findings (`bdbc60b`, merged as `2ec43be`) and the output limit with the
-release preparation (`037a3da`). The first part's six terminal UI runs were
+release preparation (`93dcad6`). The first part's six terminal UI runs were
 made on its `c8cdea6`, after which only documents and unit tests changed. All
 15 runs were made on the second part's `9b641c1`, before the first part was
 merged into it, on the candidate with both parts (`cef1ee2`), and again on
-`037a3da`, which holds the corrections of the later reviews, with the same
+`93dcad6`, which holds the corrections of the later reviews, with the same
 results. The controls ran on copies of 0.5.3 (`f156ce0`) with the new fixture
 steps.
 
@@ -169,11 +169,11 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   one pull request of two files in one shard, one pass, twice. Where the
   first answer was cut and OpenCode had the model go on, that session
   recorded its cut response with the finish `length`, OpenCode's message, the
-  rest of the answer, which joined to the cut part as that session recorded
-  them makes the whole answer that each half gave for its file, and a marker
-  of success; AZPR took none of it, failed the turn as
-  `output-limit` (not for another message), split the shard, both halves
-  answered, and the review was COMPLETE. Where every answer was cut, OpenCode
+  rest of the answer, and a marker of success. Joined as that session
+  recorded them, the two make the answer that each half gave for its own
+  file, for both files; AZPR took none of it, failed the turn as
+  `output-limit` (not for another message) and split the shard, each half
+  answered for its own file, and the review was COMPLETE. Where every answer was cut, OpenCode
   gave up after two continuations in each session; the shard and each of its
   halves failed once as `output-limit`, none was run again, and the review was
   INCOMPLETE. The code of 0.5.3 with the same fixture fails at its first
