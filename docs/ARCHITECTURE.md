@@ -247,6 +247,22 @@ never whether a defect is real.
    full and publishes nothing; it is refused before anything is sent and that
    refusal ends nothing: the
    turn goes on, so a later failure is classified by its own cause.
+   A response that reaches the model's output limit is another reason to split:
+   `requestReview` goes by the finish `length` that OpenCode records on that
+   step's assistant message (`OUTPUT_LIMIT_FINISH` in `host.mjs`), takes no
+   output of such a turn, whatever came after that response, and fails it as
+   `output-limit`. A compaction attempted in the turn makes it `overflow`
+   instead, as it does in a turn that did not succeed; a person's interrupt,
+   which can end the turn by its marker alone, a later response that ended
+   the turn otherwise (a provider's error, a broken stream) and a failure
+   that the turn's marker records other than OpenCode's own for the limit
+   (`OUTPUT_LIMIT_ERROR`: a request after the cut response that was refused,
+   say) decide as before; the error names the cut response either way. Where a turn fails as
+   `output-limit` and no earlier answer of the session is usable, the runtime
+   splits a shard of several files in half as for an overflow; a stage that
+   fails as `output-limit` is not run again in a new session, since the same
+   input is likely to reach the limit again, so a shard of one file, and any
+   other stage, fail then.
 4. **The runtime's checks** — `evaluateReview` accepts each answer by its form
    and source only, never by whether a defect is real:
    - the answer contract with a required `location`; a parsed answer is a
@@ -281,7 +297,11 @@ never whether a defect is real.
      or holds a usable finding, a duplicate check that returned its list of
      merges, a rating that rated a finding, a grouping or planning page that
      parsed. Cancellation keeps its handling, and so does an overflow where
-     the work can be split (a reviewer shard of several files).
+     the work can be split (a reviewer shard of several files). A correction
+     or follow-up that fails as `output-limit` leaves the latest usable answer
+     standing like any later turn that fails (`repair=failed:output-limit`, or
+     `follow-up=failed:output-limit` for a follow-up): the answer before it
+     fit.
 5. **The review's finding IDs** — once every session has answered, the runtime
    sorts the findings by side (HEAD before BASE), path and lines, then by
    pass, shard, part of a split shard and place in the answer

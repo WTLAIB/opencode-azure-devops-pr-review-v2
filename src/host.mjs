@@ -27,6 +27,17 @@ export const HOST_CONTINUATION_TEXT = 'The previous response was interrupted. Co
 // ends the step's execution (see `endsExecution`).
 export const HOST_DECLINE_TEXT = 'The user declined this tool call';
 
+// The finish OpenCode 2.3.0 to the tested version record on the assistant message of a step whose response reached
+// the model's output limit, where they do not fail that step otherwise (a step they fail, for a call in it that a
+// person declined, say, keeps `error`). AZPR goes by that record alone: what OpenCode writes into the session after
+// such a step is not looked at for it.
+export const OUTPUT_LIMIT_FINISH = 'length';
+
+// The type of the error OpenCode 2.3.0 to the tested version record on the marker of an execution that they end because
+// the three latest responses all reached the model's output limit (two continuations did not finish the answer). A
+// failure of another type on such a marker is what ended that execution, after a cut response or not.
+export const OUTPUT_LIMIT_ERROR = 'output-limit';
+
 // Context message types that mean someone other than the admitted prompt
 // changed the conversation. Unknown future types are tolerated.
 export const FOREIGN_MESSAGE_TYPES = Object.freeze(['user', 'synthetic', 'agent-switched', 'model-switched', 'location-switched', 'shell', 'skill']);
