@@ -327,6 +327,8 @@ async function fixture(t, opts = {}) {
       },
     },
   };
+  // A host that lacks a method from the start, as the plugin finds it when it registers.
+  if (opts.sessionInterrupt === false) delete context.session.interrupt;
   const stateDirectory = join(directory, 'state');
   const cleanup = await setupAzurePrReview(context, directory, { stateDirectory, azureTimeoutMs: opts.azureTimeoutMs, removeTimeoutMs: opts.removeTimeoutMs, stageIdleMs: opts.stageIdleMs, namingMs: opts.namingMs, namingUnloadMs: opts.namingUnloadMs, retryDelayMs: 5, fetch: azure.fetch });
   t.after(cleanup);
@@ -2091,8 +2093,7 @@ test('another OpenCode version, or one that reports none, is a note in /pr-check
 });
 
 test('a host that lacks a method the review workflow needs fails the command with its name, before anything starts', async t => {
-  const f = await fixture(t);
-  delete f.context.session.interrupt;
+  const f = await fixture(t, { sessionInterrupt: false });
   // The host shows a command's error to the person who typed it.
   await assert.rejects(f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: f.azure.prUrl() } }), /^Error: \[AZPR\] OpenCode does not provide session\.interrupt; the review workflow is unavailable\.$/);
   assert.equal(f.notices.filter(notice => /\] STARTED /.test(notice.text)).length, 0, 'Nothing started.');

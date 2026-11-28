@@ -323,7 +323,7 @@ try {
       new Promise((_, reject) => setTimeout(() => reject(new Error('startup timeout')), 30000).unref())]);
   };
   const stopServer = async () => {
-    if (!child || child.exitCode !== null) return;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const stopped = once(child, 'exit'); child.kill('SIGTERM');
     const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer);
   };
@@ -794,7 +794,7 @@ try {
   tmux('kill-server');
   await rm(socketDirectory, { recursive: true, force: true }).catch(() => {});
   release();
-  if (child && child.exitCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
+  if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
   provider.closeAllConnections(); await new Promise(done => provider.close(done));
   adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));
   await writeFile(join(fixture, 'host.log'), logs); await writeFile(join(fixture, 'requests.json'), JSON.stringify(requests, null, 2));

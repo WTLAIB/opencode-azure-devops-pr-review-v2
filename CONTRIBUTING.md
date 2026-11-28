@@ -46,7 +46,9 @@ The terminal panel's view is written in `src/tui-view.jsx` and compiled to
 `src/tui.js`, which is what OpenCode loads (see
 [architecture](docs/ARCHITECTURE.md#terminal-panel)). After changing the
 source, run `npm run build:tui` and commit both files; `npm run check` fails
-when they differ. What the panel shows is worked out in `src/tui-model.mjs`,
+when they differ. It also fails on a name that a file reads but declares
+nowhere, which `node --check` does not see: a test that calls a helper nobody
+defined could otherwise pass where the code under test swallows the error. What the panel shows is worked out in `src/tui-model.mjs`,
 what the steps at its foot do in `src/tui-actions.mjs` and what the setup dialogs ask in
 `src/tui-setup.mjs`; all three import nothing and have ordinary unit tests. `tests/tui-view.test.mjs` loads the compiled
 view itself, with stand-ins for what the host provides, for the wiring that

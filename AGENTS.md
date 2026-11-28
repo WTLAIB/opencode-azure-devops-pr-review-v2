@@ -1131,7 +1131,9 @@ through fallbacks.
 ## Verification and delivery
 
 Run `npm ci` once, then `npm run check` and `npm test`; `npm run check` compiles the
-terminal panel's source and fails when `src/tui.js` differs. For changes touching hooks, sessions, tools, Azure access or
+terminal panel's source and fails when `src/tui.js` differs, and fails on a name
+that a source, script or test file reads but declares nowhere
+(`scripts/check-names.mjs`). For changes touching hooks, sessions, tools, Azure access or
 publication, also run `node tests/host-v2-smoke.mjs <opencode binary>` (fresh and
 `--replace`), `node tests/host-v2-comment-scale.mjs <opencode binary>`,
 `node tests/host-v2-background-compaction.mjs <opencode binary>` and

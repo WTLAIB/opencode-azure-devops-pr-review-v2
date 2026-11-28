@@ -74,8 +74,10 @@ const provider = createServer(async (request, response) => {
       if (tools.length === 0 && !started.has(scenario)) {
         started.add(scenario);
         call = delayed
-          // It ends once the fixture opens the gate, which it does when the next request waits for a person.
-          ? { name: 'shell', arguments: { command: 'until [ -f gate.txt ]; do sleep 0.1; done; touch background-done.txt', background: true } }
+          // It ends once the fixture opens the gate, which it does when the next request waits for a person, and after
+          // about a minute without it, so that it ends also when the fixture was stopped and the host was not. Literal
+          // words only: OpenCode analyzes the command, and refuses AZPR's reviewer one it could not.
+          ? { name: 'shell', arguments: { command: 'for a in 0 1 2 3 4 5 6 7 8 9; do for b in 0 1 2 3 4 5 6 7 8 9; do for c in 0 1 2 3 4 5; do [ -f gate.txt ] && break 3; sleep 0.1; done; done; done; touch background-done.txt', background: true } }
           : { name: 'shell', arguments: { command: 'echo first' } };
       } else if (delayed && tools.length === 1 && !entry.afterDecline) {
         call = { name: 'shell', arguments: { command: 'echo second' } };
@@ -118,6 +120,11 @@ await writeFile(join(dirs.config, 'opencode.json'), JSON.stringify({ update: 'di
 const password = randomUUID();
 const env = { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, TMPDIR: dirs.tmp, OPENCODE_TEST_HOME: dirs.home, OPENCODE_CONFIG_DIR: dirs.config, OPENCODE_PASSWORD: password, OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1', AZPR_TEST_AZURE_BASE_URL: azureURL };
 let answering = true, responder;
+// A person who could not answer as the scenario says ends the fixture with that failure at once: the review would
+// otherwise wait for the answer until the receipt's own timeout, which would say less.
+let failAnswering;
+const answeringFailed = new Promise((_, reject) => { failAnswering = reject; });
+answeringFailed.catch(() => {});
 try {
   child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: dirs.work, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const url = await Promise.race([new Promise((resolveReady, reject) => { child.once('error', reject); child.once('exit', code => reject(new Error('Host exited ' + code))); child.stdout.on('data', data => { logs += data; const match = logs.match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (match) resolveReady(match[1]); }); child.stderr.on('data', data => { logs += data; }); }),
@@ -152,7 +159,7 @@ try {
           await rawApi(`/api/session/${item.sessionID}/permission/${item.id}/reply`, { decision: 'reject', ...(scenario === 'message' ? { message: MESSAGE } : {}) });
           events.push({ scenario, declined: true, withMessage: scenario === 'message' });
         }
-      } catch (error) { events.push({ responderError: String(error.stack ?? error).slice(0, 400) }); }
+      } catch (error) { events.push({ responderError: String(error.stack ?? error).slice(0, 400) }); failAnswering(error); }
       await sleep(50);
     }
   })();
@@ -162,16 +169,19 @@ try {
   for (const scenario of SCENARIOS) {
     current = scenario;
     await rm(gate, { force: true }); await rm(marker, { force: true });
-    await api(`/api/session/${origin.id}/command`, { name: 'pr-review', text: `${prUrl} decline-${scenario}`, delivery: 'steer' });
-    const receipt = (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '').at(-1);
+    await Promise.race([api(`/api/session/${origin.id}/command`, { name: 'pr-review', text: `${prUrl} decline-${scenario}`, delivery: 'steer' }), answeringFailed]);
+    // The run's receipt, not whatever notice came last: a progress notice is sent without waiting for it.
+    const receipt = (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '')
+      .filter(text => /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/.test(text)).at(-1);
     receipts.push(receipt);
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)?.[1];
     assert.ok(debug, receipt);
     const result = JSON.parse(await readFile(join(debug, 'result.json'), 'utf8'));
     const session = /^- azpr-review-reviewer[^\n]*session=(ses_[A-Za-z0-9]+)/m.exec(receipt)?.[1];
-    // Let whatever OpenCode still does in that session settle before its messages are read.
-    await sleep(1500);
-    const messages = (await rawApi(`/api/session/${session}/context`)).data ?? [];
+    // The session has settled by the receipt: AZPR waited for what OpenCode started in it after the turn. What OpenCode
+    // writes of instructions into a session by itself (an update of its date instruction after midnight, say) is no
+    // step of a turn: the shapes leave it out.
+    const messages = ((await rawApi(`/api/session/${session}/context`)).data ?? []).filter(message => message.type !== 'system');
     outcomes[scenario] = { receipt, result, session, messages };
   }
   answering = false; await responder;
