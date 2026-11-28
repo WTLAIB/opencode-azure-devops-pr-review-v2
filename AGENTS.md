@@ -544,10 +544,16 @@ settings, backups and failure records. Never upload `.local/`.
   that rewrote the file in this version's layout would convert it unseen.
 - The admission hooks treat as private every session that one of AZPR's
   roles runs, also a role of 0.4.x that no longer exists, and every session
-  this process created or that a saved review or a session record names
-  (`privateSession` in `runtime.mjs`): such a session runs nothing without
-  the grant of a command that is under way, and no tool call either
-  (`execute.before`), whatever agent the host names. A process without
+  this process created or that a saved review, a session record or the
+  record of a run names (`privateSession` in `runtime.mjs`): such a session
+  runs nothing without the grant of a command that is under way, and no tool
+  call either (`execute.before`), whatever agent the host names. No review or
+  check starts in such a session, nor in one whose stored agent is one of
+  AZPR's private agents, which no record has to name (`reviewerByAgent`: a
+  command is given no agent, so the session's record is read before the
+  command starts; where it cannot be read, the command goes on). A session
+  still to be deleted refuses every AZPR command, and a review's report
+  session keeps its commands. A process without
   usable settings (settings of 0.4.x waiting for their update among them)
   loads no runtime and registers no agent, no tool and no hook but the one
   that refuses one of AZPR's commands sent as a prompt (above): a session an
@@ -745,6 +751,33 @@ settings, backups and failure records. Never upload `.local/`.
   after its stage was cancelled), and remove a review's record only after
   its sessions were dealt with, so that a process ending during a cleanup
   forgets none and the next one knows which are still to go.
+- A run is on record from its start until right before its receipt
+  (`runs/<id>.json`, `recordRun` in `runtime.mjs`): the run, where its
+  receipt goes, the place (directory and workspace), the process (pid, and
+  where Linux says them its start time and boot, and the host name), and
+  every private session with its role, label, attempt and status. Its first
+  write creates the file only where none of that name exists, and STARTED
+  waits for that write; a session's prompt waits for its write, and a run
+  stopped meanwhile sends none; writes go one after another, and none follows
+  the record's retirement. It goes where every session it names was deleted,
+  put on another record or kept on purpose, and otherwise stays, marked as
+  ended. Where it cannot be written the run goes on, and its receipt says so.
+- The next load at a run's place deals with a run whose process ended before
+  its receipt (`recoverInterrupted`), once, as a job an unload waits for: only
+  a record of this version, of this place and machine, of a process that
+  ended (its pid is gone, or its boot or start time is another). Where only
+  the pid can be compared and it is taken, or the identity cannot be read,
+  the record waits; where the saved reviews or the records of sessions cannot
+  be read, no run is dealt with at that load. The run is claimed by a rename
+  that carries the claimant, so that one loader deals with it; its sessions
+  that another record owns are left to it, the others go on records of the
+  run's own (`<id>i`), by the loader's settings, like those of a run that
+  saved no review. Then the claim goes, and INTERRUPTED goes where the
+  receipt would have gone, except for a run marked as ended. It says no more
+  than the record does: a stage's status where the record has it, a saved
+  review by its ID, where a comment run's preview can be read. A state
+  directory shared by machines, by profiles with other databases or across
+  PID namespaces is not told apart.
 - A session leaves the records only when it is gone: a confirmed deletion, or
   OpenCode's `Session.NotFoundError`. What is still to be deleted outside a
   saved review is on a retry record, apart from the sessions a run keeps on
@@ -757,8 +790,12 @@ settings, backups and failure records. Never upload `.local/`.
   last notice is out, and its run's conversation and stage sessions. A session
   that is still there after the cleanup is its review's own again. A deletion
   OpenCode never answered may still be carried out: that session stays among
-  `closingSessions` for good, closed to commands also after a restart, and
-  goes with its review.
+  `closingSessions`, closed to commands also after a restart. The pass after
+  every run and at load tries to delete it again without writing the review,
+  which another process may have saved since: what OpenCode says is gone is
+  not tried again by that process, and a refusal or no answer leaves it
+  closing, never the review's own again. The review's record names it until
+  the review goes.
 - Never evict a review, or an unfinished run's record of kept sessions, before
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
@@ -821,8 +858,12 @@ settings, backups and failure records. Never upload `.local/`.
   offered. Its run ends with a receipt of a status of its own (`REPLACED`),
   which does not make its review the current one, and which the panel takes
   for the end of that run but not for what happened last: the other
-  command's receipt is, wherever it was answered. `buildPanel` holds an
-  offer to its kind of document as well.
+  command's receipt is, wherever it was answered. So it is with
+  `INTERRUPTED`, which a later process delivers for a run whose process ended
+  before its receipt: a command typed after the restart may have started
+  before it arrived. A run's status is its last receipt other than
+  `INTERRUPTED`, and `INTERRUPTED` only where it has no other. `buildPanel`
+  holds an offer to its kind of document as well.
 - A step's command names its review and, with `--seen`, what that review's
   comments were when the step was offered (`commentToken` in `comments.mjs`:
   the saved preview and the adjustments), so that what is on screen is what
@@ -1136,12 +1177,14 @@ that a source, script or test file reads but declares nowhere
 (`scripts/check-names.mjs`). For changes touching hooks, sessions, tools, Azure access or
 publication, also run `node tests/host-v2-smoke.mjs <opencode binary>` (fresh and
 `--replace`), `node tests/host-v2-comment-scale.mjs <opencode binary>`,
-`node tests/host-v2-background-compaction.mjs <opencode binary>` and
-`node tests/host-v2-decline.mjs <opencode binary>` and
-`node tests/host-v2-output-limit.mjs <opencode binary>`, the scale and the
+`node tests/host-v2-background-compaction.mjs <opencode binary>`,
+`node tests/host-v2-decline.mjs <opencode binary>`,
+`node tests/host-v2-output-limit.mjs <opencode binary>` and
+`node tests/host-v2-restart.mjs <opencode binary>`, the scale and the
 background-compaction fixture also with `--cleanup`. The fixtures keep debug on to read its records, and
-debug keeps every private session: only the `--cleanup` runs, with debug off,
-exercise the deletion of a run's sessions on a real host.
+debug keeps every private session: only the `--cleanup` runs and the restart
+fixture's `opencode serve` scenario, with debug off, exercise the deletion of
+a run's sessions on a real host.
 The smoke and the scale fixture also hold the forms of the host that the
 runtime tells things apart by: the sources of a request's instructions (a
 configured instruction file reaches an ordinary conversation and no private
@@ -1157,7 +1200,11 @@ message (the host's error on its message, no idle marker after it, and the
 execution the host starts when something woke the session meanwhile); the
 output-limit fixture holds the finish the host records on a step whose
 response reached the model's output limit, and the error it records on the
-marker of an execution it ended because its answers kept reaching the limit.
+marker of an execution it ended because its answers kept reaching the limit;
+the restart fixture holds what the managed service (`opencode serve
+--service`) does at boot in a session whose execution a killed process left
+under way (its restart message, and the failed marker of the request AZPR
+refused), and runs the host both as that service and as `opencode serve`.
 When one of these steps fails
 on another OpenCode, read that version's source before changing the step.
 Two kinds of fallback are behind them. Where the parts of a request cannot

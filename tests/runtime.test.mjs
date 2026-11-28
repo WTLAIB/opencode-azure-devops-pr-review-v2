@@ -6189,9 +6189,10 @@ test('a run stopped while its record is being written sends no prompt, and a rec
   let holding = false;
   const f = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'write' && !holding) { holding = true; await held.promise; } } });
   const pending = f.command();
-  await eventually(() => holding, 'The first session\'s write is held.');
-  assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
-  held.resolve();
+  try {
+    await eventually(() => holding, 'The first session\'s write is held.');
+    assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
+  } finally { held.resolve(); }
   assert.match(await pending, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
   assert.deepEqual(f.prompts(), [], 'No session received a prompt.');
   assert.deepEqual(await runFiles(f), []);
@@ -6210,10 +6211,11 @@ test('a run stopped while its record is being written sends no prompt, and a rec
   let creating = false;
   const h = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'create') { creating = true; await created.promise; } } });
   const started = h.command();
-  await eventually(() => creating, 'The record\'s first write is held.');
-  await sleep(20);
-  assert.equal(h.notices.length, 0, 'Nothing says that the run started before its record is there.');
-  created.resolve();
+  try {
+    await eventually(() => creating, 'The record\'s first write is held.');
+    await sleep(20);
+    assert.equal(h.notices.length, 0, 'Nothing says that the run started before its record is there.');
+  } finally { created.resolve(); }
   assert.match(await started, COMPLETE);
   assert.match(h.notices[0].text, /^\[AZPR [a-f0-9]{8}\] STARTED /);
 });
@@ -6306,12 +6308,14 @@ test('one loader deals with a run, also where two load at once; a load that cann
   // Two loads at once: the first has decided that the run's process ended, and claims it only after the second did.
   const decided = deferred(), go = deferred();
   const g = await fixture(t, { directory: first.directory, azure: first.azure, async processState(identity, current) { decided.resolve(); await go.promise; return processState(identity, current); } });
-  await decided.promise;
-  const h = await fixture(t, { directory: first.directory, azure: first.azure });
-  await h.cleanup();
-  go.resolve();
+  try {
+    await decided.promise;
+    const h = await fixture(t, { directory: first.directory, azure: first.azure });
+    await h.cleanup();
+    assert.equal(interruptedReceipts(h).length, 1);
+  } finally { go.resolve(); }
   await g.cleanup();
-  assert.deepEqual([interruptedReceipts(h).length, interruptedReceipts(g).length], [1, 0]);
+  assert.equal(interruptedReceipts(g).length, 0, 'The second loader delivers none.');
   assert.deepEqual(await runFiles(g), []);
 });
 

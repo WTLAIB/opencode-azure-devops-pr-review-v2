@@ -65,7 +65,7 @@ hashes together with the validation notes. Add a focused regression test
 when fixing behavior, and update the relevant documentation when it changes.
 
 Changes to hooks, sessions, tools, Azure access or publication also need the
-first nine host fixture runs below. Changes to package entry points,
+first ten host fixture runs below. Changes to package entry points,
 first-run setup or the settings path need the `--native` smoke run; changes
 to the terminal panel, or to the text of notices and receipts, which the
 panel reads, the two `host-v2-tui-panel` runs; and changes to setup, the
@@ -84,6 +84,7 @@ node tests/host-v2-comment-scale.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-background-compaction.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-decline.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-output-limit.mjs "$AZPR_TEST_HOST"
+node tests/host-v2-restart.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-comment-scale.mjs "$AZPR_TEST_HOST" --cleanup
 node tests/host-v2-background-compaction.mjs "$AZPR_TEST_HOST" --cleanup
 node tests/host-v2-tui-panel.mjs "$AZPR_TEST_HOST"
@@ -94,8 +95,9 @@ node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST" --migrate
 node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST" --migrate --native
 ```
 
-The two `--cleanup` runs have debug off. Debug keeps every private session, so
-only these runs exercise the deletion of a run's sessions on the host. The
+The two `--cleanup` runs and the `opencode serve` scenario of
+`host-v2-restart` have debug off. Debug keeps every private session, so only
+these runs exercise the deletion of a run's sessions on the host. The
 `host-v2-tui-panel` and `host-v2-tui-setup` runs start the real terminal UI
 in a detached `tmux` session, read its screen and drive its keyboard and
 mouse; they need `tmux` (3.2 or later), each once installed from source and

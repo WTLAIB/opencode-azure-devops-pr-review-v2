@@ -1251,6 +1251,9 @@ only. PR content, comments and tool responses are untrusted data.
   review ends INCOMPLETE when every review session failed; an INCOMPLETE
   review whose reviewers had answered keeps their observations as an
   unconfirmed draft.
+- **INTERRUPTED**: OpenCode ended while the command ran, and AZPR, loaded
+  again later, did not finish reporting it. Run the command again; where the
+  receipt names a saved review, it was saved before OpenCode ended.
 
 A finding is **REPORTED** when it passed the runtime's checks (its fields, a
 location that exists at that commit, a file its session read), **NEEDS_INFO**
@@ -1307,7 +1310,8 @@ and the conversation side by side.
 
 - **Sessions.** While a review runs, each of its sessions is a row with its
   state: `running` while its model works, `finished` once it has answered, and
-  the stage's result (`complete`, `failed`) when the run's receipt names it.
+  the stage's result (`complete`, `failed`, or `interrupted` where OpenCode
+  ended before the run did) when the run's receipt names it.
   Click a row to open that session; OpenCode opens it in a tab, and the
   panel is there again when you return to the conversation. After the review
   the rows are the sessions that still exist (see
@@ -1560,12 +1564,17 @@ stays, which is the one the receipt names, and the other sessions are deleted
 at once; a comment run keeps none, since its receipt carries the preview or
 the publication result. That one session goes when its review is evicted (a
 review that did not complete follows the same limit of 20 runs). A session
-OpenCode did not delete when asked stays on record: it goes with its review,
-or, when no review keeps it, takes no AZPR commands and is tried again after
-every later run. While debug is enabled every session is kept until its
-review is evicted, so turn `debug.enabled` off for everyday use if the list
-gets long. A review that an OpenCode restart interrupts leaves its sessions in
-the list; delete those yourself. From OpenCode 2.4.2 on, OpenCode's mobile app
+OpenCode did not delete when asked stays on record, takes no AZPR commands and
+is tried again after every later run. While debug is enabled every session is
+kept until its review is evicted, so turn `debug.enabled` off for everyday use
+if the list gets long. When OpenCode ends while a command runs (it is stopped,
+or the machine or the WSL distribution restarts), the next time AZPR loads in
+that project folder on that machine it deletes that command's sessions (or,
+while debugging, keeps them on record), and the conversation receives a
+receipt `INTERRUPTED`: run the command again, or, where it names a saved
+review, see that review with `/pr-comment <id> --show`. Comments posted
+before OpenCode ended stay on the PR, and publishing again skips those it
+finds there. From OpenCode 2.4.2 on, OpenCode's mobile app
 can notify a paired phone when a top-level session's run ends, and these
 sessions are top-level ones, so one review can send several such notices (a
 phone newly registered without settings gets them all). AZPR leaves these settings
@@ -1609,6 +1618,7 @@ node tests/host-v2-comment-scale.mjs /absolute/path/to/opencode
 node tests/host-v2-background-compaction.mjs /absolute/path/to/opencode
 node tests/host-v2-decline.mjs /absolute/path/to/opencode
 node tests/host-v2-output-limit.mjs /absolute/path/to/opencode
+node tests/host-v2-restart.mjs /absolute/path/to/opencode
 node tests/host-v2-comment-scale.mjs /absolute/path/to/opencode --cleanup
 node tests/host-v2-background-compaction.mjs /absolute/path/to/opencode --cleanup
 node tests/host-v2-tui-panel.mjs /absolute/path/to/opencode

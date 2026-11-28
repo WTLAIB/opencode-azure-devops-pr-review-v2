@@ -806,8 +806,11 @@ no session is forgotten and none is taken from a command that needs it:
   still there, because a command needed it or OpenCode refused the deletion,
   is one of the review's own again and takes commands. A deletion OpenCode
   had not answered when AZPR stopped waiting may still be carried out, so
-  that session stays among `closingSessions` for good: commands are refused
-  there, also by a restarted plugin, and it is deleted with the review.
+  that session stays among `closingSessions`: commands are refused there, also
+  by a restarted plugin. The pass below tries to delete it again, without
+  writing the review (another process may have saved it since); once OpenCode
+  says it is gone, that process does not try again, and a refusal or no answer
+  leaves it closing. The review's record names it until the review goes.
 - A session a command needs is left alone: the one it answers in, from the
   moment it is typed until its last notice is out, and while its run is active
   the run's conversation and its stages' sessions.
@@ -830,7 +833,8 @@ no session is forgotten and none is taken from a command that needs it:
   unfinished run whose record went beyond the limit, because a command
   needed the session or OpenCode refused or never answered. Such a session
   takes no commands, also after a restart.
-- A pass tries these sessions again, and deletes the kept sessions of
+- A pass tries these sessions again, and the `closingSessions` of the saved
+  reviews no command is working on, and deletes the kept sessions of
   unfinished runs beyond the limit: after every run and at load. It runs in
   the background, one pass at a time, so no receipt waits for a host that is
   slow to delete, and it leaves a run whose command has not ended to that
@@ -842,14 +846,73 @@ no session is forgotten and none is taken from a command that needs it:
   stage gave up is known to no stage, so it is put on record and deleted when
   it arrives.
 
-One case is not covered: a process that ends while a run is still under way
-has recorded none of that run's sessions yet, so they stay in OpenCode's
-session list until a person deletes them. Their titles (`[AZPR <id>] …`) and
-`metadata.azpr` identify them.
+A process can also end while a run is still under way (OpenCode is stopped,
+or the machine or the WSL distribution restarts), before the run has
+recorded its sessions anywhere else. So every run is on a record of its own
+(`runs/<id>.json`) from before its STARTED notice until right before its
+receipt:
+
+- The record names the run, where its receipt goes, the place (directory and
+  workspace) and the process: its pid, on Linux its start time and boot, and
+  the host name. Each private session goes on it with its role, label and
+  attempt before its prompt is sent, and with its status when its stage ends.
+  It holds no PR content and no setting. Its first write creates the file only
+  where none of that name exists; STARTED waits for that write, and a prompt
+  for the write of its session (a run stopped meanwhile sends none).
+- Right before the receipt the record goes, where every session it names was
+  deleted, put on another record or kept on purpose. Where a write that would
+  have recorded a session failed, it stays, marked as ended. A process that
+  ends between this and the delivery leaves the run without a receipt.
+- Where the record cannot be written, the run goes on as before, and its
+  receipt says that it could not be kept on record.
+
+The next AZPR that loads at the run's place deals with it, in the background,
+once that load has succeeded:
+
+- Only a record of this version, of this place and machine, whose process has
+  ended: its pid is gone, or the boot or the pid's start time is another, so
+  that a pid another process took since is no reason to wait. Where only the
+  pid can be compared and it is taken, or the identity cannot be read, the
+  record waits for a later load; a malformed record, or one of another
+  format, is left as it is. Where the saved reviews or the records of
+  sessions cannot be read, no run is dealt with at that load. Every session a
+  run record names is a private session from the load on.
+- The loader claims the run by renaming its record to a name that carries the
+  loader's identity; of two that rename it, one succeeds, and a claim whose
+  loader ended is claimed again.
+- The run's sessions that a saved review or another record names are left to
+  it. The others go on records of the run's own (`…-<id>i.json`, apart from
+  any its cleanup wrote), with the loader's settings: deleted after being
+  recorded as still to be deleted, kept while debugging (as the newest of the
+  unfinished runs), or, where sessions are not deleted, nowhere. Where a write
+  fails, the claim stays for a later load.
+- Then the claim goes and the run's receipt is delivered where its receipt
+  would have gone, as every receipt is: `[AZPR <id>] INTERRUPTED`, or for a
+  comment run `INTERRUPTED; source review=<id>`. It says that AZPR did not
+  finish reporting the command, lists each session with the status the record
+  holds for its stage (INTERRUPTED where it had not ended), names a saved
+  review of the run, and for a comment run where its preview can be read
+  before anything is published again. It does not make a review the current
+  one. A run whose record was marked as ended gets none.
+- A plugin unload waits for this work.
+
+After a restart of the OpenCode service, a session kept while debugging can
+hold a message that the server restarted, followed by a failed turn: nothing
+of that turn was sent to a model.
+
+Not covered: a state directory shared by several machines (a host name tells
+no more), by OpenCode profiles with other databases, or across PID
+namespaces; a session that OpenCode created in the moment its process ended,
+before AZPR had its ID; and a place whose AZPR never loads again. Their
+titles (`[AZPR <id>] …`) and `metadata.azpr` identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a
 restart, when the process no longer knows which sessions it created: the
-saved reviews and the records of unfinished runs name them.
+saved reviews and the records of sessions and of runs name them, and a
+session whose stored agent is one of AZPR's private agents is refused
+whatever names it. A command is given no agent, so the session's record is
+read before the command starts; where it cannot be read, the command goes
+on.
 
 Hooks enforce the grant:
 
@@ -1388,7 +1451,8 @@ preview, is no document: the report of the review it acted on stays in view.
 
 - A row's state is `running` while the host says that the session's model is
   at work. Otherwise it is what the run's receipt says of that stage
-  (`complete`, `failed`), and `finished` until a receipt names it: the host
+  (`complete`, `failed`, `interrupted`), and `finished` until a receipt names
+  it: the host
   calls such a session idle, which reads like a fault for a reviewer that has
   answered while another session still works. A session no receipt names, such
   as the planner of a comment run that `debug.enabled` kept, stays `finished`.
@@ -1565,7 +1629,12 @@ of that run, so that a panel which showed the run as running sees it end, but
 not for what happened last: where the other command was answered in the same
 conversation, the panel goes on showing that command's preview and offer, and
 where it was answered elsewhere (typed in the review's own session), the
-review's report stays in view.
+review's report stays in view. The panel takes the `INTERRUPTED` receipt of a
+run whose process ended first the same way: a command typed after the restart
+may have started before it arrived. A run's status is its last receipt other
+than `INTERRUPTED`, and `INTERRUPTED` only where it has no other, so an
+`INTERRUPTED` that arrives after the run's own receipt (its record could not be
+removed) changes neither that status nor what that receipt offers.
 
 The panel's model (`nextOf`) checks every value, since commands are made of
 them: the review and each finding by the form of their IDs, each level by
