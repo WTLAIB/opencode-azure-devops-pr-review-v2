@@ -132,10 +132,10 @@ async function scenario({ name, service, debug }) {
     for (const response of held) response.destroy();
     phase = 2;
 
-    // Phase 2: the same profile starts again; a request at the conversation's place loads AZPR there (the managed
-    // service has loaded it already, to resume the session).
+    // Phase 2: the same profile starts again. Listing the commands at the conversation's place loads AZPR there, as
+    // a client that opens that folder does (the managed service may have loaded it already, to resume the session).
     host = await start();
-    assert.equal((await call(`/api/session/${origin.id}`)).data.data?.id, origin.id);
+    await until(async () => ((await call('/api/command')).data?.data ?? []).some(command => command.name === 'pr-review'), 60000, 'AZPR to load at the place');
     const receipt = await until(async () => (await inbox(origin.id)).find(text => text.startsWith(`[AZPR ${run}] INTERRUPTED\n`)), 60000, 'the INTERRUPTED receipt');
     assert.ok(RECEIPT.test(receipt), receipt);
     assert.ok(receipt.startsWith(`[AZPR ${run}] INTERRUPTED\nReason: OpenCode ended while /pr-review was under way, so AZPR did not finish reporting it.\n- azpr-review-reviewer: INTERRUPTED; session=${reviewer}\n`), receipt);
