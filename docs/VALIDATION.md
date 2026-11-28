@@ -99,13 +99,13 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.4 came as two pull requests: the list of
 findings (`bdbc60b`, merged as `2ec43be`) and the output limit with the
-release preparation (`93dcad6`). The first part's six terminal UI runs were
-made on its `c8cdea6`, after which only documents and unit tests changed. All
-15 runs were made on the second part's `9b641c1`, before the first part was
-merged into it, on the candidate with both parts (`cef1ee2`), and again on
-`93dcad6`, which holds the corrections of the later reviews, with the same
-results. The controls ran on copies of 0.5.3 (`f156ce0`) with the new fixture
-steps.
+release preparation (`93dcad6`, after which only documents and unit tests
+changed). The first part's six terminal UI runs were made on its `c8cdea6`,
+after which only documents and unit tests changed. All 15 runs were made on
+the second part's `9b641c1`, before the first part was merged into it, on the
+candidate with both parts (`cef1ee2`), and again on `93dcad6`, which holds the
+corrections of the later reviews, with the same results. The controls ran on
+copies of 0.5.3 (`f156ce0`) with the new fixture steps.
 
 0.5.4 changes two things. The terminal panel's list of findings answers to
 what is typed by a search of AZPR's own (`byWords`): an ID typed in full
@@ -127,7 +127,7 @@ holds them), no setting is new, and the package has the files of 0.5.3.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 839 tests (833 for 0.5.3), all
+- `npm run check` passes, and `npm test` runs 840 tests (833 for 0.5.3), all
   passing. New: the list's search (twelve findings, every ID in either case
   and with spaces around it, the list in reverse order, a summary that names
   another ID, IDs of 0.4.x reviews, an ID that is not offered, words in any
@@ -141,10 +141,10 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   filter, each with the cut named in its error, cut with a compaction
   attempted after the continuation, a cut in the turn before or after it and
   a cut whose turn before is gone, and OpenCode's message without a cut; the
-  order of the classification; the split of a shard
-  of several files, a shard of one file run once, and a correction and a
-  follow-up cut on a shard of two files, after which the answer before them
-  stands.
+  order of the classification; the split of a shard of several files, a
+  shard of one file run once, a correction and a follow-up cut on a shard of
+  two files, after which the answer before them stands, and a correction cut
+  after an answer that was not usable, after which the shard is split.
 - Targeted mutations: 14 of the list's search and 15 of the output limit's
   rules, each taking one rule out of a copy or breaking it; each made a test
   fail, and the tests passed again once it was restored.

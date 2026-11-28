@@ -252,10 +252,10 @@ never whether a defect is real.
    step's assistant message (`OUTPUT_LIMIT_FINISH` in `host.mjs`), takes no
    output of such a turn, whatever came after that response, and fails it as
    `output-limit`. A compaction attempted in the turn makes it `overflow`
-   instead, as any compaction in a turn does; a person's interrupt, which can end
-   the turn by its marker alone, and a later response that ended the turn
-   otherwise (a provider's error, a broken stream) decide as before; the
-   error names the cut response either way. Where a turn fails as
+   instead, as it does in a turn that did not succeed; a person's interrupt,
+   which can end the turn by its marker alone, and a later response that
+   ended the turn otherwise (a provider's error, a broken stream) decide as
+   before; the error names the cut response either way. Where a turn fails as
    `output-limit` and no earlier answer of the session is usable, the runtime
    splits a shard of several files in half as for an overflow; a stage that
    fails as `output-limit` is not run again in a new session, since the same
@@ -297,8 +297,9 @@ never whether a defect is real.
      parsed. Cancellation keeps its handling, and so does an overflow where
      the work can be split (a reviewer shard of several files). A correction
      or follow-up that fails as `output-limit` leaves the latest usable answer
-     standing like any later turn that fails (`repair=failed:output-limit`):
-     the answer before it fit.
+     standing like any later turn that fails (`repair=failed:output-limit`, or
+     `follow-up=failed:output-limit` for a follow-up): the answer before it
+     fit.
 5. **The review's finding IDs** — once every session has answered, the runtime
    sorts the findings by side (HEAD before BASE), path and lines, then by
    pass, shard, part of a split shard and place in the answer

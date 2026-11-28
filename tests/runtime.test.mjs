@@ -1091,6 +1091,21 @@ test('a correction or a follow-up that reaches the output limit leaves the answe
   assert.deepEqual((await savedReview(g, reviewId(partial))).final.dispositions.map(row => [row.id, row.status]), [['F-1', 'REPORTED']]);
 });
 
+test('a correction that reaches the output limit after an answer that was not usable splits the shard', async t => {
+  // The first answer is no review at all, so the session has no usable answer when its correction turn is cut: the
+  // shard of two files fails as output-limit, its halves run, and the same assignment is not run again.
+  const f = await fixture(t, { settings: quickSettings, files: ['/a.ts', '/b.ts'], answer(input) {
+    if (input.role !== 'azpr-quick-reviewer' || input.packet.assignment.files.length < 2) return undefined;
+    return input.turn ? { $length: ['{"status":"COMPLETE"'] } : 'Prose, not a review.';
+  } });
+  const receipt = await f.command('pr-quick');
+  assert.deepEqual(f.sessionsFor('azpr-quick-reviewer').map(s => s.packet.assignment.files.length), [2, 1, 1]);
+  assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
+  assert.match(receipt, /\n- azpr-quick-reviewer: FAILED; [^\n]*failure=output-limit/);
+  assert.match(receipt, /\n- azpr-quick-reviewer \[shard 1\/1a\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[shard 1\/1b\]: COMPLETE; /);
+  assert.ok(f.notices.some(n => /PROGRESS — [^\n]* reached the model's output limit in its answer on 2 files; splitting the shard in two\./.test(n.text)));
+});
+
 test('a refused background summary does not turn a later permanent failure into an overflow split', async t => {
   // OpenCode's background summary (compaction.background, on by default from 2.3.1 on; experimental.background_compaction from 2.1.4
   // on) asks for a summary before the context is full; the turn goes on.
