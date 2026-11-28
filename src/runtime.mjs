@@ -2004,7 +2004,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const head = `[AZPR ${run.id}] REPLACED; source review=${review.id}\nActed on ${describeReview(review)}.\nThis run's preview was replaced before its receipt: while the run ended, another /pr-comment command changed or posted the preview of this review, so what this run planned is not shown. The receipt of that command says what can be done next, and /pr-comment ${review.id} --show shows the saved preview.\n${renderDiagnosticNotices(run, settings)}`;
       output.text = `${head}All grants are revoked.`;
       output.notesAt = head.length;
-      if (deletesSessions && !named && !await saveFor(run, review)) run.settled = false;
+      const saved = await saveFor(run, review);
+      if (deletesSessions && !named && !saved) run.settled = false;
       return;
     }
     // The review whose receipt arrives last is the current one, as a preview's next steps say; this holds for

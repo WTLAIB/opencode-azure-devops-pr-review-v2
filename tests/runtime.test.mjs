@@ -4730,6 +4730,8 @@ test('a preview that another command replaced or posted while its run ended is n
     assert.match(late.text, RECEIPT, 'It ends its run as a receipt does.');
     assert.doesNotMatch(late.text, /<azpr_comment_data>|--publish|Next \(no review ID/);
     assert.equal(Object.hasOwn(late, 'metadata'), false, name);
+    // Its cleanup is on record all the same: the sessions it deleted are not named as still to go.
+    assert.equal((await savedReview(f, review)).closingSessions, undefined, name);
     // The panel goes on showing what the other command said, with what that one offers.
     assert.deepEqual(buildPanel(panelSource(f), 'ordinary'), shown, name);
   }
