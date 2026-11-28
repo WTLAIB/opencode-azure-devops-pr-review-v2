@@ -117,9 +117,10 @@ response of a turn that OpenCode records with the finish `length`, the model's
 output limit, is the turn's own outcome: `requestReview`
 takes nothing of that turn and fails it as `output-limit`. A compaction
 attempted in the turn makes it `overflow` instead; a person's interrupt, which
-can end the turn by its marker alone, and a later response that ended the turn
-otherwise (a provider's error, a broken stream) decide as before, and the error
-names the cut response either way. Where a turn fails as `output-limit` and
+can end the turn by its marker alone, a later response that ended the turn
+otherwise (a provider's error, a broken stream) and another failure that its
+marker records decide as before, and the error names the cut response either
+way. Where a turn fails as `output-limit` and
 the session has no usable answer, the runtime splits a reviewer shard of
 several files, and a stage that fails as `output-limit` is not run again in a
 new session with the same input. No prompt changed (the hash test
@@ -138,14 +139,15 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   with someone else's message as well, cut in a tool call, cut and then ended
   by a person's interrupt (by its marker alone, or of the response that went
   on), a used-up limit, a refused key, a stream that broke or a provider's
-  filter, each with the cut named in its error, cut with a compaction
+  filter, or by a failure that the marker records (the request that would
+  go on refused), each with the cut named in its error, cut with a compaction
   attempted after the continuation, a cut in the turn before or after it and
   a cut whose turn before is gone, and OpenCode's message without a cut; the
   order of the classification; the split of a shard of several files, a
   shard of one file run once, a correction and a follow-up cut on a shard of
   two files, after which the answer before them stands, and a correction cut
   after an answer that was not usable, after which the shard is split.
-- Targeted mutations: 14 of the list's search and 15 of the output limit's
+- Targeted mutations: 14 of the list's search and 17 of the output limit's
   rules, each taking one rule out of a copy or breaking it; each made a test
   fail, and the tests passed again once it was restored.
 - No undeclared names in the changed files (a scan with the repository's
@@ -173,13 +175,13 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   recorded them, the two make the answer that each half gave for its own
   file, for both files; AZPR took none of it, failed the turn as
   `output-limit` (not for another message) and split the shard, each half
-  answered for its own file, and the review was COMPLETE. Where every answer was cut, OpenCode
-  gave up after two continuations in each session; the shard and each of its
-  halves failed once as `output-limit`, none was run again, and the review was
-  INCOMPLETE. The code of 0.5.3 with the same fixture fails at its first
-  review: both sessions of the shard failed as `transient` ("received another
-  message"), and where every answer was cut, the shard ran twice and was not
-  split.
+  answered for its own file, and the review was COMPLETE. Where every answer
+  was cut, OpenCode gave up after two continuations in each session, with its
+  error for the limit on the marker; the shard and each of its halves failed
+  once as `output-limit`, none was run again, and the review was INCOMPLETE.
+  The code of 0.5.3 with the same fixture fails at its first review: both
+  sessions of the shard failed as `transient` ("received another message"),
+  and where every answer was cut, the shard ran twice and was not split.
 - **What OpenCode does.** Read from the source of OpenCode 2.3.0 and 2.4.2,
   the same in both: a step whose response reached the model's output limit
   keeps the finish `length` on its message, unless OpenCode fails that step
@@ -187,7 +189,8 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   `error` instead; with nothing else pending,
   OpenCode then writes a message of its own that asks the model to go on and
   runs another step, and when the three latest user or assistant messages
-  all ended by the limit, it fails the step instead; where tool calls of the
+  all ended by the limit, it ends the execution instead, with an error of
+  type `output-limit` on its marker; where tool calls of the
   step are pending, it goes on without that message. The plugin API passes a
   list's own search to the select dialog, which shows what it returns, in
   that order, without category headings, and shows a row's category in place
@@ -6928,15 +6931,20 @@ transient failure, and its error names the last activity.
 - **An answer that reaches the model's output limit is not taken.** Since
   0.5.4 such a turn fails as `output-limit`, where nothing else decided how
   it ended (a compaction attempted in it, a person's interrupt, a later
-  provider error: these decide as for any turn). Where a turn fails as
+  provider error, another failure of its execution: these decide as for any
+  turn). Where a turn fails as
   `output-limit` and an earlier answer of that session is usable, that answer
   stands. Where none is, AZPR splits a reviewer shard of several files, and
   the halves run instead; a shard of one file, a duplicate check, a rating or
   a planning page fails then, without a new session, and degrades as any of
   its failures does (the file stays unreviewed in that pass, findings are
-  kept, levels kept, a planning page failed). Where a reviewer's shard has
+  kept, levels kept, a planning page failed). Usually the answer was longer
+  than the model allows; some providers end a response the same way when the
+  prompt fills the model's context window. Where a reviewer's shard has
   several files, fewer files per shard (`workflow.shardFiles`) can shorten
-  its answer, and a model that allows longer answers can help.
+  its answer and its prompt; a model that allows longer answers can help
+  with the first cause, and one with a larger context window with the
+  second.
 - **A note that does not reach `claude-agent` models.** When a comment
   planning session has made twelve requests or read much, AZPR takes its
   tools away for the next request and adds a note to the request's system

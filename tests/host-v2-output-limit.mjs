@@ -11,8 +11,9 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * - exhausted: every answer is cut, until OpenCode gives up and fails the step. The shard of two files fails as
  *   output-limit and is split; each half of one file fails the same way, once: it is not split and not tried
  *   in a new session. The review is INCOMPLETE.
- * The fixture also holds the form of the host that AZPR tells such a turn by: an assistant message of the
- * turn with finish "length".
+ * The fixture also holds the forms of the host that AZPR tells such a turn by: an assistant message of the
+ * turn with finish "length", and the error of type "output-limit" on the marker of an execution that OpenCode
+ * ended because its answers kept reaching the limit.
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';
@@ -157,6 +158,7 @@ try {
       ['FAILED', 'output-limit', true, 3, 'failed', 'length'], JSON.stringify(stage));
     const own = shapes(exhausted.messages[stage.sessionID]);
     assert.deepEqual([own[0], own.filter(shape => shape.startsWith('assistant:length')).length, own.filter(shape => shape === 'synthetic').length, own.at(-1)], ['user', 3, 2, 'idle:failed'], JSON.stringify(own));
+    assert.equal(steps(exhausted.messages[stage.sessionID]).at(-1).error?.type, 'output-limit', 'OpenCode recorded its own failure for the limit on the marker.');
   }
   assert.deepEqual(exhausted.reviewers.map(stage => stage.label ?? ''), ['', 'shard 1/1a', 'shard 1/1b']);
   assert.equal(of('exhausted').length, 9, 'Three cut answers in each of the three sessions.');

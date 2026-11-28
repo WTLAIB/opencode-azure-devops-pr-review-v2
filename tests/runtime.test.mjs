@@ -270,7 +270,7 @@ async function fixture(t, opts = {}) {
                 if (index < 2) session.history.push({ id: `limit_${++seq}`, type: 'synthetic', text: 'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.' });
               });
               if (result.$length.length > 2) {
-                session.history.push({ id: `idle_${++seq}`, type: 'idle', outcome: 'failed' });
+                session.history.push({ id: `idle_${++seq}`, type: 'idle', outcome: 'failed', error: { type: 'output-limit', message: 'Response still truncated after two output token limit continuations' } });
                 session.outcome = 'failed';
                 return;
               }

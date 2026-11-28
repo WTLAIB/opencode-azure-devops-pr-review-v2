@@ -158,8 +158,10 @@ settings, backups and failure records. Never upload `.local/`.
   host writes into the session after it, and the turn fails as
   `output-limit`. A compaction attempted in the turn makes it `overflow`
   instead, as for a full context; a person's interrupt, which can end the turn
-  by its marker alone, and a later response that ended it otherwise (a
-  provider's error, a broken stream) decide as before. The error names the
+  by its marker alone, a later response that ended it otherwise (a provider's
+  error, a broken stream) and a failure that the turn's marker records other
+  than OpenCode's own for the limit (`OUTPUT_LIMIT_ERROR`; a request after the
+  cut response that was refused, say) decide as before. The error names the
   cut response either way. A message of the host passes
   only where it is
   one of those above, or the late result of the session's own tool call:
@@ -1152,7 +1154,9 @@ form of a step that a person ended by declining a shell request without a
 message (the host's error on its message, no idle marker after it, and the
 execution the host starts when something woke the session meanwhile); the
 output-limit fixture holds the finish the host records on a step whose
-response reached the model's output limit. When one of these steps fails
+response reached the model's output limit, and the error it records on the
+marker of an execution it ended because its answers kept reaching the limit.
+When one of these steps fails
 on another OpenCode, read that version's source before changing the step.
 Two kinds of fallback are behind them. Where the parts of a request cannot
 be told apart, or a message is not what the host builds of its own, the

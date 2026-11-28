@@ -1,6 +1,6 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, endsExecution, isHostContinuation, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, endsExecution, isHostContinuation, hostInstructions, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
@@ -382,10 +382,11 @@ export async function requestReview(context, { sessionID, text, role, model, met
   const answer = final && Array.isArray(final.content) ? normalizeAnswer(final, sessionID) : undefined;
   // A response of the turn that reached the model's output limit is the turn's own outcome: its answer is not whole,
   // whatever came after it, and the same input is likely to reach the limit again. In a turn that did not succeed,
-  // the limit says how the turn ended only where its last response is such a one, and `classifyFailure` puts first
-  // what says more (a compaction, a person's interrupt, a used-up limit, an HTTP status); where a later response ended
-  // the turn otherwise (a provider's error, a broken stream, a filter), that ending says how it ended, as before. The
-  // error names the cut response either way.
+  // the limit says how the turn ended only where its last response is such a one and the turn's marker records no
+  // other failure, and `classifyFailure` puts first what says more (a compaction, a person's interrupt, a used-up
+  // limit, an HTTP status). Where a later response ended the turn otherwise (a provider's error, a broken stream, a
+  // filter), or its marker records another failure (a request after the cut response that was refused or could not be
+  // made), that says how it ended, as before. The error names the cut response either way.
   const cuts = assistants.filter(message => message?.finish === OUTPUT_LIMIT_FINISH).length;
   const limit = cuts ? 'A response of this turn reached the model\'s output limit (finish=length). ' : '';
   // The turn's own end says how it ended: its marker, or the step the host interrupted. The session's outcome is the
@@ -403,7 +404,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
     if (compaction) execution.compaction = compaction;
     const provider = !execution.interrupted && providerFailure(final, assistants);
     if (provider) execution.provider = provider;
-    if (final?.finish === OUTPUT_LIMIT_FINISH) execution.outputLimit = true;
+    const recorded = terminal?.type === 'idle' ? terminal.error : undefined;
+    if (final?.finish === OUTPUT_LIMIT_FINISH && (!recorded || recorded.type === OUTPUT_LIMIT_ERROR)) execution.outputLimit = true;
     if (cuts) execution.outputLimitResponses = cuts;
     const hint = provider?.exhausted
       ? ` ${USED_UP_LIMITS[provider.exhausted]} (${provider.exhausted}), so a new session would fail the same way and is not started. Choose another model in the settings or wait until the limit resets.`

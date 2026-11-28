@@ -253,9 +253,11 @@ never whether a defect is real.
    output of such a turn, whatever came after that response, and fails it as
    `output-limit`. A compaction attempted in the turn makes it `overflow`
    instead, as it does in a turn that did not succeed; a person's interrupt,
-   which can end the turn by its marker alone, and a later response that
-   ended the turn otherwise (a provider's error, a broken stream) decide as
-   before; the error names the cut response either way. Where a turn fails as
+   which can end the turn by its marker alone, a later response that ended
+   the turn otherwise (a provider's error, a broken stream) and a failure
+   that the turn's marker records other than OpenCode's own for the limit
+   (`OUTPUT_LIMIT_ERROR`: a request after the cut response that was refused,
+   say) decide as before; the error names the cut response either way. Where a turn fails as
    `output-limit` and no earlier answer of the session is usable, the runtime
    splits a shard of several files in half as for an overflow; a stage that
    fails as `output-limit` is not run again in a new session, since the same

@@ -33,14 +33,16 @@ setting is new, and settings and saved reviews are used as they are.
   standing, where there is one. A compaction attempted in the turn makes it
   `overflow` instead, as for a full context, so a shard of several files is
   split (0.5.3 failed such a turn for OpenCode's message where its marker
-  said it succeeded). A person's interrupt, or a later response that ended
-  the turn otherwise (a provider's error, a broken stream), decides as
-  before; the error names the cut response all the same.
+  said it succeeded). A person's interrupt, a later response that ended the
+  turn otherwise (a provider's error, a broken stream), or another failure
+  that ended its execution after the cut response decides as before; the
+  error names the cut response all the same.
 - **A host fixture for answers cut by the output limit.**
   `tests/host-v2-output-limit.mjs` runs two reviews on the real host with a
   fake model: one whose cut answer OpenCode has the model continue, and one
   where every answer is cut until OpenCode gives up. It holds the finish
-  OpenCode records on such a step, and CI runs it.
+  OpenCode records on such a step and the error it records when it gives up,
+  and CI runs it.
 
 ## 0.5.3 — 2026-11-28
 

@@ -695,10 +695,19 @@ test('a response that reached the model\'s output limit fails its turn as output
   const continued = await run([prompt, cut('msg_cut'), notice('msg_limit'), assistant(), idle()]);
   assert.deepEqual([continued.outputLimit, continued.contextChanged, classifyFailure(continued)], [true, undefined, 'output-limit']);
   assert.match(continued.message, /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. No output of the turn was accepted\.$/);
-  // Continued twice and cut a third time: OpenCode fails the step.
-  const exhausted = await run([prompt, cut('msg_cut1'), notice('msg_limit1'), cut('msg_cut2'), notice('msg_limit2'), cut('msg_cut3'), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
+  // Continued twice and cut a third time: OpenCode fails the execution, with an error of its own for the limit on the
+  // marker; a marker without an error is judged the same.
+  const gaveUp = { ...idle(), outcome: 'failed', error: { type: 'output-limit', message: 'Response still truncated after two output token limit continuations' } };
+  const exhausted = await run([prompt, cut('msg_cut1'), notice('msg_limit1'), cut('msg_cut2'), notice('msg_limit2'), cut('msg_cut3'), gaveUp], { outcome: 'failed' });
   assert.deepEqual([exhausted.execution.outputLimit, exhausted.execution.outputLimitResponses, exhausted.execution.lastFinish, classifyFailure(exhausted)], [true, 3, 'length', 'output-limit']);
   assert.match(exhausted.message, /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution did not finish successfully /);
+  const unsaid = await run([prompt, cut('msg_cut1'), notice('msg_limit1'), cut('msg_cut2'), notice('msg_limit2'), cut('msg_cut3'), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
+  assert.deepEqual([unsaid.execution.outputLimit, classifyFailure(unsaid)], [true, 'output-limit']);
+  // A failure of another kind on the marker ended the execution after the cut response, before another response (the
+  // request that would go on was refused, or could not be made): it decides as before, and the turn is tried once more.
+  const refusedOn = await run([prompt, cut('msg_cut'), notice('msg_limit'), { ...idle(), outcome: 'failed', error: { type: 'unknown', message: 'The request was refused' } }], { outcome: 'failed' });
+  assert.deepEqual([refusedOn.execution.outputLimit, refusedOn.execution.outputLimitResponses, classifyFailure(refusedOn)], [undefined, 1, 'transient']);
+  assert.match(refusedOn.message, /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution did not finish successfully /);
   // Someone else's message as well, before the prompt or in the turn: the turn's own outcome decides.
   const foreign = { id: 'msg_foreign', type: 'synthetic', text: 'posted by someone else' };
   for (const messages of [[foreign, prompt, cut('msg_cut'), notice('msg_limit'), assistant(), idle()], [prompt, foreign, cut('msg_cut'), notice('msg_limit'), assistant(), idle()]]) {
