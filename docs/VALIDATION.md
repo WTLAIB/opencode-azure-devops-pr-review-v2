@@ -99,13 +99,13 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.4 came as two pull requests: the list of
 findings (`bdbc60b`, merged as `2ec43be`) and the output limit with the
-release preparation (`93dcad6`, after which only documents and unit tests
-changed). The first part's six terminal UI runs were made on its `c8cdea6`,
-after which only documents and unit tests changed. All 15 runs were made on
-the second part's `9b641c1`, before the first part was merged into it, on the
-candidate with both parts (`cef1ee2`), and again on `93dcad6`, which holds the
-corrections of the later reviews, with the same results. The controls ran on
-copies of 0.5.3 (`f156ce0`) with the new fixture steps.
+release preparation (`a7ea808`). The first part's six terminal UI runs were
+made on its `c8cdea6`, after which only documents and unit tests changed. All
+15 runs were made on the second part's `9b641c1`, before the first part was
+merged into it, on the candidate with both parts (`cef1ee2`), and again on
+`a7ea808`, which holds the corrections of the later reviews, with the same
+results. The controls ran on copies of 0.5.3 (`f156ce0`) with the new fixture
+steps.
 
 0.5.4 changes two things. The terminal panel's list of findings answers to
 what is typed by a search of AZPR's own (`byWords`): an ID typed in full
