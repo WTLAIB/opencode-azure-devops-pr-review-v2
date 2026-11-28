@@ -491,6 +491,54 @@ function renderStageReceipt(stage) {
   return '- ' + fields.join('; ');
 }
 
+/** Said where only the choice of the current review could not be saved. */
+export const UNSAVED_CHOICE = '\nThis review is the current one for now, but that choice could not be saved: after an OpenCode restart, name the review ID.';
+
+/**
+ * What a run could not save, as it stands when its receipt goes out (`unsaved`, from `saveFor` and the run's
+ * record in runtime.mjs): each thing whose last save failed and that no later save carried, and what follows from
+ * that. Empty where everything was saved.
+ */
+export function renderSaveNotices(unsaved, { review, recordError } = {}) {
+  if (!unsaved?.size) return '';
+  let text = '';
+  if (unsaved.has('review')) text += `\nSave notice: review ${review} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`;
+  else if (unsaved.has('choice')) text += `${UNSAVED_CHOICE}\n`;
+  if (unsaved.has('preview')) text += `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
+  if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
+  if (unsaved.has('record')) text += `\nRecord notice: this run could not be kept on record (${recordError ?? 'the state directory refused it'}), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart.\n`;
+  return text;
+}
+
+/**
+ * The receipt of a run whose process ended before its receipt (OpenCode was stopped, or the machine restarted),
+ * which the next AZPR that loads at its place delivers. It says no more than the run's record: a stage whose end
+ * the record holds has that status, one that had not ended is INTERRUPTED. `outcome` says what became of the
+ * sessions that no other record owned, and names the review a saved review or a comment run belongs to.
+ */
+export function renderInterruptedReceipt(record, outcome, settings) {
+  const comment = record.mode === 'comment', id = record.review ?? record.run;
+  let body = `[AZPR ${record.run}] INTERRUPTED${comment ? `; source review=${id}` : ''}\n` +
+    `Reason: OpenCode ended while /pr-${record.mode} was under way, so AZPR did not finish reporting it.\n`;
+  const rows = stagesInOrder(record.stages).map(stage => `- ${stage.role}${stage.label ? ` [${stage.label}]` : ''}: ${/^[A-Z_]+$/.test(stage.status ?? '') && stage.status !== 'RUNNING' ? stage.status : 'INTERRUPTED'}; session=${stage.sessionID}`);
+  if (rows.length) body += `${rows.join('\n')}\n`;
+  if (comment) {
+    if (outcome.review) body += `Acted on ${outcome.review}.\n`;
+    body += record.publishes
+      ? `\nComments it posted before OpenCode ended stay on the PR. Read the saved preview with /pr-comment ${id} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`
+      : `\nIt posted nothing (a preview): /pr-comment ${id} --show shows a preview that was saved before OpenCode ended, and /pr-comment ${id} plans one again.\n`;
+  } else if (record.mode === 'check') body += '\nRun /pr-check again.\n';
+  else body += outcome.saved
+    ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
+    : `\nRun /pr-${record.mode} again for a review of the PR.\n`;
+  if (outcome.deleted || outcome.left) {
+    body += `\nSession notice: ${outcome.deleted} reviewer session(s) of this run were deleted after OpenCode restarted.${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}\n`;
+  } else if (outcome.kept) body += `\nSession notice: the ${outcome.sessions} reviewer session(s) of this run are kept while debug.enabled is on, like those of a review that did not complete.\n`;
+  else if (outcome.notDeleted) body += `\nSession notice: the ${outcome.sessions} reviewer session(s) of this run stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
+  body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
+  return body;
+}
+
 export function renderReceipt(run, report, status, error, settings) {
   const rows = stagesInOrder(run.stages).map(renderStageReceipt).join('\n');
   // A review states coverage and verification next to its status: whether every changed file was reviewed,
@@ -508,6 +556,7 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
   if (run.sessionsRemoved) body += `\nSession notice: ${run.sessionsRemoved} reviewer session(s) of this run were deleted when it ended; only a session that holds the report or draft is kept (deletePrivateSessions). debug.enabled keeps them all.\n`;
   body += renderDiagnosticNotices(run, settings);
+  body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
     : run.mode === 'comment'

@@ -1,7 +1,8 @@
 /**
  * Durable private state: completed reviews (with plans and publication
  * ledgers), their comment data, undelivered receipts, the reviewer sessions
- * kept from unfinished runs and publication attempts per PR.
+ * kept from unfinished runs, publication attempts per PR and the records of
+ * runs under way.
  *
  * Reviews survive an OpenCode restart so /pr-comment works afterwards in the
  * original conversation. The newest `limit` reviews are kept; older ones and
@@ -9,8 +10,9 @@
  * directory, so cleanup only touches clearly stale or evicted entries.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { link, mkdir, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
+import { homedir, hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
 export const REVIEW_LIMIT = 20;
@@ -20,6 +22,67 @@ const FORMAT = 1;
 const ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 // Marks a record of sessions that should be gone and could not be deleted. Run and review IDs are hexadecimal.
 const RETRY = 'retry';
+// The records of runs under way (`runs/`): a run's own (`<id>.json`), and one that a later process claimed to deal
+// with it (`<id>.claim.<claimant>.json`, the claimant's identity as base64url-encoded JSON). Anything else there,
+// such as the temporary file of a write, is no record.
+const RUN_FORMAT = 1;
+const RUN_NAME = /^([a-f0-9]{8})\.json$/, CLAIM_NAME = /^([a-f0-9]{8})\.claim\.([A-Za-z0-9_-]+)\.json$/;
+
+// The start time of a process (field 22 of /proc/<pid>/stat, in clock ticks since the boot), or undefined where
+// the system does not say it. The process's name, field 2, can hold blanks and parentheses: the fields after it
+// follow its last ")".
+function startOf(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+    return /^\d+$/.test(start ?? '') ? start : undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * What tells this process from any other: its pid, the machine's host name and, on Linux, its start time and the
+ * boot. A record of a run carries it, so that a later process can tell whether the run's process has ended.
+ */
+export function processIdentity() {
+  const identity = { pid: process.pid, host: hostname() };
+  const start = startOf(process.pid);
+  if (start) identity.start = start;
+  try {
+    const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    if (/^[0-9a-f-]{8,64}$/.test(boot)) identity.boot = boot;
+  } catch { /* Not Linux: the pid is all there is. */ }
+  return identity;
+}
+
+/**
+ * Whether the process an identity names has ended, as far as this machine can say: 'ended' where its pid is not
+ * there, or where the identity has a boot or a start time and the pid's differ (a process of an earlier boot, or
+ * a pid another process took since); 'running' where the pid is there and nothing else can be compared, or all of
+ * it matches; 'unknown' where it cannot be told (an identity of another form, or a pid that is there whose start
+ * time cannot be read). `current` is this process's identity. Only an identity of this machine means anything here.
+ */
+export function processState(identity, current = processIdentity()) {
+  if (!identity || !Number.isSafeInteger(identity.pid) || identity.pid <= 0) return 'unknown';
+  if (typeof identity.boot === 'string' && typeof current.boot === 'string' && identity.boot !== current.boot) return 'ended';
+  try { process.kill(identity.pid, 0); }
+  catch (error) { if (error?.code === 'ESRCH') return 'ended'; if (error?.code !== 'EPERM') return 'unknown'; }
+  if (identity.start === undefined) return 'running';
+  const start = startOf(identity.pid);
+  return start === undefined ? 'unknown' : start === identity.start ? 'running' : 'ended';
+}
+
+const text = value => typeof value === 'string' && value.length > 0;
+// A run's record as this version writes it, or null: what a later process may act on (delete sessions, deliver a
+// receipt) is only what such a record says.
+function validRun(value, id) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.format !== RUN_FORMAT || value.run !== id) return null;
+  const place = value.place, owner = value.process;
+  if (!text(value.mode) || !text(value.conversation) || !text(value.receiptSession) || !place || typeof place !== 'object' || !text(place.directory)) return null;
+  if (!owner || typeof owner !== 'object' || !Number.isSafeInteger(owner.pid) || !text(owner.host)) return null;
+  if (!Array.isArray(value.stages) || !value.stages.every(stage => stage && typeof stage === 'object' && text(stage.sessionID) && text(stage.role))) return null;
+  if (value.review !== undefined && !/^[a-f0-9]{8}$/.test(value.review)) return null;
+  return value;
+}
 
 export function stateRoot(env = process.env) {
   const base = isAbsolute(env.XDG_STATE_HOME ?? '') ? env.XDG_STATE_HOME : join(homedir(), '.local', 'state');
@@ -87,7 +150,7 @@ async function writeAtomic(path, content) {
  * later attempt; its errors are ignored.
  */
 export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIMIT, now = () => Date.now(), onRemove } = {}) {
-  const dirs = { reviews: join(root, 'reviews'), data: join(root, 'data'), receipts: join(root, 'receipts'), sessions: join(root, 'sessions'), attempts: join(root, 'attempts') };
+  const dirs = { reviews: join(root, 'reviews'), data: join(root, 'data'), receipts: join(root, 'receipts'), sessions: join(root, 'sessions'), attempts: join(root, 'attempts'), runs: join(root, 'runs') };
   for (const directory of [root, ...Object.values(dirs)]) await mkdir(directory, { recursive: true, mode: 0o700 });
 
   async function readReview(file) {
@@ -118,6 +181,62 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   const idOf = name => name.slice(name.lastIndexOf('-') + 1, -'.json'.length);
   const isRetry = name => idOf(name).startsWith(RETRY);
 
+  const runFile = name => join(dirs.runs, name);
+  const runText = record => JSON.stringify({ ...record, format: RUN_FORMAT });
+  const runs = {
+    /**
+     * Make a run's record, only where no file of its name exists: false where one does (another process's run of
+     * that ID). The record is there whole or not at all.
+     */
+    async create(record) {
+      const path = runFile(`${record.run}.json`), temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
+      await writeFile(temporary, runText(record), { mode: 0o600 });
+      try { await link(temporary, path); return true; }
+      catch (error) {
+        if (error?.code === 'EEXIST') return false;
+        // A file system without hard links: created exclusively all the same, though not in one step.
+        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(error?.code)) throw error;
+        try { await writeFile(path, runText(record), { mode: 0o600, flag: 'wx' }); return true; }
+        catch (again) { if (again?.code === 'EEXIST') return false; throw again; }
+      } finally { await rm(temporary, { force: true }); }
+    },
+    /** Replace a run's own record in one step. */
+    write: record => writeAtomic(runFile(`${record.run}.json`), runText(record)),
+    /** Remove a run's own record, or a claim by its name. */
+    remove: name => rm(runFile(/^[a-f0-9]{8}$/.test(name) ? `${name}.json` : name), { force: true }),
+    /**
+     * Every record and claim, oldest name first: { name, id, record, claimant? }. `record` is null where the
+     * file is no record of this version (malformed, of another format, unreadable); `claimant` is the identity a
+     * claim's name carries, null where it cannot be read. Throws where the directory cannot be read.
+     */
+    async list() {
+      const found = [];
+      for (const name of (await readdir(dirs.runs)).sort()) {
+        const match = RUN_NAME.exec(name) ?? CLAIM_NAME.exec(name);
+        if (!match) continue;
+        let record = null, claimant;
+        try { record = validRun(JSON.parse(await readFile(runFile(name), 'utf8')), match[1]); } catch { record = null; }
+        if (match[2] !== undefined) {
+          try { claimant = JSON.parse(Buffer.from(match[2], 'base64url').toString('utf8')); } catch { claimant = null; }
+          if (!claimant || typeof claimant !== 'object' || Array.isArray(claimant)) claimant = null;
+        }
+        found.push({ name, id: match[1], record, ...(match[2] !== undefined ? { claimant } : {}) });
+      }
+      return found;
+    },
+    /**
+     * Claim a record or a claim for `claimant` by renaming it to a name that carries that identity: the new name,
+     * or null where another process renamed it first. Of two that rename the same file, one succeeds.
+     */
+    async claim(name, claimant) {
+      const id = (RUN_NAME.exec(name) ?? CLAIM_NAME.exec(name))?.[1];
+      if (!id) return null;
+      const target = `${id}.claim.${Buffer.from(JSON.stringify(claimant)).toString('base64url')}.json`;
+      try { await rename(runFile(name), runFile(target)); return target; }
+      catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+    },
+  };
+
   /** Remove a review and its data, after `onRemove`; false when `onRemove` kept it. */
   async function removeReview(review) {
     let settled = true;
@@ -129,7 +248,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   }
 
   return {
-    root, dirs,
+    root, dirs, runs,
     /** Saved reviews, oldest first; reviews beyond the limit are evicted. */
     async load() {
       const reviews = await listReviews();
@@ -221,6 +340,10 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
         due.set(runId, entry);
       }
       return [...due.values()];
+    },
+    /** Whether the saved reviews and the records of sessions can be read at all (a read of each that fails says nothing). */
+    async readable() {
+      try { await readdir(dirs.reviews); await readdir(dirs.sessions); return true; } catch { return false; }
     },
     /** Every session the records name, as { kept, due }: kept on purpose by an unfinished run, and still to be deleted. */
     async recordedSessions() {

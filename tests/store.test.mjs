@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot } from '../src/store.mjs';
+import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 
 async function root(t) {
@@ -317,4 +317,59 @@ test('the latest state is written: a request joins a save that has not started, 
   await Promise.all([before, first, second]);
   assert.equal(log.at(-1), 'end save2');
   assert.match(log.filter(entry => entry.startsWith('start save')).at(-1), /A3$/, 'The last save wrote the last state.');
+});
+
+const runRecord = (run, extra = {}) => ({ run, mode: 'review', conversation: 'ses_origin', receiptSession: 'ses_origin', place: { directory: '/work', workspaceID: null },
+  process: { pid: 4194305, host: 'machine' }, startedAt: '2026-11-29T00:00:00.000Z', stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: 'RUNNING' }], ...extra });
+
+test('a run\'s record is created only where none of its name exists, replaced in one step, listed with what it is, and claimed once', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa')), true);
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa', { mode: 'check' })), false, 'Another run of that ID keeps its record.');
+  const file = join(directory, 'runs', 'aaaaaaaa.json');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).mode, 'review');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  await store.runs.write(runRecord('aaaaaaaa', { stages: [] }));
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).stages, []);
+  // What is no record of this version is listed as none, and what is no record's name is not listed at all.
+  await writeFile(join(directory, 'runs', 'bbbbbbbb.json'), '{"format":2}');
+  await writeFile(join(directory, 'runs', 'cccccccc.json'), 'not json');
+  await writeFile(join(directory, 'runs', 'aaaaaaaa.json.123.456.tmp'), 'partial');
+  await writeFile(join(directory, 'runs', 'dddddddd.json'), JSON.stringify({ ...runRecord('eeeeeeee'), format: 1 }));
+  const listed = await store.runs.list();
+  assert.deepEqual(listed.map(entry => [entry.name, entry.record?.run ?? null]),
+    [['aaaaaaaa.json', 'aaaaaaaa'], ['bbbbbbbb.json', null], ['cccccccc.json', null], ['dddddddd.json', null]], 'A record must be of the ID its name says.');
+  // A claim renames the record to a name that carries the claimant; of two claims of one file, one succeeds.
+  const claimant = { pid: 1, host: 'machine', start: '9' };
+  const claim = await store.runs.claim('aaaaaaaa.json', claimant);
+  assert.match(claim, /^aaaaaaaa\.claim\.[A-Za-z0-9_-]+\.json$/);
+  assert.equal(await store.runs.claim('aaaaaaaa.json', { pid: 2, host: 'machine' }), null);
+  const claimed = (await store.runs.list()).find(entry => entry.name === claim);
+  assert.deepEqual([claimed.id, claimed.claimant, claimed.record.run], ['aaaaaaaa', claimant, 'aaaaaaaa']);
+  // A claim is claimed again the same way, and one whose name holds no identity says so.
+  const again = await store.runs.claim(claim, { pid: 3, host: 'machine' });
+  assert.deepEqual((await store.runs.list()).find(entry => entry.name === again).claimant, { pid: 3, host: 'machine' });
+  await writeFile(join(directory, 'runs', 'ffffffff.claim.bm90LWpzb24.json'), JSON.stringify(runRecord('ffffffff')));
+  assert.equal((await store.runs.list()).find(entry => entry.id === 'ffffffff').claimant, null);
+  await store.runs.remove(again);
+  await store.runs.remove('dddddddd');
+  assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json.123.456.tmp', 'bbbbbbbb.json', 'cccccccc.json', 'ffffffff.claim.bm90LWpzb24.json']);
+  // A version before 0.5.5 has no such directory: a store of this one makes it, and leaves everything else as it was.
+  assert.ok(store.dirs.runs.endsWith('/runs'));
+});
+
+test('a process has ended where its pid is gone, or its boot or start time is another; it runs where all of it matches', () => {
+  const own = processIdentity();
+  assert.equal(own.pid, process.pid);
+  assert.equal(processState(own, own), 'running');
+  // Linux says when a process started and which boot it is of.
+  if (own.start) {
+    assert.equal(processState({ ...own, start: String(Number(own.start) + 1) }, own), 'ended', 'Its pid belongs to a process that started at another time.');
+  }
+  if (own.boot) assert.equal(processState({ ...own, boot: '00000000-0000-0000-0000-000000000000' }, own), 'ended', 'A process of another boot has ended.');
+  assert.equal(processState({ pid: 4194305, host: own.host }, own), 'ended', 'No process has that pid.');
+  // Where only the pid can be compared and it is there, the process may be the same one.
+  assert.equal(processState({ pid: process.pid, host: own.host }, own), 'running');
+  for (const identity of [null, {}, { pid: 0 }, { pid: -1 }, { pid: 1.5 }, { pid: '1' }]) assert.equal(processState(identity, own), 'unknown');
 });
