@@ -156,6 +156,10 @@ const textOf = content => typeof content === 'string' ? content : Array.isArray(
 // "- generate_image (1 tool)", "- generate_video (1 tool, none shown)", "- opencode (9 tools, 5 shown) // …").
 const catalogOf = messages => [...(messages ?? []).filter(message => message.role === 'system').map(message => textOf(message.content)).join('\n')
   .matchAll(/^- ([\w-]+) \(\d+ tools?(?:, (?:\d+|none) shown)?\)(?: \/\/ .*)?$/gm)].map(match => match[1]);
+// The line of a request's environment that names the project folder ("Workspace root folder: <path>", OpenCode
+// 2.3.0 to the tested version), in the request's JSON text: up to the end of its line or of its string, whatever the
+// path holds.
+const withoutWorkspaceRoot = body => body.replace(/Workspace root folder: (?:[^"\\]|\\[^n])*/g, 'Workspace root folder: <project>');
 const kindOf = payload => payload?.assignment?.kind === 'duplicates' ? 'duplicates' : payload?.assignment?.kind === 'rating' ? 'rating'
   : Array.isArray(payload?.assignment?.files) ? 'review' : ['group', 'plan'].includes(payload?.commentWork?.kind) ? payload.commentWork.kind : 'chat';
 const provider = createServer(async (request, response) => {
@@ -173,8 +177,9 @@ const provider = createServer(async (request, response) => {
     // Which of the fixture's marks the whole request holds, wherever: system prompt, messages or tool results.
     marks: Object.keys(MARKS).filter(name => body.includes(MARKS[name])),
     // Whether the whole request names OpenCode's image or video generation, wherever: a tool, a Code Mode catalog,
-    // a message. The checkout's own path is no name of a tool, wherever it is, as it is or as JSON writes it.
-    names: ['generate_image', 'generate_video'].filter(name => body.split(sourceRoot).join('<checkout>').split(JSON.stringify(sourceRoot).slice(1, -1)).join('<checkout>').includes(name)),
+    // a message. The checkout's own path is no name of a tool, wherever it is, as it is or as JSON writes it, and nor
+    // is the project folder that OpenCode names in the environment it describes, which can be a folder around it.
+    names: ['generate_image', 'generate_video'].filter(name => withoutWorkspaceRoot(body).split(sourceRoot).join('<checkout>').split(JSON.stringify(sourceRoot).slice(1, -1)).join('<checkout>').includes(name)),
     catalog: catalogOf(parsed.messages) });
   const repair = textOf(lastUser(parsed.messages)).startsWith('AZPR runtime');
   const toolResults = parsed.messages?.filter(message => message.role === 'tool').length ?? 0;
@@ -345,7 +350,7 @@ if (native) {
 }
 const auth = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
 const stopHost = async () => {
-  if (child && child.exitCode === null) {
+  if (child && child.exitCode === null && child.signalCode === null) {
     const stopping = child, exited = once(stopping, 'exit');
     stopping.kill('SIGTERM');
     let timer;

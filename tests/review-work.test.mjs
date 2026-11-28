@@ -241,6 +241,13 @@ test('a shard whose answer reaches the model\'s output limit is split in half as
   const one = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
   await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: A response of this turn reached the model's output limit/);
   assert.equal(one.calls.filter(call => call.role === 'azpr-review-reviewer').length, 1, 'One file is not split.');
+  // An incomplete list that names no file gives one session no file, which has nothing to split either.
+  const none = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
+  const snapshot = none.ctx.azure.snapshot;
+  none.ctx.azure = { ...none.ctx.azure, snapshot: async (...args) => ({ ...(await snapshot(...args)), files: [], changes: [], filesComplete: false }) };
+  await assert.rejects(runReview(none.ctx, none.run, none.request), /Every review session failed: A response of this turn reached the model's output limit/);
+  assert.deepEqual(none.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => call.payload.assignment.files), [[]], 'One session, with no file.');
+  assert.ok(!none.notices.some(notice => /splitting the shard/.test(notice)), JSON.stringify(none.notices));
 });
 
 test('only a changed source commit makes a review STALE; a moved base is a warning', async t => {

@@ -266,7 +266,7 @@ try {
       new Promise((_, reject) => setTimeout(() => reject(new Error('startup timeout')), 30000).unref())]);
   };
   const stopServer = async () => {
-    if (!child || child.exitCode !== null) return;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const stopped = once(child, 'exit'); child.kill('SIGTERM');
     const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer);
   };
@@ -743,7 +743,7 @@ try {
   await writeFile(join(fixture, 'screen.txt'), (screens.at(-1) ?? '').replaceAll(FAKE_PAT, '<token>').replaceAll(WRONG_TOKEN, '<token>')).catch(() => {});
   tmux('kill-server');
   await rm(socketDirectory, { recursive: true, force: true }).catch(() => {});
-  if (child && child.exitCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
+  if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
   provider.closeAllConnections(); await new Promise(done => provider.close(done));
   adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));
   await writeFile(join(fixture, 'host.log'), logs.replaceAll(FAKE_PAT, '<token>').replaceAll(WRONG_TOKEN, '<token>'));

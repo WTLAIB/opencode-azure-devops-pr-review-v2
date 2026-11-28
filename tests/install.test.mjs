@@ -141,6 +141,17 @@ test('the closing message names the tested OpenCode release that the installed h
   const result = install(s);
   ok(result);
   assert.ok(result.stdout.includes(`\nAzure PR Review installed (target host: @opencode/cli ${TESTED_HOST_VERSION}; Ubuntu 22.04).\n`), result.stdout);
+  // The message follows the constant, not a release written into the installer: a source whose host.mjs names
+  // another release names that one.
+  const other = setup();
+  minimalSource(other);
+  const host = join(other.source, 'src/host.mjs'), line = `export const TESTED_HOST_VERSION = '${TESTED_HOST_VERSION}';`;
+  const text = readFileSync(host, 'utf8');
+  assert.ok(text.includes(`\n${line}\n`), 'host.mjs names the tested release on a line of its own.');
+  writeFileSync(host, text.replace(line, "export const TESTED_HOST_VERSION = '9.8.7';"));
+  const moved = install(other);
+  ok(moved);
+  assert.ok(moved.stdout.includes('\nAzure PR Review installed (target host: @opencode/cli 9.8.7; Ubuntu 22.04).\n'), moved.stdout);
 });
 
 // OpenCode 2.0.22 Host.resolve resolves local <directory>/server before index;
