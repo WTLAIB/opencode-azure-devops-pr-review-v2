@@ -1066,9 +1066,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const stem = `${String(run.stages.length).padStart(2, '0')}-${role}`;
     try {
       // On the run's record before its prompt, so that a process that ends from here on leaves a session that a
-      // later load finds. A run stopped while that write was under way sends no prompt.
+      // later load finds. A run stopped while that write was under way sends no prompt (`ask` sends none on a
+      // signal that has been aborted).
       await run.journal.write();
-      if (signal.aborted || !run.active) throw abortError(signal);
       await run.debug.write(`${stem}.request.json`, { ...record, payload, instructions: state.agents[role].system });
       g.timing?.promptStarted();
       let prompt = input, evaluation, answerText = '', followUp, lastUsable = null;
@@ -1870,9 +1870,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     finally {
       const others = commenting.get(review.id) - 1;
       if (others) commenting.set(review.id, others); else commenting.delete(review.id);
-      // A choice made after that write, or a run refused before writing, is written now; once it is, the run's
-      // receipt has nothing to say of the choice.
-      if (!others && await saveSelection(review)) dispatch?.run?.unsaved.delete('choice');
+      // A choice made after that write, or a run refused before writing, is written now.
+      if (!others) await saveSelection(review);
     }
   }
   async function commentRun(review, { publish, notifySession, auto, adjust, seen }, output, dispatch) {
@@ -2092,7 +2091,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const run = dispatch.run;
     const completion = task.then(async () => {
       // What the run could not save is said as it stands now, after its last save (a comment run's text is made
-      // before it: `notesAt` is where the notices go).
+      // before it: `notesAt` is where the notices go). The choice of the current review is on disk where the record
+      // there carries it, whichever write put it there.
+      if (run.review && savedUse.get(run.review.id) === run.review.usedAt) run.unsaved.delete('choice');
       if (Number.isInteger(output.notesAt)) output.text = output.text.slice(0, output.notesAt) + renderSaveNotices(run.unsaved, { review: run.review?.id ?? run.id, recordError: run.recordError }) + output.text.slice(output.notesAt);
       // Right before the receipt: a run whose record stayed would get a second one from a later load.
       await run.journal.retire(run.settled !== false);

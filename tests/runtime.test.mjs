@@ -6191,6 +6191,8 @@ test('a run stopped while its record is being written sends no prompt, and a rec
   const pending = f.command();
   try {
     await eventually(() => holding, 'The first session\'s write is held.');
+    await sleep(50);
+    assert.deepEqual(f.prompts(), [], 'No prompt is sent while its session\'s write is under way.');
     assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
   } finally { held.resolve(); }
   assert.match(await pending, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
@@ -6280,8 +6282,11 @@ test('a run is left alone where its process may still be there, or is not of thi
     ...(own.boot ? [leftRun(directory, 'bbbb0008', { process: { ...own, boot: '00000000-0000-0000-0000-000000000000' } })] : []),
     leftRun(directory, 'bbbb0009'),
   ]);
-  // One that a loader claimed and that ended before it was done; one whose record is not of this version.
+  // One that a loader claimed and that ended before it was done; one of another machine that a loader of this one
+  // claimed (no loader does: it is claimed only where it is of this machine); one whose record is not of this version.
   const claim = await store.runs.claim('bbbb0009.json', { pid: GONE, host: own.host });
+  await store.runs.create(leftRun(first.directory, 'bbbb000b', { process: { pid: GONE, host: `${own.host}-other` } }));
+  const foreign = await store.runs.claim('bbbb000b.json', { pid: GONE, host: own.host });
   await writeFile(join(first.stateDirectory, 'runs', 'bbbb000a.json'), JSON.stringify({ ...leftRun(first.directory, 'bbbb000a'), format: 2 }));
   const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; },
     processState: (identity, current) => (identity.pid === unknown ? 'unknown' : processState(identity, current)) });
@@ -6289,7 +6294,7 @@ test('a run is left alone where its process may still be there, or is not of thi
   const handled = ['bbbb0009', ...(own.start ? ['bbbb0007'] : []), ...(own.boot ? ['bbbb0008'] : [])].sort();
   assert.deepEqual(interruptedReceipts(g).map(notice => notice.text.slice(6, 14)).sort(), handled);
   assert.deepEqual(g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID).sort(), handled.map(run => `ses_left_${run}`));
-  assert.deepEqual(await runFiles(g), ['bbbb0001.json', 'bbbb0002.json', 'bbbb0003.json', 'bbbb0004.json', 'bbbb0005.json', 'bbbb0006.json', 'bbbb000a.json']);
+  assert.deepEqual(await runFiles(g), ['bbbb0001.json', 'bbbb0002.json', 'bbbb0003.json', 'bbbb0004.json', 'bbbb0005.json', 'bbbb0006.json', 'bbbb000a.json', foreign].sort());
   assert.equal(claim.startsWith('bbbb0009.claim.'), true);
   // Their sessions are AZPR's all the same: no review starts in one.
   await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ses_left_bbbb0001', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /not a reviewer session/);
@@ -6459,4 +6464,25 @@ test('a receipt names what the run could not save, as it stands when the receipt
   await h.cleanup();
   const i = await fixture(t, { directory: h.directory, azure: h.azure });
   assert.match(await i.command('pr-comment', `${review} --show`), /has no saved preview/);
+  await i.cleanup();
+  // 5. A comment run whose last save fails while the save of the choice after the run succeeds: nothing to say.
+  const original = fsPromises.writeFile;
+  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
+  t.after(restore);
+  let failNext = false, failed = 0;
+  let j;
+  j = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
+    // The planner's session is deleted after the cleanup's save: the next save of the review is the run's last.
+    remove() { failNext = true; } });
+  const other = reviewId(await j.command());
+  fsPromises.writeFile = async (file, data, ...rest) => {
+    if (failNext && String(file).startsWith(join(j.stateDirectory, 'reviews', `${other}.json.`))) { failNext = false; failed++; throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' }); }
+    return original(file, data, ...rest);
+  };
+  syncBuiltinESMExports();
+  let comment;
+  try { failNext = false; comment = await j.command('pr-comment', other); } finally { restore(); }
+  assert.equal(failed, 1, 'The run\'s last save failed.');
+  assert.match(comment, /\] PREVIEW; source review=/);
+  assert.doesNotMatch(comment, /Save notice|choice could not be saved/, comment);
 });
