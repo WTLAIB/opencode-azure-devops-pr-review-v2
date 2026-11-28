@@ -697,7 +697,7 @@ test('a response that reached the model\'s output limit fails its turn as output
   assert.match(continued.message, /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. No output of the turn was accepted\.$/);
   // Continued twice and cut a third time: OpenCode fails the step.
   const exhausted = await run([prompt, cut('msg_cut1'), notice('msg_limit1'), cut('msg_cut2'), notice('msg_limit2'), cut('msg_cut3'), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
-  assert.deepEqual([exhausted.execution.outputLimit, exhausted.execution.lastFinish, classifyFailure(exhausted)], [true, 'length', 'output-limit']);
+  assert.deepEqual([exhausted.execution.outputLimit, exhausted.execution.outputLimitResponses, exhausted.execution.lastFinish, classifyFailure(exhausted)], [true, 3, 'length', 'output-limit']);
   assert.match(exhausted.message, /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution did not finish successfully /);
   // Someone else's message as well, before the prompt or in the turn: the turn's own outcome decides.
   const foreign = { id: 'msg_foreign', type: 'synthetic', text: 'posted by someone else' };
@@ -707,34 +707,46 @@ test('a response that reached the model\'s output limit fails its turn as output
   // A step cut in a tool call goes on without OpenCode's message; the turn reached the limit all the same.
   const inCall = await run([prompt, cut('msg_tool', { content: [{ type: 'tool', id: 'tool_0', name: 'azpr_read_file', state: { status: 'error', error: { type: 'unknown', message: 'cut' } } }] }), assistant(), idle()]);
   assert.equal(classifyFailure(inCall), 'output-limit');
-  // Where a later response ended the turn otherwise, that ending decides, as before: a person's interrupt, a used-up
-  // provider limit, a refused key (none of them split over new sessions), a stream that broke after its HTTP 200, a
-  // provider's filter (both tried once more in a new session).
-  const ended = (error, finish = 'error') => run([prompt, cut('msg_cut'), notice('msg_limit'), assistant({ finish, error }), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
+  // A person's interrupt decides, as before, also where it ended the turn by its marker alone, before OpenCode had the
+  // model go on, and where it stopped the response that went on.
+  const named = /^\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. /;
+  const halted = await run([prompt, cut('msg_cut'), notice('msg_limit'), { ...idle(), outcome: 'interrupted' }], { outcome: 'interrupted' });
+  assert.deepEqual([halted.execution.interrupted, halted.execution.outputLimit, halted.execution.outputLimitResponses, classifyFailure(halted)], [true, true, 1, 'permanent']);
+  assert.match(halted.message, named);
   const stopped = await run([prompt, cut('msg_cut'), notice('msg_limit'), assistant({ finish: 'error', error: { type: 'aborted', message: 'Step interrupted' } })], { outcome: 'interrupted' });
-  assert.deepEqual([stopped.execution.interrupted, stopped.execution.outputLimit, classifyFailure(stopped)], [true, undefined, 'permanent']);
+  assert.deepEqual([stopped.execution.interrupted, stopped.execution.outputLimit, stopped.execution.outputLimitResponses, classifyFailure(stopped)], [true, undefined, 1, 'permanent']);
+  assert.match(stopped.message, named);
+  // Where a later response ended the turn otherwise, that ending decides, as before: a used-up provider limit, a
+  // refused key (neither is tried in a new session), a stream that broke after its HTTP 200, a provider's filter (both
+  // tried once more in a new session). The error names the cut response all the same.
+  const ended = (error, finish = 'error') => run([prompt, cut('msg_cut'), notice('msg_limit'), assistant({ finish, error }), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
   const usedUp = await ended({ type: 'provider.quota', message: 'quota' });
-  assert.deepEqual([usedUp.execution.outputLimit, classifyFailure(usedUp)], [undefined, 'permanent']);
+  assert.deepEqual([usedUp.execution.outputLimit, usedUp.execution.outputLimitResponses, classifyFailure(usedUp)], [undefined, 1, 'permanent']);
+  assert.match(usedUp.message, named);
   assert.match(usedUp.message, /The provider reports the usage quota as used up/);
   const refused = await ended({ type: 'provider.auth', status: 401, message: 'expired' });
   assert.deepEqual([refused.execution.outputLimit, refused.execution.provider.status, classifyFailure(refused)], [undefined, 401, 'permanent']);
+  assert.match(refused.message, named);
   const broken = await ended({ type: 'provider.transport', status: 200, message: 'stream broke' });
-  assert.deepEqual([broken.execution.outputLimit, classifyFailure(broken)], [undefined, 'transient']);
-  assert.doesNotMatch(broken.message, /output limit/);
+  assert.deepEqual([broken.execution.outputLimit, broken.execution.outputLimitResponses, classifyFailure(broken)], [undefined, 1, 'transient']);
+  assert.match(broken.message, named);
   const filtered = await ended({ type: 'provider.content-filter', message: 'blocked' }, 'content-filter');
   assert.deepEqual([filtered.execution.outputLimit, classifyFailure(filtered)], [undefined, 'transient']);
+  assert.match(filtered.message, named);
   // Without such a response the turn is judged as before: that text alone is someone else's message.
   const alone = await run([prompt, notice('msg_limit'), assistant(), idle()]);
   assert.deepEqual([alone.outputLimit, alone.contextChanged, classifyFailure(alone)], [undefined, true, 'transient']);
-  // Only this turn's responses count: one of the turn before (up to its marker), or one after this turn's marker
-  // (a later execution), says nothing about it.
-  // A compaction attempted in a cut turn says the context was full, also where the turn's marker says it succeeded.
-  const compacted = await run([prompt, cut('msg_cut'), notice('msg_limit'), { id: 'cmp_1', type: 'compaction', status: 'failed' }, assistant(), idle()]);
+  // A compaction attempted in a cut turn says the context was full, also where the turn's marker says it succeeded:
+  // OpenCode has the model go on within the step, and takes a `/compact` that was queued meanwhile after it, before
+  // the turn's marker.
+  const compacted = await run([prompt, cut('msg_cut'), notice('msg_limit'), assistant(), { id: 'cmp_1', type: 'compaction', status: 'failed' }, idle()]);
   assert.deepEqual([compacted.outputLimit, compacted.execution?.compaction, classifyFailure(compacted)], [true, 'failed', 'overflow']);
   // A cut turn whose turn before is gone fails for the cut: its own outcome comes first.
   const orphan = await requestReview(host({ context: async () => [prompt, cut('msg_cut'), notice('msg_limit'), assistant(), idle()] }).context, { sessionID, text: input, since: 'msg_gone' })
     .then(() => assert.fail('accepted'), error => error);
   assert.deepEqual([orphan.outputLimit, orphan.contextChanged, classifyFailure(orphan)], [true, undefined, 'output-limit']);
+  // Only this turn's responses count: one of the turn before (up to its marker), or one after this turn's marker
+  // (a later execution), says nothing about it.
   const accepted = (messages, since) => requestReview(host({ context: async () => messages }).context, { sessionID, text: input, since });
   const before = [{ id: 'msg_old', type: 'user', text: 'the turn before' }, cut('msg_old_cut'), { ...idle(), id: 'msg_old_idle', outcome: 'failed' }];
   assert.equal((await accepted([...before, prompt, assistant(), idle()], 'msg_old')).parts[0].text, '{"status":"COMPLETE"}');

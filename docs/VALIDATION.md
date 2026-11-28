@@ -112,12 +112,14 @@ else lists the rows whose title holds every word typed, compared in lower case
 with a Greek final sigma taken for a sigma, in the order they are listed. And a
 response of a turn that reached the model's output limit, which OpenCode
 records with the finish `length`, is the turn's own outcome: `requestReview`
-takes nothing of that turn and fails it as `output-limit`, unless a compaction
-attempted in the turn says the context was full, or a later response ended the
-turn otherwise (a person's interrupt, a provider's error), which decides as
-before. Where the session has no usable answer, the runtime splits a reviewer
-shard of several files, and a stage that fails as `output-limit` is not run
-again in a new session with the same input. No prompt changed (the hash test
+takes nothing of that turn and fails it as `output-limit`. A compaction
+attempted in the turn makes it `overflow` instead; a person's interrupt, which
+can end the turn by its marker alone, and a later response that ended the turn
+otherwise (a provider's error, a broken stream) decide as before, and the error
+names the cut response either way. Where a turn fails as `output-limit` and
+the session has no usable answer, the runtime splits a reviewer shard of
+several files, and a stage that fails as `output-limit` is not run again in a
+new session with the same input. No prompt changed (the hash test
 holds them), no setting is new, and the package has the files of 0.5.3.
 
 ### Offline
@@ -6915,14 +6917,17 @@ transient failure, and its error names the last activity.
   mini` asks for one) is the command's result instead: the model receives
   the message and goes on.
 - **An answer that reaches the model's output limit is not taken.** Since
-  0.5.4, where an earlier answer of that session is usable, it stands. Where
-  none is, AZPR splits a reviewer shard of several files, and the halves run
-  instead; a shard of one file, a duplicate check, a rating or a planning
-  page fails then, without a new session, and degrades as any of its
-  failures does (the file stays unreviewed in that pass, findings are kept,
-  levels kept, a planning page failed). Fewer files per shard
-  (`workflow.shardFiles`) shorten a review's answers, and a model that allows
-  longer answers can help.
+  0.5.4 such a turn fails as `output-limit`, where nothing else decided how
+  it ended (a compaction attempted in it, a person's interrupt, a later
+  provider error: these decide as for any turn). Where a turn fails as
+  `output-limit` and an earlier answer of that session is usable, that answer
+  stands. Where none is, AZPR splits a reviewer shard of several files, and
+  the halves run instead; a shard of one file, a duplicate check, a rating or
+  a planning page fails then, without a new session, and degrades as any of
+  its failures does (the file stays unreviewed in that pass, findings are
+  kept, levels kept, a planning page failed). Where a reviewer's shard has
+  several files, fewer files per shard (`workflow.shardFiles`) can shorten
+  its answer, and a model that allows longer answers can help.
 - **A note that does not reach `claude-agent` models.** When a comment
   planning session has made twelve requests or read much, AZPR takes its
   tools away for the next request and adds a note to the request's system

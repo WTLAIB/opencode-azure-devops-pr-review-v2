@@ -251,13 +251,16 @@ never whether a defect is real.
    OpenCode records that step's assistant message with the finish `length`
    (`OUTPUT_LIMIT_FINISH` in `host.mjs`), and `requestReview` takes no output
    of such a turn, whatever came after that response, and fails it as
-   `output-limit`, unless a compaction attempted in the turn says the context
-   was full or a later response ended the turn otherwise (a person's
-   interrupt, a provider's error), which decides as before. Where no earlier
-   answer of the session is usable, the runtime splits a shard of several
-   files in half as for an overflow; a stage that fails as `output-limit` is
-   not run again in a new session, since the same input is likely to reach
-   the limit again, so a shard of one file, and any other stage, fail then.
+   `output-limit`. A compaction attempted in the turn makes it `overflow`
+   instead, since the context was full; a person's interrupt, which can end
+   the turn by its marker alone, and a later response that ended the turn
+   otherwise (a provider's error, a broken stream) decide as before; the
+   error names the cut response either way. Where a turn fails as
+   `output-limit` and no earlier answer of the session is usable, the runtime
+   splits a shard of several files in half as for an overflow; a stage that
+   fails as `output-limit` is not run again in a new session, since the same
+   input is likely to reach the limit again, so a shard of one file, and any
+   other stage, fail then.
 4. **The runtime's checks** — `evaluateReview` accepts each answer by its form
    and source only, never by whether a defect is real:
    - the answer contract with a required `location`; a parsed answer is a
@@ -293,9 +296,9 @@ never whether a defect is real.
      merges, a rating that rated a finding, a grouping or planning page that
      parsed. Cancellation keeps its handling, and so does an overflow where
      the work can be split (a reviewer shard of several files). A correction
-     or follow-up that reaches the model's output limit leaves the latest
-     usable answer standing like any later turn that fails
-     (`repair=failed:output-limit`): the answer before it fit.
+     or follow-up that fails as `output-limit` leaves the latest usable answer
+     standing like any later turn that fails (`repair=failed:output-limit`):
+     the answer before it fit.
 5. **The review's finding IDs** — once every session has answered, the runtime
    sorts the findings by side (HEAD before BASE), path and lines, then by
    pass, shard, part of a split shard and place in the answer

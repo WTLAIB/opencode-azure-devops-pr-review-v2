@@ -28,10 +28,13 @@ setting is new, and settings and saved reviews are used as they are.
   context. A stage that fails as `output-limit` is not run again in a new
   session, since the same input is likely to be cut again: a shard of one file, a
   duplicate check, a rating or a planning page fails then. A correction or
-  follow-up that is cut leaves the latest usable answer standing, where there
-  is one. Where a compaction was attempted in the turn, or a later response
-  ended it otherwise (a person's interrupt, a provider's error, a broken
-  stream), the turn is classified as before.
+  follow-up that fails as `output-limit` leaves the latest usable answer
+  standing, where there is one. A compaction attempted in the turn makes it
+  `overflow` instead, as for a full context, so a shard of several files is
+  split (0.5.3 failed such a turn for OpenCode's message where its marker
+  said it succeeded). A person's interrupt, or a later response that ended
+  the turn otherwise (a provider's error, a broken stream), decides as
+  before; the error names the cut response all the same.
 - **A host fixture for answers cut by the output limit.**
   `tests/host-v2-output-limit.mjs` runs two reviews on the real host with a
   fake model: one whose cut answer OpenCode has the model continue, and one

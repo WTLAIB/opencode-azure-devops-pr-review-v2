@@ -241,6 +241,14 @@ function ownShellNotices(messages) {
   return notices;
 }
 
+// OpenCode opens a compaction's message before it asks for the summary, so a compaction it attempted in a turn, which
+// AZPR refuses, shows among the turn's messages: its status is read here, for a turn that failed and for one that
+// reached the output limit alike. A background summary (OpenCode 2.1.4 and later) publishes nothing.
+const compactionIn = turn => {
+  const compaction = turn.filter(message => message?.type === 'compaction').at(-1);
+  return compaction && (['running', 'completed', 'failed'].includes(compaction.status) ? compaction.status : 'unknown');
+};
+
 /**
  * Classify a failed stage for the runtime's retry policy.
  * - overflow: the host attempted compaction in the failed turn (context full) or
@@ -251,9 +259,10 @@ function ownShellNotices(messages) {
  * - output-limit: a response of the failed turn reached the model's output limit
  *   (`outputLimit`), and nothing else ended the turn after it (`requestReview`).
  *   The same input is likely to reach it again, so it is not tried again in a
- *   new session; a shard of several files is split, as for overflow. A
- *   compaction attempted in the turn, a person's interrupt, a used-up provider
- *   limit and an HTTP status say more about the turn and come first.
+ *   new session; where the session has no usable answer, a shard of several
+ *   files is split. A compaction attempted in the turn, a person's interrupt, a
+ *   used-up provider limit and an HTTP status say more about the turn and come
+ *   first.
  * - transient: interrupted streams, provider 408/409/425/429/5xx, missing idle,
  *   unexpected host messages.
  * - permanent: everything else (authentication, bad request, a used-up usage or
@@ -373,10 +382,12 @@ export async function requestReview(context, { sessionID, text, role, model, met
   const answer = final && Array.isArray(final.content) ? normalizeAnswer(final, sessionID) : undefined;
   // A response of the turn that reached the model's output limit is the turn's own outcome: its answer is not whole,
   // whatever came after it, and the same input is likely to reach the limit again. In a turn that did not succeed,
-  // that holds where its last response is such a one; where a later response ended it otherwise (a provider's error,
-  // a broken stream, a filter), that ending says how the turn ended, as before.
-  const limited = assistants.some(message => message?.finish === OUTPUT_LIMIT_FINISH);
-  const limit = 'A response of this turn reached the model\'s output limit (finish=length). ';
+  // the limit says how the turn ended only where its last response is such a one, and `classifyFailure` puts first
+  // what says more (a compaction, a person's interrupt, a used-up limit, an HTTP status); where a later response ended
+  // the turn otherwise (a provider's error, a broken stream, a filter), that ending says how it ended, as before. The
+  // error names the cut response either way.
+  const cuts = assistants.filter(message => message?.finish === OUTPUT_LIMIT_FINISH).length;
+  const limit = cuts ? 'A response of this turn reached the model\'s output limit (finish=length). ' : '';
   // The turn's own end says how it ended: its marker, or the step the host interrupted. The session's outcome is the
   // one its latest marker recorded, which can be a later execution's, or an earlier one's where nothing ends the
   // turn yet.
@@ -388,29 +399,27 @@ export async function requestReview(context, { sessionID, text, role, model, met
       terminalOutcome: terminal?.type === 'idle' ? outcome(terminal.outcome) : cut ? 'interrupted' : 'missing-idle',
       assistantResponses: assistants.length, lastFinish: finish,
       interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' || final?.error?.type === 'aborted' };
-    // OpenCode opens a compaction's message before it asks for the summary, so a compaction it attempted in this
-    // turn, which AZPR refuses, shows here. A background summary (OpenCode 2.1.4 and later) publishes nothing.
-    const compaction = turn.filter(message => message?.type === 'compaction').at(-1);
-    if (compaction) execution.compaction = ['running', 'completed', 'failed'].includes(compaction.status) ? compaction.status : 'unknown';
+    const compaction = compactionIn(turn);
+    if (compaction) execution.compaction = compaction;
     const provider = !execution.interrupted && providerFailure(final, assistants);
     if (provider) execution.provider = provider;
-    const cutLast = final?.finish === OUTPUT_LIMIT_FINISH;
-    if (cutLast) execution.outputLimit = true;
+    if (final?.finish === OUTPUT_LIMIT_FINISH) execution.outputLimit = true;
+    if (cuts) execution.outputLimitResponses = cuts;
     const hint = provider?.exhausted
       ? ` ${USED_UP_LIMITS[provider.exhausted]} (${provider.exhausted}), so a new session would fail the same way and is not started. Choose another model in the settings or wait until the limit resets.`
       : [401, 403].includes(provider?.status) ? ' Check provider access and the role\'s tool permissions.' : '';
     const detail = provider
       ? `Model provider request failed (${provider.status ? `HTTP ${provider.status}; ` : ''}${provider.toolCallsObserved} tool calls observed).${hint} `
       : '';
-    throw responseError(`[AZPR] ${cutLast ? limit : ''}${detail}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
+    throw responseError(`[AZPR] ${limit}${detail}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
   }
   // A turn that reached the output limit fails for it, as one that did not succeed fails by its outcome: before the
   // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn says the context
   // was full, as it does where the turn failed (`classifyFailure`).
-  if (limited) {
-    const compaction = turn.filter(message => message?.type === 'compaction').at(-1);
+  if (cuts) {
+    const compaction = compactionIn(turn);
     throw Object.assign(responseError(`[AZPR] ${limit}No output of the turn was accepted.`, answer), { outputLimit: true,
-      ...(compaction ? { execution: { compaction: ['running', 'completed', 'failed'].includes(compaction.status) ? compaction.status : 'unknown', outputLimit: true } } : {}) });
+      ...(compaction ? { execution: { compaction, outputLimit: true } } : {}) });
   }
   if (lost) throw changed('[AZPR] The turn before this one is no longer where the session\'s messages had it; no output was accepted.');
   // Someone else's message ends it: before the prompt, in the turn or after it. A turn that did not succeed has
