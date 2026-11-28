@@ -99,11 +99,12 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.4 came as two pull requests: the list of
 findings (`bdbc60b`, merged as `2ec43be`) and the output limit with the
-release preparation (`9b641c1`). The host fixture runs below were made on each
+release preparation (`037a3da`). The host fixture runs below were made on each
 part's commit (the terminal UI runs of the first on `c8cdea6`, after which
-only documents and unit tests changed) and on the candidate with both merged
-(`cef1ee2`), with the same results; the controls ran on copies of 0.5.3
-(`f156ce0`) with the new fixture steps.
+only documents and unit tests changed), on the candidate with both merged
+(`cef1ee2`), and again on `037a3da`, which holds the corrections of the
+second part's last review, with the same results; the controls ran on copies
+of 0.5.3 (`f156ce0`) with the new fixture steps.
 
 0.5.4 changes two things. The terminal panel's list of findings answers to
 what is typed by a search of AZPR's own (`byWords`): an ID typed in full lists
@@ -133,14 +134,16 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   description beside a title, which are not searched, and the row that applies
   the changes); a turn cut once and continued, cut until OpenCode gave up, cut
   with someone else's message as well, cut in a tool call, cut and then ended
-  by a person's interrupt, a used-up limit, a refused key, a stream that broke
-  or a provider's filter, cut with a compaction attempted in it, a cut in the
-  turn before or after it and a cut whose turn before is gone, and OpenCode's
-  message without a cut; the order of the classification; the split of a shard
+  by a person's interrupt (by its marker alone, or of the response that went
+  on), a used-up limit, a refused key, a stream that broke or a provider's
+  filter, each with the cut named in its error, cut with a compaction
+  attempted after the continuation, a cut in the turn before or after it and
+  a cut whose turn before is gone, and OpenCode's message without a cut; the
+  order of the classification; the split of a shard
   of several files, a shard of one file run once, and a correction and a
   follow-up cut on a shard of two files, after which the answer before them
   stands.
-- Targeted mutations: 14 of the list's search and 12 of the output limit's
+- Targeted mutations: 14 of the list's search and 15 of the output limit's
   rules, each taking one rule out of a copy or breaking it; each made a test
   fail, and the tests passed again once it was restored.
 - No undeclared names in the changed files (a scan with the repository's
@@ -164,8 +167,9 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   one pull request of two files in one shard, one pass, twice. Where the
   first answer was cut and OpenCode had the model go on, that session
   recorded its cut response with the finish `length`, OpenCode's message, the
-  rest of the answer, which joined to the cut part makes a whole answer, and
-  a marker of success; AZPR took none of it, failed the turn as
+  rest of the answer, which joined to the cut part as that session recorded
+  them makes the whole answer that each half gave for its file, and a marker
+  of success; AZPR took none of it, failed the turn as
   `output-limit` (not for another message), split the shard, both halves
   answered, and the review was COMPLETE. Where every answer was cut, OpenCode
   gave up after two continuations in each session; the shard and each of its
@@ -191,7 +195,8 @@ holds them), no setting is new, and the package has the files of 0.5.3.
 - No review with a real model ran for this release: an answer of a real
   model rarely reaches its output limit, and the list was measured in the
   real terminal UI with the fake model.
-- A response cut in a tool call ran in the unit tests only.
+- A response cut in a tool call, and a cut turn that a person's interrupt, a
+  compaction or a provider's error ended, ran in the unit tests only.
 
 ## 0.5.3 after publication (2026-11-28)
 
