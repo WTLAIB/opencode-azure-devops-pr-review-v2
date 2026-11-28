@@ -93,6 +93,35 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.5.4 after publication (2026-11-28)
+
+- **The tag and the release.** The annotated tag `v0.5.4` points at the
+  merge commit `319f502`, whose tree is the candidate `b1b1105` that passed
+  the last review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum and
+  is byte-identical to the archive GitHub makes of the tag. The CI of
+  `main` and of the tag passed.
+- **The npm package.** `opencode-azure-devops-pr-review@0.5.4` was
+  published from a clean export of the tag. The registry's integrity and
+  shasum are those of the package built from the tag, the tarball
+  downloaded from the registry is byte-identical to it, and `latest` names
+  0.5.4. Installed from the registry, the package passed the native smoke
+  (129 model requests, 221 Azure DevOps calls), the panel (47, 73), the
+  setup (0, 16) and the confirmed update of settings of 0.4.x (0, 7);
+  installed from the Git tag, the same four with the same counts. Before
+  the tag, the candidate's commit installed from GitHub passed the native
+  smoke, the panel and the setup with the same counts, and its source
+  archive installed with the installer: the runtime, the prompts and the
+  license as in the archive, the settings kept byte for byte by
+  `--replace`.
+- **On one real machine.** After the release the maintainer's machine went
+  from `opencode-azure-devops-pr-review@0.5.3` to `@0.5.4` with the two
+  plugin commands, without a restart of its OpenCode service. One
+  `/pr-check` there, against Azure DevOps Services, was READY with every row
+  `ok`, among them "OpenCode 2.4.2, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.5.4". No model ran and nothing was
+  written to Azure DevOps.
+
 ## 0.5.4 release candidate acceptance (2026-11-28)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
@@ -195,6 +224,59 @@ holds them), no setting is new, and the package has the files of 0.5.3.
   list's own search to the select dialog, which shows what it returns, in
   that order, without category headings, and shows a row's category in place
   of its footer. Measured on 2.4.2: the forms the fixtures hold.
+
+### Reviews by a second model
+
+Both pull requests were reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and the host behaviour
+the change relies on, with the source of OpenCode 2.4.2 and 2.3.0 and the
+measured records; not the results of the checks above. The design review
+asked for four changes before code, each within the settled design: a cut
+correction or follow-up keeps the answer before it, a provider's HTTP status
+decides before the limit, an ID that the list does not offer lists no row,
+and a host fixture that counts the sessions of a split.
+
+The list of findings, the first part: the first round, two independent
+reviews, reported 6 points, counted once per cause, and all were fixed
+(among them: the dating of the host behaviour the list relies on, a fixture
+step that took a heading of the preview for a row, and the search described
+as one of every word where it searches titles). The second round reviewed
+the corrections and reported 4 points, all caused by them and all fixed (a
+comparison in upper case that changed a German sharp s and a Turkish dotless
+i, an ID told apart only after that). The third round, a full review, found
+1 point to fix, in a document, and two tests were added for its minor
+points; the fourth found nothing to fix.
+
+The output limit, the second part with the release preparation: the first
+round, two independent reviews, reported 18 points, 10 once per cause; 9
+were fixed (among them: a compaction in a cut turn whose marker said it
+succeeded, a stream that broke after a cut taken for the limit, a fixture
+whose continuation sent a new whole answer, and documents that split a shard
+after any cut), and one, a debug file name that a failed correction shares
+with the first answer, which 0.5.3 has as well and which touches only debug
+records, is recorded for a later version. The second round reviewed the
+corrections and reported 9 points, all fixed: the error names the cut
+response whatever decided the turn, and the documents say that keeping the
+answer before it and splitting a shard hold for a turn that fails as
+`output-limit`. Four full reviews followed. The first reported 6 points; 5
+were fixed (the fixture compares each half's answer for its own file, the
+release notes give the form of an ID, the validation record names the commit
+of each run), and of the sixth the documents (none says any longer that a
+compaction means a full context); the second 4, of which 3 were fixed; the
+third 2, both fixed: a failure that the turn's marker records after a cut
+response (the request that would go on refused) decides as before, and a
+`length` finish can also mean a prompt that filled the model's context
+window. The fourth
+found nothing to fix. Its two minor points were a doubt about OpenCode
+2.3.0, which that version's source settles (its own failure for the limit
+reaches the marker as in 2.4.2), and a test for a shard without files,
+recorded for a later version. One point that two full reviews named is
+recorded for a later version too: where a person's own `/compact` in a
+reviewer's session makes a cut turn `overflow`, the split's progress line
+says that the shard reached its context limit, the text of 0.5.3 for every
+overflow.
 
 ### Not verified
 
