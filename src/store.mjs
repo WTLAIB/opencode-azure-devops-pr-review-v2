@@ -149,6 +149,17 @@ export async function privateDirectory(path, { link = false } = {}) {
   if (info.mode & 0o022) await chmod(path, info.mode & 0o755);
 }
 
+/**
+ * The text of a file of AZPR's own: a regular file of this user that no one else can write to. Where the directory
+ * was once open to others, a file someone else put there is not taken for one of AZPR's records (`ENOTOWN`).
+ */
+async function readOwn(path) {
+  const info = await lstat(path);
+  const uid = process.getuid?.();
+  if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' });
+  return readFile(path, 'utf8');
+}
+
 async function writeAtomic(path, content) {
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temporary, content, { mode: 0o600 });
@@ -167,9 +178,11 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   const dirs = { reviews: join(root, 'reviews'), data: join(root, 'data'), receipts: join(root, 'receipts'), sessions: join(root, 'sessions'), attempts: join(root, 'attempts'), runs: join(root, 'runs') };
   await privateDirectory(root, { link: true });
   for (const directory of [dirs.reviews, dirs.data, dirs.receipts, dirs.sessions, dirs.attempts]) await privateDirectory(directory);
-  // The records of runs are new in 0.5.5: where their directory cannot be made, the rest of the store works as it
-  // did, and each run says that it could not be kept on record.
-  await privateDirectory(dirs.runs).catch(() => {});
+  // The records of runs are new in 0.5.5: where their directory cannot be made, or is not AZPR's own, the rest of the
+  // store works as it did, no record of a run is read or written, and each run says that it could not be kept on
+  // record.
+  const runsUsable = await privateDirectory(dirs.runs).then(() => true, () => false);
+  const usableRuns = () => { if (!runsUsable) throw new Error('The directory of run records is not AZPR\'s own, or cannot be made.'); };
 
   // A saved review from the text of its file, or null where that text is no saved review.
   function parseReview(raw) {
@@ -181,7 +194,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     } catch { return null; }
   }
   async function readReview(file) {
-    try { return parseReview(await readFile(join(dirs.reviews, file), 'utf8')); } catch { return null; }
+    try { return parseReview(await readOwn(join(dirs.reviews, file))); } catch { return null; }
   }
 
   async function listReviews() {
@@ -211,6 +224,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * that ID). The record is there whole or not at all.
      */
     async create(record) {
+      usableRuns();
       const path = runFile(`${record.run}.json`), temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
       await writeFile(temporary, runText(record), { mode: 0o600 });
       try { await link(temporary, path); return true; }
@@ -223,21 +237,22 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       } finally { await rm(temporary, { force: true }).catch(() => { /* The record is made or not; a temporary file left over is no record. */ }); }
     },
     /** Replace a run's own record in one step. */
-    write: record => writeAtomic(runFile(`${record.run}.json`), runText(record)),
+    write: async record => { usableRuns(); return writeAtomic(runFile(`${record.run}.json`), runText(record)); },
     /** Remove a run's own record, or a claim by its name. */
-    remove: name => rm(runFile(/^[a-f0-9]{8}$/.test(name) ? `${name}.json` : name), { force: true }),
+    remove: async name => { usableRuns(); return rm(runFile(/^[a-f0-9]{8}$/.test(name) ? `${name}.json` : name), { force: true }); },
     /**
      * Every record and claim, oldest name first: { name, id, record, claimant? }. `record` is null where the
      * file is no record of this version (malformed, of another format, unreadable); `claimant` is the identity a
      * claim's name carries, null where it cannot be read. Throws where the directory cannot be read.
      */
     async list() {
+      usableRuns();
       const found = [];
       for (const name of (await readdir(dirs.runs)).sort()) {
         const match = RUN_NAME.exec(name) ?? CLAIM_NAME.exec(name);
         if (!match) continue;
         let record = null, claimant;
-        try { record = validRun(JSON.parse(await readFile(runFile(name), 'utf8')), match[1]); } catch { record = null; }
+        try { record = validRun(JSON.parse(await readOwn(runFile(name))), match[1]); } catch { record = null; }
         if (match[2] !== undefined) {
           try { claimant = JSON.parse(Buffer.from(match[2], 'base64url').toString('utf8')); } catch { claimant = null; }
           if (!claimant || typeof claimant !== 'object' || Array.isArray(claimant)) claimant = null;
@@ -251,6 +266,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * or null where another process renamed it first. Of two that rename the same file, one succeeds.
      */
     async claim(name, claimant) {
+      usableRuns();
       const id = (RUN_NAME.exec(name) ?? CLAIM_NAME.exec(name))?.[1];
       if (!id) return null;
       const target = `${id}.claim.${Buffer.from(JSON.stringify(claimant)).toString('base64url')}.json`;
@@ -259,15 +275,30 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     },
     /** The record a claim holds now, or null where it is no record of this version. Throws where it cannot be read. */
     async read(name) {
+      usableRuns();
       const id = (RUN_NAME.exec(name) ?? CLAIM_NAME.exec(name))?.[1];
       if (!id) return null;
-      const raw = await readFile(runFile(name), 'utf8');
+      const raw = await readOwn(runFile(name));
       try { return validRun(JSON.parse(raw), id); } catch { return null; }
     },
-    /** Give a claim up: its record gets the run's own name again, for a later load. */
+    /**
+     * Give a claim up: its record gets the run's own name again, for a later load, unless a record of that name is
+     * there meanwhile (a run of the same ID), which is not replaced: the claim then stays.
+     */
     release: async name => {
+      usableRuns();
       const id = CLAIM_NAME.exec(name)?.[1];
-      if (id) await rename(runFile(name), runFile(`${id}.json`));
+      if (!id) return;
+      const target = runFile(`${id}.json`);
+      try { await link(runFile(name), target); }
+      catch (error) {
+        if (error?.code === 'EEXIST' || !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(error?.code)) throw error;
+        // A file system without hard links: the name is free by a look, and taken by a rename.
+        if (await lstat(target).then(() => true, () => false)) throw Object.assign(new Error(`${target} exists.`), { code: 'EEXIST' });
+        await rename(runFile(name), target);
+        return;
+      }
+      await rm(runFile(name), { force: true });
     },
   };
 
@@ -356,8 +387,9 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * ended: their own cleanup deals with their sessions, so both of their
      * records are left out, whatever their age. The records stay: the caller
      * deletes the sessions, records what is left (`retrySessions`) and only
-     * then removes a kept record (`keepSessions`). An unreadable record
-     * names nothing and is removed.
+     * then removes a kept record (`keepSessions`). A record whose text is
+     * no list names nothing and is removed; one that cannot be read now (or
+     * is no file of AZPR's own) is left for a later pass.
      */
     async expiredSessions(inUse = () => false) {
       const files = (await readdir(dirs.sessions)).filter(name => name.endsWith('.json')).sort();
@@ -365,8 +397,10 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       for (const name of [...files.filter(isRetry), ...kept.slice(0, Math.max(0, kept.length - limit))]) {
         const retry = isRetry(name), runId = retry ? idOf(name).slice(RETRY.length) : idOf(name);
         if (inUse(runId)) continue;
-        let ids;
-        try { ids = JSON.parse(await readFile(join(dirs.sessions, name), 'utf8')); } catch { ids = null; }
+        // A record that cannot be read now is left for a later pass: only one whose text is no list is removed.
+        let raw, ids;
+        try { raw = await readOwn(join(dirs.sessions, name)); } catch { continue; }
+        try { ids = JSON.parse(raw); } catch { ids = null; }
         if (!Array.isArray(ids)) { await rm(join(dirs.sessions, name), { force: true }); continue; }
         const entry = due.get(runId) ?? { runId, sessionIDs: [], kept: false };
         for (const id of ids) if (typeof id === 'string' && !entry.sessionIDs.includes(id)) entry.sessionIDs.push(id);
@@ -385,7 +419,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      */
     async saved(id) {
       let raw;
-      try { raw = await readFile(join(dirs.reviews, `${id}.json`), 'utf8'); }
+      try { raw = await readOwn(join(dirs.reviews, `${id}.json`)); }
       catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
       const review = parseReview(raw);
       if (!review || review.id !== id) throw new Error(`The saved review ${id} cannot be read.`);
@@ -403,7 +437,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       const records = [];
       for (const name of (await readdir(dirs.sessions)).filter(file => file.endsWith('.json')).sort()) {
         let raw;
-        try { raw = await readFile(join(dirs.sessions, name), 'utf8'); }
+        try { raw = await readOwn(join(dirs.sessions, name)); }
         catch (error) { if (error?.code === 'ENOENT') continue; throw error; }
         let ids; try { ids = JSON.parse(raw); } catch { ids = null; }
         records.push({ key: isRetry(name) ? idOf(name).slice(RETRY.length) : idOf(name), retry: isRetry(name), ids: Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [] });
@@ -415,7 +449,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       const kept = [], due = [];
       for (const name of (await readdir(dirs.sessions).catch(() => [])).filter(file => file.endsWith('.json'))) {
         try {
-          const ids = JSON.parse(await readFile(join(dirs.sessions, name), 'utf8'));
+          const ids = JSON.parse(await readOwn(join(dirs.sessions, name)));
           if (Array.isArray(ids)) (isRetry(name) ? due : kept).push(...ids.filter(id => typeof id === 'string'));
         } catch { /* An unreadable record names nothing. */ }
       }

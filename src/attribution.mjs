@@ -504,7 +504,9 @@ export function renderSaveNotices(unsaved, { review, recordError } = {}) {
   let text = '';
   if (unsaved.has('review')) text += `\nSave notice: review ${review} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`;
   else if (unsaved.has('choice')) text += `${UNSAVED_CHOICE}\n`;
-  if (unsaved.has('preview')) text += `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
+  // Where the review itself is not saved, nothing can be planned of it after a restart.
+  if (unsaved.has('preview')) text += unsaved.has('review') ? '\nSave notice: this preview could not be saved either.\n'
+    : `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
   if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
   if (unsaved.has('record')) text += `\nRecord notice: this run could not be kept on record (${recordError ?? 'the state directory refused it'}), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart.\n`;
   return text;

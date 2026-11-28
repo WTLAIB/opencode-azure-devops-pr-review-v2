@@ -1567,20 +1567,23 @@ stays, which is the one the receipt names, and the other sessions are deleted
 at once; a comment run keeps none, since its receipt carries the preview or
 the publication result. That one session goes when its review is evicted (a
 review that did not complete follows the same limit of 20 runs). A session
-whose deletion OpenCode refused stays a session of its review and goes with it;
-one whose deletion OpenCode never answered, or that no review keeps, stays on
-record, takes no AZPR commands and is tried again after every later run.
+whose deletion OpenCode refused stays a session of its review and goes with it.
+A session that should be gone and is not (OpenCode never answered its
+deletion, or refused it where no saved review keeps the session) stays on
+record, takes none of the runtime's commands and is tried again after every
+later run.
 While debug is enabled every session is kept until its review is evicted, so
 turn `debug.enabled` off for everyday use if the list gets long. When OpenCode
 ends while a command runs (it is stopped, or the machine or the WSL
 distribution restarts), the next time AZPR loads in that project folder on
-that machine it deletes that command's sessions that no saved review keeps
-(or, while debugging, keeps them on record), and the receipt `INTERRUPTED`
-goes where the command would have answered (or to the private receipt file,
-where it cannot be delivered): run the command again, or, where it names a
-saved review, see that review with `/pr-comment <id> --show`. Comments posted
-before OpenCode ended stay on the PR, and publishing again skips those it
-finds there. From OpenCode 2.4.2 on, OpenCode's mobile app
+that machine it deletes that command's sessions that no saved review or other
+record keeps (or, while debugging, keeps them on record), and the receipt
+`INTERRUPTED` goes where the command would have answered (or to the private
+receipt file, where it cannot be delivered). Run a review or a check again;
+where the receipt names a saved review, see it with `/pr-comment <id> --show`.
+For a comment run, read the preview with `/pr-comment <id> --show` before you
+publish again: comments posted before OpenCode ended stay on the PR, and
+publishing skips those it finds there. From OpenCode 2.4.2 on, OpenCode's mobile app
 can notify a paired phone when a top-level session's run ends, and these
 sessions are top-level ones, so one review can send several such notices (a
 phone newly registered without settings gets them all). AZPR leaves these settings

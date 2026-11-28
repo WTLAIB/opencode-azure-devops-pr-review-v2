@@ -871,7 +871,9 @@ recorded its sessions anywhere else. So every run is on a record of its own
   be kept on record.
 
 The state directory is AZPR's own: a directory of the user that no one else
-can write to, with no link inside it. A fallback directory of the predictable
+can write to, with no link inside it, and a file AZPR acts on (a record, a
+saved review) is a regular file of the user's that no one else can write to;
+any other file there is not read as one of AZPR's. A fallback directory of the predictable
 name that is someone else's gives way to a private one of the process. The
 records of runs have a directory of their own; where it cannot be made, the
 rest of the store works as before.
@@ -897,11 +899,13 @@ once that load has succeeded:
   wherever the run cannot be dealt with whole. The run's sessions that the
   review or another record names are left to it. The others, together with
   what an earlier recovery of the run left on its own records
-  (`…-<id>i.json`, which the passes leave alone until this one is done), go
+  (`…-<id>i.json`, which no pass touches while the run is claimed), go
   on those records with the loader's settings: closed to commands and recorded
   as still to be deleted, then deleted; kept while debugging (as the newest of
   the unfinished runs, and a pass then keeps the newest twenty); or, where
   sessions are not deleted, nowhere.
+- A saved review that the recovery found on disk is the loading process's
+  from then on, so that the review the receipt names can be shown there.
 - Then the claim goes and the run's receipt is delivered where its receipt
   would have gone, as every receipt is: `[AZPR <id>] INTERRUPTED`, or for a
   comment run `INTERRUPTED; source review=<id>`. It says that AZPR did not
@@ -922,8 +926,9 @@ Not covered: a state directory shared by several machines (a host name tells
 no more), by OpenCode profiles with other databases, or across PID
 namespaces; a session that OpenCode created before a write of the run's record
 named it, which is until that session's write succeeded; a record that the
-machine had not yet written to disk when it lost power; and a place whose AZPR
-never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
+machine had not yet written to disk when it lost power; a claim that could not
+be given back because the state directory stopped taking writes, which waits
+for its process to end; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
 identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a

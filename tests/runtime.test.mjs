@@ -6201,7 +6201,9 @@ test('a run stopped while its record is being written sends no prompt, and a rec
     assert.deepEqual(f.prompts(), [], 'No prompt is sent while its session\'s write is under way.');
     assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
   } finally { held.resolve(); }
-  assert.match(await pending, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
+  const cancelled = await pending;
+  assert.match(cancelled, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
+  assert.doesNotMatch(cancelled, /Record notice/, 'No prompt went out uncovered.');
   assert.deepEqual(f.prompts(), [], 'No session received a prompt.');
   assert.deepEqual(await runFiles(f), []);
   // The state directory refuses the record: the run goes on, and its receipt says what that means.
@@ -6304,6 +6306,25 @@ test('a run is left alone where its process may still be there, or is not of thi
   assert.equal(claim.startsWith('bbbb0009.claim.'), true);
   // Their sessions are AZPR's all the same: no review starts in one.
   await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ses_left_bbbb0001', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /not a reviewer session/);
+  // Records that say what the writer never writes decide nothing: an identity whose boot or start time is no value
+  // of `processIdentity`, a comment run that does not say whether it publishes, an end that is not `true`.
+  const odd = await leave(t, directory => [
+    leftRun(directory, 'bbbb0011', { process: { ...own, boot: '' } }),
+    leftRun(directory, 'bbbb0012', { process: { ...own, start: 'later' } }),
+    leftRun(directory, 'bbbb0013', { mode: 'comment', review: 'bbbb0001', stages: [] }),
+    leftRun(directory, 'bbbb0014', { ended: 'false' }),
+  ]);
+  const m = await fixture(t, { directory: odd.first.directory, azure: odd.first.azure, settings: s => { s.debug.enabled = false; } });
+  await m.cleanup();
+  assert.deepEqual([interruptedReceipts(m).length, m.calls.filter(call => call.kind === 'remove').length], [0, 0]);
+  // A run that a loader of a live process holds: no pass of another loader touches what its recovery records.
+  const busy = await leave(t, directory => [leftRun(directory, 'bbbb0015')]);
+  await busy.store.retrySessions('bbbb0015i', ['ses_busy']);
+  await busy.store.runs.claim('bbbb0015.json', own);
+  const n = await fixture(t, { directory: busy.first.directory, azure: busy.first.azure, settings: s => { s.debug.enabled = false; } });
+  assert.match(await n.command('pr-check'), /\] READY\n/);
+  await n.cleanup();
+  assert.equal(n.calls.some(call => call.kind === 'remove' && call.sessionID === 'ses_busy'), false);
 });
 
 test('one loader deals with a run, also where two load at once; a load that cannot read what owns sessions deals with none', async t => {
@@ -6485,20 +6506,24 @@ test('a receipt names what the run could not save, as it stands when the receipt
   const original = fsPromises.writeFile;
   const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
   t.after(restore);
-  let failNext = false, failed = 0;
+  let armed = false, usedAtArm, lastUsed, failed = 0;
   let j;
   j = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-    // The planner's session is deleted after the cleanup's save: the next save of the review is the run's last.
-    remove() { failNext = true; } });
+    // The planner's session is deleted in the run's cleanup: the save after that with another choice is the run's own.
+    remove() { if (!armed) { armed = true; usedAtArm = lastUsed; } } });
   const other = reviewId(await j.command());
   fsPromises.writeFile = async (file, data, ...rest) => {
-    if (failNext && String(file).startsWith(join(j.stateDirectory, 'reviews', `${other}.json.`))) { failNext = false; failed++; throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' }); }
+    if (String(file).startsWith(join(j.stateDirectory, 'reviews', `${other}.json.`))) {
+      const used = (() => { try { return JSON.parse(JSON.parse(data).body).usedAt; } catch { return undefined; } })();
+      if (armed && failed === 0 && used !== usedAtArm) { failed++; throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' }); }
+      lastUsed = used;
+    }
     return original(file, data, ...rest);
   };
   syncBuiltinESMExports();
   let comment;
-  try { failNext = false; comment = await j.command('pr-comment', other); } finally { restore(); }
-  assert.equal(failed, 1, 'The run\'s last save failed.');
+  try { armed = false; comment = await j.command('pr-comment', other); } finally { restore(); }
+  assert.equal(failed, 1, 'The save with the run\'s own choice failed.');
   assert.match(comment, /\] PREVIEW; source review=/);
   assert.doesNotMatch(comment, /Save notice|choice could not be saved/, comment);
 });
@@ -6534,6 +6559,9 @@ test('a recovery acts on the record it claimed, as it is then, and on what owns 
     await store.runs.write(leftRun(first.directory, 'ffff0001', { stages: [{ sessionID: 'ses_left_ffff0001', role: 'azpr-review-reviewer', status: 'COMPLETE' }, { sessionID: 'ses_later', role: 'azpr-review-reviewerb', status: 'RUNNING' }] }));
     await store.save({ id: 'ffff0002', origin: 'ordinary', completedAt: '2026-11-29T00:00:00.000Z', reportSessions: new Set(['ses_report']), publication: new Map(), final: { dispositions: [] }, profile: 'review', verification: 'none', method: { kind: 'reviewers' } });
   } finally { go.resolve(); }
+  await g.waitFor(() => interruptedReceipts(g).length === 2);
+  // The review that the receipt names can be shown here, although this load read the reviews before it was saved.
+  assert.match(await g.command('pr-comment', 'ffff0002 --show'), /^\[AZPR\] Review ffff0002 has no saved preview\b/);
   await g.cleanup();
   const removed = g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID).sort();
   assert.deepEqual(removed, ['ses_later', 'ses_left_ffff0001']);
@@ -6550,6 +6578,33 @@ test('a recovery acts on the record it claimed, as it is then, and on what owns 
   finally { await chmod(file, 0o600); }
   assert.deepEqual([interruptedReceipts(h).length, h.calls.filter(call => call.kind === 'remove' && call.sessionID === 'ses_left_ffff0003').length], [0, 0]);
   assert.deepEqual(await runFiles(h), ['ffff0003.json']);
+  await rm(join(first.stateDirectory, 'runs', 'ffff0003.json'));
+  // The record found after the claim is of another process than the one found ended (a run of the same ID): given back.
+  await store.runs.create(leftRun(first.directory, 'ffff0004'));
+  const held = deferred(), resume = deferred();
+  let looks = 0;
+  const i = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; },
+    async processState(identity, current) { if (looks++ === 0) { held.resolve(); await resume.promise; } return processState(identity, current); } });
+  try {
+    await held.promise;
+    await store.runs.write(leftRun(first.directory, 'ffff0004', { process: { pid: GONE - 1, host: hostname() } }));
+  } finally { resume.resolve(); }
+  await i.cleanup();
+  assert.deepEqual([interruptedReceipts(i).length, i.calls.filter(call => call.kind === 'remove').length], [0, 0]);
+  assert.deepEqual(await runFiles(i), ['ffff0004.json']);
+  await rm(join(first.stateDirectory, 'runs', 'ffff0004.json'));
+  // A session that only the record found after the claim names is a private session here, also where it is kept.
+  await store.runs.create(leftRun(first.directory, 'ffff0005'));
+  const wait = deferred(), on = deferred();
+  let seen = 0;
+  const j = await fixture(t, { directory: first.directory, azure: first.azure,
+    async processState(identity, current) { if (seen++ === 0) { wait.resolve(); await on.promise; } return processState(identity, current); } });
+  try {
+    await wait.promise;
+    await store.runs.write(leftRun(first.directory, 'ffff0005', { stages: [{ sessionID: 'ses_found', role: 'azpr-review-reviewer', status: 'RUNNING' }] }));
+  } finally { on.resolve(); }
+  await j.waitFor(() => interruptedReceipts(j).length === 1);
+  await assert.rejects(j.commands.get('pr-check').execute({ sessionID: 'ses_found', prompt: { text: j.azure.prUrl() }, delivery: 'steer' }), /not a reviewer session/);
 });
 
 test('a recovery that ended before it was done is taken up with what it had left, by the next loader alone', async t => {
@@ -6565,6 +6620,28 @@ test('a recovery that ended before it was done is taken up with what it had left
   assert.deepEqual((await sessionRecords(g)).retried, [['ses_a']], 'What could not be deleted is still on record.');
   assert.ok(interruptedReceipts(g)[0].text.includes(' 1 could not be deleted yet: they take no commands, and AZPR tries again after every run.'), interruptedReceipts(g)[0].text);
   assert.deepEqual(await runFiles(g), []);
+  // While debugging, what that earlier recovery recorded as still to be deleted is deleted all the same; the rest is kept.
+  const later = await leave(t, directory => [leftRun(directory, 'ffff0006', { stages: [{ sessionID: 'ses_c', role: 'azpr-review-reviewer', status: 'RUNNING' }, { sessionID: 'ses_d', role: 'azpr-review-reviewerb', status: 'RUNNING' }] })]);
+  await later.store.retrySessions('ffff0006i', ['ses_c']);
+  await later.store.runs.claim('ffff0006.json', { pid: GONE, host: own.host });
+  const h = await fixture(t, { directory: later.first.directory, azure: later.first.azure });
+  await h.cleanup();
+  assert.deepEqual(h.calls.filter(call => call.kind === 'remove').map(call => call.sessionID), ['ses_c']);
+  assert.deepEqual((await sessionRecords(h)).kept, [['ses_d']]);
+  // Where the record of what is still to be deleted cannot be written, a session that was closed already stays closed.
+  const third = await leave(t, directory => [leftRun(directory, 'ffff0007', { stages: [{ sessionID: 'ses_e', role: 'azpr-review-reviewer', status: 'RUNNING' }] })]);
+  await third.store.retrySessions('ffff0007i', ['ses_e']);
+  await third.store.runs.claim('ffff0007.json', { pid: GONE, host: own.host });
+  const sessions = join(third.first.stateDirectory, 'sessions');
+  await chmod(sessions, 0o500);
+  let k;
+  try {
+    k = await fixture(t, { directory: third.first.directory, azure: third.first.azure, settings: s => { s.debug.enabled = false; } });
+    await k.cleanup();
+  } finally { await chmod(sessions, 0o700); }
+  const l = await fixture(t, { directory: third.first.directory, azure: third.first.azure, settings: s => { s.debug.enabled = false; }, remove() { throw new Error('Fixture deletion refused'); } });
+  await assert.rejects(l.commands.get('pr-comment').execute({ sessionID: 'ses_e', prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/);
+  assert.equal(interruptedReceipts(k).length, 0, 'Nothing was decided while its record could not be written.');
 });
 
 test('the pass leaves alone a saved review that a run record names, and tries only what the review on disk lists as still to go', async t => {
@@ -6602,6 +6679,7 @@ test('what a receipt says was not saved is what no save of the whole review carr
   fsPromises.writeFile = async (file, data, ...rest) => { if (reviewFile(file)) counting++; return original(file, data, ...rest); };
   syncBuiltinESMExports();
   try { assert.match(await f.command('pr-comment', review), /\] PREVIEW; source review=/); } finally { restore(); }
+  const firstPlan = (await savedReview(f, review)).planCreatedAt;
   let failing = counting, failed = 0;
   fsPromises.writeFile = async (file, data, ...rest) => {
     if (reviewFile(file) && failing > 0) { failing--; failed++; throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' }); }
@@ -6614,6 +6692,7 @@ test('what a receipt says was not saved is what no save of the whole review carr
   assert.match(preview, /\] PREVIEW; source review=/);
   assert.doesNotMatch(preview, /Save notice|choice could not be saved/, preview);
   await f.cleanup();
+  assert.notEqual((await savedReview(f, review)).planCreatedAt, firstPlan, 'The preview on disk is the second one.');
   const g = await fixture(t, { directory: f.directory, azure: f.azure });
   assert.match(await g.command('pr-comment', `${review} --show`), new RegExp(`^\\[AZPR\\] Saved preview of review ${review}\\b`));
   await g.cleanup();
@@ -6624,8 +6703,8 @@ test('what a receipt says was not saved is what no save of the whole review carr
   try {
     const lost = reviewId(await h.command());
     const comment = await h.command('pr-comment', lost);
-    assert.ok(comment.includes(`\nSave notice: review ${lost} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`), comment);
-    assert.doesNotMatch(comment, /name the review ID/);
+    assert.ok(comment.includes(`\nSave notice: review ${lost} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n\nSave notice: this preview could not be saved either.\n`), comment);
+    assert.doesNotMatch(comment, /name the review ID|plans it again/);
   } finally { await chmod(reviews, 0o700); }
 });
 

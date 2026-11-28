@@ -369,8 +369,10 @@ test('a process has ended where its pid is gone, or its boot or start time is an
   if (existsSync('/proc/self/stat')) {
     const stat = readFileSync('/proc/self/stat', 'utf8');
     assert.equal(own.start, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
-    assert.equal(own.boot, readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim());
-  } else assert.deepEqual(Object.keys(own).sort(), ['host', 'pid']);
+  } else assert.equal(own.start, undefined);
+  let boot;
+  try { boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { boot = undefined; }
+  assert.equal(own.boot, boot);
   if (own.start) {
     assert.equal(processState({ ...own, start: String(Number(own.start) + 1) }, own), 'ended', 'Its pid belongs to a process that started at another time.');
   }
@@ -428,4 +430,45 @@ test('a claim is read as it is now and given back under the run\'s own name; wha
   assert.deepEqual(records.map(entry => [entry.key, entry.retry, entry.ids]).sort(), [['cccccccc', false, ['ses_x']], ['cccccccci', true, ['ses_y']], ['dddddddd', false, []]]);
   await writeFile(join(directory, 'reviews', 'ffffffff.json'), 'damaged');
   await assert.rejects(store.owners(['ffffffff']), /cannot be read/);
+});
+
+test('a directory of run records that is not AZPR\'s own is not used, and a file that is no file of AZPR\'s own is no record', async t => {
+  const directory = await root(t), elsewhere = await root(t);
+  await createReviewStore({ root: directory });
+  await rm(join(directory, 'runs'), { recursive: true });
+  await symlink(elsewhere, join(directory, 'runs'));
+  const store = await createReviewStore({ root: directory });
+  await assert.rejects(store.runs.create(runRecord('aaaaaaaa')), /not AZPR's own/);
+  await assert.rejects(store.runs.list(), /not AZPR's own/);
+  assert.deepEqual(await readdir(elsewhere), [], 'Nothing was written through the link.');
+  // A record or a record of sessions that others could write to is not read as one.
+  const other = await root(t);
+  const clean = await createReviewStore({ root: other });
+  await clean.runs.create(runRecord('bbbbbbbb'));
+  await chmod(join(other, 'runs', 'bbbbbbbb.json'), 0o666);
+  assert.equal((await clean.runs.list())[0].record, null);
+  await clean.retrySessions('cccccccc', ['ses_x']);
+  const [name] = await readdir(join(other, 'sessions'));
+  await chmod(join(other, 'sessions', name), 0o666);
+  await assert.rejects(clean.owners([]), /not a file of AZPR's own/);
+  assert.deepEqual(await clean.expiredSessions(), [], 'Not acted on.');
+  assert.deepEqual(await readdir(join(other, 'sessions')), [name], 'And not removed.');
+  // A record that cannot be read now is left for a later pass; one whose text is no list goes.
+  await chmod(join(other, 'sessions', name), 0o000);
+  assert.deepEqual(await clean.expiredSessions(), []);
+  await chmod(join(other, 'sessions', name), 0o600);
+  await writeFile(join(other, 'sessions', name), 'not a list');
+  assert.deepEqual(await clean.expiredSessions(), []);
+  assert.deepEqual(await readdir(join(other, 'sessions')), []);
+});
+
+test('a claim given back does not replace a record of the run\'s name that was made meanwhile', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' });
+  await store.runs.create(runRecord('aaaaaaaa', { mode: 'check', stages: [] }));
+  await assert.rejects(store.runs.release(claim), { code: 'EEXIST' });
+  assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json', claim].sort());
+  assert.equal(JSON.parse(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8')).mode, 'check');
 });

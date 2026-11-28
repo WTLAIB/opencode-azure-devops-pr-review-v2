@@ -754,11 +754,16 @@ settings, backups and failure records. Never upload `.local/`.
 - The private state directory is AZPR's own (`privateDirectory` in
   `store.mjs`): a directory of this user that no one else can write to, and
   nothing in it a link; a fallback of the predictable name that is not gives
-  way to a private one. A record is acted on only as this version writes it
-  and as a run is (`usableRun`): a check has no stage, a stage is a session
-  of AZPR's roles and neither the conversation nor the session the receipt
-  goes to. The records of runs have a directory of their own, and where it
-  cannot be made the rest of the store works as before.
+  way to a private one. A file AZPR acts on is a regular file of this user's
+  that no one else can write to (`readOwn`): a file someone else put there
+  while the directory was open is no record of AZPR's. A record is acted on
+  only as this version writes it and as a run is (`usableRun`): a check has
+  no stage, a stage is a session of AZPR's roles and neither the
+  conversation nor the session the receipt goes to, the fields that decide a
+  receipt have the writer's types, and an identity is one `processIdentity`
+  makes. The records of runs have a directory of their own; where it cannot
+  be made, or is not AZPR's own, no record of a run is read or written and
+  the rest of the store works as before.
 - A run is on record from its start until its cleanup is done
   (`runs/<id>.json`, `recordRun` in `runtime.mjs`): the run, where its
   receipt goes, the place (directory and workspace), the process (pid, and
@@ -781,14 +786,17 @@ settings, backups and failure records. Never upload `.local/`.
   compared and it is taken, or the identity cannot be read, the record waits.
   The run is claimed by a rename that carries the claimant, so that one
   loader deals with it, and the claimed record is read again: what its
-  process wrote last decides. What owns sessions is read from disk then (the
-  run's review and every record of sessions); where any of it cannot be read
-  nothing is decided, and the claim is given back under the run's own name,
-  as it is wherever the run cannot be dealt with whole. Sessions that another
-  record owns are left to it; the others, with what an earlier recovery of the
-  run left on its records (`<id>i`, which the passes leave alone until this
-  one is done), go on those records by the loader's settings, closed to
-  commands before they are written, like those of a run that saved no review.
+  process wrote last decides, where it is still that process's run. What owns
+  sessions is read from disk then (the run's review and every record of
+  sessions); where any of it cannot be read nothing is decided, and the claim
+  is given back under the run's own name (never over a record of that name),
+  as it is wherever the run cannot be dealt with whole. A saved review found
+  so is the loader's from then on. Sessions that another record owns are left
+  to it; the others, with what an earlier recovery of the run left on its
+  records (`<id>i`, which no pass touches while the run is claimed), go on
+  those records by the loader's settings, closed to commands before they are
+  written, like those of a run that saved no review; what an earlier recovery
+  recorded as still to be deleted is deleted whatever the settings.
   Then the claim goes, and INTERRUPTED goes where the receipt would have gone,
   except for a run marked as ended. It says no more than the record and the
   disk do: a stage's status where the record has it, a saved review by its

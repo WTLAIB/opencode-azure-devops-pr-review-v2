@@ -545,7 +545,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // An unloaded plugin starts no pass: its sessions are a later load's.
       if (disposed) return;
       try {
-        for (const due of await store.expiredSessions(id => settling.has(id))) {
+        // The records of a run's recovery (`<id>i`) are its own while a loader holds the run's claim, in any process.
+        const claimed = new Set((await store.runs.list().catch(() => [])).filter(entry => entry.claimant !== undefined).map(entry => `${entry.id}i`));
+        for (const due of await store.expiredSessions(id => settling.has(id) || claimed.has(id))) {
           // A kept record goes once its sessions are deleted, or recorded as still to be deleted.
           if (await discardSessions(due.sessionIDs, due.runId) && due.kept) await store.keepSessions(due.runId, []);
         }
@@ -844,40 +846,47 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const claim = await store.runs.claim(entry.name, identity).catch(() => null);
     if (!claim) return;
     let done = false;
-    try { done = await recoverRun(claim); }
+    try { done = await recoverRun(claim, listed); }
     finally {
       // Given back for a later load where it was not dealt with whole.
       if (!done) await store.runs.release(claim).catch(() => {});
     }
     return done;
   }
-  async function recoverRun(claim) {
-    // What the claimed record holds now: its process may have written it after this load read it.
+  async function recoverRun(claim, listed) {
+    // What the claimed record holds now: its process may have written it after this load read it. It must be of
+    // the process that was found ended (not a run of the same ID made since), and its sessions are private from now.
     const record = await store.runs.read(claim);
-    if (!usableRun(record) || !samePlace(record.place) || record.process.host !== identity.host) return false;
+    if (!usableRun(record) || !samePlace(record.place) || !sameProcess(record.process, listed.process)) return false;
+    for (const stage of record.stages) createdEarlier.add(stage.sessionID);
     const key = `${record.run}i`, source = record.review ?? record.run;
     // What owns sessions, read from disk now (the run may have saved its review after this load); where any of it
     // cannot be read, nothing is decided. A record of this recovery's own (an earlier attempt that ended before it
     // was done) is this recovery's to hand on, with what is left of it.
     const { reviews, records } = await store.owners([source]);
     const review = reviews.get(source);
+    if (review) adopt(review);
     const owned = new Set(review ? [...review.reportSessions, ...(review.closingSessions ?? [])] : []);
-    const own = new Set();
-    for (const entry of records) for (const id of entry.ids) (entry.key === key ? own : owned).add(id);
-    const sessions = [...new Set([...record.stages.map(stage => stage.sessionID), ...own])].filter(id => !owned.has(id));
-    const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: false, notDeleted: false };
-    if (sessions.length && !deletesSessions) outcome.notDeleted = true;
-    else if (sessions.length && settings.debug.enabled) { await store.keepSessions(key, sessions); outcome.kept = true; }
-    else if (sessions.length) {
+    const ownKept = new Set(), ownDue = new Set();
+    for (const entry of records) for (const id of entry.ids) (entry.key !== key ? owned : entry.retry ? ownDue : ownKept).add(id);
+    const sessions = [...new Set([...record.stages.map(stage => stage.sessionID), ...ownKept, ...ownDue])].filter(id => !owned.has(id));
+    // What an earlier recovery recorded as still to be deleted may be deleted already, or may still be: it goes,
+    // whatever this load's settings say of the rest.
+    const due = deletesSessions ? sessions.filter(id => ownDue.has(id) || !settings.debug.enabled) : [];
+    const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !ownDue.has(id)) : [];
+    const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: keep.length > 0, notDeleted: sessions.length > 0 && !deletesSessions };
+    if (keep.length) await store.keepSessions(key, keep);
+    if (due.length) {
       // Closed to commands from the moment they are to go, and on record before any is deleted.
-      for (const id of sessions) closing.add(id);
-      try { await store.retrySessions(key, sessions); }
-      catch (error) { for (const id of sessions) closing.delete(id); throw error; }
-      const { left, unanswered } = await removeSessions(sessions);
+      const added = due.filter(id => !closing.has(id));
+      for (const id of added) closing.add(id);
+      try { await store.retrySessions(key, due); }
+      catch (error) { for (const id of added) closing.delete(id); throw error; }
+      const { left, unanswered } = await removeSessions(due);
       const survivors = [...left, ...unanswered];
-      for (const id of sessions) if (!survivors.includes(id)) closing.delete(id);
+      for (const id of due) if (!survivors.includes(id)) closing.delete(id);
       await store.retrySessions(key, survivors).catch(() => { /* The record still names them all. */ });
-      Object.assign(outcome, { gone: sessions.length - survivors.length, left: survivors.length });
+      Object.assign(outcome, { gone: due.length - survivors.length, left: survivors.length });
     }
     await store.runs.remove(claim);
     if (!record.ended) await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
@@ -894,14 +903,30 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (!record || !['review', 'deep', 'quick', 'check', 'comment'].includes(record.mode) || !usableIdentity(record.process)) return false;
     if (record.mode === 'comment' ? !/^[a-f0-9]{8}$/.test(record.review ?? '') : record.review !== undefined || record.receiptSession !== record.conversation) return false;
     if (record.mode === 'check' && record.stages.length) return false;
+    if ((record.mode === 'comment' && typeof record.publishes !== 'boolean') || (record.ended !== undefined && record.ended !== true)) return false;
     const ids = record.stages.map(stage => stage.sessionID);
     return new Set(ids).size === ids.length && record.stages.every(stage => privateAgent(stage.role)
       && stage.sessionID !== record.conversation && stage.sessionID !== record.receiptSession);
   }
-  /** An identity of a process as `processIdentity` makes it. */
+  /** An identity of a process as `processIdentity` makes it: a start time is ticks, a boot is a boot ID. */
   function usableIdentity(value) {
-    return Boolean(value) && typeof value === 'object' && Number.isSafeInteger(value.pid) && value.pid > 0 && text(value.host)
-      && ['start', 'boot'].every(field => value[field] === undefined || typeof value[field] === 'string');
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Number.isSafeInteger(value.pid) && value.pid > 0 && text(value.host)
+      && (value.start === undefined || (typeof value.start === 'string' && /^\d+$/.test(value.start)))
+      && (value.boot === undefined || (typeof value.boot === 'string' && /^[0-9a-f-]{8,64}$/.test(value.boot)));
+  }
+  const sameProcess = (a, b) => ['pid', 'host', 'start', 'boot'].every(field => a?.[field] === b?.[field]);
+  /**
+   * A saved review that a recovery found on disk is this process's from now on (its run may have saved it after
+   * this load read the reviews), so that what the receipt names can be shown here; one a command is working on stays
+   * as this process holds it.
+   */
+  function adopt(review) {
+    if (reviewInUse(review.id)) return;
+    completed.set(review.id, review);
+    savedUse.set(review.id, review.usedAt);
+    for (const sessionID of review.closingSessions ?? []) closing.add(sessionID);
+    for (const sessionID of [...review.reportSessions, ...(review.closingSessions ?? [])]) createdEarlier.add(sessionID);
+    for (const time of [review.completedAt, review.usedAt]) if (Number.isFinite(Date.parse(time))) lastStamp = Math.max(lastStamp, Date.parse(time));
   }
 
   // ----------------------------------------------------- cancellation
@@ -1150,9 +1175,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // later load finds. A run stopped while that write was under way sends no prompt (`ask` sends none on a
       // signal that has been aborted).
       await run.journal.write();
-      if (!run.journal.covers(made.id)) run.journal.uncovered(new Error(run.recordError ?? 'a session could not be put on its record'));
       await run.debug.write(`${stem}.request.json`, { ...record, payload, instructions: state.agents[role].system });
       g.timing?.promptStarted();
+      // A session whose prompt goes out while no write of the run's record named it leaves the run uncovered.
+      if (!signal.aborted && !run.journal.covers(made.id)) run.journal.uncovered(new Error(run.recordError ?? 'a session could not be put on its record'));
       let prompt = input, evaluation, answerText = '', followUp, lastUsable = null;
       const repairs = [];
       // What the handler may know about this session: the contents its own tools showed.
