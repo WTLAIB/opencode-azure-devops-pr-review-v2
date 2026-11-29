@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `7870267`; the commit after it changes documents.
+on `7d35df6`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 881 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 882 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -172,11 +172,11 @@ made and the turn failed.
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  ten sets: 23 of the first implementation, 17 of the first review round's
-  corrections, 15 of the second round's, 9 of the retry of a deletion that
-  OpenCode did not answer, 12 of the third round's corrections, 6 of the
+  eleven sets: 23 of the first implementation, 17 of the first review
+  round's corrections, 15 of the second round's, 9 of the retry of a deletion
+  that OpenCode did not answer, 12 of the third round's corrections, 6 of the
   first full review's, 2 of the second's, 3 of the third's, 2 of the
-  fourth's and 7 of the fifth's. Each made a test fail on the code it was written for; three
+  fourth's, 7 of the fifth's and 4 of the sixth's. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -345,8 +345,21 @@ receipt, kept records counted only where all can be read, a gone session not
 kept, and the order of kept records by the clock), and 1 more was recorded
 for a later version.
 
-Another full review of the whole pull request is the last step before the
-release.
+A sixth full review, which ran its cases in the runtime's fixture too,
+reported 12 points. 7 were points recorded for a later version; 5 had to be
+fixed, 4 of them caused by the corrections of the fifth: a second review typed
+while one ran, which waited for the lookup of its session instead of being
+refused at once (after a stop of the first, it started and posted), the notice
+of a dropped preview, which promised a saved preview that may not exist, the
+lookups of a recovery one after another, which could make an unload wait for
+minutes where the host stalls, a test that did not hold that a record is read
+from the file that was checked, and the README's advice to run an
+interrupted command again where an earlier receipt of it stands.
+
+The full reviews found 5, 4, 4, 2, 5 and 5 points to fix, each round mostly in
+failure paths that the corrections before it had opened, so the person who
+settled the scope chose to end them there: a review of the corrections made
+after the sixth (`eb2489e` onwards) is the last step before the release.
 
 ### Not verified
 
