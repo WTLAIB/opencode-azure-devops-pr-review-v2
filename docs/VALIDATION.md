@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `cd6a8ee`; the commit after it changes documents.
+on `ce1292f`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -165,14 +165,14 @@ made and the turn failed.
   before its write named it, and a receipt that encloses the report of a
   review that could not be saved; the private state directory and the files in
   it, and data that a review which is not loaded names, which the sweep
-  keeps, and a directory that stays writable by others because its file
-  system keeps no modes; a repeated automatic publication that says its plan
+  keeps, and a directory, or a file made in it, that stays writable by
+  others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  seven sets: 23 of the first implementation, 17 of the first review round's
+  eight sets: 23 of the first implementation, 17 of the first review round's
   corrections, 15 of the second round's, 9 of the retry of a deletion that
   OpenCode did not answer, 12 of the third round's corrections, 6 of the
-  first full review's and 2 of the second's. Each made a test fail on the code it was written for; three
+  first full review's, 2 of the second's and 3 of the third's. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -305,6 +305,17 @@ document statements (what a run chose to delete is deleted also while
 debugging, but not where deletion is switched off; and how to treat sessions
 that an earlier version left behind). One smaller point was fixed with them,
 and 2 more were recorded for a later version.
+
+A third full review reported 13 points. 7 were points recorded for a later
+version, which it named again; 4 had to be fixed: a review that could not be
+saved, whose receipt pointed to a session that a later load would delete with
+the report in it (the receipt now encloses the report as well), a store whose
+files show modes of their own while its directories do not, the upgrade
+notes, which said that a receipt holds a copy of the report although by
+default it names the session that does, and this record's statement of which
+save notices were checked after a restart. 2 more were recorded for a later
+version (a claim's name that a file system with short names refuses, and the
+order of kept records when the clock goes back).
 
 Another full review of the whole pull request is the last step before the
 release.
