@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `2af1c96`; the commits after it change a unit test and documents.
+on `c011222`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 875 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 877 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -150,7 +150,9 @@ made and the turn failed.
   a run whose process is still there, a saved review taken up only where this
   process holds none and within the limit, debug on and off,
   `deletePrivateSessions: false`, records that contradict what a run is,
-  among them a truncated boot ID); what an `INTERRUPTED` receipt says
+  among them a truncated boot ID and fields of other types than its writer
+  writes, a saved review of the run's ID from another conversation, a review
+  taken up and evicted at once); what an `INTERRUPTED` receipt says
   for a review, a check and a comment run, with and without a saved review;
   the agent rule in a session no record names; the retry of a deletion that
   OpenCode did not answer, from the run's own record and whatever the
@@ -162,11 +164,12 @@ made and the turn failed.
   it, and data that a review which is not loaded names, which the sweep
   keeps; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  five sets: 23 of the first implementation, 17 of the first review round's
+  six sets: 23 of the first implementation, 17 of the first review round's
   corrections, 15 of the second round's, 9 of the retry of a deletion that
-  OpenCode did not answer and 12 of the third round's corrections. Each made
-  a test fail on the code it was written for; three of the second round's did
-  so only once a test checked their rule, and those tests were added.
+  OpenCode did not answer, 12 of the third round's corrections and 6 of the
+  full review's. Each made a test fail on the code it was written for; three
+  of the second round's did so only once a test checked their rule, and those
+  tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
   and images of the documents resolve.
 
@@ -272,8 +275,23 @@ deletion is switched off, or a copy of a review that another process saved
 from before a run's cleanup; a later version may record a cleanup's decision
 in the run's own record.
 
-A full review of the whole pull request with the release preparation is
-the last step before the release.
+A full review of the whole pull request with the release preparation
+reported 31 points. 14 were points of the earlier rounds recorded for a later
+version, which it named again; 5 had to be fixed: a test that could fail on
+the timing of two passes, and four document statements (which sessions that
+an earlier version left to delete by hand, what `--show` shows, which
+directories are checked, and what a command typed in a leftover session
+does). 8 smaller ones were fixed with them (among them a record of a run whose
+fields are not of the types its writer writes, a saved review of the run's ID
+from another conversation, and a sweep that opens only regular files). 3 more
+were recorded for a later version (two gaps of the save notices, and a session
+of an unfinished run whose deletion was not answered where its retry record
+could not be written), and one was judged not to hold: a review that a
+recovery takes up is the current one by the rule that names the review
+completed or used last in its conversation, as after any restart.
+
+Another full review of the whole pull request is the last step before the
+release.
 
 ### Not verified
 
