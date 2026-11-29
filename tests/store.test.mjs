@@ -425,6 +425,22 @@ test('the state directory is private: a directory of this user that no one else 
   syncBuiltinESMExports();
   try { await assert.rejects(createReviewStore({ root: modeless }), /stays writable by others: its file system keeps no modes/); }
   finally { fsPromises.chmod = original; syncBuiltinESMExports(); }
+  // Nor is a store whose files show modes of their own, as a CIFS mount without Unix extensions may (file_mode=0666).
+  const fileModes = await root(t);
+  const lstatOriginal = fsPromises.lstat;
+  fsPromises.lstat = async (path, ...rest) => {
+    const info = await lstatOriginal(path, ...rest);
+    return String(path).includes('.probe-') ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, { mode: info.mode | 0o066 }) : info;
+  };
+  syncBuiltinESMExports();
+  try { await assert.rejects(createReviewStore({ root: fileModes }), /files in .* stay writable by others: its file system keeps no modes/); }
+  finally { fsPromises.lstat = lstatOriginal; syncBuiltinESMExports(); }
+  assert.deepEqual((await readdir(join(fileModes, 'sessions'))).filter(name => name.startsWith('.probe-')), [], 'The probe is gone.');
+  // A store whose directory of sessions takes no file now opens all the same.
+  const shut = await root(t);
+  await createReviewStore({ root: shut });
+  await chmod(join(shut, 'sessions'), 0o500);
+  try { await createReviewStore({ root: shut }); } finally { await chmod(join(shut, 'sessions'), 0o700); }
 });
 
 test('a record of a run holds the types its writer writes, or it is no record', async t => {

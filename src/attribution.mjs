@@ -571,9 +571,12 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';
   if (report) {
     const last = run.reportStage;
-    if (last?.reportQueued) body += `\nReport delivery: report queued to session=${last.sessionID}.\n`;
+    // A review that could not be saved owns no session after a restart, so the session that holds its report may be
+    // deleted then: the report goes with the receipt as well.
+    const unsaved = Boolean(run.unsaved?.has('review'));
+    if (last?.reportQueued) body += `\nReport delivery: report queued to session=${last.sessionID}.\n${unsaved ? 'The review could not be saved, so that session may be deleted after an OpenCode restart: the report is enclosed below as well.\n' : ''}`;
     else if (run.stages.length) body += '\nReport delivery: the report could not be queued to a review session; it is enclosed below.\n';
-    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE', 'STALE'].includes(status) || !last?.reportQueued) {
+    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE', 'STALE'].includes(status) || !last?.reportQueued || unsaved) {
       body += `\nReport data:\n<azpr_report_data>\n${enclose('report', report)}\n</azpr_report_data>\n`;
     }
   }

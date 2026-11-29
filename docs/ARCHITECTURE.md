@@ -952,7 +952,9 @@ private; a loader that ends between the two steps of giving a claim back,
 after which the run can be dealt with, and reported, twice; a run whose
 record could not be removed after its receipt (the state directory refused
 it), which a later load takes for one that OpenCode's end interrupted and
-reports again; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
+reports again; a file system that limits a file's name to fewer bytes than
+a claim's name takes (eCryptfs allows 143), where a run waits unclaimed; and
+a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
 identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a

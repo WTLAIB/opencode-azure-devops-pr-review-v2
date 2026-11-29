@@ -158,9 +158,12 @@ made and the turn failed.
   OpenCode did not answer, from the run's own record and whatever the
   review's record says, the recovery of the sessions a run chose to delete,
   and a closing session that 0.5.4 left, tried at its review's eviction; the
-  save and record notices, for each save that fails alone, a
-  failure followed by a success and all failing, checked with a fresh runtime
-  on the same state directory; the private state directory and the files in
+  save notices of the review, its preview and the choice of the current
+  review, for each save that fails alone, a failure followed by a success and
+  all failing, checked with a fresh runtime on the same state directory, a
+  record notice where the record could not be made or a session was prompted
+  before its write named it, and a receipt that encloses the report of a
+  review that could not be saved; the private state directory and the files in
   it, and data that a review which is not loaded names, which the sweep
   keeps, and a directory that stays writable by others because its file
   system keeps no modes; a repeated automatic publication that says its plan

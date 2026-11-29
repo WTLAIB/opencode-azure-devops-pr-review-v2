@@ -45,7 +45,9 @@ as they are.
 - **A receipt says what its run could not save.** Where a save of the
   review, its preview, the record of what it posted, or the choice of the
   current review failed and no later save of the review carried it, the
-  receipt says what that means after a restart (`Save notice`). Where the run
+  receipt says what that means after a restart (`Save notice`); a review that
+  could not be saved has its report enclosed in the receipt as well, since
+  the session that holds it may be deleted after a restart. Where the run
   could not be kept on record, a `Record notice` says that its sessions would
   not have been dealt with had OpenCode ended; where only a session was
   prompted before its record named it, it says that of that session.

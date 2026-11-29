@@ -194,6 +194,17 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   const dirs = { reviews: join(root, 'reviews'), data: join(root, 'data'), receipts: join(root, 'receipts'), sessions: join(root, 'sessions'), attempts: join(root, 'attempts'), runs: join(root, 'runs') };
   await privateDirectory(root, { link: linkedRoot });
   for (const directory of [dirs.reviews, dirs.data, dirs.receipts, dirs.sessions, dirs.attempts]) await privateDirectory(directory);
+  // A file made owner-only must read back so: on a file system that shows files with modes of its own (a CIFS mount
+  // without Unix extensions, say), no record written here would be read as AZPR's after a restart.
+  // A directory that takes no file now says nothing of modes: its writes fail on their own, and receipts say so.
+  const probe = join(dirs.sessions, `.probe-${process.pid}-${Date.now()}`);
+  const made = await writeFile(probe, '', { mode: 0o600, flag: 'wx' }).then(() => true, () => false);
+  if (made) {
+    try {
+      const info = await lstat(probe), uid = process.getuid?.();
+      if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw new Error(`files in ${root} stay writable by others: its file system keeps no modes.`);
+    } finally { await rm(probe, { force: true }).catch(() => {}); }
+  }
   // The records of runs are new in 0.5.5: where their directory cannot be made, or is not AZPR's own, the rest of the
   // store works as it did, no record of a run is read or written, and each run says that it could not be kept on
   // record.
