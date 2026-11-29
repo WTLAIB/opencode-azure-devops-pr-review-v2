@@ -1391,7 +1391,7 @@ test('a run that OpenCode ended before its receipt ends with INTERRUPTED, which 
   const record = { run: RUN, mode: 'review', conversation: CONVERSATION, receiptSession: CONVERSATION, place: { directory: '/work', workspaceID: null }, process: { pid: 1, host: 'machine' },
     stages: [{ sessionID: F1, role: 'azpr-review-functional', label: 'shard 1/2', status: 'COMPLETE' }, { sessionID: F2, role: 'azpr-review-functional', label: 'shard 2/2', status: 'RUNNING' }] };
   const interrupted = renderInterruptedReceipt(record, { sessions: 2, deleted: 0, left: 0, kept: true, notDeleted: false }, { outputLanguage: 'en' });
-  assert.ok(interrupted.startsWith(`[AZPR ${RUN}] INTERRUPTED\nReason: OpenCode ended while /pr-review was under way, so AZPR did not finish reporting it.\n- azpr-review-functional [shard 1/2]: COMPLETE; session=${F1}\n- azpr-review-functional [shard 2/2]: INTERRUPTED; session=${F2}\n`), interrupted);
+  assert.ok(interrupted.startsWith(`[AZPR ${RUN}] INTERRUPTED\nReason: AZPR's record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n- azpr-review-functional [shard 1/2]: COMPLETE; session=${F1}\n- azpr-review-functional [shard 2/2]: INTERRUPTED; session=${F2}\n`), interrupted);
   const sessions = [privateSession(F1, 'Review shard 1/2', 'azpr-review-functional'), privateSession(F2, 'Review shard 2/2', 'azpr-review-functional')];
   // Alone: the run has ended; nothing is stopped or offered, and the sessions it kept say what the receipt says.
   const under = [stoppable(RUN, 'pr-review'), progress(RUN, 'Review: 2 session(s) for 2 shard(s).')];

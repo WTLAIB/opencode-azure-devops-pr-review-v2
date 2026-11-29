@@ -17,7 +17,8 @@ as they are.
   notice waits for the record's first write, and a session's prompt for the
   write that names it; where the record cannot be written, the run goes on
   and its receipt says so. The next time AZPR loads in that project folder on that
-  machine, it deals with a run whose process has ended: it deletes the run's
+  machine (in the same OpenCode workspace, where the command ran in one), it
+  deals with a run whose process has ended: it deletes the run's
   sessions that no saved review or other record keeps (while debugging it
   keeps on record those the command had not already chosen to delete, like
   those of a review that did not complete; with `deletePrivateSessions:

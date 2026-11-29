@@ -83,13 +83,13 @@ export function renderCommentActions(id, language, after, { unsaved = false } = 
   const [heading, preview, adjust, publish, current, retention] = pick(language,
     ['PR comments', 'Preview the comments (a model runs; nothing is posted)', 'Leave findings out or change a level, with the IDs of the report, then read the new preview', 'Post the saved preview as the PAT owner',
       `These commands need no review ID: they act on this conversation's current review, which is this one until another review completes or is used here. To act on this review later, add its ID, for example \`/pr-comment ${id} --publish\`; \`/pr-comment --list\` shows the saved reviews and \`/pr-comment --help\` every option.`,
-      'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
+      'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart, unless the receipt says that a save failed. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
     ['PR 留言', '預覽留言（會用到模型，不會發布）', '排除發現或改嚴重度（用報告裡的 ID），再看新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
       `這些指令不需要 review ID：會作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。之後要指定這一份時加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
-      'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
+      'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用，除非收據說存檔失敗。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
     ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
       `这些命令不需要 review ID：会作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。之后要指定这一份时加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
-      'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
+      'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用，除非回执说存档失败。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
   // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
   const kept = !unsaved ? retention : pick(language,
     'This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it. Publishing skips comments that already exist on the PR, so it is safe to run again.',
@@ -512,6 +512,8 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
   // Where the review itself is not saved, nothing can be planned of it after a restart.
   if (unsaved.has('preview')) text += unsaved.has('review') ? '\nSave notice: this preview could not be saved either.\n'
     : `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
+  // The run dropped the preview it found and no save carried that: the earlier one comes back after a restart.
+  if (unsaved.has('dropped') && !unsaved.has('review')) text += `\nSave notice: the earlier preview of review ${review} is still the one on disk: after an OpenCode restart, /pr-comment ${review} --show shows it again and --publish would post it, so plan a new one first.\n`;
   if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
   if (unsaved.has('record')) text += recordGap === 'session'
     ? `\nRecord notice: a session of this run was prompted before a write of the run's record named it (${recordError ?? 'the state directory refused it'}), so had OpenCode ended then, that session would not have been dealt with after the restart.\n`
@@ -528,7 +530,7 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
 export function renderInterruptedReceipt(record, outcome, settings) {
   const comment = record.mode === 'comment', id = record.review ?? record.run;
   let body = `[AZPR ${record.run}] INTERRUPTED${comment ? `; source review=${id}` : ''}\n` +
-    `Reason: OpenCode ended while /pr-${record.mode} was under way, so AZPR did not finish reporting it.\n`;
+    `Reason: AZPR's record of this /pr-${record.mode} says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n`;
   const rows = stagesInOrder(record.stages).map(stage => `- ${stage.role}${stage.label ? ` [${stage.label}]` : ''}: ${/^[A-Z_]+$/.test(stage.status ?? '') && stage.status !== 'RUNNING' ? stage.status : 'INTERRUPTED'}; session=${stage.sessionID}`);
   if (rows.length) body += `${rows.join('\n')}\n`;
   if (comment) {

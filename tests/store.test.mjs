@@ -505,6 +505,11 @@ test('a directory of run records that is not AZPR\'s own is not used, and a file
   await clean.runs.create(runRecord('bbbbbbbb'));
   await chmod(join(other, 'runs', 'bbbbbbbb.json'), 0o666);
   assert.equal((await clean.runs.list())[0].record, null);
+  // Nor is a link to a file of this user's own: what is read is the file that was checked.
+  const target = join(await root(t), 'record.json');
+  await writeFile(target, JSON.stringify({ ...runRecord('dddddddd'), format: 1 }), { mode: 0o600 });
+  await symlink(target, join(other, 'runs', 'dddddddd.json'));
+  assert.equal((await clean.runs.list()).find(entry => entry.id === 'dddddddd').record, null);
   await clean.retrySessions('cccccccc', ['ses_x']);
   const [name] = await readdir(join(other, 'sessions'));
   await chmod(join(other, 'sessions', name), 0o666);
@@ -519,6 +524,17 @@ test('a directory of run records that is not AZPR\'s own is not used, and a file
   await kept.keepSessions('cccccccc', ['ses_draft']);
   assert.deepEqual(await kept.expiredSessions(), [], 'The kept record of a run whose retry record cannot be read waits too.');
   await kept.keepSessions('cccccccc', []);
+  // Which kept records are the oldest is known only where every kept record can be read: a newer file that is no
+  // record of AZPR's own (restored group-writable, say) does not push a real one out.
+  const capped = await root(t), small = await createReviewStore({ root: capped, limit: 1 });
+  await small.keepSessions('aaaa0001', ['ses_old']);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await small.keepSessions('aaaa0002', ['ses_new']);
+  assert.deepEqual((await small.expiredSessions()).map(entry => entry.runId), ['aaaa0001']);
+  const planted = join(capped, 'sessions', '2099-01-01T00-00-00-000Z-aaaa0003.json');
+  await writeFile(planted, JSON.stringify(['ses_x']));
+  await chmod(planted, 0o664);
+  assert.deepEqual(await small.expiredSessions(), [], 'Not while a kept record cannot be read as one.');
   await chmod(join(other, 'sessions', name), 0o600);
   await writeFile(join(other, 'sessions', name), 'not a list');
   assert.deepEqual(await clean.expiredSessions(), []);

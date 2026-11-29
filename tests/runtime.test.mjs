@@ -6193,9 +6193,9 @@ const interruptedReceipts = f => f.notices.filter(notice => /^\[AZPR [a-f0-9]{8}
 
 test('a run is on record before its STARTED notice and every session before its prompt, and the record goes right before its receipt', async t => {
   const at = [];
-  let f, form;
+  let f, form, created = 0;
   const look = async what => at.push([what, (await runFiles(f)).filter(name => name.endsWith('.json'))]);
-  f = await fixture(t, { files: ['/src/Main.java'],
+  f = await fixture(t, { files: ['/src/Main.java'], runRecordHook(kind) { if (kind === 'create') created++; },
     async syntheticDelay(input) {
       if (/^\[AZPR [a-f0-9]{8}\] STARTED /.test(input.text)) {
         await look('started');
@@ -6225,7 +6225,9 @@ test('a run is on record before its STARTED notice and every session before its 
   assert.match(await f.command('pr-comment', run), /\] PREVIEW; source review=/);
   assert.equal(at.filter(([what]) => what === 'started')[0][1].length, 1);
   assert.deepEqual(at.filter(([what]) => what === 'receipt'), [['receipt', []]]);
+  const before = created;
   assert.match(await f.command('pr-comment', '--list'), /Reviews saved for this conversation/);
+  assert.equal(created, before, 'A command that answers at once makes no record, not even one that goes again.');
   assert.deepEqual(await runFiles(f), []);
 });
 
@@ -6289,7 +6291,7 @@ test('the next load at a run\'s place deals with a run whose process ended: its 
   await g.waitFor(notices => interruptedReceipts(g).length === 2);
   const [one, two] = ['aaaa0001', 'aaaa0002'].map(run => interruptedReceipts(g).find(notice => notice.text.startsWith(`[AZPR ${run}]`)));
   assert.equal(one.sessionID, 'ordinary');
-  assert.equal(one.text, '[AZPR aaaa0001] INTERRUPTED\nReason: OpenCode ended while /pr-review was under way, so AZPR did not finish reporting it.\n'
+  assert.equal(one.text, '[AZPR aaaa0001] INTERRUPTED\nReason: AZPR\'s record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n'
     + '- azpr-review-reviewer: INTERRUPTED; session=ses_left_aaaa0001\n\nRun /pr-review again for a review of the PR.\n'
     + '\nSession notice: 1 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).\n'
     + '\nThis command has ended and all reviewer grants have been revoked. outputLanguage=en.');
@@ -6428,7 +6430,7 @@ test('an interrupted run says what its record knows: a saved review, a comment r
   await g.cleanup();
   const text = run => interruptedReceipts(g).find(notice => notice.text.startsWith(`[AZPR ${run}]`))?.text;
   assert.ok(text(review).includes(`\nReview ${review} was saved before OpenCode ended: /pr-comment ${review} --show shows its saved preview, or says how to plan one.\n`), text(review));
-  assert.ok(text('dddd0001').startsWith(`[AZPR dddd0001] INTERRUPTED; source review=${review}\nReason: OpenCode ended while /pr-comment was under way, so AZPR did not finish reporting it.\n- azpr-review-comment-plan [page 1/1]: INTERRUPTED; session=ses_page\nActed on review ${review} (/pr-review) of PR #123 in proj/repo.\n\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${review} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`), text('dddd0001'));
+  assert.ok(text('dddd0001').startsWith(`[AZPR dddd0001] INTERRUPTED; source review=${review}\nReason: AZPR's record of this /pr-comment says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n- azpr-review-comment-plan [page 1/1]: INTERRUPTED; session=ses_page\nActed on review ${review} (/pr-review) of PR #123 in proj/repo.\n\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${review} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`), text('dddd0001'));
   assert.ok(text('dddd0002').includes(`\nIt posted nothing (a preview). /pr-comment ${review} --show shows the review's saved preview if there is one, and /pr-comment ${review} plans one.\n`), text('dddd0002'));
   assert.equal(text('dddd0003'), undefined, 'A run that had its receipt gets none.');
   assert.ok(text('dddd0004').includes('\nRun /pr-review again for a review of the PR.\n') && !text('dddd0004').includes('Session notice'), text('dddd0004'));
@@ -6559,6 +6561,21 @@ test('a receipt names what the run could not save, as it stands when the receipt
     await g.cleanup();
     assert.match(await fresh(g), new RegExp(reviewId(receipt)));
   }
+  // 3b. Another review is used here while this one's cleanup runs, and this one's choice cannot be saved: after a
+  //     restart, a command without an ID acts on the other review, as the notice warns.
+  let k, earlier, usedEarlier = false;
+  k = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, async remove() {
+    if (earlier && !usedEarlier) { usedEarlier = true; await k.command('pr-comment', `${earlier} --show`); await chmod(reviews(k), 0o500); }
+  } });
+  earlier = reviewId(await k.command());
+  let later;
+  try { later = await k.command(); } finally { await chmod(reviews(k), 0o700); }
+  assert.ok(usedEarlier && later.includes('\nThis review is the current one for now, but that choice could not be saved: after an OpenCode restart, name the review ID.\n'), later);
+  await k.cleanup();
+  const reloaded = await fixture(t, { directory: k.directory, azure: k.azure });
+  const shown = await reloaded.command('pr-comment', '--show');
+  await reloaded.cleanup();
+  assert.ok(shown.includes(earlier) && !shown.includes(reviewId(later)), shown);
   // 4. A comment run whose saves fail: the preview and the choice.
   const h = await fixture(t, { files: ['/src/Main.java'] });
   const review = reviewId(await h.command());
@@ -6814,6 +6831,68 @@ test('a recovery hands on what an earlier one kept, and a claim whose run\'s pro
   await h.cleanup();
   assert.deepEqual([interruptedReceipts(h).length, h.calls.filter(call => call.kind === 'remove').length], [0, 0]);
   assert.deepEqual(await runFiles(h), [abandoned]);
+});
+
+test('a review command whose session is still being looked up is stopped there by /pr-stop, and another command waits its turn', async t => {
+  let holding = false, g;
+  const asked = deferred(), go = deferred();
+  t.after(() => go.resolve());
+  g = await fixture(t, { files: ['/src/Main.java'], async conversation(sessionID) {
+    if (holding) { holding = false; asked.resolve(); await go.promise; }
+    return { id: sessionID, location: { directory: g.directory } };
+  } });
+  holding = true;
+  const review = g.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${g.azure.prUrl()} --publish` }, delivery: 'steer' });
+  await within(asked.promise);
+  await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /already running for this conversation/);
+  assert.match(await g.command('pr-stop', ''), /stopped before it started; nothing ran/);
+  go.resolve();
+  await assert.rejects(review, /Stopped before it started/);
+  assert.deepEqual([g.notices.filter(notice => /\] STARTED /.test(notice.text)).length, g.azure.callsTo('createThread').length, (await runFiles(g)).length], [0, 0, 0]);
+  // Without a stop, the next command starts as before.
+  assert.match(await g.command(), COMPLETE);
+});
+
+test('a refreshed preview that is stopped and cannot be saved says that the earlier preview is still the one on disk', async t => {
+  let hold = false, f;
+  const asked = deferred(), never = deferred();
+  t.after(() => never.resolve());
+  f = await fixture(t, { files: ['/src/Main.java'], async answer({ role }) {
+    if (hold && ROLES[role].format === 'comment-plan') { asked.resolve(); await never.promise; }
+    return undefined;
+  } });
+  const review = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', review), /\] PREVIEW; source review=/);
+  // The refresh: its planner is held, the review's record cannot be written, and the person stops the run.
+  hold = true;
+  const original = fsPromises.writeFile;
+  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
+  t.after(restore);
+  fsPromises.writeFile = async (file, data, ...rest) => {
+    if (String(file).startsWith(join(f.stateDirectory, 'reviews'))) throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' });
+    return original(file, data, ...rest);
+  };
+  syncBuiltinESMExports();
+  const refreshing = f.command('pr-comment', review);
+  await within(asked.promise);
+  await f.command('pr-stop', '');
+  const receipt = await refreshing;
+  restore();
+  assert.match(receipt, /\] CANCELLED; source review=/);
+  assert.ok(receipt.includes(`\nSave notice: the earlier preview of review ${review} is still the one on disk: after an OpenCode restart, /pr-comment ${review} --show shows it again and --publish would post it, so plan a new one first.\n`), receipt);
+});
+
+test('a recovery while debugging keeps no session that OpenCode says is gone', async t => {
+  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000c', { stages: [{ sessionID: 'ses_there', role: 'azpr-review-reviewer', status: 'RUNNING' }, { sessionID: 'ses_gone', role: 'azpr-review-reviewerb', status: 'RUNNING' }] })]);
+  let g;
+  g = await fixture(t, { directory: first.directory, azure: first.azure, conversation(sessionID) {
+    if (sessionID === 'ses_gone') throw Object.assign(new Error(''), { _tag: 'Session.NotFoundError', name: 'Session.NotFoundError', sessionID });
+    return { id: sessionID, location: { directory: g.directory } };
+  } });
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  await g.cleanup();
+  assert.deepEqual((await sessionRecords(g)).kept, [['ses_there']]);
+  assert.ok(interruptedReceipts(g)[0].text.includes('\nSession notice: 1 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended). 1 are kept on record while debug.enabled is on, like those of a review that did not complete.\n'), interruptedReceipts(g)[0].text);
 });
 
 test('a pass leaves alone the records of a recovery that a live process has claimed', async t => {

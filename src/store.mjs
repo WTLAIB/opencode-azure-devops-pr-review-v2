@@ -10,8 +10,8 @@
  * directory, so cleanup only touches clearly stale or evicted entries.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { chmod, link, mkdir, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
+import { constants as fsConstants, readFileSync } from 'node:fs';
+import { chmod, link, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
@@ -168,10 +168,17 @@ export async function privateDirectory(path, { link = false } = {}) {
  * was once open to others, a file someone else put there is not taken for one of AZPR's records (`ENOTOWN`).
  */
 async function readOwn(path) {
-  const info = await lstat(path);
-  const uid = process.getuid?.();
-  if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' });
-  return readFile(path, 'utf8');
+  // Checked and read through one open file, which is no link and does not wait for a writer (a pipe): what is read
+  // is what was checked.
+  let handle;
+  try { handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK); }
+  catch (error) { if (error?.code === 'ELOOP') throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' }); throw error; }
+  try {
+    const info = await handle.stat();
+    const uid = process.getuid?.();
+    if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' });
+    return await handle.readFile('utf8');
+  } finally { await handle.close(); }
 }
 
 async function writeAtomic(path, content) {
@@ -435,19 +442,40 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      */
     async expiredSessions(inUse = () => false) {
       const files = (await readdir(dirs.sessions)).filter(name => name.endsWith('.json')).sort();
-      const kept = files.filter(name => !isRetry(name)), due = new Map(), unreadable = new Set();
-      for (const name of [...files.filter(isRetry), ...kept.slice(0, Math.max(0, kept.length - limit))]) {
+      // Each record is read once: the sessions it names, null where it names nothing (one whose text is no list is
+      // removed), undefined where it cannot be read now (or is no file of AZPR's own).
+      const read = new Map();
+      const look = async name => {
+        if (!read.has(name)) {
+          let ids;
+          try {
+            try { ids = JSON.parse(await readOwn(join(dirs.sessions, name))); } catch (error) { if (error instanceof SyntaxError) ids = null; else throw error; }
+            if (Array.isArray(ids)) ids = ids.filter(id => typeof id === 'string');
+            else { await rm(join(dirs.sessions, name), { force: true }); ids = null; }
+          } catch (error) { ids = error?.code === 'ENOENT' ? null : undefined; }
+          read.set(name, ids);
+        }
+        return read.get(name);
+      };
+      // The kept records that count toward the limit are records: where one of them cannot be read now, which are the
+      // oldest is not known, and none of them is due this time.
+      const kept = [];
+      let uncertain = false;
+      for (const name of files.filter(name => !isRetry(name))) {
+        const ids = await look(name);
+        if (ids === undefined) uncertain = true; else if (ids !== null) kept.push(name);
+      }
+      const due = new Map(), unreadable = new Set(files.filter(name => !isRetry(name) && read.get(name) === undefined).map(idOf));
+      for (const name of [...files.filter(isRetry), ...(uncertain ? [] : kept.slice(0, Math.max(0, kept.length - limit)))]) {
         const retry = isRetry(name), runId = retry ? idOf(name).slice(RETRY.length) : idOf(name);
         if (inUse(runId)) continue;
         // A record that cannot be read now is left for a later pass, with every other record of its run: what is left
-        // of a run is recorded under its key, which would replace the record that could not be read. Only one whose
-        // text is no list is removed.
-        let raw, ids;
-        try { raw = await readOwn(join(dirs.sessions, name)); } catch { unreadable.add(runId); continue; }
-        try { ids = JSON.parse(raw); } catch { ids = null; }
-        if (!Array.isArray(ids)) { await rm(join(dirs.sessions, name), { force: true }); continue; }
+        // of a run is recorded under its key, which would replace the record that could not be read.
+        const ids = await look(name);
+        if (ids === undefined) { unreadable.add(runId); continue; }
+        if (ids === null) continue;
         const entry = due.get(runId) ?? { runId, sessionIDs: [], kept: false };
-        for (const id of ids) if (typeof id === 'string' && !entry.sessionIDs.includes(id)) entry.sessionIDs.push(id);
+        for (const id of ids) if (!entry.sessionIDs.includes(id)) entry.sessionIDs.push(id);
         if (!retry) entry.kept = true;
         due.set(runId, entry);
       }

@@ -1578,7 +1578,8 @@ While debug is enabled every session is kept until its review is evicted, so
 turn `debug.enabled` off for everyday use if the list gets long. When OpenCode
 ends while a command runs (it is stopped, or the machine or the WSL
 distribution restarts), the next time AZPR loads in that project folder on
-that machine it deletes that command's sessions that no saved review or other
+that machine (in the same OpenCode workspace, where the command ran in one)
+it deletes that command's sessions that no saved review or other
 record keeps (while debugging it keeps on record those the command had not
 already chosen to delete), and the receipt
 `INTERRUPTED` goes where the command would have answered (or to the private

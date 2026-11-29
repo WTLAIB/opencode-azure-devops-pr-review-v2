@@ -143,6 +143,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   const closing = new Set();        // private sessions about to be deleted, or whose deletion OpenCode never answered
   const answering = new Map();      // sessions a command still owes a notice, until its last one is out (counted)
   const settling = new Map();       // reviews and unfinished runs a command is still finishing with: not evicted meanwhile (counted)
+  const admitting = new Map();      // conversation -> review or check commands that wait for the lookup of the session's agent
   const createdEarlier = new Set(); // private sessions an earlier process created: those of saved reviews and of the session and run records
   let changeCount = 0;              // the changes runs make to reviews, counted (`changed`)
   const savedThrough = new Map();   // review ID -> the count when the last save of the whole review that succeeded started
@@ -880,8 +881,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const decided = id => ownDue.has(id) || chosen.has(id);
     const due = deletesSessions ? sessions.filter(id => decided(id) || !settings.debug.enabled) : [];
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
-    const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: keep.length, notDeleted: sessions.length > 0 && !deletesSessions };
-    if (keep.length) await store.keepSessions(key, keep);
+    // A session that OpenCode says is gone is kept no more, and counts as gone: it would take a place of the newest
+    // unfinished runs from one that is there. One whose lookup fails stays kept.
+    const present = [];
+    for (const id of keep) if (await sessionExists(id)) present.push(id);
+    const outcome = { sessions: sessions.length, gone: keep.length - present.length, left: 0, kept: present.length, notDeleted: sessions.length > 0 && !deletesSessions };
+    if (present.length) await store.keepSessions(key, present);
     if (due.length) {
       // Closed to commands from the moment they are to go, and on record before any is deleted.
       const added = due.filter(id => !closing.has(id));
@@ -892,10 +897,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const survivors = [...left, ...unanswered];
       for (const id of due) if (!survivors.includes(id)) closing.delete(id);
       await store.retrySessions(key, survivors).catch(() => { /* The record still names them all. */ });
-      Object.assign(outcome, { gone: due.length - survivors.length, left: survivors.length });
+      Object.assign(outcome, { gone: outcome.gone + due.length - survivors.length, left: survivors.length });
     }
-    // What an earlier recovery kept and this one handed on to the record above is kept no more.
-    if (deletesSessions && !keep.length && ownKept.size) await store.keepSessions(key, []);
+    // What an earlier recovery kept and this one handed on to the record above, or found gone, is kept no more.
+    if (deletesSessions && !present.length && ownKept.size) await store.keepSessions(key, []);
     await store.runs.remove(claim);
     // A review is named as saved where it is still saved here (one taken up above may have been the oldest, and gone).
     if (!record.ended) await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
@@ -2038,7 +2043,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         await savePreview(review);
       } else if (!publish || !review.plan) {
         run.phase = 'comment planning';
-        review.plan = null; // Never leave an obsolete preview after a failed refresh.
+        // Never leave an obsolete preview after a failed refresh. Dropping a saved one is a change of the review too:
+        // where no save carries it, the earlier preview is still the one on disk.
+        if (review.plan) noteChange(run, review, 'dropped');
+        review.plan = null;
         review.commentEvidence = []; // Evidence belongs to the plan being made.
         // The disclosure names the review's method and, in the summary, incomplete coverage; a verified review
         // saved by 0.4.x keeps its own line, and is planned by the role whose wording describes it.
@@ -2176,6 +2184,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const requested = input.arguments?.trim();
     const candidate = requested ? runs.get(requested) : runs.get(sourceRuns.get(owner));
     const run = candidate && candidate.origin === owner ? candidate : undefined;
+    // A command of the conversation that has not started yet (its session is being looked up) stops there.
+    const waiting = !run && !requested ? admitting.get(owner) ?? admitting.get(input.sessionID) : undefined;
+    if (waiting?.size) {
+      for (const pending of waiting) pending.stopped = true;
+      output.text = '[AZPR] The command that was starting in this conversation was stopped before it started; nothing ran.';
+      return;
+    }
     if (run) await abortRun(run, 'User requested /pr-stop.');
     output.text = run
       ? `[AZPR ${run.id}] Authorization revoked and cancellation requested. Requests already sent may still be billed.${run.abortUnconfirmed ? ' OpenCode did not confirm session abort; inspect its sessions.' : ''}`
@@ -2675,9 +2690,19 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           if (event.prompt.files?.length || event.prompt.agents?.length || event.prompt.skills?.length) {
             throw new Error('[AZPR] Review commands accept a literal PR URL and text context only.');
           }
-          // Before the command starts: a run is registered before its body's first await (`launch`).
-          if (['review', 'deep', 'quick', 'check'].includes(COMMANDS[name]) && !HELP_ARGUMENT.test(String(event.prompt.text ?? '').trim()) &&
-            await reviewerByAgent(event.sessionID)) throw new Error(REVIEWER_SESSION);
+          // Before the command starts: a run is registered before its body's first await (`launch`). While the session's
+          // agent is looked up, the command is already one of the conversation's: /pr-stop stops it, and another
+          // command there waits its turn as it would for a running one.
+          if (['review', 'deep', 'quick', 'check'].includes(COMMANDS[name]) && !HELP_ARGUMENT.test(String(event.prompt.text ?? '').trim())) {
+            if (admitting.get(event.sessionID)?.size) throw Object.assign(new Error('[AZPR] A review/comment command is already running for this conversation or PR.'), { busy: true });
+            const pending = { stopped: false }, waiting = admitting.get(event.sessionID) ?? new Set();
+            admitting.set(event.sessionID, waiting.add(pending));
+            let reviewer;
+            try { reviewer = await reviewerByAgent(event.sessionID); }
+            finally { waiting.delete(pending); if (!waiting.size) admitting.delete(event.sessionID); }
+            if (pending.stopped) throw new Error('[AZPR] Stopped before it started: /pr-stop arrived while this command was being admitted. Nothing ran.');
+            if (reviewer) throw new Error(REVIEWER_SESSION);
+          }
           await launch(name, event.sessionID, (output, dispatch) => execute({ command: name, arguments: event.prompt.text, sessionID: event.sessionID }, output, dispatch));
         },
       });

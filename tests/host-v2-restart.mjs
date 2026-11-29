@@ -140,7 +140,7 @@ async function scenario({ name, service, debug }) {
     await until(async () => ((await call('/api/command')).data?.data ?? []).some(command => command.name === 'pr-review'), 60000, 'AZPR to load at the place');
     const receipt = await until(async () => (await inbox(origin.id)).find(text => text.startsWith(`[AZPR ${run}] INTERRUPTED\n`)), 60000, 'the INTERRUPTED receipt');
     assert.ok(RECEIPT.test(receipt), receipt);
-    assert.ok(receipt.startsWith(`[AZPR ${run}] INTERRUPTED\nReason: OpenCode ended while /pr-review was under way, so AZPR did not finish reporting it.\n- azpr-review-reviewer: INTERRUPTED; session=${reviewer}\n`), receipt);
+    assert.ok(receipt.startsWith(`[AZPR ${run}] INTERRUPTED\nReason: AZPR's record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n- azpr-review-reviewer: INTERRUPTED; session=${reviewer}\n`), receipt);
     assert.equal((await inbox(origin.id)).filter(text => RECEIPT.test(text)).length, 1, 'One receipt.');
     await until(async () => (await listing('runs')).length === 0, 30000, 'the run\'s record to go');
     const outcome = { receipt: receipt.split('\n')[0], session: reviewer };

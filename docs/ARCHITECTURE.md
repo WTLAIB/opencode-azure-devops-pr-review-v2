@@ -909,8 +909,9 @@ once that load has succeeded:
   own records (`…-<id>i.json`, which a pass leaves alone while it sees the
   run claimed), go on those records with the loader's settings: closed to
   commands and recorded as still to be deleted, then deleted; kept while
-  debugging (as the newest of the unfinished runs, and a pass then keeps the
-  newest twenty); or, where sessions are not deleted, nowhere. A session of
+  debugging (as the newest of the unfinished runs by the clock, and a pass
+  then keeps the newest twenty; a session OpenCode says is gone is not kept);
+  or, where sessions are not deleted, nowhere. A session of
   the run that its review lists as closing was chosen for deletion by the run
   itself, which ended before that was done or recorded elsewhere: it is
   deleted also while debugging (where sessions are deleted at all), like what
