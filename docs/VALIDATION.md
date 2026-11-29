@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `c011222`; the commit after it changes documents.
+on `cd6a8ee`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 877 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 878 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -162,12 +162,14 @@ made and the turn failed.
   failure followed by a success and all failing, checked with a fresh runtime
   on the same state directory; the private state directory and the files in
   it, and data that a review which is not loaded names, which the sweep
-  keeps; and the panel's `INTERRUPTED`.
+  keeps, and a directory that stays writable by others because its file
+  system keeps no modes; a repeated automatic publication that says its plan
+  is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  six sets: 23 of the first implementation, 17 of the first review round's
+  seven sets: 23 of the first implementation, 17 of the first review round's
   corrections, 15 of the second round's, 9 of the retry of a deletion that
-  OpenCode did not answer, 12 of the third round's corrections and 6 of the
-  full review's. Each made a test fail on the code it was written for; three
+  OpenCode did not answer, 12 of the third round's corrections, 6 of the
+  first full review's and 2 of the second's. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -289,6 +291,17 @@ of an unfinished run whose deletion was not answered where its retry record
 could not be written), and one was judged not to hold: a review that a
 recovery takes up is the current one by the rule that names the review
 completed or used last in its conversation, as after any restart.
+
+A second full review reported 15 points. 8 were points recorded for a later
+version, which it named again or with another example; 4 had to be fixed: a
+directory on a file system that keeps no modes, which `chmod` cannot make
+private and whose records the next load would not have read as AZPR's (it is
+refused now, and the store falls back as for any directory it cannot use), a
+receipt that said its plan was saved where the save had failed, and two
+document statements (what a run chose to delete is deleted also while
+debugging, but not where deletion is switched off; and how to treat sessions
+that an earlier version left behind). One smaller point was fixed with them,
+and 2 more were recorded for a later version.
 
 Another full review of the whole pull request is the last step before the
 release.
