@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `ce1292f`; the commit after it changes documents.
+on `dd2ad18`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -163,16 +163,18 @@ made and the turn failed.
   all failing, checked with a fresh runtime on the same state directory, a
   record notice where the record could not be made or a session was prompted
   before its write named it, and a receipt that encloses the report of a
-  review that could not be saved; the private state directory and the files in
+  review that could not be saved and says that this review does not survive
+  a restart; the private state directory and the files in
   it, and data that a review which is not loaded names, which the sweep
   keeps, and a directory, or a file made in it, that stays writable by
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  eight sets: 23 of the first implementation, 17 of the first review round's
+  nine sets: 23 of the first implementation, 17 of the first review round's
   corrections, 15 of the second round's, 9 of the retry of a deletion that
   OpenCode did not answer, 12 of the third round's corrections, 6 of the
-  first full review's, 2 of the second's and 3 of the third's. Each made a test fail on the code it was written for; three
+  first full review's, 2 of the second's, 3 of the third's and 2 of the
+  fourth's. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -316,6 +318,15 @@ default it names the session that does, and this record's statement of which
 save notices were checked after a restart. 2 more were recorded for a later
 version (a claim's name that a file system with short names refuses, and the
 order of kept records when the clock goes back).
+
+A fourth full review reported 15 points. 10 were points recorded for a later
+version, which it named again; 2 had to be fixed: the comment steps of a
+review that could not be saved, which said, in its receipt and in the report
+the receipt encloses, that reviews survive a restart, and the release notes,
+which did not name the file system whose short names keep a run from being
+claimed. 3 more were recorded for a later version (reading a record through
+the same open file that was checked, privacy on a file system that keeps no
+modes, and a pass that reads every record of a run for the names of claims).
 
 Another full review of the whole pull request is the last step before the
 release.
