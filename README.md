@@ -1572,13 +1572,15 @@ whose deletion OpenCode refused stays a session of its review and goes with it.
 A session that should be gone and is not (OpenCode never answered its
 deletion, or refused it where no saved review keeps the session) stays on
 record, takes none of the runtime's commands and is tried again after every
-later run.
+later run; one whose deletion AZPR 0.5.4 or earlier asked for and never saw
+answered goes with its review instead.
 While debug is enabled every session is kept until its review is evicted, so
 turn `debug.enabled` off for everyday use if the list gets long. When OpenCode
 ends while a command runs (it is stopped, or the machine or the WSL
 distribution restarts), the next time AZPR loads in that project folder on
 that machine it deletes that command's sessions that no saved review or other
-record keeps (or, while debugging, keeps them on record), and the receipt
+record keeps (while debugging it keeps on record those the command had not
+already chosen to delete), and the receipt
 `INTERRUPTED` goes where the command would have answered (or to the private
 receipt file, where it cannot be delivered). Run a review or a check again;
 where the receipt names a saved review, see it with `/pr-comment <id> --show`.

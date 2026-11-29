@@ -869,14 +869,16 @@ recorded its sessions anywhere else. So every run is on a record of its own
   that is still there is on another record, or sessions are not deleted at
   all. Otherwise it stays, marked as ended. A process that ends between this
   and the delivery leaves the run without a receipt.
-- Where the record cannot be made, or a session was prompted while no write
-  named it, the run goes on as before and its receipt says that it could not
-  be kept on record.
+- Where the record cannot be made, the run goes on as before and its receipt
+  says that it could not be kept on record; where a session was prompted while
+  no write named it, the receipt says that of that session.
 
 The state directory is AZPR's own: a directory of the user that no one else
-can write to, with no link inside it, and a file AZPR acts on (a record, a
-saved review) is a regular file of the user's that no one else can write to;
-any other file there is not read as one of AZPR's. A fallback directory of the predictable
+can write to, with no link inside it. A record of a run, a record of sessions
+and a saved review that a load or a recovery reads are each a regular file of
+the user's that no one else can write to; any other file of those is not read
+as one of AZPR's, and the data a review names is not taken for unreferenced
+because its file is not loaded. A fallback directory of the predictable
 name that is someone else's gives way to a private one of the process. The
 records of runs have a directory of their own; where it cannot be made, the
 rest of the store works as before.
@@ -902,8 +904,8 @@ once that load has succeeded:
   wherever the run cannot be dealt with whole. The run's sessions that the
   review keeps (its report sessions) or another record names are left to it.
   The others, together with what an earlier recovery of the run left on its
-  own records (`…-<id>i.json`, which no pass touches while the run is
-  claimed), go on those records with the loader's settings: closed to
+  own records (`…-<id>i.json`, which a pass leaves alone while it sees the
+  run claimed), go on those records with the loader's settings: closed to
   commands and recorded as still to be deleted, then deleted; kept while
   debugging (as the newest of the unfinished runs, and a pass then keeps the
   newest twenty); or, where sessions are not deleted, nowhere. A session of

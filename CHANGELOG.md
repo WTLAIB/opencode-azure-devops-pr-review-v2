@@ -19,8 +19,9 @@ as they are.
   and its receipt says so. The next time AZPR loads in that project folder on that
   machine, it deals with a run whose process has ended: it deletes the run's
   sessions that no saved review or other record keeps (while debugging it
-  keeps them on record, like those of a review that did not complete; with
-  `deletePrivateSessions: false` it leaves them), and delivers the receipt
+  keeps on record those the command had not already chosen to delete, like
+  those of a review that did not complete; with `deletePrivateSessions:
+  false` it leaves them), and delivers the receipt
   `INTERRUPTED` where the command would have answered. The receipt lists each
   session with the status its stage had, names a saved review of the run
   (`/pr-comment <id> --show`), and for a comment run says to read the preview
@@ -45,7 +46,8 @@ as they are.
   current review failed and no later save of the review carried it, the
   receipt says what that means after a restart (`Save notice`). Where the run
   could not be kept on record, a `Record notice` says that its sessions would
-  not have been dealt with had OpenCode ended.
+  not have been dealt with had OpenCode ended; where only a session was
+  prompted before its record named it, it says that of that session.
 - **The private state directory is checked.** It and every directory in it
   must be the user's own and writable by no one else (a directory of the
   user's own is made so), and a file that decides a deletion or a receipt

@@ -230,6 +230,21 @@ test('sweep removes only stale unreferenced data', async t => {
   assert.ok(removed.includes(stale.directory));
   await stat(referenced.directory);
   await stat(fresh.directory);
+  // A review whose file is not AZPR's own is not loaded, but its data is not taken for unreferenced either; where a
+  // review's file cannot be read at all, no data goes.
+  const restored = await createCommentData({ root: store.dirs.data });
+  await store.save(review('bbbbbbbb', '2026-01-02T00:00:00Z', { dataDirectory: restored.directory }));
+  await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o664);
+  const orphan = await createCommentData({ root: store.dirs.data });
+  for (const path of [restored.directory, orphan.directory]) await utimes(path, old, old);
+  assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa']);
+  assert.deepEqual(await store.sweep(), [orphan.directory]);
+  await stat(restored.directory);
+  const unread = await createCommentData({ root: store.dirs.data });
+  await utimes(unread.directory, old, old);
+  await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o000);
+  try { assert.deepEqual(await store.sweep(), []); } finally { await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o600); }
+  await stat(unread.directory);
 });
 
 test('receipts are written privately and bounded', async t => {
@@ -453,9 +468,14 @@ test('a directory of run records that is not AZPR\'s own is not used, and a file
   await assert.rejects(clean.owners([]), /not a file of AZPR's own/);
   assert.deepEqual(await clean.expiredSessions(), [], 'Not acted on.');
   assert.deepEqual(await readdir(join(other, 'sessions')), [name], 'And not removed.');
-  // A record that cannot be read now is left for a later pass; one whose text is no list goes.
+  // A record that cannot be read now is left for a later pass, with every other record of its run; one whose text is
+  // no list goes.
   await chmod(join(other, 'sessions', name), 0o000);
   assert.deepEqual(await clean.expiredSessions(), []);
+  const kept = await createReviewStore({ root: other, limit: 0 });
+  await kept.keepSessions('cccccccc', ['ses_draft']);
+  assert.deepEqual(await kept.expiredSessions(), [], 'The kept record of a run whose retry record cannot be read waits too.');
+  await kept.keepSessions('cccccccc', []);
   await chmod(join(other, 'sessions', name), 0o600);
   await writeFile(join(other, 'sessions', name), 'not a list');
   assert.deepEqual(await clean.expiredSessions(), []);

@@ -152,7 +152,7 @@ async function scenario({ name, service, debug }) {
         const refused = messages.some(message => message.type === 'idle' && message.outcome === 'failed' && /No active command-scoped reviewer authorization/.test(String(message.error?.message ?? '')));
         return resumed && refused && messages.map(message => message.type === 'idle' ? `idle:${message.outcome}` : message.type);
       }, 30000, 'the host\'s resume of the session and AZPR\'s refusal');
-      assert.ok(receipt.includes('\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n'), receipt);
+      assert.ok(receipt.includes('\nSession notice: 1 reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n'), receipt);
       const kept = await listing('sessions');
       assert.equal(kept.length, 1, JSON.stringify(kept));
       assert.ok(kept[0].endsWith(`-${run}i.json`), kept[0]);

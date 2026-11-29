@@ -499,7 +499,7 @@ export const UNSAVED_CHOICE = '\nThis review is the current one for now, but tha
  * record in runtime.mjs): each thing whose last save failed and that no later save carried, and what follows from
  * that. Empty where everything was saved.
  */
-export function renderSaveNotices(unsaved, { review, recordError } = {}) {
+export function renderSaveNotices(unsaved, { review, recordError, recordGap } = {}) {
   if (!unsaved?.size) return '';
   let text = '';
   if (unsaved.has('review')) text += `\nSave notice: review ${review} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`;
@@ -508,7 +508,9 @@ export function renderSaveNotices(unsaved, { review, recordError } = {}) {
   if (unsaved.has('preview')) text += unsaved.has('review') ? '\nSave notice: this preview could not be saved either.\n'
     : `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
   if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
-  if (unsaved.has('record')) text += `\nRecord notice: this run could not be kept on record (${recordError ?? 'the state directory refused it'}), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart.\n`;
+  if (unsaved.has('record')) text += recordGap === 'session'
+    ? `\nRecord notice: a session of this run was prompted before a write of the run's record named it (${recordError ?? 'the state directory refused it'}), so had OpenCode ended then, that session would not have been dealt with after the restart.\n`
+    : `\nRecord notice: this run could not be kept on record (${recordError ?? 'the state directory refused it'}), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart.\n`;
   return text;
 }
 
@@ -536,8 +538,8 @@ export function renderInterruptedReceipt(record, outcome, settings) {
     ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
     : `\nRun /pr-${record.mode} again for a review of the PR.\n`;
   if (outcome.gone || outcome.left) {
-    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}${outcome.kept ? ' The others that are still there are kept while debug.enabled is on, like those of a review that did not complete.' : ''}\n`;
-  } else if (outcome.kept) body += `\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n`;
+    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}${outcome.kept ? ` ${outcome.kept} are kept on record while debug.enabled is on, like those of a review that did not complete.` : ''}\n`;
+  } else if (outcome.kept) body += `\nSession notice: ${outcome.kept} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`;
   else if (outcome.notDeleted) body += `\nSession notice: the reviewer sessions of this run that are still there stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
   return body;
@@ -560,7 +562,7 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
   if (run.sessionsRemoved) body += `\nSession notice: ${run.sessionsRemoved} reviewer session(s) of this run were deleted when it ended; only a session that holds the report or draft is kept (deletePrivateSessions). debug.enabled keeps them all.\n`;
   body += renderDiagnosticNotices(run, settings);
-  body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError });
+  body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
     : run.mode === 'comment'

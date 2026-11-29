@@ -754,9 +754,12 @@ settings, backups and failure records. Never upload `.local/`.
 - The private state directory is AZPR's own (`privateDirectory` in
   `store.mjs`): a directory of this user that no one else can write to, and
   nothing in it a link; a fallback of the predictable name that is not gives
-  way to a private one. A file AZPR acts on is a regular file of this user's
-  that no one else can write to (`readOwn`): a file someone else put there
-  while the directory was open is no record of AZPR's. A record is acted on
+  way to a private one. A record of a run, a record of sessions and a saved
+  review that a load or a recovery reads are each a regular file of this
+  user's that no one else can write to (`readOwn`): a file someone else put
+  there while the directory was open is no record of AZPR's. What such a file
+  names of data is not taken for unreferenced, so that a review that is not
+  loaded keeps its data (`sweep`). A record is acted on
   only as this version writes it and as a run is (`usableRun`): a check has
   no stage, a stage is a session of AZPR's roles and neither the
   conversation nor the session the receipt goes to, the fields that decide a
@@ -793,8 +796,8 @@ settings, backups and failure records. Never upload `.local/`.
   as it is wherever the run cannot be dealt with whole. A saved review found
   so is the loader's from then on. Sessions that the run's review keeps (its
   report sessions) or another record owns are left to them; the others, with
-  what an earlier recovery of the run left on its records (`<id>i`, which no
-  pass touches while the run is claimed), go on those records by the loader's
+  what an earlier recovery of the run left on its records (`<id>i`, which a
+  pass leaves alone while it sees the run claimed), go on those records by the loader's
   settings, closed to commands before they are written, like those of a run
   that saved no review. What the run chose to delete (a session of the run
   that its review lists as closing) and what an earlier recovery recorded as

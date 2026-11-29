@@ -16,6 +16,8 @@ import { homedir, hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
 export const REVIEW_LIMIT = 20;
+/** A boot ID as Linux writes it (`/proc/sys/kernel/random/boot_id`): a UUID in lower case. */
+export const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RECEIPT_LIMIT = 50;
 const STALE_DATA_MS = 24 * 60 * 60 * 1000;
 const FORMAT = 1;
@@ -49,7 +51,7 @@ export function processIdentity() {
   if (start) identity.start = start;
   try {
     const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
-    if (/^[0-9a-f-]{8,64}$/.test(boot)) identity.boot = boot;
+    if (BOOT_ID.test(boot)) identity.boot = boot;
   } catch { /* Not Linux: the pid is all there is. */ }
   return identity;
 }
@@ -340,7 +342,19 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     remove: removeReview,
     /** Delete stale unreferenced data and legacy temporary directories. */
     async sweep() {
-      const referenced = new Set((await listReviews()).map(review => review.dataDirectory).filter(Boolean));
+      // What a review names is referenced whether or not its file is one of AZPR's own (such a review is not loaded,
+      // but a failed inventory says nothing of its data); where a review's file or the directory cannot be read at
+      // all, no data is taken for unreferenced.
+      const referenced = new Set();
+      try {
+        for (const name of (await readdir(dirs.reviews)).filter(file => /^[a-f0-9]{8}\.json$/.test(file))) {
+          let raw;
+          try { raw = await readFile(join(dirs.reviews, name), 'utf8'); }
+          catch (error) { if (error?.code === 'ENOENT') continue; throw error; }
+          const directory = parseReview(raw)?.dataDirectory;
+          if (directory) referenced.add(directory);
+        }
+      } catch { return []; }
       const removed = [];
       for (const name of await readdir(dirs.data).catch(() => [])) {
         const path = join(dirs.data, name);
@@ -393,13 +407,15 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      */
     async expiredSessions(inUse = () => false) {
       const files = (await readdir(dirs.sessions)).filter(name => name.endsWith('.json')).sort();
-      const kept = files.filter(name => !isRetry(name)), due = new Map();
+      const kept = files.filter(name => !isRetry(name)), due = new Map(), unreadable = new Set();
       for (const name of [...files.filter(isRetry), ...kept.slice(0, Math.max(0, kept.length - limit))]) {
         const retry = isRetry(name), runId = retry ? idOf(name).slice(RETRY.length) : idOf(name);
         if (inUse(runId)) continue;
-        // A record that cannot be read now is left for a later pass: only one whose text is no list is removed.
+        // A record that cannot be read now is left for a later pass, with every other record of its run: what is left
+        // of a run is recorded under its key, which would replace the record that could not be read. Only one whose
+        // text is no list is removed.
         let raw, ids;
-        try { raw = await readOwn(join(dirs.sessions, name)); } catch { continue; }
+        try { raw = await readOwn(join(dirs.sessions, name)); } catch { unreadable.add(runId); continue; }
         try { ids = JSON.parse(raw); } catch { ids = null; }
         if (!Array.isArray(ids)) { await rm(join(dirs.sessions, name), { force: true }); continue; }
         const entry = due.get(runId) ?? { runId, sessionIDs: [], kept: false };
@@ -407,7 +423,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
         if (!retry) entry.kept = true;
         due.set(runId, entry);
       }
-      return [...due.values()];
+      return [...due.values()].filter(entry => !unreadable.has(entry.runId));
     },
     /** Whether the saved reviews and the records of sessions can be read at all (a read of each that fails says nothing). */
     async readable() {

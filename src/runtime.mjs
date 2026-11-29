@@ -26,7 +26,7 @@ import { createToolQueue } from './tool-queue.mjs';
 import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCertificates, proxyLabel, restBaseUrl, targetKey } from './azure.mjs';
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
-import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, REVIEW_LIMIT } from './store.mjs';
+import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, describeReview, conversationTitle, enclose, stagesInOrder, UNSAVED_CHOICE } from './attribution.mjs';
 
@@ -767,7 +767,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         ...(stage.attempt > 1 ? { attempt: stage.attempt } : {}), status: stage.status })),
       ...(ended ? { ended: true } : {}) });
     // Where a run is not covered (no record, or a session prompted while no write named it), its receipt says so.
-    const uncovered = error => { run.recordGap = true; run.recordError = errorText(error); };
+    // `scope` is what was not covered: the run (its record could not be made) or a session prompted while no write
+    // named it.
+    const uncovered = (error, scope = 'run') => {
+      if (run.recordGap !== 'run') run.recordGap = scope;
+      if (scope === 'run' || !run.recordError) run.recordError = errorText(error);
+    };
     // Tests hold a write here (`runRecordHook`), to see what the record holds meanwhile.
     const hooked = async (kind, write, snapshot) => { await options.runRecordHook?.(kind, run.id, snapshot); return write(); };
     const ready = place.directory === null ? Promise.resolve(uncovered(new Error('this plugin serves no location')))
@@ -828,6 +833,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (!samePlace(listed.place) || listed.process.host !== identity.host) return;
     const owner = entry.claimant === undefined ? listed.process : entry.claimant;
     if (!usableIdentity(owner) || owner.host !== identity.host || await stateOf(owner, identity) !== 'ended') return;
+    // A claim that a loader left holds what the run's process wrote: that process must have ended as well.
+    if (entry.claimant !== undefined && await stateOf(listed.process, identity) !== 'ended') return;
     const claim = await store.runs.claim(entry.name, identity).catch(() => null);
     if (!claim) return;
     let done = false;
@@ -850,7 +857,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // was done) is this recovery's to hand on, with what is left of it.
     const { reviews, records } = await store.owners([source]);
     const review = reviews.get(source);
-    if (review) adopt(review);
+    // A review taken here counts against the limit like one that completed here.
+    if (review && adopt(review)) await evictReviews();
     // A review owns its report sessions. A session of this run that it lists as closing is one the run's cleanup chose
     // to delete, and the run ended before that was done or recorded elsewhere: it is this recovery's to delete.
     const owned = new Set(review?.reportSessions ?? []), stages = record.stages.map(stage => stage.sessionID);
@@ -863,7 +871,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const decided = id => ownDue.has(id) || chosen.has(id);
     const due = deletesSessions ? sessions.filter(id => decided(id) || !settings.debug.enabled) : [];
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
-    const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: keep.length > 0, notDeleted: sessions.length > 0 && !deletesSessions };
+    const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: keep.length, notDeleted: sessions.length > 0 && !deletesSessions };
     if (keep.length) await store.keepSessions(key, keep);
     if (due.length) {
       // Closed to commands from the moment they are to go, and on record before any is deleted.
@@ -877,6 +885,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       await store.retrySessions(key, survivors).catch(() => { /* The record still names them all. */ });
       Object.assign(outcome, { gone: due.length - survivors.length, left: survivors.length });
     }
+    // What an earlier recovery kept and this one handed on to the record above is kept no more.
+    if (deletesSessions && !keep.length && ownKept.size) await store.keepSessions(key, []);
     await store.runs.remove(claim);
     if (!record.ended) await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
       saved: Boolean(review) }, settings), record.run);
@@ -901,21 +911,22 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   function usableIdentity(value) {
     return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Number.isSafeInteger(value.pid) && value.pid > 0 && text(value.host)
       && (value.start === undefined || (typeof value.start === 'string' && /^\d+$/.test(value.start)))
-      && (value.boot === undefined || (typeof value.boot === 'string' && /^[0-9a-f-]{8,64}$/.test(value.boot)));
+      && (value.boot === undefined || (typeof value.boot === 'string' && BOOT_ID.test(value.boot)));
   }
   const sameProcess = (a, b) => ['pid', 'host', 'start', 'boot'].every(field => a?.[field] === b?.[field]);
   /**
-   * A saved review that a recovery found on disk is this process's from now on (its run may have saved it after
-   * this load read the reviews), so that what the receipt names can be shown here; one a command is working on stays
-   * as this process holds it.
+   * A saved review that a recovery found on disk and this process does not hold is this process's from now on (its
+   * run saved it after this load read the reviews), so that what the receipt names can be shown here; whether it was
+   * taken. One this process holds stays as it is: a command may have changed it since the recovery read it.
    */
   function adopt(review) {
-    if (reviewInUse(review.id)) return;
+    if (completed.has(review.id) || reviewInUse(review.id)) return false;
     completed.set(review.id, review);
     savedUse.set(review.id, review.usedAt);
     for (const sessionID of review.closingSessions ?? []) closing.add(sessionID);
     for (const sessionID of [...review.reportSessions, ...(review.closingSessions ?? [])]) createdEarlier.add(sessionID);
     for (const time of [review.completedAt, review.usedAt]) if (Number.isFinite(Date.parse(time))) lastStamp = Math.max(lastStamp, Date.parse(time));
+    return true;
   }
 
   // ----------------------------------------------------- cancellation
@@ -1167,7 +1178,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       await run.debug.write(`${stem}.request.json`, { ...record, payload, instructions: state.agents[role].system });
       g.timing?.promptStarted();
       // A session whose prompt goes out while no write of the run's record named it leaves the run uncovered.
-      if (!signal.aborted && !run.journal.covers(made.id)) run.journal.uncovered(new Error(run.recordError ?? 'a session could not be put on its record'));
+      if (!signal.aborted && !run.journal.covers(made.id)) run.journal.uncovered(new Error(run.recordError ?? 'a session could not be put on its record'), 'session');
       let prompt = input, evaluation, answerText = '', followUp, lastUsable = null;
       const repairs = [];
       // What the handler may know about this session: the contents its own tools showed.
@@ -2202,7 +2213,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // What the run could not save is said as it stands now, after its last save (a comment run's text is made
       // before it: `notesAt` is where the notices go). The choice of the current review is on disk where the record
       // there carries it, whichever write put it there.
-      if (Number.isInteger(output.notesAt)) output.text = output.text.slice(0, output.notesAt) + renderSaveNotices(unsavedOf(run), { review: run.review?.id ?? run.id, recordError: run.recordError }) + output.text.slice(output.notesAt);
+      if (Number.isInteger(output.notesAt)) output.text = output.text.slice(0, output.notesAt) + renderSaveNotices(unsavedOf(run), { review: run.review?.id ?? run.id, recordError: run.recordError, recordGap: run.recordGap }) + output.text.slice(output.notesAt);
       // A run whose body did not retire its record (one that ended before its cleanup): right before the receipt.
       await run.journal.retire(run.settled !== false && !survivorsOf(run).length);
       const delivered = await deliver(sessionID, output.text, run.id, output.extra);
