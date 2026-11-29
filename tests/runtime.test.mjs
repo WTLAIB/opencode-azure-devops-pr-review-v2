@@ -6951,8 +6951,9 @@ test('a recovery while debugging keeps no session that OpenCode says is gone', a
 const LOOKUPS = 8;
 const slowStages = ids => ids.map(sessionID => ({ sessionID, role: 'azpr-review-reviewer', status: 'RUNNING' }));
 test('a recovery while debugging asks OpenCode no more once a lookup goes unanswered, and keeps what it does not know', async t => {
-  // The first lookup is never answered; the others are, a moment later, so that every other place goes on looking
-  // up until that one is given up.
+  // The first lookup is never answered; the others are, a moment later, so that the other places go on looking up
+  // while it waits. How many they look up before it is given up depends on how the timers are dealt with; that they
+  // stop then does not (a cutoff that only the place whose lookup timed out heeds fails the next test).
   const ids = Array.from({ length: 40 * LOOKUPS }, (_, index) => `ses_slow_${String(index).padStart(3, '0')}`);
   const { first } = await leave(t, directory => [leftRun(directory, 'ffff000d', { stages: slowStages(ids) })]);
   const never = deferred(), asked = [];
@@ -6964,7 +6965,7 @@ test('a recovery while debugging asks OpenCode no more once a lookup goes unansw
   } });
   await g.waitFor(() => interruptedReceipts(g).length === 1);
   await g.cleanup();
-  assert.ok(asked.length > LOOKUPS && asked.length < ids.length, `Looked up until a lookup went unanswered, then no more: ${asked.length} of ${ids.length}.`);
+  assert.ok(asked.length < ids.length, `Looked up until a lookup went unanswered, then no more: ${asked.length} of ${ids.length}.`);
   assert.deepEqual(asked, ids.slice(0, asked.length), 'In their order.');
   assert.deepEqual((await sessionRecords(g)).kept, [ids]);
   assert.ok(interruptedReceipts(g)[0].text.includes(`\nSession notice: ${ids.length} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`), interruptedReceipts(g)[0].text);
@@ -7002,7 +7003,8 @@ test('once a read of a recovery goes unanswered, a deletion that OpenCode refuse
     } });
   await g.waitFor(() => interruptedReceipts(g).length === 2);
   await g.cleanup();
-  // The first refused deletion is read once, unanswered; the second is not read.
+  // Both deletions are asked for; the first refused one is read once, unanswered, and the second is not read.
+  assert.deepEqual(g.calls.filter(call => call.kind === 'remove' && /^ses_[ef]_/.test(call.sessionID)).map(call => call.sessionID), ['ses_e_1', 'ses_f_1']);
   assert.deepEqual(asked, ['ses_e_1']);
   assert.deepEqual((await sessionRecords(g)).retried, [['ses_e_1'], ['ses_f_1']]);
   for (const receipt of interruptedReceipts(g)) assert.ok(receipt.text.includes(' 1 could not be deleted yet: they take no commands, and AZPR tries again after every run.'), receipt.text);

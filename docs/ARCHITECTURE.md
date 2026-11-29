@@ -100,10 +100,11 @@ the same example; a version-2 file is carried over exactly as it is.
 check, a review, comment planning, an adjustment or a publication) validates its
 arguments, registers a run with its origin lock (and a PR lock for comments),
 queues a `STARTED` notice and returns; the workflow continues in the background.
-A review or a check first looks its session up for the session's stored
-agent (it starts nothing where that is one of AZPR's private agents; where the
-lookup fails, it goes on), and holds the conversation's place meanwhile: no
-other run of that conversation starts (a command that would start one is
+A review or a check starts nothing in a session that AZPR knows as its own (a
+record names it); in any other session it first looks the session up for its
+stored agent, starts nothing where that is one of AZPR's private agents, and
+goes on where the lookup fails. Meanwhile it holds the conversation's place:
+no other run of that conversation starts (a command that would start one is
 refused at once, as while a run is under way), and `/pr-stop` stops it there,
 which gives the place up at once.
 `/pr-stop`, `/pr-comment --show`, `/pr-comment --list`, `--help` of any
@@ -918,8 +919,10 @@ once that load has succeeded:
   debugging (as the newest of the unfinished runs by the clock, and a pass
   then keeps the newest twenty; a session OpenCode says is gone is not kept:
   the sessions are read a few at a time, and once OpenCode leaves a read of
-  the recovery unanswered, no session of any run is read again in it and each
-  counts as still there); or, where sessions are not deleted, nowhere. A session of
+  the recovery unanswered, it reads no session of the runs it deals with
+  again, and each counts as still there; the eviction that a saved review it
+  takes up can cause deletes the evicted review's sessions as every eviction
+  does); or, where sessions are not deleted, nowhere. A session of
   the run that its review lists as closing was chosen for deletion by the run
   itself, which ended before that was done or recorded elsewhere: it is
   deleted also while debugging (where sessions are deleted at all), like what
