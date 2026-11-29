@@ -32,9 +32,10 @@ const STARTED_COMMAND = /^\[AZPR [a-f0-9]{8}\] STARTED \/(pr-(?:review|quick|dee
 // A run's receipt: its status, then `;`, a line break or the end. Text follows STARTED and PROGRESS, and a run
 // also says things that are neither (`[AZPR <run>] Automatic preview skipped: …`).
 const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
-// The receipt of a comment run whose preview another command replaced before it could be shown: the run has
-// ended, but what it planned is not what happened last.
-const REPLACED = 'REPLACED';
+// The receipt of a comment run whose preview another command replaced before it could be shown, and that of a run
+// whose process ended before it had one (a later process delivers it): the run has ended, but that is not what
+// happened last.
+const REPLACED = 'REPLACED', INTERRUPTED = 'INTERRUPTED';
 const REPORT_HEAD = '# AZPR ';
 // `/pr-comment [review] --show` answers at once with a review's saved preview, and names the review.
 const SAVED_PREVIEW = /^\[AZPR\] Saved preview of review ([a-f0-9]{8})\b/;
@@ -514,8 +515,12 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // shown again, which names its review. What a run says besides (a review's note that no preview follows can
   // arrive after the next run started) changes nothing, and neither does an answer without a document.
   // A run that ended REPLACED has a receipt, so that a panel which shows it running sees it end, but that
-  // receipt is not what happened last: the command that replaced its preview is, wherever it was answered.
-  const subject = notices.findLast(notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text)));
+  // receipt is not what happened last: the command that replaced its preview is, wherever it was answered. So it
+  // is with INTERRUPTED, which a later process delivers for a run whose process ended first: a command typed
+  // after the restart may have started before it arrived.
+  // An INTERRUPTED that is all there is (its run ended before it said that it started) is the subject all the same.
+  const subject = notices.findLast(notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text)))
+    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED);
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
   // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run
@@ -524,14 +529,17 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // A saved preview shown again is about its review: that review's status, sessions and report session.
   const run = answered ?? subject?.run;
   const ofRun = notices.filter(notice => notice.run === run && notice.kind !== 'NOTE');
-  const receipt = ofRun.findLast(notice => notice.kind === 'RECEIPT');
+  // A run's status is its last receipt, INTERRUPTED only where it has no other: one that arrives after its run's
+  // own receipt (whose record could not be removed) changes neither the status nor what that receipt offers.
+  const receiptOf = notes => notes.findLast(notice => notice.kind === 'RECEIPT' && notice.status !== INTERRUPTED) ?? notes.findLast(notice => notice.kind === 'RECEIPT');
+  const receipt = receiptOf(ofRun);
   const progress = ofRun.findLast(notice => notice.kind === 'PROGRESS');
   const started = ofRun.find(notice => notice.kind === 'STARTED');
   const status = receipt ? receipt.status : run && !answered ? 'RUNNING' : '';
   // A comment run belongs with the review it acts on: that review's sessions and report stay in view.
   // Any other run stands alone, so a review under way never shows the report of the review before it.
   const reviewRun = SOURCE_REVIEW.exec(receipt?.text.split('\n')[0] ?? '')?.[1] ?? ACTS_ON.exec(started?.text ?? '')?.[1] ?? run;
-  const review = reviewRun === run ? receipt : notices.findLast(notice => notice.kind === 'RECEIPT' && notice.run === reviewRun);
+  const review = reviewRun === run ? receipt : receiptOf(notices.filter(notice => notice.run === reviewRun));
   const reportSession = REPORT_SESSION.exec(ledgerOf(review?.text ?? ''))?.[1];
 
   // The document: the saved preview shown again, or the newest report or preview of the run and of the review it

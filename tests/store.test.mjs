@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import fsPromises, { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot } from '../src/store.mjs';
+import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 
 async function root(t) {
@@ -229,6 +231,25 @@ test('sweep removes only stale unreferenced data', async t => {
   assert.ok(removed.includes(stale.directory));
   await stat(referenced.directory);
   await stat(fresh.directory);
+  // A review whose file is not AZPR's own is not loaded, but its data is not taken for unreferenced either; where a
+  // review's file cannot be read at all, no data goes.
+  const restored = await createCommentData({ root: store.dirs.data });
+  await store.save(review('bbbbbbbb', '2026-01-02T00:00:00Z', { dataDirectory: restored.directory }));
+  await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o664);
+  const orphan = await createCommentData({ root: store.dirs.data });
+  for (const path of [restored.directory, orphan.directory]) await utimes(path, old, old);
+  assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa']);
+  assert.deepEqual(await store.sweep(), [orphan.directory]);
+  await stat(restored.directory);
+  const unread = await createCommentData({ root: store.dirs.data });
+  await utimes(unread.directory, old, old);
+  await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o000);
+  try { assert.deepEqual(await store.sweep(), []); } finally { await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o600); }
+  await stat(unread.directory);
+  // An entry of a review's name that is no regular file is not opened: the sweep leaves everything for later.
+  await symlink(join(directory, 'elsewhere.json'), join(store.dirs.reviews, 'cccccccc.json'));
+  assert.deepEqual(await store.sweep(), []);
+  await stat(unread.directory);
 });
 
 test('receipts are written privately and bounded', async t => {
@@ -317,4 +338,240 @@ test('the latest state is written: a request joins a save that has not started, 
   await Promise.all([before, first, second]);
   assert.equal(log.at(-1), 'end save2');
   assert.match(log.filter(entry => entry.startsWith('start save')).at(-1), /A3$/, 'The last save wrote the last state.');
+});
+
+const runRecord = (run, extra = {}) => ({ run, mode: 'review', conversation: 'ses_origin', receiptSession: 'ses_origin', place: { directory: '/work', workspaceID: null },
+  process: { pid: 4194305, host: 'machine' }, startedAt: '2026-11-29T00:00:00.000Z', stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: 'RUNNING' }], ...extra });
+
+test('a run\'s record is created only where none of its name exists, replaced in one step, listed with what it is, and claimed once', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa')), true);
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa', { mode: 'check' })), false, 'Another run of that ID keeps its record.');
+  const file = join(directory, 'runs', 'aaaaaaaa.json');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).mode, 'review');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  await store.runs.write(runRecord('aaaaaaaa', { stages: [] }));
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).stages, []);
+  // What is no record of this version is listed as none, and what is no record's name is not listed at all.
+  await writeFile(join(directory, 'runs', 'bbbbbbbb.json'), '{"format":2}');
+  await writeFile(join(directory, 'runs', 'cccccccc.json'), 'not json');
+  await writeFile(join(directory, 'runs', 'aaaaaaaa.json.123.456.tmp'), 'partial');
+  await writeFile(join(directory, 'runs', 'dddddddd.json'), JSON.stringify({ ...runRecord('eeeeeeee'), format: 1 }));
+  const listed = await store.runs.list();
+  assert.deepEqual(listed.map(entry => [entry.name, entry.record?.run ?? null]),
+    [['aaaaaaaa.json', 'aaaaaaaa'], ['bbbbbbbb.json', null], ['cccccccc.json', null], ['dddddddd.json', null]], 'A record must be of the ID its name says.');
+  // A claim renames the record to a name that carries the claimant; of two claims of one file, one succeeds.
+  const claimant = { pid: 1, host: 'machine', start: '9' };
+  const claim = await store.runs.claim('aaaaaaaa.json', claimant);
+  assert.match(claim, /^aaaaaaaa\.claim\.[A-Za-z0-9_-]+\.json$/);
+  assert.equal(await store.runs.claim('aaaaaaaa.json', { pid: 2, host: 'machine' }), null);
+  const claimed = (await store.runs.list()).find(entry => entry.name === claim);
+  assert.deepEqual([claimed.id, claimed.claimant, claimed.record.run], ['aaaaaaaa', claimant, 'aaaaaaaa']);
+  // A claim is claimed again the same way, and one whose name holds no identity says so.
+  const again = await store.runs.claim(claim, { pid: 3, host: 'machine' });
+  assert.deepEqual((await store.runs.list()).find(entry => entry.name === again).claimant, { pid: 3, host: 'machine' });
+  await writeFile(join(directory, 'runs', 'ffffffff.claim.bm90LWpzb24.json'), JSON.stringify(runRecord('ffffffff')));
+  assert.equal((await store.runs.list()).find(entry => entry.id === 'ffffffff').claimant, null);
+  await store.runs.remove(again);
+  await store.runs.remove('dddddddd');
+  assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json.123.456.tmp', 'bbbbbbbb.json', 'cccccccc.json', 'ffffffff.claim.bm90LWpzb24.json']);
+  // A version before 0.5.5 has no such directory: a store of this one makes it, and leaves everything else as it was.
+  assert.ok(store.dirs.runs.endsWith('/runs'));
+});
+
+test('a process has ended where its pid is gone, or its boot or start time is another; it runs where all of it matches', () => {
+  const own = processIdentity();
+  assert.equal(own.pid, process.pid);
+  assert.equal(processState(own, own), 'running');
+  // Where the system says when a process started and which boot it is of (Linux), the identity holds both, as /proc
+  // says them; the tests below that depend on them run there.
+  // Each source counts where it can be read and gives a value of the form Linux writes (a masked one may give none).
+  let start, boot;
+  try { const stat = readFileSync('/proc/self/stat', 'utf8'); start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { start = undefined; }
+  try { boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { boot = undefined; }
+  assert.equal(own.start, /^\d+$/.test(start ?? '') ? start : undefined);
+  assert.equal(own.boot, BOOT_ID.test(boot ?? '') ? boot : undefined);
+  if (own.start) {
+    assert.equal(processState({ ...own, start: String(Number(own.start) + 1) }, own), 'ended', 'Its pid belongs to a process that started at another time.');
+  }
+  if (own.boot) assert.equal(processState({ ...own, boot: '00000000-0000-0000-0000-000000000000' }, own), 'ended', 'A process of another boot has ended.');
+  assert.equal(processState({ pid: 4194305, host: own.host }, own), 'ended', 'No process has that pid.');
+  // Where only the pid can be compared and it is there, the process may be the same one.
+  assert.equal(processState({ pid: process.pid, host: own.host }, own), 'running');
+  for (const identity of [null, {}, { pid: 0 }, { pid: -1 }, { pid: 1.5 }, { pid: '1' }]) assert.equal(processState(identity, own), 'unknown');
+});
+
+test('the state directory is private: a directory of this user that no one else can write to, and no link inside it', async t => {
+  const directory = await root(t);
+  // Others could write to it: they cannot any more, and the store works.
+  await chmod(directory, 0o777);
+  await createReviewStore({ root: directory });
+  assert.equal((await stat(directory)).mode & 0o022, 0);
+  // The state directory itself may be reached through a link a person made; a directory inside it may not be a link.
+  const real = await root(t), linked = join(await root(t), 'linked');
+  await symlink(real, linked);
+  await createReviewStore({ root: linked });
+  const other = await root(t), planted = await root(t);
+  await symlink(planted, join(other, 'sessions'));
+  await assert.rejects(createReviewStore({ root: other }), /is not a directory of this user/);
+  // A root of a name that others can predict is not followed through a link.
+  await assert.rejects(createReviewStore({ root: linked, linkedRoot: false }), /is not a directory of this user/);
+  // On a file system that keeps no modes, taking the permission away changes nothing: the directory is refused.
+  const modeless = await root(t);
+  await chmod(modeless, 0o777);
+  const original = fsPromises.chmod;
+  fsPromises.chmod = async () => {};
+  syncBuiltinESMExports();
+  try { await assert.rejects(createReviewStore({ root: modeless }), /stays writable by others: its file system keeps no modes/); }
+  finally { fsPromises.chmod = original; syncBuiltinESMExports(); }
+  // Nor is a store whose files show modes of their own, as a CIFS mount without Unix extensions may (file_mode=0666).
+  const fileModes = await root(t);
+  const lstatOriginal = fsPromises.lstat;
+  fsPromises.lstat = async (path, ...rest) => {
+    const info = await lstatOriginal(path, ...rest);
+    return String(path).includes('.probe-') ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, { mode: info.mode | 0o066 }) : info;
+  };
+  syncBuiltinESMExports();
+  try { await assert.rejects(createReviewStore({ root: fileModes }), /files in .* stay writable by others: its file system keeps no modes/); }
+  finally { fsPromises.lstat = lstatOriginal; syncBuiltinESMExports(); }
+  assert.deepEqual((await readdir(join(fileModes, 'sessions'))).filter(name => name.startsWith('.probe-')), [], 'The probe is gone.');
+  // A store whose directory of sessions takes no file now opens all the same.
+  const shut = await root(t);
+  await createReviewStore({ root: shut });
+  await chmod(join(shut, 'sessions'), 0o500);
+  try { await createReviewStore({ root: shut }); } finally { await chmod(join(shut, 'sessions'), 0o700); }
+});
+
+test('a record of a run holds the types its writer writes, or it is no record', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  const write = (id, extra) => writeFile(join(directory, 'runs', `${id}.json`), JSON.stringify({ ...runRecord(id, extra), format: 1 }), { mode: 0o600 });
+  await write('aaaaaaaa', { mode: 'comment', review: ['bbbbbbbb'], publishes: false });
+  await write('cccccccc', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', label: 7, status: 'RUNNING' }] });
+  await write('dddddddd', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: ['RUNNING'] }] });
+  await write('eeeeeeee', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: 'RUNNING', attempt: 1 }] });
+  await write('ffffffff', { mode: 'comment', review: 'bbbbbbbb', publishes: false, stages: [{ sessionID: 'ses_a', role: 'azpr-review-comment-plan', label: 'page 1/1', status: 'COMPLETE', attempt: 2 }] });
+  const records = Object.fromEntries((await store.runs.list()).map(entry => [entry.id, entry.record !== null]));
+  assert.deepEqual(records, { aaaaaaaa: false, cccccccc: false, dddddddd: false, eeeeeeee: false, ffffffff: true });
+});
+
+test('where the directory of run records cannot be made, the rest of the store works as before', async t => {
+  const directory = await root(t);
+  const first = await createReviewStore({ root: directory });
+  await first.save(review('aaaaaaaa', '2026-01-01T00:00:00Z'));
+  await rm(join(directory, 'runs'), { recursive: true });
+  await writeFile(join(directory, 'runs'), 'not a directory');
+  const store = await createReviewStore({ root: directory });
+  assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa']);
+  await assert.rejects(store.runs.create(runRecord('bbbbbbbb')));
+  await assert.rejects(store.runs.list());
+});
+
+test('a claim is read as it is now and given back under the run\'s own name; what owns sessions is read strictly', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' });
+  await writeFile(join(directory, 'runs', claim), JSON.stringify({ ...runRecord('aaaaaaaa', { ended: true }), format: 1 }));
+  assert.equal((await store.runs.read(claim)).ended, true);
+  await store.runs.release(claim);
+  assert.deepEqual(await readdir(join(directory, 'runs')), ['aaaaaaaa.json']);
+  // A review that is not saved owns nothing; one whose file holds no saved review cannot be read; a record of
+  // sessions that is no list names nothing.
+  await store.save(review('bbbbbbbb', '2026-01-01T00:00:00Z'));
+  await store.keepSessions('cccccccc', ['ses_x']);
+  await store.retrySessions('cccccccci', ['ses_y']);
+  await writeFile(join(directory, 'sessions', '2026-01-01T00-00-00-000Z-dddddddd.json'), '{"not":"a list"}');
+  const { reviews, records } = await store.owners(['bbbbbbbb', 'eeeeeeee']);
+  assert.deepEqual([[...reviews.get('bbbbbbbb').reportSessions], reviews.get('eeeeeeee')], [['ses_a'], null]);
+  assert.deepEqual(records.map(entry => [entry.key, entry.retry, entry.ids]).sort(), [['cccccccc', false, ['ses_x']], ['cccccccci', true, ['ses_y']], ['dddddddd', false, []]]);
+  await writeFile(join(directory, 'reviews', 'ffffffff.json'), 'damaged');
+  await assert.rejects(store.owners(['ffffffff']), /cannot be read/);
+});
+
+test('a directory of run records that is not AZPR\'s own is not used, and a file that is no file of AZPR\'s own is no record', async t => {
+  const directory = await root(t), elsewhere = await root(t);
+  await createReviewStore({ root: directory });
+  await rm(join(directory, 'runs'), { recursive: true });
+  await symlink(elsewhere, join(directory, 'runs'));
+  const store = await createReviewStore({ root: directory });
+  await assert.rejects(store.runs.create(runRecord('aaaaaaaa')), /not AZPR's own/);
+  await assert.rejects(store.runs.list(), /not AZPR's own/);
+  assert.deepEqual(await readdir(elsewhere), [], 'Nothing was written through the link.');
+  // A record or a record of sessions that others could write to is not read as one.
+  const other = await root(t);
+  const clean = await createReviewStore({ root: other });
+  await clean.runs.create(runRecord('bbbbbbbb'));
+  await chmod(join(other, 'runs', 'bbbbbbbb.json'), 0o666);
+  assert.equal((await clean.runs.list())[0].record, null);
+  // Nor is a link to a file of this user's own: what is read is the file that was checked.
+  const target = join(await root(t), 'record.json');
+  await writeFile(target, JSON.stringify({ ...runRecord('dddddddd'), format: 1 }), { mode: 0o600 });
+  await symlink(target, join(other, 'runs', 'dddddddd.json'));
+  assert.equal((await clean.runs.list()).find(entry => entry.id === 'dddddddd').record, null);
+  await clean.retrySessions('cccccccc', ['ses_x']);
+  const [name] = await readdir(join(other, 'sessions'));
+  await chmod(join(other, 'sessions', name), 0o666);
+  await assert.rejects(clean.owners([]), /not a file of AZPR's own/);
+  assert.deepEqual(await clean.expiredSessions(), [], 'Not acted on.');
+  assert.deepEqual(await readdir(join(other, 'sessions')), [name], 'And not removed.');
+  // A record that cannot be read now is left for a later pass, with every other record of its run; one whose text is
+  // no list goes.
+  await chmod(join(other, 'sessions', name), 0o000);
+  assert.deepEqual(await clean.expiredSessions(), []);
+  const kept = await createReviewStore({ root: other, limit: 0 });
+  await kept.keepSessions('cccccccc', ['ses_draft']);
+  assert.deepEqual(await kept.expiredSessions(), [], 'The kept record of a run whose retry record cannot be read waits too.');
+  await kept.keepSessions('cccccccc', []);
+  // Which kept records are the oldest is known only where every kept record can be read: a newer file that is no
+  // record of AZPR's own (restored group-writable, say) does not push a real one out.
+  const capped = await root(t), small = await createReviewStore({ root: capped, limit: 1 });
+  await small.keepSessions('aaaa0001', ['ses_old']);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await small.keepSessions('aaaa0002', ['ses_new']);
+  assert.deepEqual((await small.expiredSessions()).map(entry => entry.runId), ['aaaa0001']);
+  const planted = join(capped, 'sessions', '2099-01-01T00-00-00-000Z-aaaa0003.json');
+  await writeFile(planted, JSON.stringify(['ses_x']));
+  await chmod(planted, 0o664);
+  assert.deepEqual(await small.expiredSessions(), [], 'Not while a kept record cannot be read as one.');
+  await chmod(join(other, 'sessions', name), 0o600);
+  await writeFile(join(other, 'sessions', name), 'not a list');
+  assert.deepEqual(await clean.expiredSessions(), []);
+  assert.deepEqual(await readdir(join(other, 'sessions')), []);
+});
+
+test('a record is read from the very file that was checked, also where its name points elsewhere meanwhile', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const swapped = join(directory, 'runs', 'swapped.tmp');
+  await writeFile(swapped, JSON.stringify({ ...runRecord('aaaaaaaa', { stages: [{ sessionID: 'ses_swapped', role: 'azpr-review-reviewer', status: 'RUNNING' }] }), format: 1 }), { mode: 0o600 });
+  // Right after the check of the open file, its name is given to another file.
+  const original = fsPromises.open;
+  fsPromises.open = async (path, ...rest) => {
+    const handle = await original(path, ...rest);
+    if (String(path).endsWith('aaaaaaaa.json')) {
+      const stat = handle.stat.bind(handle);
+      handle.stat = async (...args) => { const info = await stat(...args); await fsPromises.rename(swapped, path); return info; };
+    }
+    return handle;
+  };
+  syncBuiltinESMExports();
+  let listed;
+  try { listed = await store.runs.list(); } finally { fsPromises.open = original; syncBuiltinESMExports(); }
+  assert.deepEqual(listed.find(entry => entry.id === 'aaaaaaaa').record.stages.map(stage => stage.sessionID), ['ses_a']);
+  // The name was given to the other file while the record was read: what was listed is the file that was checked.
+  assert.match(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8'), /ses_swapped/);
+});
+
+test('a claim given back does not replace a record of the run\'s name that was made meanwhile', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' });
+  await store.runs.create(runRecord('aaaaaaaa', { mode: 'check', stages: [] }));
+  await assert.rejects(store.runs.release(claim), { code: 'EEXIST' });
+  assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json', claim].sort());
+  assert.equal(JSON.parse(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8')).mode, 'check');
 });

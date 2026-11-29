@@ -18,7 +18,7 @@ acceptance runs, including the MCP-based runs, are preserved in
 ## Summary
 
 - **Every change, in CI.** `npm run check` and the offline test suite, then
-  fifteen runs on the real host of the tested OpenCode release (the README's
+  sixteen runs on the real host of the tested OpenCode release (the README's
   [Compatibility](../README.md#compatibility) row names it) with isolated profiles and
   fake model and Azure DevOps services: fresh, replacement and native
   installation (including an authenticating proxy, a custom CA certificate, a
@@ -27,8 +27,9 @@ acceptance runs, including the MCP-based runs, are preserved in
   publication, a refused background summary and a pass that fails while the
   other completes, the last two once more with debug off, where a run deletes
   its sessions when it ends, shell requests that a person declines with and
-  without a message, answers cut by the model's output limit, and, in the
-  real terminal UI, the review panel, a
+  without a message, answers cut by the model's output limit, an OpenCode
+  that ends while a review runs, as the managed service and as `opencode
+  serve`, and, in the real terminal UI, the review panel, a
   setup from a profile without settings and the confirmed update of settings
   of 0.4.x, each installed from source and as OpenCode's plugin manager
   installs the package.
@@ -92,6 +93,341 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.5 release candidate acceptance (2026-11-29)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
+pull request that changed only tests and the checks). The host runs were made
+on `da7902d`; the commits after it change tests and documents.
+
+0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
+is on record from its start until its cleanup is done (`runs/<id>.json`: the
+run, where its receipt goes, the place, the process and every private session
+with its stage's status); `STARTED` waits for its first write and a session's
+prompt for the write that names it. The next load at that place on that
+machine claims a run whose process ended, deletes its sessions that nothing
+else owns (keeps them on record while debugging), and delivers `INTERRUPTED`
+where the receipt would have gone. A review or check is refused in a session
+that a record names or whose stored agent is one of AZPR's. A session whose
+deletion OpenCode never answered goes on a retry record of the run that asked
+for it. A receipt names what its run could not save. The state directory and
+the files that decide a deletion must be the user's own, and so must the
+directories AZPR keeps directly in it. No prompt changed
+(the hash test holds them), no setting is new, and the package has the files
+of 0.5.4.
+
+### Before the change
+
+Measured on OpenCode 2.4.2 with AZPR 0.5.4, with a probe that runs a review
+of two files whose reviewer's model request is never answered, kills the host
+with SIGKILL and starts it again on the same profile (debug off and on, as
+`opencode serve` and as the managed service, `opencode serve --service`): the
+reviewer session stayed in the session list, and no record named it; the
+conversation had `STARTED` and two progress notices and no receipt, so the
+terminal panel showed the run as running; `/pr-stop <run>` found no run; and
+`/pr-check` typed in the leftover session ran. As `opencode serve`, the host
+sent no model request after the restart. As the managed service, it took the
+session's execution up again at its start, with a message that the server
+restarted, and AZPR refused its request (no grant), so no model request was
+made and the turn failed.
+
+### Offline
+
+- `npm run check` passes, and `npm test` runs 886 tests (840 for 0.5.4), all
+  passing. New: a run's record (its first write before `STARTED`, a session's
+  write before its prompt, a run stopped while a write is held sends no
+  prompt, a record that cannot be made or written leaves the run as it was
+  and says so, its retirement right before the receipt or its mark as ended
+  where a session is still there and on no other record); the recovery (a
+  process ended by its pid, start time or boot, a pid that another process
+  took, another machine or place or workspace, a claim by another live
+  process, two loaders at once, an inventory that cannot be read, a claimed
+  record read again and one of another process under that name, what owns
+  sessions read from disk then, a recovery cut off and taken up again by the
+  next loader alone, what an earlier recovery kept handed on, a claim left on
+  a run whose process is still there, a saved review taken up only where this
+  process holds none and within the limit, debug on and off,
+  `deletePrivateSessions: false`, records that contradict what a run is,
+  among them a truncated boot ID and fields of other types than its writer
+  writes, a saved review of the run's ID from another conversation, a review
+  taken up and evicted at once); what an `INTERRUPTED` receipt says
+  for a review, a check and a comment run, with and without a saved review;
+  the agent rule in a session no record names, and a review or check that
+  `/pr-stop` stops while its session is still being looked up, which gives
+  the conversation's place up at once; a recovery that reads no session
+  again, for any run, once OpenCode left a read unanswered (also on a clock
+  of the test, with a reply on each side of the first deadline); the retry of
+  a deletion that
+  OpenCode did not answer, from the run's own record and whatever the
+  review's record says, the recovery of the sessions a run chose to delete,
+  and a closing session that 0.5.4 left, tried at its review's eviction; the
+  save notices of the review, its preview and the choice of the current
+  review, for each save that fails alone, a failure followed by a success and
+  all failing, checked with a fresh runtime on the same state directory, a
+  record notice where the record could not be made or a session was prompted
+  before its write named it, and a receipt that encloses the report of a
+  review that could not be saved and says that this review does not survive
+  a restart; the private state directory and the files in
+  it, and data that a review which is not loaded names, which the sweep
+  keeps, and a directory, or a file made in it, that stays writable by
+  others because its file system keeps no modes; a repeated automatic publication that says its plan
+  is saved only where a save carried it; and the panel's `INTERRUPTED`.
+- Targeted mutations, each taking one rule out of a copy or breaking it, in
+  fifteen sets: 23 of the first implementation, 17 of the first review
+  round's corrections, 15 of the second round's, 9 of the retry of a deletion
+  that OpenCode did not answer, 12 of the third round's corrections, 6 of the
+  first full review's, 2 of the second's, 3 of the third's, 2 of the
+  fourth's, 7 of the fifth's, 4 of the sixth's, and 11, 9, 11 and 13 of the
+  corrections that the four reviews of the corrections asked for. Each made a test fail on the code it was written for; three
+  of the second round's did so only once a test checked their rule, and those
+  tests were added.
+- No undeclared names (part of `npm run check`), and the 407 local links
+  and images of the documents resolve.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2: the 15 of
+  0.5.4 and `host-v2-restart.mjs`. The three smoke runs made the requests
+  that 0.5.4 made on the same machine (fresh installation 123 model requests
+  and 212 Azure DevOps calls, replacement 102 and 182, native 129 and 228),
+  and the scale, background-summary, decline, output-limit, panel and setup
+  runs passed with their usual counts.
+- **An OpenCode that ends while a review runs.** `host-v2-restart.mjs` runs
+  the probe's review in two scenarios and holds what the next load does. As
+  the managed service with debug on: after the restart the host took the
+  reviewer's execution up again (a user message, OpenCode's message that the
+  server restarted, a failed turn) and AZPR refused its request; the
+  conversation got `[AZPR <run>] INTERRUPTED`; the session was kept on a
+  record of the recovery (`<run>i`); `/pr-check` typed in it was refused; and
+  with that record removed and the host started once more, `/pr-check` there
+  was still refused, by the session's stored agent. As `opencode serve` with
+  debug off: the conversation got `INTERRUPTED`, the session was deleted and
+  no record was left. The code of 0.5.4 with the same fixture fails at its
+  first check: no record of the run exists while the review runs.
+- **What OpenCode does.** Read from the source of OpenCode 2.3.0 and 2.4.2,
+  the same in both: the managed service installs a step that, at its start,
+  takes up again the executions that were under way when it ended
+  (`session/execution/restart.ts`), with a message that the server
+  restarted; `opencode serve` without `--service` does not. Measured on 2.4.2:
+  `opencode serve` loads a plugin for a folder when a request needs it there
+  (listing the commands, as a client that opens the folder does), not when a
+  session of that folder is read.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and the host behaviour the
+change relies on, with the source of OpenCode 2.4.2 and 2.3.0 and the measured
+records; not the results of the checks above.
+
+The design review reported 11 points, and 9 changed the design before code,
+each within the settled scope: two command rules in place of "takes no
+command" (a review or check is refused in AZPR's sessions, a session that is
+still to be deleted refuses the runtime's commands), the place as directory
+and workspace and the process with its boot and start time, the record's first
+write before `STARTED` and a session's before its prompt, a record that stays
+where its sessions could not be handed on, a receipt that claims only what the
+record knows, the panel's status of a run, the retry of unanswered deletions
+without writing a review, save notices by the last save, and a fixture that
+keeps the session where the managed service resumes it. One more was a wording
+of the host's behaviour, and one, to ship the command rule on its own first,
+was judged not to hold: the defect is in every version, needs a person to type
+a command into a leftover private session, where what runs is what that
+person typed (a check that only reads, or a review that posts only with the
+person's own `--publish` or settings).
+
+The first round, two independent reviews of the whole pull request, reported
+54 points, 31 once per cause; 27 were fixed (among them: the run's record is
+retired before the choice of the current review, so that the receipt that
+arrives last names the review that commands act on; a recovery reads its
+claimed record again, and what owns sessions from disk; the state directory
+must be private; a record that contradicts what a run is decides nothing; a
+claim is given back wherever the run is not dealt with whole), 3 were recorded
+for a later version (the lookup of a session's stored agent before the run is
+registered, a record written whole at every stage, and a document point on
+power loss, which the architecture now states as not covered), and one, the
+split of the pull request again, was judged not to hold: both reviews made it
+conditional on the recovery being delayed, which it is not.
+
+The second round reviewed the corrections and reported 27 points, most of
+them caused by the first round's corrections. 20 were fixed (among them:
+records of runs are not used where their directory is not AZPR's own, a file
+that decides a deletion is read only as a regular file of the user's own, a
+recovery adopts the saved review it read and its newly found sessions, a claim
+given back never replaces a record of that name), 2 were recorded for a later
+version (an ended record that stays until a restart where a later save carried
+its sessions, and a fallback state directory that the next load does not
+find), and 5 showed that the settled retry of a saved review's closing
+sessions does not converge: every process saves the whole review from its own
+copy, so a pass that went by the review's record on disk could delete a
+session that a cleanup had given back. The person who settled the scope chose
+to record such a session where its deletion is asked for: the run that asked
+puts it on a retry record of its own, a recovery deletes the sessions its run
+chose to delete, and the pass reads no saved review.
+
+The third round reviewed the second round's corrections and the new retry,
+and reported 26 points, 17 of them caused by the corrections before. 9 had to
+be fixed: a recovery replaced a review that this process held with the copy it
+had read, so that a command made in the moment between could be undone; the
+sweep took the data of a review whose file is not AZPR's own for unreferenced;
+an `INTERRUPTED` receipt said that sessions other records own were kept; two
+tests did not fail without their rule (both fixed while the round ran); no
+test held the eviction of a closing session that 0.5.4 left; and three
+document statements said more than the code does. 8 smaller points were fixed
+with them (among them a boot ID of the form Linux writes, a record of a run
+that is skipped whole where one of its records cannot be read, and a receipt
+that says of a single session that it was prompted before its record named
+it). 9 were recorded for a later version: cases that need a run ID of eight
+hexadecimal digits to repeat, a crash between two file operations, records
+planted in a state directory before 0.5.5 made it private, a recovery while
+deletion is switched off, or a copy of a review that another process saved
+from before a run's cleanup; a later version may record a cleanup's decision
+in the run's own record.
+
+A full review of the whole pull request with the release preparation
+reported 31 points. 14 were points of the earlier rounds recorded for a later
+version, which it named again; 5 had to be fixed: a test that could fail on
+the timing of two passes, and four document statements (which sessions that
+an earlier version left to delete by hand, what `--show` shows, which
+directories are checked, and what a command typed in a leftover session
+does). 8 smaller ones were fixed with them (among them a record of a run whose
+fields are not of the types its writer writes, a saved review of the run's ID
+from another conversation, and a sweep that opens only regular files). 3 more
+were recorded for a later version (two gaps of the save notices, and a session
+of an unfinished run whose deletion was not answered where its retry record
+could not be written), and one was judged not to hold: a review that a
+recovery takes up is the current one by the rule that names the review
+completed or used last in its conversation, as after any restart.
+
+A second full review reported 15 points. 8 were points recorded for a later
+version, which it named again or with another example; 4 had to be fixed: a
+directory on a file system that keeps no modes, which `chmod` cannot make
+private and whose records the next load would not have read as AZPR's (it is
+refused now, and the store falls back as for any directory it cannot use), a
+receipt that said its plan was saved where the save had failed, and two
+document statements (what a run chose to delete is deleted also while
+debugging, but not where deletion is switched off; and how to treat sessions
+that an earlier version left behind). One smaller point was fixed with them,
+and 2 more were recorded for a later version.
+
+A third full review reported 13 points. 7 were points recorded for a later
+version, which it named again; 4 had to be fixed: a review that could not be
+saved, whose receipt pointed to a session that a later load would delete with
+the report in it (the receipt now encloses the report as well), a store whose
+files show modes of their own while its directories do not, the upgrade
+notes, which said that a receipt holds a copy of the report although by
+default it names the session that does, and this record's statement of which
+save notices were checked after a restart. 2 more were recorded for a later
+version (a claim's name that a file system with short names refuses, and the
+order of kept records when the clock goes back).
+
+A fourth full review reported 15 points. 10 were points recorded for a later
+version, which it named again; 2 had to be fixed: the comment steps of a
+review that could not be saved, which said, in its receipt and in the report
+the receipt encloses, that reviews survive a restart, and the release notes,
+which did not name the file system whose short names keep a run from being
+claimed. 3 more were recorded for a later version (reading a record through
+the same open file that was checked, privacy on a file system that keeps no
+modes, and a pass that reads every record of a run for the names of claims).
+
+A fifth full review, which ran the cases it reported in the runtime's
+fixture, reported 18 points. 6 were points recorded for a later version; 5 had
+to be fixed: a review whose session was still being looked up, which
+`/pr-stop` could not stop before it started (and then posted with
+`--publish`), the report sent to the report session, which said that reviews
+survive a restart where the save had failed, the advice on recovery, which
+did not name the OpenCode workspace, and two tests that did not test what
+they claimed (which review is current after a restart where the choice was
+not saved; that a command which answers at once makes no record). 6 smaller
+ones were fixed with them (a record checked and read through one open file, a
+dropped preview that is still on disk, the reason of an `INTERRUPTED`
+receipt, kept records counted only where all can be read, a gone session not
+kept, and the order of kept records by the clock), and 1 more was recorded
+for a later version.
+
+A sixth full review, which ran its cases in the runtime's fixture too,
+reported 12 points. 7 were points recorded for a later version; 5 had to be
+fixed, 4 of them caused by the corrections of the fifth: a second review typed
+while one ran, which waited for the lookup of its session instead of being
+refused at once (after a stop of the first, it started and posted), the notice
+of a dropped preview, which promised a saved preview that may not exist, the
+lookups of a recovery one after another, which could make an unload wait for
+minutes where the host stalls, a test that did not hold that a record is read
+from the file that was checked, and the README's advice to run an
+interrupted command again where an earlier receipt of it stands.
+
+The full reviews found 5, 4, 4, 2, 5 and 5 points to fix, each round mostly in
+failure paths that the corrections before it had opened, so the person who
+settled the scope chose to end them there: the corrections made after the
+sixth (`eb2489e` onwards) were reviewed on their own, and again after each
+correction.
+
+The review of the corrections made after the sixth (`eb2489e..d499700`)
+found that two of them fixed their point and three did so only in part, and
+reported 6 points, 5 to fix: a command that `/pr-stop` stopped while its
+session was being looked up still held the conversation's place until that
+lookup ended (a preview that a completed review handed on was skipped
+meanwhile), the lookups of a recovery went on where the host left them
+unanswered, the advice of an `INTERRUPTED` receipt and of the guides to run a
+command again where an earlier receipt or a saved review stands, and two
+tests that passed with their rule taken out (the record read after its name
+went to another file, and a second command while one is being admitted,
+whose session was looked up). The sixth, a test that left a held lookup
+behind where an assertion failed, was fixed with them.
+
+The second review of the corrections (`d499700..b2c233d`) found that five of
+the six corrections fixed their point and one did so only in part, and
+reported 5 points, all of them to fix before the release by its verdict: the
+recovery's cutoff held for the lookups of one run only (each further run of
+the same load, and a read after a refused deletion, read again where the host
+had left a read unanswered), a test that could not tell a cutoff for all
+lookups from one for the lookup that was given up alone, a test whose stopped
+lookup could end before the next command took the conversation's place, and
+two statements of the architecture that said more than the code does (that
+every other command of the conversation is refused while a review is being
+admitted, and that a reviewer's session starts nothing also where the lookup
+of its agent fails).
+
+The third review of the corrections (`b2c233d..1a8a704`) found that two of
+the five corrections fixed their point and three did so only in part, and
+reported 5 points. 4 were fixed: a test whose count of lookups depended on
+how the timers were dealt with (a pause of the test process could make it
+fail on correct code), a test that did not hold that a deletion after the
+cutoff is still asked for, the architecture's account of a session that AZPR
+knows as its own, which is refused without a lookup, and this record's count
+of the previous review's points to fix. One was recorded for a later version:
+the eviction that a saved review which a recovery takes up can cause reads a
+session after a refused deletion without the recovery's cutoff, as every
+eviction does; the architecture says so.
+
+The fourth review of the corrections (`1a8a704..6fc5f90`) found that two of
+the five corrections fixed their point, and reported 3 points, all to fix
+before the release by its verdict and none in the runtime: a test that could
+not show when the lookups stop (a cutoff at the first answered lookup, and a
+place that looks up once more after a reply that came after the cutoff, both
+passed it), and two statements of the architecture (that the recovery reads
+no session of its runs again, where the eviction it can cause does, and that
+only a record makes a session known as AZPR's, where one that this process
+created is refused without a lookup too). The test now runs on a clock of
+the test: a reply before the first deadline lets its place look up another
+session, and one after it does not; both variants fail it. The runtime is
+that of `da7902d`, which the third and the fourth review of the corrections
+read; after the fourth, the person who settled the scope chose to release
+with its corrections and no further review.
+
+### Not verified
+
+- Only OpenCode 2.4.2 ran; the source of 2.3.0 was read.
+- No review with a real model ran for this release: what changed happens
+  around a run, which the fake model shows.
+- A state directory shared by several machines, by profiles with other
+  databases or across PID namespaces, a machine that loses its power, and a
+  claim that cannot be given back because the state directory stopped taking
+  writes ran nowhere.
 
 ## 0.5.4 after publication (2026-11-28)
 
@@ -7130,10 +7466,17 @@ transient failure, and its error names the last activity.
 - **Private sessions in the session list.** OpenCode lists AZPR's private
   sessions next to conversations, and its plugin API cannot archive them.
   AZPR deletes all but the report session when a run ends; with debug enabled
-  every session stays until its review is evicted. A review interrupted by an
-  OpenCode restart leaves its sessions behind: AZPR had not recorded them yet
-  and does not delete them later. Their titles (`[AZPR <id>] …`) and
-  `metadata.azpr` identify them.
+  every session stays until its review is evicted. Their titles
+  (`[AZPR <id>] …`) and `metadata.azpr` identify them. Since 0.5.5 a command
+  that OpenCode's end interrupted is dealt with when AZPR loads again in that
+  project folder on that machine, which needs something to open that folder
+  (the terminal UI, another client); until then its sessions stay. A session
+  that OpenCode created in the moment before the run's record named it stays
+  in the list, and so do the sessions that an earlier version left behind at
+  such an end. A state directory shared by several machines, by OpenCode
+  profiles with other databases or across PID namespaces is not told apart,
+  and a run's record that the machine had not written to disk when it lost
+  its power is not there.
 - **Azure DevOps Services only.** Azure DevOps Server (on-premises) is not
   supported by the current URL handling.
 - **File encoding and size.** Files are read as UTF-8, so text in another

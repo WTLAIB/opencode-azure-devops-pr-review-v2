@@ -62,6 +62,13 @@ nothing of it, offers nothing and leaves the conversation's current review as
 it is. The other command's receipt is the one to read, in the session it was
 typed in; `/pr-comment --show` shows the saved preview anywhere.
 
+A comment run that OpenCode ended while it ran (it was stopped, or the
+machine or the WSL distribution restarted) gets the receipt `INTERRUPTED`
+(`[AZPR <run>] INTERRUPTED; source review=<id>`) the next time AZPR loads in
+that project folder. What it posted stays on the PR. Read the saved preview
+with `/pr-comment <id> --show` before you publish again: publication skips the
+comments whose markers it finds on the PR.
+
 Only reviews started in the same conversation are accepted; commands from one
 of the review's own sessions route to that conversation. Reviews are
 persisted, so this also works after an OpenCode restart. A preview is

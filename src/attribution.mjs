@@ -67,7 +67,7 @@ const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : 
  * the comment step that follows this review automatically (afterReview or the
  * command's flag); the manual commands stay valid either way.
  */
-export function renderCommentActions(id, language, after) {
+export function renderCommentActions(id, language, after, { unsaved = false } = {}) {
   const source = after ? `\`${after.source}\`` : '';
   const automatic = after?.mode === 'preview' ? pick(language,
     `**Automatic preview** (${source}): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.`,
@@ -83,14 +83,19 @@ export function renderCommentActions(id, language, after) {
   const [heading, preview, adjust, publish, current, retention] = pick(language,
     ['PR comments', 'Preview the comments (a model runs; nothing is posted)', 'Leave findings out or change a level, with the IDs of the report, then read the new preview', 'Post the saved preview as the PAT owner',
       `These commands need no review ID: they act on this conversation's current review, which is this one until another review completes or is used here. To act on this review later, add its ID, for example \`/pr-comment ${id} --publish\`; \`/pr-comment --list\` shows the saved reviews and \`/pr-comment --help\` every option.`,
-      'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
+      'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart, unless the receipt says that a save failed. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
     ['PR 留言', '預覽留言（會用到模型，不會發布）', '排除發現或改嚴重度（用報告裡的 ID），再看新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
       `這些指令不需要 review ID：會作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。之後要指定這一份時加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
-      'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
+      'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用，除非收據說存檔失敗。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
     ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
       `这些命令不需要 review ID：会作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。之后要指定这一份时加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
-      'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
-  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${current}\n\n${retention}`;
+      'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用，除非回执说存档失败。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
+  // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
+  const kept = !unsaved ? retention : pick(language,
+    'This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it. Publishing skips comments that already exist on the PR, so it is safe to run again.',
+    '這份 review 沒能保存，只留在這個 OpenCode 程序裡：重啟後 `/pr-comment` 找不到它。發布時會跳過 PR 上已存在的留言，可以安全地重跑。',
+    '这份 review 没能保存，只留在这个 OpenCode 进程里：重启后 `/pr-comment` 找不到它。发布时会跳过 PR 上已存在的留言，可以安全地重跑。');
+  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${current}\n\n${kept}`;
 }
 
 /**
@@ -491,6 +496,62 @@ function renderStageReceipt(stage) {
   return '- ' + fields.join('; ');
 }
 
+/** Said where only the choice of the current review could not be saved. */
+export const UNSAVED_CHOICE = '\nThis review is the current one for now, but that choice could not be saved: after an OpenCode restart, name the review ID.';
+
+/**
+ * What a run could not save, as it stands when its receipt goes out (`unsaved`, from `saveFor` and the run's
+ * record in runtime.mjs): each thing whose last save failed and that no later save carried, and what follows from
+ * that. Empty where everything was saved.
+ */
+export function renderSaveNotices(unsaved, { review, recordError, recordGap } = {}) {
+  if (!unsaved?.size) return '';
+  let text = '';
+  if (unsaved.has('review')) text += `\nSave notice: review ${review} could not be saved, so it is kept in this OpenCode process only: after a restart, /pr-comment does not find it.\n`;
+  else if (unsaved.has('choice')) text += `${UNSAVED_CHOICE}\n`;
+  // Where the review itself is not saved, nothing can be planned of it after a restart.
+  if (unsaved.has('preview')) text += unsaved.has('review') ? '\nSave notice: this preview could not be saved either.\n'
+    : `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
+  // The run dropped the preview it found and no save carried that: the earlier one comes back after a restart.
+  if (unsaved.has('dropped') && !unsaved.has('review')) text += `\nSave notice: that this run dropped the earlier preview of review ${review} could not be saved: after an OpenCode restart, an earlier saved preview may come back. Read /pr-comment ${review} --show before you publish.\n`;
+  if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
+  if (unsaved.has('record')) text += recordGap === 'session'
+    ? `\nRecord notice: a session of this run was prompted before a write of the run's record named it (${recordError ?? 'the state directory refused it'}), so had OpenCode ended then, that session would not have been dealt with after the restart.\n`
+    : `\nRecord notice: this run could not be kept on record (${recordError ?? 'the state directory refused it'}), so had OpenCode ended while it ran, its sessions would not have been dealt with after the restart.\n`;
+  return text;
+}
+
+/**
+ * The receipt of a run whose process ended before its receipt (OpenCode was stopped, or the machine restarted),
+ * which the next AZPR that loads at its place delivers. It says no more than the run's record: a stage whose end
+ * the record holds has that status, one that had not ended is INTERRUPTED. `outcome` says what became of the
+ * sessions that no other record owned, and names the review a saved review or a comment run belongs to.
+ */
+export function renderInterruptedReceipt(record, outcome, settings) {
+  const comment = record.mode === 'comment', id = record.review ?? record.run;
+  let body = `[AZPR ${record.run}] INTERRUPTED${comment ? `; source review=${id}` : ''}\n` +
+    `Reason: AZPR's record of this /pr-${record.mode} says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n`;
+  const rows = stagesInOrder(record.stages).map(stage => `- ${stage.role}${stage.label ? ` [${stage.label}]` : ''}: ${/^[A-Z_]+$/.test(stage.status ?? '') && stage.status !== 'RUNNING' ? stage.status : 'INTERRUPTED'}; session=${stage.sessionID}`);
+  if (rows.length) body += `${rows.join('\n')}\n`;
+  if (comment) {
+    if (outcome.review) body += `Acted on ${outcome.review}.\n`;
+    body += !outcome.saved
+      ? `\nReview ${id} is not saved, so nothing more can be done with it: where you still need its comments, run the review again.${record.publishes ? ' Comments posted before OpenCode ended stay on the PR.' : ''}\n`
+      : record.publishes
+        ? `\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${id} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`
+        : `\nIt posted nothing (a preview). /pr-comment ${id} --show shows the review's saved preview if there is one, and /pr-comment ${id} plans one.\n`;
+  } else if (record.mode === 'check') body += '\nWhere you still need its answer, run /pr-check again.\n';
+  else body += outcome.saved
+    ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
+    : `\nWhere you still need a review of the PR, run /pr-${record.mode} again.\n`;
+  if (outcome.gone || outcome.left) {
+    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}${outcome.kept ? ` ${outcome.kept} are kept on record while debug.enabled is on, like those of a review that did not complete.` : ''}\n`;
+  } else if (outcome.kept) body += `\nSession notice: ${outcome.kept} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`;
+  else if (outcome.notDeleted) body += `\nSession notice: the reviewer sessions of this run that are still there stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
+  body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
+  return body;
+}
+
 export function renderReceipt(run, report, status, error, settings) {
   const rows = stagesInOrder(run.stages).map(renderStageReceipt).join('\n');
   // A review states coverage and verification next to its status: whether every changed file was reviewed,
@@ -508,6 +569,7 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
   if (run.sessionsRemoved) body += `\nSession notice: ${run.sessionsRemoved} reviewer session(s) of this run were deleted when it ended; only a session that holds the report or draft is kept (deletePrivateSessions). debug.enabled keeps them all.\n`;
   body += renderDiagnosticNotices(run, settings);
+  body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
     : run.mode === 'comment'
@@ -516,13 +578,16 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';
   if (report) {
     const last = run.reportStage;
-    if (last?.reportQueued) body += `\nReport delivery: report queued to session=${last.sessionID}.\n`;
+    // A review that could not be saved owns no session after a restart, so the session that holds its report may be
+    // deleted then: the report goes with the receipt as well.
+    const unsaved = Boolean(run.unsaved?.has('review'));
+    if (last?.reportQueued) body += `\nReport delivery: report queued to session=${last.sessionID}.\n${unsaved ? 'The review could not be saved, so that session may be deleted after an OpenCode restart: the report is enclosed below as well.\n' : ''}`;
     else if (run.stages.length) body += '\nReport delivery: the report could not be queued to a review session; it is enclosed below.\n';
-    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE', 'STALE'].includes(status) || !last?.reportQueued) {
+    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE', 'STALE'].includes(status) || !last?.reportQueued || unsaved) {
       body += `\nReport data:\n<azpr_report_data>\n${enclose('report', report)}\n</azpr_report_data>\n`;
     }
   }
-  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview) + '\n';
+  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview, { unsaved: Boolean(run.unsaved?.has('review')) }) + '\n';
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
   return body;
 }

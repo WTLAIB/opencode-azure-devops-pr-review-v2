@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PANEL, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf } from '../src/tui-model.mjs';
-import { enclose, renderReceipt } from '../src/attribution.mjs';
+import { enclose, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
 
 const CONVERSATION = 'ses_conversation0000000000001';
 const F1 = 'ses_e1e3d81baffehM2nTsfDMp3Vg0', F2 = 'ses_e1e3d81baffdnPtlm35zKvMRIB', R1 = 'ses_e1e3d81b9ffejLuRif3G2QYDuz', V = 'ses_e1e3ce94affeD4RYWQcCq4Amg4', P = 'ses_e1e3c0000ffePlannerPage00001';
@@ -1384,4 +1384,44 @@ async function interleaving(seed, { kept, failures }) {
 
 test('whatever the order of answers, notices, deletions and reconnections, the reader holds what it was told', async () => {
   for (const failures of [false, true]) for (const kept of [1, 2, 3]) for (let seed = 1; seed <= 40; seed++) await interleaving(seed, { kept, failures });
+});
+
+test('a run that OpenCode ended before its receipt ends with INTERRUPTED, which is not what happened last and no run\'s status where it had another receipt', () => {
+  // As a later process delivers it, from the run's record: one stage had ended before OpenCode did, one had not.
+  const record = { run: RUN, mode: 'review', conversation: CONVERSATION, receiptSession: CONVERSATION, place: { directory: '/work', workspaceID: null }, process: { pid: 1, host: 'machine' },
+    stages: [{ sessionID: F1, role: 'azpr-review-functional', label: 'shard 1/2', status: 'COMPLETE' }, { sessionID: F2, role: 'azpr-review-functional', label: 'shard 2/2', status: 'RUNNING' }] };
+  const interrupted = renderInterruptedReceipt(record, { sessions: 2, deleted: 0, left: 0, kept: true, notDeleted: false }, { outputLanguage: 'en' });
+  assert.ok(interrupted.startsWith(`[AZPR ${RUN}] INTERRUPTED\nReason: AZPR's record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n- azpr-review-functional [shard 1/2]: COMPLETE; session=${F1}\n- azpr-review-functional [shard 2/2]: INTERRUPTED; session=${F2}\n`), interrupted);
+  const sessions = [privateSession(F1, 'Review shard 1/2', 'azpr-review-functional'), privateSession(F2, 'Review shard 2/2', 'azpr-review-functional')];
+  // Alone: the run has ended; nothing is stopped or offered, and the sessions it kept say what the receipt says.
+  const under = [stoppable(RUN, 'pr-review'), progress(RUN, 'Review: 2 session(s) for 2 shard(s).')];
+  assert.deepEqual(buildPanel(host({ notices: under, sessions }), CONVERSATION).next?.stop, RUN);
+  const alone = buildPanel(host({ notices: [...under, interrupted], sessions }), CONVERSATION);
+  assert.deepEqual([alone.run, alone.status, alone.progress, Object.hasOwn(alone, 'next')], [RUN, 'INTERRUPTED', undefined, false]);
+  assert.deepEqual(alone.rows.map(row => [row.id, row.state]), [[F1, 'complete'], [F2, 'interrupted']]);
+  // A session the host reports as working says so, whatever the receipt says (the host may resume it by itself).
+  assert.deepEqual(buildPanel(host({ notices: [...under, interrupted], sessions, running: [F2] }), CONVERSATION).rows.map(row => row.state), ['complete', 'running']);
+  // A command typed after the restart that started before the receipt arrived keeps its Stop.
+  const newer = buildPanel(host({ notices: [...under, stoppable(COMMENT_RUN, 'pr-check'), interrupted], sessions }), CONVERSATION);
+  assert.deepEqual([newer.run, newer.status, newer.next], [COMMENT_RUN, 'RUNNING', { stop: COMMENT_RUN, command: 'pr-check', offer: 'msg_000003' }]);
+  // Without its STARTED in view, an INTERRUPTED changes nothing shown.
+  const before = [stoppable(COMMENT_RUN, 'pr-check'), `[AZPR ${COMMENT_RUN}] READY\nThis command has ended.`];
+  assert.deepEqual(buildPanel(host({ notices: [...before, interrupted] }), CONVERSATION), buildPanel(host({ notices: before }), CONVERSATION));
+  // Where it is all there is (the run ended before it said that it started), it is what the panel shows.
+  const only = buildPanel(host({ notices: [interrupted], sessions }), CONVERSATION);
+  assert.deepEqual([only.run, only.status, Object.hasOwn(only, 'next'), only.rows.map(row => row.state)], [RUN, 'INTERRUPTED', false, ['complete', 'interrupted']]);
+  // After the run's own receipt (a record that could not be removed brings a later INTERRUPTED), neither the
+  // run's status nor what that receipt offers changes.
+  const complete = { text: reviewReceipt({ stages: [['azpr-review-verifier', V]] }), metadata: offer({ plan: true, publish: false, posts: 0 }) };
+  const reviewed = [stoppable(RUN, 'pr-review'), complete];
+  const shown = buildPanel(host({ notices: reviewed, sessions: [privateSession(V, 'Verification', 'azpr-review-verifier')] }), CONVERSATION);
+  const late = buildPanel(host({ notices: [...reviewed, interrupted], sessions: [privateSession(V, 'Verification', 'azpr-review-verifier')] }), CONVERSATION);
+  assert.deepEqual([late.status, late.next], ['COMPLETE', shown.next]);
+  assert.equal(late.markdown, shown.markdown);
+  // A comment run's INTERRUPTED keeps the review it acts on in view, as its other receipts do.
+  const comment = renderInterruptedReceipt({ ...record, run: COMMENT_RUN, mode: 'comment', review: RUN, publishes: true, stages: [{ sessionID: P, role: 'azpr-review-comment-plan', label: 'page 1/1', status: 'RUNNING' }] },
+    { sessions: 1, deleted: 1, left: 0, kept: false, notDeleted: false, review: `review ${RUN} (/pr-review) of PR #4 in Project/Repository` }, { outputLanguage: 'en' });
+  assert.ok(comment.startsWith(`[AZPR ${COMMENT_RUN}] INTERRUPTED; source review=${RUN}\n`), comment);
+  const ended = buildPanel(host({ notices: [...reviewed, stoppable(COMMENT_RUN, 'pr-comment'), comment], sessions: [privateSession(V, 'Verification', 'azpr-review-verifier')] }), CONVERSATION);
+  assert.deepEqual([ended.run, ended.status, Object.hasOwn(ended, 'next'), ended.markdown], [COMMENT_RUN, 'INTERRUPTED', false, shown.markdown]);
 });
