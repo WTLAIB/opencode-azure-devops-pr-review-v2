@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `da7902d`; the commit after it changes documents.
+on `da7902d`; the commits after it change tests and documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -174,12 +174,12 @@ made and the turn failed.
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  thirteen sets: 23 of the first implementation, 17 of the first review
+  fourteen sets: 23 of the first implementation, 17 of the first review
   round's corrections, 15 of the second round's, 9 of the retry of a deletion
   that OpenCode did not answer, 12 of the third round's corrections, 6 of the
   first full review's, 2 of the second's, 3 of the third's, 2 of the
-  fourth's, 7 of the fifth's, 4 of the sixth's, and 11 and 9 of the
-  corrections that the two reviews of the corrections asked for. Each made a test fail on the code it was written for; three
+  fourth's, 7 of the fifth's, 4 of the sixth's, and 11, 9 and 11 of the
+  corrections that the three reviews of the corrections asked for. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -380,16 +380,28 @@ behind where an assertion failed, was fixed with them.
 
 The second review of the corrections (`d499700..b2c233d`) found that five of
 the six corrections fixed their point and one did so only in part, and
-reported 5 points, 4 to fix: the recovery's cutoff held for the lookups of
-one run only (each further run of the same load, and a read after a refused
-deletion, read again where the host had left a read unanswered), a test that
-could not tell a cutoff for all lookups from one for the lookup that was given
-up alone, and two statements of the architecture that said more than the
-code does (that every other command of the conversation is refused while a
-review is being admitted, and that a reviewer's session starts nothing also
-where the lookup of its agent fails). The fifth, a test whose stopped lookup
-could end before the next command took the conversation's place, was fixed
-with them.
+reported 5 points, all of them to fix before the release by its verdict: the
+recovery's cutoff held for the lookups of one run only (each further run of
+the same load, and a read after a refused deletion, read again where the host
+had left a read unanswered), a test that could not tell a cutoff for all
+lookups from one for the lookup that was given up alone, a test whose stopped
+lookup could end before the next command took the conversation's place, and
+two statements of the architecture that said more than the code does (that
+every other command of the conversation is refused while a review is being
+admitted, and that a reviewer's session starts nothing also where the lookup
+of its agent fails).
+
+The third review of the corrections (`b2c233d..1a8a704`) found that two of
+the five corrections fixed their point and three did so only in part, and
+reported 5 points. 4 were fixed: a test whose count of lookups depended on
+how the timers were dealt with (a pause of the test process could make it
+fail on correct code), a test that did not hold that a deletion after the
+cutoff is still asked for, the architecture's account of a session that AZPR
+knows as its own, which is refused without a lookup, and this record's count
+of the previous review's points to fix. One was recorded for a later version:
+the eviction that a saved review which a recovery takes up can cause reads a
+session after a refused deletion without the recovery's cutoff, as every
+eviction does; the architecture says so.
 
 ### Not verified
 
