@@ -6241,6 +6241,19 @@ test('a run stopped while its record is being written sends no prompt, and a rec
   } finally { created.resolve(); }
   assert.match(await started, COMPLETE);
   assert.match(h.notices[0].text, /^\[AZPR [a-f0-9]{8}\] STARTED /);
+  // A write that fails after the run was stopped: no prompt went out, so none went out uncovered.
+  const refused = deferred();
+  let refusing = false;
+  const k = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'write' && !refusing) { refusing = true; await refused.promise; throw new Error('Fixture write refused'); } } });
+  const stopping = k.command();
+  try {
+    await eventually(() => refusing, 'The first session\'s write is held.');
+    assert.match(await k.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
+  } finally { refused.resolve(); }
+  const stopped = await stopping;
+  assert.match(stopped, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
+  assert.doesNotMatch(stopped, /Record notice/, stopped);
+  assert.deepEqual(k.prompts(), []);
 });
 
 test('the next load at a run\'s place deals with a run whose process ended: its sessions go, and its conversation gets INTERRUPTED', async t => {
@@ -6661,11 +6674,32 @@ test('a recovery that ended before it was done is taken up with what it had left
   let k;
   try {
     k = await fixture(t, { directory: third.first.directory, azure: third.first.azure, settings: s => { s.debug.enabled = false; } });
+    await eventually(async () => (await runFiles(k)).includes('ffff0007.json'), 'The recovery gave its claim back.');
+    await assert.rejects(k.commands.get('pr-comment').execute({ sessionID: 'ses_e', prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/, 'It stays closed in the process whose write failed.');
     await k.cleanup();
   } finally { await chmod(sessions, 0o700); }
   const l = await fixture(t, { directory: third.first.directory, azure: third.first.azure, settings: s => { s.debug.enabled = false; }, remove() { throw new Error('Fixture deletion refused'); } });
   await assert.rejects(l.commands.get('pr-comment').execute({ sessionID: 'ses_e', prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/);
   assert.equal(interruptedReceipts(k).length, 0, 'Nothing was decided while its record could not be written.');
+});
+
+test('a pass leaves alone the records of a recovery that a live process has claimed', async t => {
+  const own = processIdentity();
+  const { first, store } = await leave(t, directory => [leftRun(directory, 'ffff0008', { stages: [{ sessionID: 'ses_f', role: 'azpr-review-reviewer', status: 'RUNNING' }] })]);
+  // A process that is still there claimed the run and recorded its session as still to be deleted: its recovery is
+  // under way.
+  await store.retrySessions('ffff0008i', ['ses_f']);
+  await store.runs.claim('ffff0008.json', own);
+  await store.retrySessions('abcd0002', ['ses_due']);
+  const tried = [];
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; }, remove(sessionID) { tried.push(sessionID); } });
+  await eventually(() => tried.includes('ses_due'), 'The pass after the load ran.');
+  await store.retrySessions('abcd0003', ['ses_due_2']);
+  assert.match(await g.command('pr-check'), /\] READY\n/);
+  await eventually(() => tried.includes('ses_due_2'), 'The pass after a run ran.');
+  await g.cleanup();
+  assert.equal(tried.includes('ses_f'), false);
+  assert.equal((await runFiles(g)).filter(name => name.startsWith('ffff0008.claim.')).length, 1, 'The claim stays.');
 });
 
 test('a pass deletes no session that a saved review lists as closing: what is still to be deleted is what the records of sessions name', async t => {
