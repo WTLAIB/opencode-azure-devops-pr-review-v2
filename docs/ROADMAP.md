@@ -83,6 +83,15 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   nothing else decided how it ended, a reviewer shard of several files that
   fails so with no usable answer is split, and a stage that fails as
   `output-limit` is not run again with the same input.
+- **What a command leaves when OpenCode ends while it runs (0.5.5).** A run
+  is on record from its start until its cleanup is done, with its place, its
+  process and every private session. The next AZPR that loads at that place
+  on that machine deletes the sessions of a run whose process ended (while
+  debugging it keeps them on record) and delivers `INTERRUPTED` where the
+  command would have answered. A session whose deletion OpenCode never
+  answered is tried again after every later run, a review or check is
+  refused in one of AZPR's sessions that an earlier process left, and a
+  receipt says what its run could not save.
 - **Rows the host's read returns whole (0.5.1).** The pages of AZPR's
   private data hold rows short enough for OpenCode's native read, which cut
   every row after 2,000 characters, so a model that read a large value in

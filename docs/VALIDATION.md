@@ -18,7 +18,7 @@ acceptance runs, including the MCP-based runs, are preserved in
 ## Summary
 
 - **Every change, in CI.** `npm run check` and the offline test suite, then
-  fifteen runs on the real host of the tested OpenCode release (the README's
+  sixteen runs on the real host of the tested OpenCode release (the README's
   [Compatibility](../README.md#compatibility) row names it) with isolated profiles and
   fake model and Azure DevOps services: fresh, replacement and native
   installation (including an authenticating proxy, a custom CA certificate, a
@@ -27,8 +27,9 @@ acceptance runs, including the MCP-based runs, are preserved in
   publication, a refused background summary and a pass that fails while the
   other completes, the last two once more with debug off, where a run deletes
   its sessions when it ends, shell requests that a person declines with and
-  without a message, answers cut by the model's output limit, and, in the
-  real terminal UI, the review panel, a
+  without a message, answers cut by the model's output limit, an OpenCode
+  that ends while a review runs, as the managed service and as `opencode
+  serve`, and, in the real terminal UI, the review panel, a
   setup from a profile without settings and the confirmed update of settings
   of 0.4.x, each installed from source and as OpenCode's plugin manager
   installs the package.
@@ -7130,10 +7131,17 @@ transient failure, and its error names the last activity.
 - **Private sessions in the session list.** OpenCode lists AZPR's private
   sessions next to conversations, and its plugin API cannot archive them.
   AZPR deletes all but the report session when a run ends; with debug enabled
-  every session stays until its review is evicted. A review interrupted by an
-  OpenCode restart leaves its sessions behind: AZPR had not recorded them yet
-  and does not delete them later. Their titles (`[AZPR <id>] …`) and
-  `metadata.azpr` identify them.
+  every session stays until its review is evicted. Their titles
+  (`[AZPR <id>] …`) and `metadata.azpr` identify them. Since 0.5.5 a command
+  that OpenCode's end interrupted is dealt with when AZPR loads again in that
+  project folder on that machine, which needs something to open that folder
+  (the terminal UI, another client); until then its sessions stay. A session
+  that OpenCode created in the moment before the run's record named it stays
+  in the list, and so do the sessions that an earlier version left behind at
+  such an end. A state directory shared by several machines, by OpenCode
+  profiles with other databases or across PID namespaces is not told apart,
+  and a run's record that the machine had not written to disk when it lost
+  its power is not there.
 - **Azure DevOps Services only.** Azure DevOps Server (on-premises) is not
   supported by the current URL handling.
 - **File encoding and size.** Files are read as UTF-8, so text in another

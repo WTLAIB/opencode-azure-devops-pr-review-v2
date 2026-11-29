@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.5.5 — 2026-11-29
+
+What a command leaves when OpenCode ends while it runs (it is stopped, or the
+machine or the WSL distribution restarts). Until 0.5.4 its private sessions
+stayed in OpenCode's session list and the conversation never heard what
+became of the command. The tested host stays OpenCode 2.4.2. The prompt files
+are those of 0.5.4, no setting is new, and settings and saved reviews are used
+as they are.
+
+- **A command that OpenCode's end interrupted gets a receipt, and its
+  sessions are dealt with.** Every run is now on record from its start until
+  its cleanup is done (`runs/<id>.json` in AZPR's private state directory):
+  the run, where its receipt goes, the project folder, the OpenCode process,
+  and every private session with its stage's status. The run's `STARTED`
+  notice waits for the record's first write, and a session's prompt for the
+  write that names it; where the record cannot be written, the run goes on
+  and its receipt says so. The next time AZPR loads in that project folder on that
+  machine, it deals with a run whose process has ended: it deletes the run's
+  sessions that no saved review or other record keeps (while debugging it
+  keeps them on record, like those of a review that did not complete; with
+  `deletePrivateSessions: false` it leaves them), and delivers the receipt
+  `INTERRUPTED` where the command would have answered. The receipt lists each
+  session with the status its stage had, names a saved review of the run
+  (`/pr-comment <id> --show`), and for a comment run says to read the preview
+  before publishing again: comments it posted stay on the PR. One loader
+  deals with a run, also where several OpenCode processes share the state
+  directory, and a run that is still under way in another process is left
+  alone.
+- **A review or check is refused in a session that an earlier process left.**
+  `/pr-review`, `/pr-deep`, `/pr-quick` and `/pr-check` are refused in a
+  session that one of AZPR's records names or whose own agent is one of
+  AZPR's private agents, as they were in the sessions AZPR knew from its own
+  process; `/pr-comment` and the other commands work there as before.
+- **A session whose deletion OpenCode never answered is tried again.** In
+  0.5.4 it stayed among its review's sessions until the review was evicted,
+  up to twenty reviews later. Now the run that asked for the deletion records
+  the session as still to be deleted, and AZPR tries again after every later
+  run until OpenCode says it is gone; meanwhile it takes no AZPR command. A
+  run that ended during its cleanup is dealt with by the next load as above.
+  Such a session that 0.5.4 left still waits for its review's eviction.
+- **A receipt says what its run could not save.** Where a save of the
+  review, its preview, the record of what it posted, or the choice of the
+  current review failed and no later save of the review carried it, the
+  receipt says what that means after a restart (`Save notice`). Where the run
+  could not be kept on record, a `Record notice` says that its sessions would
+  not have been dealt with had OpenCode ended.
+- **The private state directory is checked.** It and every directory in it
+  must be the user's own and writable by no one else (a directory of the
+  user's own is made so), and a file that decides a deletion or a receipt
+  must be a regular file of the user's own that no one else can write to. A
+  fallback directory of the predictable name under the system temporary
+  directory that is not the user's own gives way to a private one.
+- **The terminal panel shows an interrupted run.** `INTERRUPTED` ends its
+  run in the panel but is not what happened last, like `REPLACED`: a command
+  typed after the restart stays the panel's subject. Where it is all there is,
+  the panel shows it, and the run's session rows say `interrupted`.
+- **A host fixture for an OpenCode that ends while a review runs.**
+  `tests/host-v2-restart.mjs` ends OpenCode during a review, once as the
+  managed service (`opencode serve --service`) with debug on and once as
+  `opencode serve` with debug off, and holds what the next load does: the
+  receipt in the conversation, the session kept or deleted, and a check typed
+  in that session refused, also where no record names it. CI runs it.
+
 ## 0.5.4 — 2026-11-28
 
 Two fixes that the recheck for 0.5.1 found and left for the next version.
