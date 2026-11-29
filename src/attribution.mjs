@@ -536,14 +536,14 @@ export function renderInterruptedReceipt(record, outcome, settings) {
   if (comment) {
     if (outcome.review) body += `Acted on ${outcome.review}.\n`;
     body += !outcome.saved
-      ? `\nReview ${id} is not saved, so nothing more can be done with it: run the review again.${record.publishes ? ' Comments posted before OpenCode ended stay on the PR.' : ''}\n`
+      ? `\nReview ${id} is not saved, so nothing more can be done with it: where you still need its comments, run the review again.${record.publishes ? ' Comments posted before OpenCode ended stay on the PR.' : ''}\n`
       : record.publishes
         ? `\nComments it posted before OpenCode ended stay on the PR. Read the preview with /pr-comment ${id} --show before you publish again: publication skips the comments whose markers it finds on the PR, and an automatic one may have held items for a person.\n`
         : `\nIt posted nothing (a preview). /pr-comment ${id} --show shows the review's saved preview if there is one, and /pr-comment ${id} plans one.\n`;
-  } else if (record.mode === 'check') body += '\nRun /pr-check again.\n';
+  } else if (record.mode === 'check') body += '\nWhere you still need its answer, run /pr-check again.\n';
   else body += outcome.saved
     ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
-    : `\nRun /pr-${record.mode} again for a review of the PR.\n`;
+    : `\nWhere you still need a review of the PR, run /pr-${record.mode} again.\n`;
   if (outcome.gone || outcome.left) {
     body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}${outcome.kept ? ` ${outcome.kept} are kept on record while debug.enabled is on, like those of a review that did not complete.` : ''}\n`;
   } else if (outcome.kept) body += `\nSession notice: ${outcome.kept} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`;

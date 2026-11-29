@@ -882,10 +882,19 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const due = deletesSessions ? sessions.filter(id => decided(id) || !settings.debug.enabled) : [];
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
     // A session that OpenCode says is gone is kept no more, and counts as gone: it would take a place of the newest
-    // unfinished runs from one that is there. One whose lookup fails stays kept.
+    // unfinished runs from one that is there. One whose lookup fails stays kept. They are looked up a few at a time,
+    // and once OpenCode leaves a lookup unanswered it is asked no more: what is not known stays kept.
     const exists = new Map(), lookups = [...keep];
+    let stalled = false;
     await Promise.all(Array.from({ length: Math.min(SESSION_REMOVALS, lookups.length) }, async () => {
-      while (lookups.length) { const id = lookups.shift(); exists.set(id, await sessionExists(id)); }
+      while (lookups.length) {
+        const id = lookups.shift();
+        if (stalled) { exists.set(id, true); continue; }
+        let answered = false;
+        const lookup = Promise.resolve().then(() => context.session.get({ sessionID: id })).finally(() => { answered = true; });
+        try { await deadline(() => lookup, options.removeTimeoutMs ?? 5000); exists.set(id, true); }
+        catch (error) { if (!answered) stalled = true; exists.set(id, answered ? !isSessionNotFound(error) : true); }
+      }
     }));
     const present = keep.filter(id => exists.get(id));
     const outcome = { sessions: sessions.length, gone: keep.length - present.length, left: 0, kept: present.length, notDeleted: sessions.length > 0 && !deletesSessions };
@@ -2190,7 +2199,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // A command of the conversation that has not started yet (its session is being looked up) stops there.
     const waiting = !run && !requested ? admitting.get(owner) ?? admitting.get(input.sessionID) : undefined;
     if (waiting?.size) {
+      // A stopped command gives its place up at once: it can run no more, and what comes next need not wait for it.
       for (const pending of waiting) pending.stopped = true;
+      waiting.clear();
+      for (const key of [owner, input.sessionID]) if (admitting.get(key) === waiting) admitting.delete(key);
       output.text = '[AZPR] The command that was starting in this conversation was stopped before it started; nothing ran.';
       return;
     }
@@ -2702,7 +2714,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
             admitting.set(event.sessionID, waiting.add(pending));
             let reviewer;
             try { reviewer = await reviewerByAgent(event.sessionID); }
-            finally { waiting.delete(pending); if (!waiting.size) admitting.delete(event.sessionID); }
+            finally { waiting.delete(pending); if (!waiting.size && admitting.get(event.sessionID) === waiting) admitting.delete(event.sessionID); }
             if (pending.stopped) throw new Error('[AZPR] Stopped before it started: /pr-stop arrived while this command was being admitted. Nothing ran.');
             if (reviewer) throw new Error(REVIEWER_SESSION);
           }

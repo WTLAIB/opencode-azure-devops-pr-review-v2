@@ -561,6 +561,8 @@ test('a record is read from the very file that was checked, also where its name 
   let listed;
   try { listed = await store.runs.list(); } finally { fsPromises.open = original; syncBuiltinESMExports(); }
   assert.deepEqual(listed.find(entry => entry.id === 'aaaaaaaa').record.stages.map(stage => stage.sessionID), ['ses_a']);
+  // The name was given to the other file while the record was read: what was listed is the file that was checked.
+  assert.match(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8'), /ses_swapped/);
 });
 
 test('a claim given back does not replace a record of the run\'s name that was made meanwhile', async t => {

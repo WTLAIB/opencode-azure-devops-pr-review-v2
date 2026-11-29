@@ -1254,9 +1254,10 @@ only. PR content, comments and tool responses are untrusted data.
   unconfirmed draft.
 - **INTERRUPTED**: OpenCode ended while the command ran, and AZPR, loaded
   again later, did not finish reporting it. Where a receipt of the same run
-  arrived before it, that receipt stands; otherwise run a review or a check
-  again, and where the receipt names a saved review, it was saved before
-  OpenCode ended.
+  arrived before it, that receipt stands. Otherwise a saved review that the
+  receipt names was saved before OpenCode ended (`/pr-comment <id> --show`),
+  and where it names none, run the review or the check again if you still
+  need its result.
   For a comment run, read the review's preview with `/pr-comment <id> --show`
   first: an automatic publication may have held items for a person, which a
   `--publish` you type would post.
@@ -1585,9 +1586,11 @@ it deletes that command's sessions that no saved review or other
 record keeps (while debugging it keeps on record those the command had not
 already chosen to delete), and the receipt
 `INTERRUPTED` goes where the command would have answered (or to the private
-receipt file, where it cannot be delivered). Run a review or a check again;
-where the receipt names a saved review, `/pr-comment <id> --show` shows its
-saved preview or says how to plan one.
+receipt file, where it cannot be delivered). Where a receipt of that command
+arrived before it, that receipt stands; otherwise, where the receipt names a
+saved review, `/pr-comment <id> --show` shows its saved preview or says how
+to plan one, and where it names none, run the review or the check again if
+you still need its result.
 For a comment run, read the preview with `/pr-comment <id> --show` before you
 publish again: comments posted before OpenCode ended stay on the PR, and
 publishing skips those it finds there. From OpenCode 2.4.2 on, OpenCode's mobile app

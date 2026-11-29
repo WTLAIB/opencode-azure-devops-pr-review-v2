@@ -100,6 +100,10 @@ the same example; a version-2 file is carried over exactly as it is.
 check, a review, comment planning, an adjustment or a publication) validates its
 arguments, registers a run with its origin lock (and a PR lock for comments),
 queues a `STARTED` notice and returns; the workflow continues in the background.
+A review or a check first looks its session up (a reviewer's own session
+takes none), and holds the conversation's place meanwhile: another command of
+that conversation is refused at once, as while a run is under way, and
+`/pr-stop` stops it there, which gives the place up at once.
 `/pr-stop`, `/pr-comment --show`, `/pr-comment --list`, `--help` of any
 command, an adjustment that changes nothing and a refused command answer at
 once without a run, as does `/pr-setup`. OpenCode's command list shows one
@@ -924,11 +928,13 @@ once that load has succeeded:
 - Then the claim goes and the run's receipt is delivered where its receipt
   would have gone, as every receipt is: `[AZPR <id>] INTERRUPTED`, or for a
   comment run `INTERRUPTED; source review=<id>`. It says that AZPR did not
-  finish reporting the command, lists each session with the status the record
-  holds for its stage (INTERRUPTED where it had not ended), names a saved
-  review of the run (or, for a comment run whose review is not saved, says to
-  run the review again), and for a comment run where its preview can be read
-  before anything is published again. It counts sessions as gone, or as still
+  finish reporting the command and that a receipt of the run that arrived
+  before it stands, lists each session with the status the record holds for
+  its stage (INTERRUPTED where it had not ended), names a saved review of the
+  run and otherwise says to run the review or the check again where its
+  result is still needed (for a comment run whose review is not saved, the
+  review), and for a comment run where its preview can be read before
+  anything is published again. It counts sessions as gone, or as still
   there. The receipt makes no review the current one; a saved review that
   the recovery took up is the current one where it was completed or used
   last in its conversation, as it would be after any restart. A run whose
