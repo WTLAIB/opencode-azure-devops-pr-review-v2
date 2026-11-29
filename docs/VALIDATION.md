@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `dd2ad18`; the commit after it changes documents.
+on `7870267`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 878 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 881 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -154,7 +154,9 @@ made and the turn failed.
   writes, a saved review of the run's ID from another conversation, a review
   taken up and evicted at once); what an `INTERRUPTED` receipt says
   for a review, a check and a comment run, with and without a saved review;
-  the agent rule in a session no record names; the retry of a deletion that
+  the agent rule in a session no record names, and a review or check that
+  `/pr-stop` stops while its session is still being looked up; the retry of
+  a deletion that
   OpenCode did not answer, from the run's own record and whatever the
   review's record says, the recovery of the sessions a run chose to delete,
   and a closing session that 0.5.4 left, tried at its review's eviction; the
@@ -170,11 +172,11 @@ made and the turn failed.
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  nine sets: 23 of the first implementation, 17 of the first review round's
+  ten sets: 23 of the first implementation, 17 of the first review round's
   corrections, 15 of the second round's, 9 of the retry of a deletion that
   OpenCode did not answer, 12 of the third round's corrections, 6 of the
-  first full review's, 2 of the second's, 3 of the third's and 2 of the
-  fourth's. Each made a test fail on the code it was written for; three
+  first full review's, 2 of the second's, 3 of the third's, 2 of the
+  fourth's and 7 of the fifth's. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -327,6 +329,21 @@ which did not name the file system whose short names keep a run from being
 claimed. 3 more were recorded for a later version (reading a record through
 the same open file that was checked, privacy on a file system that keeps no
 modes, and a pass that reads every record of a run for the names of claims).
+
+A fifth full review, which ran the cases it reported in the runtime's
+fixture, reported 18 points. 6 were points recorded for a later version; 5 had
+to be fixed: a review whose session was still being looked up, which
+`/pr-stop` could not stop before it started (and then posted with
+`--publish`), the report sent to the report session, which said that reviews
+survive a restart where the save had failed, the advice on recovery, which
+did not name the OpenCode workspace, and two tests that did not test what
+they claimed (which review is current after a restart where the choice was
+not saved; that a command which answers at once makes no record). 6 smaller
+ones were fixed with them (a record checked and read through one open file, a
+dropped preview that is still on disk, the reason of an `INTERRUPTED`
+receipt, kept records counted only where all can be read, a gone session not
+kept, and the order of kept records by the clock), and 1 more was recorded
+for a later version.
 
 Another full review of the whole pull request is the last step before the
 release.
