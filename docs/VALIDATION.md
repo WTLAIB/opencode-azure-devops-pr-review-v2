@@ -94,13 +94,44 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.5.5 after publication (2026-11-29)
+
+- **The tag and the release.** The annotated tag `v0.5.5` points at the
+  merge commit `f3ce450`, whose tree is the candidate `3a681ac` that the
+  person who settled the scope chose to release after the fourth review of
+  the corrections. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum and
+  is byte-identical to the archive GitHub makes of the tag. The CI of
+  `main` and of the tag passed.
+- **The npm package.** `opencode-azure-devops-pr-review@0.5.5` was
+  published from a clean export of the tag. The registry's integrity and
+  shasum are those of the package built from the tag, the tarball
+  downloaded from the registry is byte-identical to it, and `latest` names
+  0.5.5. Installed from the registry, the package passed the native smoke
+  (129 model requests, 221 Azure DevOps calls), the panel (47, 73), the
+  setup (0, 16) and the confirmed update of settings of 0.4.x (0, 7);
+  installed from the Git tag, the same four with the same counts. Before
+  the tag, the candidate's commit installed from GitHub passed the native
+  smoke, the panel and the setup with the same counts, its source archive
+  installed with the installer (the runtime, the prompts and the license as
+  in the archive, the settings kept byte for byte by `--replace`), and a
+  clean export of it passed `npm ci`, `npm run check` and the 886 tests.
+- **On one real machine.** After the release the maintainer's machine went
+  from `opencode-azure-devops-pr-review@0.5.4` to `@0.5.5` with the two
+  plugin commands, without a restart of its OpenCode service. One
+  `/pr-check` there, against Azure DevOps Services, was READY with every row
+  `ok`, among them "OpenCode 2.4.2, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.5.5". No model ran and nothing was
+  written to Azure DevOps.
+
 ## 0.5.5 release candidate acceptance (2026-11-29)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `da7902d`; the commits after it change tests and documents.
+on `da7902d`, and again on the candidate `3a681ac` with the same results; the
+commits between them change tests and documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
