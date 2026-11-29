@@ -94,6 +94,195 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.5.5 release candidate acceptance (2026-11-29)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
+pull request that changed only tests and the checks). The host runs were made
+on `2af1c96`; the commits after it change a unit test and documents.
+
+0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
+is on record from its start until its cleanup is done (`runs/<id>.json`: the
+run, where its receipt goes, the place, the process and every private session
+with its stage's status); `STARTED` waits for its first write and a session's
+prompt for the write that names it. The next load at that place on that
+machine claims a run whose process ended, deletes its sessions that nothing
+else owns (keeps them on record while debugging), and delivers `INTERRUPTED`
+where the receipt would have gone. A review or check is refused in a session
+that a record names or whose stored agent is one of AZPR's. A session whose
+deletion OpenCode never answered goes on a retry record of the run that asked
+for it. A receipt names what its run could not save. The state directory and
+the files that decide a deletion must be the user's own. No prompt changed
+(the hash test holds them), no setting is new, and the package has the files
+of 0.5.4.
+
+### Before the change
+
+Measured on OpenCode 2.4.2 with AZPR 0.5.4, with a probe that runs a review
+of two files whose reviewer's model request is never answered, kills the host
+with SIGKILL and starts it again on the same profile (debug off and on, as
+`opencode serve` and as the managed service, `opencode serve --service`): the
+reviewer session stayed in the session list, and no record named it; the
+conversation had `STARTED` and two progress notices and no receipt, so the
+terminal panel showed the run as running; `/pr-stop <run>` found no run; and
+`/pr-check` typed in the leftover session ran. As `opencode serve`, the host
+sent no model request after the restart. As the managed service, it took the
+session's execution up again at its start, with a message that the server
+restarted, and AZPR refused its request (no grant), so no model request was
+made and the turn failed.
+
+### Offline
+
+- `npm run check` passes, and `npm test` runs 875 tests (840 for 0.5.4), all
+  passing. New: a run's record (its first write before `STARTED`, a session's
+  write before its prompt, a run stopped while a write is held sends no
+  prompt, a record that cannot be made or written leaves the run as it was
+  and says so, its retirement right before the receipt or its mark as ended
+  where a session is still there and on no other record); the recovery (a
+  process ended by its pid, start time or boot, a pid that another process
+  took, another machine or place or workspace, a claim by another live
+  process, two loaders at once, an inventory that cannot be read, a claimed
+  record read again and one of another process under that name, what owns
+  sessions read from disk then, a recovery cut off and taken up again by the
+  next loader alone, what an earlier recovery kept handed on, a claim left on
+  a run whose process is still there, a saved review taken up only where this
+  process holds none and within the limit, debug on and off,
+  `deletePrivateSessions: false`, records that contradict what a run is,
+  among them a truncated boot ID); what an `INTERRUPTED` receipt says
+  for a review, a check and a comment run, with and without a saved review;
+  the agent rule in a session no record names; the retry of a deletion that
+  OpenCode did not answer, from the run's own record and whatever the
+  review's record says, the recovery of the sessions a run chose to delete,
+  and a closing session that 0.5.4 left, tried at its review's eviction; the
+  save and record notices, for each save that fails alone, a
+  failure followed by a success and all failing, checked with a fresh runtime
+  on the same state directory; the private state directory and the files in
+  it, and data that a review which is not loaded names, which the sweep
+  keeps; and the panel's `INTERRUPTED`.
+- Targeted mutations, each taking one rule out of a copy or breaking it, in
+  five sets: 23 of the first implementation, 17 of the first review round's
+  corrections, 15 of the second round's, 9 of the retry of a deletion that
+  OpenCode did not answer and 12 of the third round's corrections. Each made
+  a test fail on the code it was written for; three of the second round's did
+  so only once a test checked their rule, and those tests were added.
+- No undeclared names (part of `npm run check`), and the 407 local links
+  and images of the documents resolve.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2: the 15 of
+  0.5.4 and `host-v2-restart.mjs`. The three smoke runs made the requests
+  that 0.5.4 made on the same machine (fresh installation 123 model requests
+  and 212 Azure DevOps calls, replacement 102 and 182, native 129 and 228),
+  and the scale, background-summary, decline, output-limit, panel and setup
+  runs passed with their usual counts.
+- **An OpenCode that ends while a review runs.** `host-v2-restart.mjs` runs
+  the probe's review in two scenarios and holds what the next load does. As
+  the managed service with debug on: after the restart the host took the
+  reviewer's execution up again (a user message, OpenCode's message that the
+  server restarted, a failed turn) and AZPR refused its request; the
+  conversation got `[AZPR <run>] INTERRUPTED`; the session was kept on a
+  record of the recovery (`<run>i`); `/pr-check` typed in it was refused; and
+  with that record removed and the host started once more, `/pr-check` there
+  was still refused, by the session's stored agent. As `opencode serve` with
+  debug off: the conversation got `INTERRUPTED`, the session was deleted and
+  no record was left. The code of 0.5.4 with the same fixture fails at its
+  first check: no record of the run exists while the review runs.
+- **What OpenCode does.** Read from the source of OpenCode 2.3.0 and 2.4.2,
+  the same in both: the managed service installs a step that, at its start,
+  takes up again the executions that were under way when it ended
+  (`session/execution/restart.ts`), with a message that the server
+  restarted; `opencode serve` without `--service` does not. Measured on 2.4.2:
+  `opencode serve` loads a plugin for a folder when a request needs it there
+  (listing the commands, as a client that opens the folder does), not when a
+  session of that folder is read.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and the host behaviour the
+change relies on, with the source of OpenCode 2.4.2 and 2.3.0 and the measured
+records; not the results of the checks above.
+
+The design review reported 11 points, and 9 changed the design before code,
+each within the settled scope: two command rules in place of "takes no
+command" (a review or check is refused in AZPR's sessions, a session that is
+still to be deleted refuses the runtime's commands), the place as directory
+and workspace and the process with its boot and start time, the record's first
+write before `STARTED` and a session's before its prompt, a record that stays
+where its sessions could not be handed on, a receipt that claims only what the
+record knows, the panel's status of a run, the retry of unanswered deletions
+without writing a review, save notices by the last save, and a fixture that
+keeps the session where the managed service resumes it. One more was a wording
+of the host's behaviour, and one, to ship the command rule on its own first,
+was judged not to hold: the defect is in every version, needs a person to type
+a command into a leftover private session, and loses, posts or discloses
+nothing.
+
+The first round, two independent reviews of the whole pull request, reported
+54 points, 31 once per cause; 27 were fixed (among them: the run's record is
+retired before the choice of the current review, so that the receipt that
+arrives last names the review that commands act on; a recovery reads its
+claimed record again, and what owns sessions from disk; the state directory
+must be private; a record that contradicts what a run is decides nothing; a
+claim is given back wherever the run is not dealt with whole), 3 were recorded
+for a later version (the lookup of a session's stored agent before the run is
+registered, a record written whole at every stage, and a document point on
+power loss, which the architecture now states as not covered), and one, the
+split of the pull request again, was judged not to hold: both reviews made it
+conditional on the recovery being delayed, which it is not.
+
+The second round reviewed the corrections and reported 27 points, most of
+them caused by the first round's corrections. 20 were fixed (among them:
+records of runs are not used where their directory is not AZPR's own, a file
+that decides a deletion is read only as a regular file of the user's own, a
+recovery adopts the saved review it read and its newly found sessions, a claim
+given back never replaces a record of that name), 2 were recorded for a later
+version (an ended record that stays until a restart where a later save carried
+its sessions, and a fallback state directory that the next load does not
+find), and 5 showed that the settled retry of a saved review's closing
+sessions does not converge: every process saves the whole review from its own
+copy, so a pass that went by the review's record on disk could delete a
+session that a cleanup had given back. The person who settled the scope chose
+to record such a session where its deletion is asked for: the run that asked
+puts it on a retry record of its own, a recovery deletes the sessions its run
+chose to delete, and the pass reads no saved review.
+
+The third round reviewed the second round's corrections and the new retry,
+and reported 26 points, 17 of them caused by the corrections before. 9 had to
+be fixed: a recovery replaced a review that this process held with the copy it
+had read, so that a command made in the moment between could be undone; the
+sweep took the data of a review whose file is not AZPR's own for unreferenced;
+an `INTERRUPTED` receipt said that sessions other records own were kept; two
+tests did not fail without their rule (both fixed while the round ran); no
+test held the eviction of a closing session that 0.5.4 left; and three
+document statements said more than the code does. 8 smaller points were fixed
+with them (among them a boot ID of the form Linux writes, a record of a run
+that is skipped whole where one of its records cannot be read, and a receipt
+that says of a single session that it was prompted before its record named
+it). 9 were recorded for a later version: cases that need a run ID of eight
+hexadecimal digits to repeat, a crash between two file operations, records
+planted in a state directory before 0.5.5 made it private, a recovery while
+deletion is switched off, or a copy of a review that another process saved
+from before a run's cleanup; a later version may record a cleanup's decision
+in the run's own record.
+
+A full review of the whole pull request with the release preparation is
+the last step before the release.
+
+### Not verified
+
+- Only OpenCode 2.4.2 ran; the source of 2.3.0 was read.
+- No review with a real model ran for this release: what changed happens
+  around a run, which the fake model shows.
+- A state directory shared by several machines, by profiles with other
+  databases or across PID namespaces, a machine that loses its power, and a
+  claim that cannot be given back because the state directory stopped taking
+  writes ran nowhere.
+
 ## 0.5.4 after publication (2026-11-28)
 
 - **The tag and the release.** The annotated tag `v0.5.4` points at the

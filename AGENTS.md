@@ -794,7 +794,9 @@ settings, backups and failure records. Never upload `.local/`.
   sessions); where any of it cannot be read nothing is decided, and the claim
   is given back under the run's own name (never over a record of that name),
   as it is wherever the run cannot be dealt with whole. A saved review found
-  so is the loader's from then on. Sessions that the run's review keeps (its
+  so that the loader does not hold is the loader's from then on, within the
+  limit of saved reviews; one it holds stays as it is, since a command may
+  have changed it since the read. Sessions that the run's review keeps (its
   report sessions) or another record owns are left to them; the others, with
   what an earlier recovery of the run left on its records (`<id>i`, which a
   pass leaves alone while it sees the run claimed), go on those records by the loader's

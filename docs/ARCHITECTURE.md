@@ -913,8 +913,11 @@ once that load has succeeded:
   itself, which ended before that was done or recorded elsewhere: it is
   deleted whatever the settings, like what an earlier recovery recorded as
   still to be deleted.
-- A saved review that the recovery found on disk is the loading process's
-  from then on, so that the review the receipt names can be shown there.
+- A saved review that the recovery found on disk and the loading process
+  does not hold is that process's from then on, so that the review the
+  receipt names can be shown there; the oldest saved review beyond the limit
+  goes, as when a review completes. One the process holds stays as it is: a
+  command may have changed it since the recovery read it.
 - Then the claim goes and the run's receipt is delivered where its receipt
   would have gone, as every receipt is: `[AZPR <id>] INTERRUPTED`, or for a
   comment run `INTERRUPTED; source review=<id>`. It says that AZPR did not
