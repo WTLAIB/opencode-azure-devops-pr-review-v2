@@ -6953,7 +6953,7 @@ const slowStages = ids => ids.map(sessionID => ({ sessionID, role: 'azpr-review-
 test('a recovery while debugging asks OpenCode no more once a lookup goes unanswered, and keeps what it does not know', async t => {
   // The first lookup is never answered; the others are, a moment later, so that the other places go on looking up
   // while it waits. How many they look up before it is given up depends on how the timers are dealt with; that they
-  // stop then does not (a cutoff that only the place whose lookup timed out heeds fails the next test).
+  // stop then does not. When they stop is held on a clock of the test (the next test).
   const ids = Array.from({ length: 40 * LOOKUPS }, (_, index) => `ses_slow_${String(index).padStart(3, '0')}`);
   const { first } = await leave(t, directory => [leftRun(directory, 'ffff000d', { stages: slowStages(ids) })]);
   const never = deferred(), asked = [];
@@ -6969,6 +6969,48 @@ test('a recovery while debugging asks OpenCode no more once a lookup goes unansw
   assert.deepEqual(asked, ids.slice(0, asked.length), 'In their order.');
   assert.deepEqual((await sessionRecords(g)).kept, [ids]);
   assert.ok(interruptedReceipts(g)[0].text.includes(`\nSession notice: ${ids.length} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`), interruptedReceipts(g)[0].text);
+});
+
+test('on a clock of the test, a reply before the first deadline of a recovery lets its place look up another session, and one after it does not', async t => {
+  const ids = Array.from({ length: 4 * LOOKUPS }, (_, index) => `ses_clock_${String(index).padStart(2, '0')}`);
+  const { first } = await leave(t, directory => [leftRun(directory, 'ffff0010', { stages: slowStages(ids) })]);
+  // The recovery is held before it claims the run, so that its timers are the test's from its first lookup on; every
+  // lookup waits for its own reply.
+  const decided = deferred(), go = deferred(), replies = new Map(), asked = [];
+  const reply = id => { if (!replies.has(id)) replies.set(id, deferred()); return replies.get(id); };
+  t.after(() => { go.resolve(); for (const id of ids) reply(id).resolve(); });
+  let wake = () => {};
+  const looked = count => new Promise(resolve => { wake = () => { if (asked.length >= count) resolve(); }; wake(); });
+  const turns = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve)); };
+  let g;
+  g = await fixture(t, { directory: first.directory, azure: first.azure, removeTimeoutMs: 20,
+    async processState(identity, current) { decided.resolve(); await go.promise; return processState(identity, current); },
+    async conversation(sessionID) {
+      if (ids.includes(sessionID)) { asked.push(sessionID); wake(); await reply(sessionID).promise; }
+      return { id: sessionID, location: { directory: g.directory } };
+    } });
+  await decided.promise;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  go.resolve();
+  await looked(LOOKUPS);
+  assert.deepEqual(asked, ids.slice(0, LOOKUPS));
+  // Before the first deadline, a reply lets its place look up the next session.
+  t.mock.timers.tick(10);
+  reply(ids[1]).resolve();
+  await looked(LOOKUPS + 1);
+  assert.deepEqual(asked, ids.slice(0, LOOKUPS + 1));
+  // The first deadline: the lookups made at the start are given up. A reply after it, to the lookup that was made
+  // before it, lets no place look up another session.
+  t.mock.timers.tick(10);
+  await turns();
+  reply(ids[LOOKUPS]).resolve();
+  await turns();
+  assert.deepEqual(asked, ids.slice(0, LOOKUPS + 1));
+  t.mock.timers.reset();
+  for (const id of ids) reply(id).resolve();
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  await g.cleanup();
+  assert.deepEqual((await sessionRecords(g)).kept, [ids]);
 });
 
 test('once a lookup of a recovery goes unanswered, no later run of that recovery is looked up', async t => {
