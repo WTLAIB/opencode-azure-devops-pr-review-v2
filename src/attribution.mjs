@@ -67,7 +67,7 @@ const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : 
  * the comment step that follows this review automatically (afterReview or the
  * command's flag); the manual commands stay valid either way.
  */
-export function renderCommentActions(id, language, after) {
+export function renderCommentActions(id, language, after, { unsaved = false } = {}) {
   const source = after ? `\`${after.source}\`` : '';
   const automatic = after?.mode === 'preview' ? pick(language,
     `**Automatic preview** (${source}): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.`,
@@ -90,7 +90,12 @@ export function renderCommentActions(id, language, after) {
     ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
       `这些命令不需要 review ID：会作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。之后要指定这一份时加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
       'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
-  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${current}\n\n${retention}`;
+  // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
+  const kept = !unsaved ? retention : pick(language,
+    'This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it. Publishing skips comments that already exist on the PR, so it is safe to run again.',
+    '這份 review 沒能保存，只留在這個 OpenCode 程序裡：重啟後 `/pr-comment` 找不到它。發布時會跳過 PR 上已存在的留言，可以安全地重跑。',
+    '这份 review 没能保存，只留在这个 OpenCode 进程里：重启后 `/pr-comment` 找不到它。发布时会跳过 PR 上已存在的留言，可以安全地重跑。');
+  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${current}\n\n${kept}`;
 }
 
 /**
@@ -580,7 +585,7 @@ export function renderReceipt(run, report, status, error, settings) {
       body += `\nReport data:\n<azpr_report_data>\n${enclose('report', report)}\n</azpr_report_data>\n`;
     }
   }
-  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview) + '\n';
+  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview, { unsaved: Boolean(run.unsaved?.has('review')) }) + '\n';
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
   return body;
 }

@@ -1815,6 +1815,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       enclosed = report.replace(renderCommentActions(run.id, settings.outputLanguage, shown), renderCommentActions(run.id, settings.outputLanguage, run.afterReview));
     }
     run.unsaved = unsavedOf(run);
+    // A review that could not be saved does not survive a restart: the report the receipt encloses says so.
+    if (run.unsaved.has('review')) enclosed = enclosed.replace(renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown), renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { unsaved: true }));
     output.text = renderReceipt(run, enclosed, status, failure, settings);
     // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;

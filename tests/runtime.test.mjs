@@ -6538,6 +6538,9 @@ test('a receipt names what the run could not save, as it stands when the receipt
   // The session that holds its report may be deleted after a restart, so the receipt encloses the report as well.
   assert.ok(lost.includes(`\nReport delivery: report queued to session=${reportSession(lost)}.\nThe review could not be saved, so that session may be deleted after an OpenCode restart: the report is enclosed below as well.\n`), lost);
   assert.match(lost, /\nReport data:\n<azpr_report_data>\n/);
+  // Neither the enclosed report nor the receipt says that this review survives a restart.
+  assert.doesNotMatch(lost, /survive an OpenCode restart/);
+  assert.equal(lost.split('This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it.').length - 1, 2, lost);
   // Its sessions are on no record that a later process would find: the run's own record stays, marked as ended, so
   // that a later load deletes them and sends no second receipt.
   assert.deepEqual([(await runFiles(f)), JSON.parse(await readFile(join(f.stateDirectory, 'runs', `${reviewId(lost)}.json`), 'utf8')).ended], [[`${reviewId(lost)}.json`], true]);
