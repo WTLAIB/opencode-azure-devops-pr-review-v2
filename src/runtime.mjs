@@ -144,7 +144,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   const answering = new Map();      // sessions a command still owes a notice, until its last one is out (counted)
   const settling = new Map();       // reviews and unfinished runs a command is still finishing with: not evicted meanwhile (counted)
   const createdEarlier = new Set(); // private sessions an earlier process created: those of saved reviews and of the session and run records
-  const confirmedGone = new Set();  // closing sessions of saved reviews that OpenCode said are deleted: not tried again here
   let changeCount = 0;              // the changes runs make to reviews, counted (`changed`)
   const savedThrough = new Map();   // review ID -> the count when the last save of the whole review that succeeded started
   let expiring = Promise.resolve(); // the passes over sessions that are due to go, one after another
@@ -551,26 +550,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           // A kept record goes once its sessions are deleted, or recorded as still to be deleted.
           if (await discardSessions(due.sessionIDs, due.runId) && due.kept) await store.keepSessions(due.runId, []);
         }
-        // The sessions of saved reviews whose deletion was asked for and never answered, or not yet tried when a
-        // process ended during a cleanup. The review's record is not written for this (another process may have
-        // saved it since): it names them until the review goes, and what OpenCode says is gone is not tried again
-        // here. One whose deletion is refused or not answered, or that a command needs, stays closing: an earlier
-        // deletion that was never answered may still be carried out.
-        // A review that a run's record names may be in the middle of a cleanup in another process, which can still give
-        // such a session back to it; what this process holds of a review may be older than its record on disk.
-        const named = new Set();
-        for (const entry of await store.runs.list().catch(() => null) ?? [...completed.keys()].map(id => ({ id }))) {
-          named.add(entry.id);
-          if (entry.record?.review) named.add(entry.record.review);
-        }
-        for (const review of [...completed.values()]) {
-          if (reviewInUse(review.id) || named.has(review.id)) continue;
-          const saved = await store.saved(review.id).catch(() => null);
-          const due = [...(saved?.closingSessions ?? [])].filter(id => !confirmedGone.has(id));
-          if (!due.length) continue;
-          const { left, unanswered } = await removeSessions(due);
-          for (const id of due) if (!left.includes(id) && !unanswered.includes(id)) confirmedGone.add(id);
-        }
       } catch { /* The next pass tries again. */ }
     };
     if (deletesSessions && !expiringNext) { expiringNext = true; expiring = expiring.then(pass); }
@@ -669,11 +648,15 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * Delete what `scheduleCleanup` chose, after the record was saved. A session
    * OpenCode confirms as deleted leaves the record. One that is still there (a
    * command needed it, or OpenCode refused) is one of the review's own again.
-   * One whose deletion was never answered stays among `closingSessions`, only
-   * to be deleted with the review. Returns whether the record changed.
+   * One whose deletion was never answered stays among `closingSessions`, and
+   * goes on a record of this run's own (`<id>u`) as still to be deleted, which
+   * every pass tries again: the run that asked for the deletion says so, since
+   * what a review's record holds on disk may be another process's older copy.
+   * Returns whether the review's record changed, and whether those sessions
+   * are on that record.
    */
   async function finishCleanup(run, review, obsolete) {
-    if (!obsolete.length) return false;
+    if (!obsolete.length) return { changed: false, recorded: true };
     const { left, unanswered } = await deleteClosing(run, obsolete);
     for (const id of obsolete) {
       if (unanswered.includes(id)) continue;
@@ -682,7 +665,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (left.includes(id)) review.reportSessions.add(id);
     }
     if (!review.closingSessions?.size) delete review.closingSessions;
-    return obsolete.length > unanswered.length;
+    const recorded = !unanswered.length || await store.retrySessions(`${run.id}u`, unanswered).then(() => true, () => false);
+    return { changed: obsolete.length > unanswered.length, recorded };
   }
   // One write of a review's record, queued behind the writes of that review before it. `value` is
   // the review or a copy with changes not yet applied to it, and is read when the write starts.
@@ -815,9 +799,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * The runs that an earlier process left under way, by their records: dealt with once, after this load, in a job
    * that an unload waits for. A run is this process's to deal with only where its record is one of this version,
    * of this place (directory and workspace) and machine, and its process has ended, or the process that claimed it
-   * last. It is claimed first, so that one loader deals with it. Its sessions that a saved review or another record
-   * names are left to that record; the others go on records of their own, by this load's settings: deleted, kept
-   * while debugging, or, where sessions are not deleted, nowhere. Then the claim goes and the run's receipt is
+   * last. It is claimed first, so that one loader deals with it. Its sessions that its saved review keeps or another
+   * record names are left to them; the others go on records of their own, by this load's settings: deleted, kept
+   * while debugging, or, where sessions are not deleted, nowhere. Those its review lists as closing were chosen for
+   * deletion by the run itself, and go whatever the settings. Then the claim goes and the run's receipt is
    * delivered where its receipt would have gone, unless the run had one already (a record marked as ended).
    * Where a write fails, the claim stays for a later load.
    */
@@ -866,14 +851,18 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const { reviews, records } = await store.owners([source]);
     const review = reviews.get(source);
     if (review) adopt(review);
-    const owned = new Set(review ? [...review.reportSessions, ...(review.closingSessions ?? [])] : []);
+    // A review owns its report sessions. A session of this run that it lists as closing is one the run's cleanup chose
+    // to delete, and the run ended before that was done or recorded elsewhere: it is this recovery's to delete.
+    const owned = new Set(review?.reportSessions ?? []), stages = record.stages.map(stage => stage.sessionID);
+    const chosen = new Set(stages.filter(id => review?.closingSessions?.has(id)));
     const ownKept = new Set(), ownDue = new Set();
     for (const entry of records) for (const id of entry.ids) (entry.key !== key ? owned : entry.retry ? ownDue : ownKept).add(id);
-    const sessions = [...new Set([...record.stages.map(stage => stage.sessionID), ...ownKept, ...ownDue])].filter(id => !owned.has(id));
-    // What an earlier recovery recorded as still to be deleted may be deleted already, or may still be: it goes,
-    // whatever this load's settings say of the rest.
-    const due = deletesSessions ? sessions.filter(id => ownDue.has(id) || !settings.debug.enabled) : [];
-    const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !ownDue.has(id)) : [];
+    const sessions = [...new Set([...stages, ...ownKept, ...ownDue])].filter(id => !owned.has(id));
+    // What the run chose to delete, or an earlier recovery recorded as still to be deleted, may be deleted already, or
+    // may still be: it goes, whatever this load's settings say of the rest.
+    const decided = id => ownDue.has(id) || chosen.has(id);
+    const due = deletesSessions ? sessions.filter(id => decided(id) || !settings.debug.enabled) : [];
+    const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
     const outcome = { sessions: sessions.length, gone: 0, left: 0, kept: keep.length > 0, notDeleted: sessions.length > 0 && !deletesSessions };
     if (keep.length) await store.keepSessions(key, keep);
     if (due.length) {
@@ -1781,11 +1770,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // the cleanup: sessions left without a record would be forgotten just the same.
       const obsolete = scheduleCleanup(run, review, run.reportStage?.sessionID);
       const named = await rememberReview(run, review);
-      // The cleanup as it ended is on disk before the run's own record goes: what another process retries of a
-      // review's sessions still to be deleted, it reads there once no run record names the review.
-      const cleaned = await finishCleanup(run, review, obsolete) ? await persistReview(review) : named;
-      // Its sessions are on the review's record once a save names them (the first names them all).
-      await run.journal.retire(!deletesSessions || !survivorsOf(run).length || named || cleaned);
+      const finished = await finishCleanup(run, review, obsolete);
+      const cleaned = finished.changed ? await persistReview(review) : named;
+      // Its sessions are on the review's record once a save names them (the first names them all), and those whose
+      // deletion OpenCode did not answer on the run's own record of what is still to be deleted. Otherwise the run's
+      // record stays, and a later load deletes what the run chose to delete.
+      await run.journal.retire(!deletesSessions || !survivorsOf(run).length || ((named || cleaned) && finished.recorded));
       // The review whose receipt arrives last is the current one, as its report says. The cleanup may have waited
       // for OpenCode while a person used another review here, so the choice is made now, next to the receipt.
       review.usedAt = stamp();
@@ -2101,10 +2091,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // A comment run keeps none of its sessions; the record names them before they are deleted.
     const obsolete = scheduleCleanup(run, review);
     const named = await persistReview(review);
-    const cleaned = await finishCleanup(run, review, obsolete) ? await persistReview(review) : named;
+    const finished = await finishCleanup(run, review, obsolete);
+    const cleaned = finished.changed ? await persistReview(review) : named;
     // The run's own record goes now, before the choice of the current review: nothing is awaited between that choice
     // and the receipt but its save.
-    await run.journal.retire(!deletesSessions || !survivorsOf(run).length || named || cleaned);
+    await run.journal.retire(!deletesSessions || !survivorsOf(run).length || ((named || cleaned) && finished.recorded));
     // What an earlier cleanup could not delete is tried again.
     void releaseExpired();
     // The command locks were released before the cleanup, so another command may have adjusted this review,

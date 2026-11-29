@@ -807,12 +807,16 @@ no session is forgotten and none is taken from a command that needs it:
   is one of the review's own again and takes commands. A deletion OpenCode
   had not answered when AZPR stopped waiting may still be carried out, so
   that session stays among `closingSessions`: commands are refused there, also
-  by a restarted plugin. The pass below tries to delete it again, without
-  writing the review (another process may have saved it since): it goes by the
-  review's record on disk, and leaves alone a review that a run's record names,
-  whose cleanup can still give such a session back. Once OpenCode says it is
-  gone, that process does not try again, and a refusal or no answer leaves it
-  closing. The review's record names it until the review goes.
+  by a restarted plugin. The run that asked for the deletion also puts it on
+  a record of its own as still to be deleted (`sessions/…-retry<id>u.json`),
+  which the pass below tries again until OpenCode says it is gone; where that
+  record cannot be written, the run's own record stays, marked as ended, and
+  a later load deletes what the run chose to delete (see below). Nothing else
+  goes by what a review's record lists as closing but the review's eviction,
+  which takes all its sessions: every process saves the whole review from its
+  own copy, so the record on disk can be an older copy that names a session a
+  cleanup gave back since. Such a session that a version before 0.5.5 left
+  waits for its review's eviction.
 - A session a command needs is left alone: the one it answers in, from the
   moment it is typed until its last notice is out, and while its run is active
   the run's conversation and its stages' sessions.
@@ -835,8 +839,7 @@ no session is forgotten and none is taken from a command that needs it:
   unfinished run whose record went beyond the limit, because a command
   needed the session or OpenCode refused or never answered. Such a session
   takes no commands, also after a restart.
-- A pass tries these sessions again, and the `closingSessions` of the saved
-  reviews no command is working on, and deletes the kept sessions of
+- A pass tries these sessions again and deletes the kept sessions of
   unfinished runs beyond the limit: after every run and at load. It runs in
   the background, one pass at a time, so no receipt waits for a host that is
   slow to delete, and it leaves a run whose command has not ended to that
@@ -897,13 +900,17 @@ once that load has succeeded:
   of sessions. Where any of it cannot be read, nothing is decided and the
   claim is given back under the run's own name for a later load, as it is
   wherever the run cannot be dealt with whole. The run's sessions that the
-  review or another record names are left to it. The others, together with
-  what an earlier recovery of the run left on its own records
-  (`…-<id>i.json`, which no pass touches while the run is claimed), go
-  on those records with the loader's settings: closed to commands and recorded
-  as still to be deleted, then deleted; kept while debugging (as the newest of
-  the unfinished runs, and a pass then keeps the newest twenty); or, where
-  sessions are not deleted, nowhere.
+  review keeps (its report sessions) or another record names are left to it.
+  The others, together with what an earlier recovery of the run left on its
+  own records (`…-<id>i.json`, which no pass touches while the run is
+  claimed), go on those records with the loader's settings: closed to
+  commands and recorded as still to be deleted, then deleted; kept while
+  debugging (as the newest of the unfinished runs, and a pass then keeps the
+  newest twenty); or, where sessions are not deleted, nowhere. A session of
+  the run that its review lists as closing was chosen for deletion by the run
+  itself, which ended before that was done or recorded elsewhere: it is
+  deleted whatever the settings, like what an earlier recovery recorded as
+  still to be deleted.
 - A saved review that the recovery found on disk is the loading process's
   from then on, so that the review the receipt names can be shown there.
 - Then the claim goes and the run's receipt is delivered where its receipt

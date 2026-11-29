@@ -536,7 +536,7 @@ export function renderInterruptedReceipt(record, outcome, settings) {
     ? `\nReview ${id} was saved before OpenCode ended: /pr-comment ${id} --show shows its saved preview, or says how to plan one.\n`
     : `\nRun /pr-${record.mode} again for a review of the PR.\n`;
   if (outcome.gone || outcome.left) {
-    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}\n`;
+    body += `\nSession notice: ${outcome.gone} reviewer session(s) of this run are gone (deleted now, or before OpenCode ended).${outcome.left ? ` ${outcome.left} could not be deleted yet: they take no commands, and AZPR tries again after every run.` : ''}${outcome.kept ? ' The others that are still there are kept while debug.enabled is on, like those of a review that did not complete.' : ''}\n`;
   } else if (outcome.kept) body += `\nSession notice: the reviewer sessions of this run that are still there are kept while debug.enabled is on, like those of a review that did not complete.\n`;
   else if (outcome.notDeleted) body += `\nSession notice: the reviewer sessions of this run that are still there stay: AZPR deletes no private session here (deletePrivateSessions, or an OpenCode that cannot delete sessions).\n`;
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;

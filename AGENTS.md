@@ -791,12 +791,14 @@ settings, backups and failure records. Never upload `.local/`.
   sessions); where any of it cannot be read nothing is decided, and the claim
   is given back under the run's own name (never over a record of that name),
   as it is wherever the run cannot be dealt with whole. A saved review found
-  so is the loader's from then on. Sessions that another record owns are left
-  to it; the others, with what an earlier recovery of the run left on its
-  records (`<id>i`, which no pass touches while the run is claimed), go on
-  those records by the loader's settings, closed to commands before they are
-  written, like those of a run that saved no review; what an earlier recovery
-  recorded as still to be deleted is deleted whatever the settings.
+  so is the loader's from then on. Sessions that the run's review keeps (its
+  report sessions) or another record owns are left to them; the others, with
+  what an earlier recovery of the run left on its records (`<id>i`, which no
+  pass touches while the run is claimed), go on those records by the loader's
+  settings, closed to commands before they are written, like those of a run
+  that saved no review. What the run chose to delete (a session of the run
+  that its review lists as closing) and what an earlier recovery recorded as
+  still to be deleted are deleted whatever the settings.
   Then the claim goes, and INTERRUPTED goes where the receipt would have gone,
   except for a run marked as ended. It says no more than the record and the
   disk do: a stage's status where the record has it, a saved review by its
@@ -821,13 +823,16 @@ settings, backups and failure records. Never upload `.local/`.
   last notice is out, and its run's conversation and stage sessions. A session
   that is still there after the cleanup is its review's own again. A deletion
   OpenCode never answered may still be carried out: that session stays among
-  `closingSessions`, closed to commands also after a restart. The pass after
-  every run and at load tries to delete it again without writing the review,
-  which another process may have saved since: it goes by the review's record on
-  disk, and leaves alone a review that a run record names (a cleanup under way
-  can still give such a session back). What OpenCode says is gone is not tried
-  again by that process, and a refusal or no answer leaves it closing, never
-  the review's own again. The review's record names it until the review goes.
+  `closingSessions`, closed to commands also after a restart, and the run that
+  asked for the deletion puts it on a retry record of its own (`<id>u`), which
+  the pass after every run and at load tries again until OpenCode says it is
+  gone; where that record cannot be written, the run's record stays, marked as
+  ended, and a later load deletes what the run chose to delete. Nothing else
+  goes by what a review's record lists as closing but the review's eviction,
+  which takes all its sessions: every process saves the whole review from its
+  own copy, so the record on disk can be an older copy that names a session a
+  cleanup gave back since. A session that a version before 0.5.5 left there
+  waits for its review's eviction.
 - Never evict a review, or an unfinished run's record of kept sessions, before
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
