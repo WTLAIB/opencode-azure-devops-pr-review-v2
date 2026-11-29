@@ -874,7 +874,9 @@ recorded its sessions anywhere else. So every run is on a record of its own
   no write named it, the receipt says that of that session.
 
 The state directory is AZPR's own: a directory of the user that no one else
-can write to, with no link inside it. A record of a run, a record of sessions
+can write to, and so are the directories it keeps directly in it, none of
+them a link (the state directory itself may be reached through a link a
+person made, the predictable fallback below may not). A record of a run, a record of sessions
 and a saved review that a load or a recovery reads are each a regular file of
 the user's that no one else can write to; any other file of those is not read
 as one of AZPR's, and the data a review names is not taken for unreferenced
@@ -926,8 +928,10 @@ once that load has succeeded:
   review of the run (or, for a comment run whose review is not saved, says to
   run the review again), and for a comment run where its preview can be read
   before anything is published again. It counts sessions as gone, or as still
-  there. It does not make a review the current one. A run whose record was
-  marked as ended gets none.
+  there. The receipt makes no review the current one; a saved review that
+  the recovery took up is the current one where it was completed or used
+  last in its conversation, as it would be after any restart. A run whose
+  record was marked as ended gets none.
 - A plugin unload waits for this work.
 
 After a restart of the OpenCode service, a session kept while debugging can
@@ -940,7 +944,11 @@ namespaces; a session that OpenCode created before a write of the run's record
 named it, which is until that session's write succeeded; a record that the
 machine had not yet written to disk when it lost power; a claim that could not
 be given back because the state directory stopped taking writes, which waits
-for its process to end; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
+for its process to end; a saved review that another process saved from an
+older copy between a run's cleanup and its recovery, whose list of closing
+sessions the recovery goes by; records of AZPR's own that someone renamed
+while the state directory could be written by others, before 0.5.5 made it
+private; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
 identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a

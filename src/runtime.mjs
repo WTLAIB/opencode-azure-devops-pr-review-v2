@@ -209,7 +209,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   const store = await createReviewStore({ root: options.stateDirectory ?? stateRoot(), onRemove }).catch(error => {
     storeFallback = errorText(error);
     // A fallback of that name that is not this user's own gives way to a private directory of this process.
-    return createReviewStore({ root: join(tmpdir(), `azpr-v2-state-${process.getuid?.() ?? 'user'}`), onRemove })
+    return createReviewStore({ root: join(tmpdir(), `azpr-v2-state-${process.getuid?.() ?? 'user'}`), onRemove, linkedRoot: false })
       .catch(async () => createReviewStore({ root: await mkdtemp(join(tmpdir(), 'azpr-v2-state-')), onRemove }));
   });
   const capabilities = hostCapabilities(context);
@@ -247,7 +247,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   for (const entry of runRecords) for (const stage of entry.record.stages) createdEarlier.add(stage.sessionID);
   // The records that a recovery of these runs writes (`<id>i`) are its own until it is done: the pass over the
   // records of sessions that starts now leaves them alone.
-  const recoveryHolds = new Map(runRecords.map(entry => [entry.id, hold(settling, `${entry.id}i`)]));
+  const recoveryHolds = new Map();
+  for (const entry of runRecords) if (!recoveryHolds.has(entry.id)) recoveryHolds.set(entry.id, hold(settling, `${entry.id}i`));
   void store.sweep().catch(() => {});
   // What an earlier process could not delete is tried again now.
   void releaseExpired();
@@ -856,7 +857,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // cannot be read, nothing is decided. A record of this recovery's own (an earlier attempt that ended before it
     // was done) is this recovery's to hand on, with what is left of it.
     const { reviews, records } = await store.owners([source]);
-    const review = reviews.get(source);
+    // A saved review of that ID is the run's only where it is of the run's conversation (an ID of eight hex digits can
+    // come again once a review was evicted).
+    const found = reviews.get(source), review = found?.origin === record.conversation ? found : null;
     // A review taken here counts against the limit like one that completed here.
     if (review && adopt(review)) await evictReviews();
     // A review owns its report sessions. A session of this run that it lists as closing is one the run's cleanup chose
@@ -888,8 +891,15 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // What an earlier recovery kept and this one handed on to the record above is kept no more.
     if (deletesSessions && !keep.length && ownKept.size) await store.keepSessions(key, []);
     await store.runs.remove(claim);
-    if (!record.ended) await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
-      saved: Boolean(review) }, settings), record.run);
+    if (!record.ended) {
+      // The session the receipt goes to is needed until the receipt is out, as for a command's own receipt; a review
+      // is named as saved where it is still saved here (one taken up above may have been the oldest, and gone).
+      const answered = hold(answering, record.receiptSession);
+      try {
+        await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
+          saved: Boolean(review) && completed.has(review.id) }, settings), record.run);
+      } finally { answered(); }
+    }
     return outcome;
   }
   /**

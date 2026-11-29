@@ -113,7 +113,8 @@ where the receipt would have gone. A review or check is refused in a session
 that a record names or whose stored agent is one of AZPR's. A session whose
 deletion OpenCode never answered goes on a retry record of the run that asked
 for it. A receipt names what its run could not save. The state directory and
-the files that decide a deletion must be the user's own. No prompt changed
+the files that decide a deletion must be the user's own, and so must the
+directories AZPR keeps directly in it. No prompt changed
 (the hash test holds them), no setting is new, and the package has the files
 of 0.5.4.
 
@@ -219,8 +220,9 @@ without writing a review, save notices by the last save, and a fixture that
 keeps the session where the managed service resumes it. One more was a wording
 of the host's behaviour, and one, to ship the command rule on its own first,
 was judged not to hold: the defect is in every version, needs a person to type
-a command into a leftover private session, and loses, posts or discloses
-nothing.
+a command into a leftover private session, where what runs is what that
+person typed (a check that only reads, or a review that posts only with the
+person's own `--publish` or settings).
 
 The first round, two independent reviews of the whole pull request, reported
 54 points, 31 once per cause; 27 were fixed (among them: the run's record is

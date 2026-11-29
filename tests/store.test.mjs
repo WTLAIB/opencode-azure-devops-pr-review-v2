@@ -245,6 +245,10 @@ test('sweep removes only stale unreferenced data', async t => {
   await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o000);
   try { assert.deepEqual(await store.sweep(), []); } finally { await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o600); }
   await stat(unread.directory);
+  // An entry of a review's name that is no regular file is not opened: the sweep leaves everything for later.
+  await symlink(join(directory, 'elsewhere.json'), join(store.dirs.reviews, 'cccccccc.json'));
+  assert.deepEqual(await store.sweep(), []);
+  await stat(unread.directory);
 });
 
 test('receipts are written privately and bounded', async t => {
@@ -410,6 +414,21 @@ test('the state directory is private: a directory of this user that no one else 
   const other = await root(t), planted = await root(t);
   await symlink(planted, join(other, 'sessions'));
   await assert.rejects(createReviewStore({ root: other }), /is not a directory of this user/);
+  // A root of a name that others can predict is not followed through a link.
+  await assert.rejects(createReviewStore({ root: linked, linkedRoot: false }), /is not a directory of this user/);
+});
+
+test('a record of a run holds the types its writer writes, or it is no record', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  const write = (id, extra) => writeFile(join(directory, 'runs', `${id}.json`), JSON.stringify({ ...runRecord(id, extra), format: 1 }), { mode: 0o600 });
+  await write('aaaaaaaa', { mode: 'comment', review: ['bbbbbbbb'], publishes: false });
+  await write('cccccccc', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', label: 7, status: 'RUNNING' }] });
+  await write('dddddddd', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: ['RUNNING'] }] });
+  await write('eeeeeeee', { stages: [{ sessionID: 'ses_a', role: 'azpr-review-reviewer', status: 'RUNNING', attempt: 1 }] });
+  await write('ffffffff', { mode: 'comment', review: 'bbbbbbbb', publishes: false, stages: [{ sessionID: 'ses_a', role: 'azpr-review-comment-plan', label: 'page 1/1', status: 'COMPLETE', attempt: 2 }] });
+  const records = Object.fromEntries((await store.runs.list()).map(entry => [entry.id, entry.record !== null]));
+  assert.deepEqual(records, { aaaaaaaa: false, cccccccc: false, dddddddd: false, eeeeeeee: false, ffffffff: true });
 });
 
 test('where the directory of run records cannot be made, the rest of the store works as before', async t => {

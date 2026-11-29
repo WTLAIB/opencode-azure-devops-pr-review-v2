@@ -81,8 +81,13 @@ function validRun(value, id) {
   const place = value.place, owner = value.process;
   if (!text(value.mode) || !text(value.conversation) || !text(value.receiptSession) || !place || typeof place !== 'object' || !text(place.directory)) return null;
   if (!owner || typeof owner !== 'object' || !Number.isSafeInteger(owner.pid) || !text(owner.host)) return null;
-  if (!Array.isArray(value.stages) || !value.stages.every(stage => stage && typeof stage === 'object' && text(stage.sessionID) && text(stage.role))) return null;
-  if (value.review !== undefined && !/^[a-f0-9]{8}$/.test(value.review)) return null;
+  // A stage as the writer writes it: a session and its role, a label and a status that are text where they are there,
+  // and an attempt after the first.
+  const stage = item => item && typeof item === 'object' && !Array.isArray(item) && text(item.sessionID) && text(item.role)
+    && (item.label === undefined || text(item.label)) && (item.status === undefined || text(item.status))
+    && (item.attempt === undefined || (Number.isSafeInteger(item.attempt) && item.attempt > 1));
+  if (!Array.isArray(value.stages) || !value.stages.every(stage)) return null;
+  if (value.review !== undefined && !(typeof value.review === 'string' && /^[a-f0-9]{8}$/.test(value.review))) return null;
   return value;
 }
 
@@ -174,11 +179,13 @@ async function writeAtomic(path, content) {
  * them, so it stays until they are dealt with, and a process that ends
  * meanwhile finds the review again. When it returns false (sessions that are
  * still there could not be put on record elsewhere) the review stays for a
- * later attempt; its errors are ignored.
+ * later attempt; its errors are ignored. `linkedRoot` lets the root be reached
+ * through a link a person made; a root of a name that others can predict is
+ * not followed through one.
  */
-export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIMIT, now = () => Date.now(), onRemove } = {}) {
+export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIMIT, now = () => Date.now(), onRemove, linkedRoot = true } = {}) {
   const dirs = { reviews: join(root, 'reviews'), data: join(root, 'data'), receipts: join(root, 'receipts'), sessions: join(root, 'sessions'), attempts: join(root, 'attempts'), runs: join(root, 'runs') };
-  await privateDirectory(root, { link: true });
+  await privateDirectory(root, { link: linkedRoot });
   for (const directory of [dirs.reviews, dirs.data, dirs.receipts, dirs.sessions, dirs.attempts]) await privateDirectory(directory);
   // The records of runs are new in 0.5.5: where their directory cannot be made, or is not AZPR's own, the rest of the
   // store works as it did, no record of a run is read or written, and each run says that it could not be kept on
@@ -345,12 +352,15 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       // What a review names is referenced whether or not its file is one of AZPR's own (such a review is not loaded,
       // but a failed inventory says nothing of its data); where a review's file or the directory cannot be read at
       // all, no data is taken for unreferenced.
+      // Only a regular file is opened: an entry of another kind (a link, a pipe) leaves the whole sweep for later.
       const referenced = new Set();
       try {
         for (const name of (await readdir(dirs.reviews)).filter(file => /^[a-f0-9]{8}\.json$/.test(file))) {
           let raw;
-          try { raw = await readFile(join(dirs.reviews, name), 'utf8'); }
-          catch (error) { if (error?.code === 'ENOENT') continue; throw error; }
+          try {
+            if (!(await lstat(join(dirs.reviews, name))).isFile()) return [];
+            raw = await readFile(join(dirs.reviews, name), 'utf8');
+          } catch (error) { if (error?.code === 'ENOENT') continue; throw error; }
           const directory = parseReview(raw)?.dataDirectory;
           if (directory) referenced.add(directory);
         }

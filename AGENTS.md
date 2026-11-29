@@ -753,8 +753,10 @@ settings, backups and failure records. Never upload `.local/`.
   forgets none and the next one knows which are still to go.
 - The private state directory is AZPR's own (`privateDirectory` in
   `store.mjs`): a directory of this user that no one else can write to, and
-  nothing in it a link; a fallback of the predictable name that is not gives
-  way to a private one. A record of a run, a record of sessions and a saved
+  so are the directories it keeps directly in it, none of them a link; the
+  state directory itself may be reached through a link a person made, a
+  fallback of the predictable name may not, and one that is not this user's
+  own gives way to a private one. A record of a run, a record of sessions and a saved
   review that a load or a recovery reads are each a regular file of this
   user's that no one else can write to (`readOwn`): a file someone else put
   there while the directory was open is no record of AZPR's. What such a file

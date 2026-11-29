@@ -6717,6 +6717,34 @@ test('a recovery takes up a saved review that this process does not hold, within
   assert.match(await h.command('pr-comment', '--list'), /Reviews saved for this conversation \(20\)/);
   assert.match(await h.command('pr-comment', 'aaaa2021 --show'), /^\[AZPR\] Review aaaa2021 has no saved preview\b/);
   await h.cleanup();
+  // 3. The review that the run saved is older than all twenty: it goes at once, and the receipt does not name it as
+  //    saved.
+  const older = await leave(t, () => []);
+  for (let n = 1; n <= 20; n++) await older.store.save(saved(`aaaa30${String(n).padStart(2, '0')}`, `2026-11-29T00:03:${String(n).padStart(2, '0')}.000Z`));
+  await older.store.runs.create(leftRun(older.first.directory, 'aaaa3021', { stages: [{ sessionID: 'ses_report_aaaa3021', role: 'azpr-review-rating', status: 'COMPLETE' }] }));
+  const resume = deferred(), held3 = deferred();
+  const k = await fixture(t, { directory: older.first.directory, azure: older.first.azure, processState: paused(resume, held3) });
+  try {
+    await held3.promise;
+    await older.store.save(saved('aaaa3021', '2026-11-29T00:00:00.000Z'));
+  } finally { resume.resolve(); }
+  await k.waitFor(() => interruptedReceipts(k).length === 1);
+  assert.ok(interruptedReceipts(k)[0].text.includes('\nRun /pr-review again for a review of the PR.\n'), interruptedReceipts(k)[0].text);
+  assert.match(await k.command('pr-comment', '--list'), /Reviews saved for this conversation \(20\)/);
+  await k.cleanup();
+});
+
+test('a recovery takes a saved review of the run\'s ID for the run\'s only where it is of the run\'s conversation', async t => {
+  const { first, store } = await leave(t, () => []);
+  // The run's review was evicted, and a review of another conversation has its ID now.
+  await store.save({ id: 'eeee0001', origin: 'ses_someone_else', completedAt: '2026-11-29T00:00:00.000Z', reportSessions: new Set(['ses_report_other']), publication: new Map(), final: { dispositions: [] }, profile: 'review', verification: 'none', method: { kind: 'reviewers' } });
+  await store.runs.create(leftRun(first.directory, 'eeee0002', { mode: 'comment', review: 'eeee0001', publishes: false, stages: [{ sessionID: 'ses_page', role: 'azpr-review-comment-plan', label: 'page 1/1', status: 'RUNNING' }] }));
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; } });
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  const text = interruptedReceipts(g)[0].text;
+  assert.ok(text.includes('\nReview eeee0001 is not saved, so nothing more can be done with it: run the review again.\n') && !text.includes('Acted on'), text);
+  await g.cleanup();
+  assert.deepEqual(g.calls.filter(call => call.kind === 'remove').map(call => call.sessionID), ['ses_page']);
 });
 
 test('a closing session that an earlier version left on a saved review is tried at that review\'s eviction, not by a pass', async t => {
@@ -6911,8 +6939,10 @@ test('a run\'s receipt says it was not kept on record only where a session was p
   assert.ok(failed > 0, 'A status write failed.');
   // The first session's write fails: that session was prompted while no write named it, and the receipt says that
   // much, not that the run had no record.
+  // One pass, so that no other stage's write can name that session before its prompt.
   let first = true;
-  const g = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) { if (kind === 'write' && first) { first = false; throw new Error('Fixture session write failed'); } } });
+  const g = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.models.review.reviewers = ['fixture/review-a']; },
+    async runRecordHook(kind) { if (kind === 'write' && first) { first = false; throw new Error('Fixture session write failed'); } } });
   const uncovered = await g.command();
   assert.match(uncovered, /\nRecord notice: a session of this run was prompted before a write of the run's record named it \(Fixture session write failed\), so had OpenCode ended then, that session would not have been dealt with after the restart\.\n/);
   assert.doesNotMatch(uncovered, /this run could not be kept on record/);

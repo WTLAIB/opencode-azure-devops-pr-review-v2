@@ -1583,7 +1583,8 @@ record keeps (while debugging it keeps on record those the command had not
 already chosen to delete), and the receipt
 `INTERRUPTED` goes where the command would have answered (or to the private
 receipt file, where it cannot be delivered). Run a review or a check again;
-where the receipt names a saved review, see it with `/pr-comment <id> --show`.
+where the receipt names a saved review, `/pr-comment <id> --show` shows its
+saved preview or says how to plan one.
 For a comment run, read the preview with `/pr-comment <id> --show` before you
 publish again: comments posted before OpenCode ended stay on the PR, and
 publishing skips those it finds there. From OpenCode 2.4.2 on, OpenCode's mobile app

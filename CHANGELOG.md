@@ -38,7 +38,8 @@ as they are.
   0.5.4 it stayed among its review's sessions until the review was evicted,
   up to twenty reviews later. Now the run that asked for the deletion records
   the session as still to be deleted, and AZPR tries again after every later
-  run until OpenCode says it is gone; meanwhile it takes no AZPR command. A
+  run until OpenCode says it is gone; meanwhile it takes none of the
+  runtime's commands. A
   run that ended during its cleanup is dealt with by the next load as above.
   Such a session that 0.5.4 left still waits for its review's eviction.
 - **A receipt says what its run could not save.** Where a save of the
@@ -48,12 +49,14 @@ as they are.
   could not be kept on record, a `Record notice` says that its sessions would
   not have been dealt with had OpenCode ended; where only a session was
   prompted before its record named it, it says that of that session.
-- **The private state directory is checked.** It and every directory in it
-  must be the user's own and writable by no one else (a directory of the
-  user's own is made so), and a file that decides a deletion or a receipt
-  must be a regular file of the user's own that no one else can write to. A
-  fallback directory of the predictable name under the system temporary
-  directory that is not the user's own gives way to a private one.
+- **The private state directory is checked.** It and the directories AZPR
+  keeps directly in it must be the user's own and writable by no one else (a
+  directory of the user's own is made so), and a file that decides a deletion
+  or a receipt (a record of a run or of sessions, a saved review that is
+  loaded) must be a regular file of the user's own that no one else can write
+  to. A fallback directory of the predictable name under the system temporary
+  directory that is not the user's own, or is a link, gives way to a private
+  one.
 - **The terminal panel shows an interrupted run.** `INTERRUPTED` ends its
   run in the panel but is not what happened last, like `REPLACED`: a command
   typed after the restart stays the panel's subject. Where it is all there is,
