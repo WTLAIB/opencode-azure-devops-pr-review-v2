@@ -100,7 +100,7 @@ Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
 and Azure DevOps services. 0.5.5 is one pull request on `1ad976c` (0.5.4 and a
 pull request that changed only tests and the checks). The host runs were made
-on `7d35df6`; the commit after it changes documents.
+on `07f7964`; the commit after it changes documents.
 
 0.5.5 deals with what a command leaves when OpenCode ends while it runs. A run
 is on record from its start until its cleanup is done (`runs/<id>.json`: the
@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 882 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 883 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -155,7 +155,9 @@ made and the turn failed.
   taken up and evicted at once); what an `INTERRUPTED` receipt says
   for a review, a check and a comment run, with and without a saved review;
   the agent rule in a session no record names, and a review or check that
-  `/pr-stop` stops while its session is still being looked up; the retry of
+  `/pr-stop` stops while its session is still being looked up, which gives
+  the conversation's place up at once; a recovery that asks OpenCode no more
+  once a lookup goes unanswered; the retry of
   a deletion that
   OpenCode did not answer, from the run's own record and whatever the
   review's record says, the recovery of the sessions a run chose to delete,
@@ -172,11 +174,12 @@ made and the turn failed.
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  eleven sets: 23 of the first implementation, 17 of the first review
+  twelve sets: 23 of the first implementation, 17 of the first review
   round's corrections, 15 of the second round's, 9 of the retry of a deletion
   that OpenCode did not answer, 12 of the third round's corrections, 6 of the
   first full review's, 2 of the second's, 3 of the third's, 2 of the
-  fourth's, 7 of the fifth's and 4 of the sixth's. Each made a test fail on the code it was written for; three
+  fourth's, 7 of the fifth's, 4 of the sixth's and 11 of the corrections that
+  the review of the corrections asked for. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -358,8 +361,22 @@ interrupted command again where an earlier receipt of it stands.
 
 The full reviews found 5, 4, 4, 2, 5 and 5 points to fix, each round mostly in
 failure paths that the corrections before it had opened, so the person who
-settled the scope chose to end them there: a review of the corrections made
-after the sixth (`eb2489e` onwards) is the last step before the release.
+settled the scope chose to end them there: the corrections made after the
+sixth (`eb2489e` onwards) are reviewed on their own, and again after each
+correction, until a review of them finds nothing to fix.
+
+The review of the corrections made after the sixth (`eb2489e..d499700`)
+found that two of them fixed their point and three did so only in part, and
+reported 6 points, 5 to fix: a command that `/pr-stop` stopped while its
+session was being looked up still held the conversation's place until that
+lookup ended (a preview that a completed review handed on was skipped
+meanwhile), the lookups of a recovery went on where the host left them
+unanswered, the advice of an `INTERRUPTED` receipt and of the guides to run a
+command again where an earlier receipt or a saved review stands, and two
+tests that passed with their rule taken out (the record read after its name
+went to another file, and a second command while one is being admitted,
+whose session was looked up). The sixth, a test that left a held lookup
+behind where an assertion failed, was fixed with them.
 
 ### Not verified
 
