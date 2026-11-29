@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState } from '../src/store.mjs';
+import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 
 async function root(t) {
@@ -381,13 +381,12 @@ test('a process has ended where its pid is gone, or its boot or start time is an
   assert.equal(processState(own, own), 'running');
   // Where the system says when a process started and which boot it is of (Linux), the identity holds both, as /proc
   // says them; the tests below that depend on them run there.
-  if (existsSync('/proc/self/stat')) {
-    const stat = readFileSync('/proc/self/stat', 'utf8');
-    assert.equal(own.start, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
-  } else assert.equal(own.start, undefined);
-  let boot;
+  // Each source counts where it can be read and gives a value of the form Linux writes (a masked one may give none).
+  let start, boot;
+  try { const stat = readFileSync('/proc/self/stat', 'utf8'); start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; } catch { start = undefined; }
   try { boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { boot = undefined; }
-  assert.equal(own.boot, boot);
+  assert.equal(own.start, /^\d+$/.test(start ?? '') ? start : undefined);
+  assert.equal(own.boot, BOOT_ID.test(boot ?? '') ? boot : undefined);
   if (own.start) {
     assert.equal(processState({ ...own, start: String(Number(own.start) + 1) }, own), 'ended', 'Its pid belongs to a process that started at another time.');
   }
