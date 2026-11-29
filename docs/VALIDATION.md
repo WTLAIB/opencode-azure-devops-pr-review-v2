@@ -135,7 +135,7 @@ made and the turn failed.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 885 tests (840 for 0.5.4), all
+- `npm run check` passes, and `npm test` runs 886 tests (840 for 0.5.4), all
   passing. New: a run's record (its first write before `STARTED`, a session's
   write before its prompt, a run stopped while a write is held sends no
   prompt, a record that cannot be made or written leaves the run as it was
@@ -157,7 +157,8 @@ made and the turn failed.
   the agent rule in a session no record names, and a review or check that
   `/pr-stop` stops while its session is still being looked up, which gives
   the conversation's place up at once; a recovery that reads no session
-  again, for any run, once OpenCode left a read unanswered; the retry of
+  again, for any run, once OpenCode left a read unanswered (also on a clock
+  of the test, with a reply on each side of the first deadline); the retry of
   a deletion that
   OpenCode did not answer, from the run's own record and whatever the
   review's record says, the recovery of the sessions a run chose to delete,
@@ -174,12 +175,12 @@ made and the turn failed.
   others because its file system keeps no modes; a repeated automatic publication that says its plan
   is saved only where a save carried it; and the panel's `INTERRUPTED`.
 - Targeted mutations, each taking one rule out of a copy or breaking it, in
-  fourteen sets: 23 of the first implementation, 17 of the first review
+  fifteen sets: 23 of the first implementation, 17 of the first review
   round's corrections, 15 of the second round's, 9 of the retry of a deletion
   that OpenCode did not answer, 12 of the third round's corrections, 6 of the
   first full review's, 2 of the second's, 3 of the third's, 2 of the
-  fourth's, 7 of the fifth's, 4 of the sixth's, and 11, 9 and 11 of the
-  corrections that the three reviews of the corrections asked for. Each made a test fail on the code it was written for; three
+  fourth's, 7 of the fifth's, 4 of the sixth's, and 11, 9, 11 and 13 of the
+  corrections that the four reviews of the corrections asked for. Each made a test fail on the code it was written for; three
   of the second round's did so only once a test checked their rule, and those
   tests were added.
 - No undeclared names (part of `npm run check`), and the 407 local links
@@ -362,8 +363,8 @@ interrupted command again where an earlier receipt of it stands.
 The full reviews found 5, 4, 4, 2, 5 and 5 points to fix, each round mostly in
 failure paths that the corrections before it had opened, so the person who
 settled the scope chose to end them there: the corrections made after the
-sixth (`eb2489e` onwards) are reviewed on their own, and again after each
-correction, until a review of them finds nothing to fix.
+sixth (`eb2489e` onwards) were reviewed on their own, and again after each
+correction.
 
 The review of the corrections made after the sixth (`eb2489e..d499700`)
 found that two of them fixed their point and three did so only in part, and
@@ -402,6 +403,21 @@ of the previous review's points to fix. One was recorded for a later version:
 the eviction that a saved review which a recovery takes up can cause reads a
 session after a refused deletion without the recovery's cutoff, as every
 eviction does; the architecture says so.
+
+The fourth review of the corrections (`1a8a704..6fc5f90`) found that two of
+the five corrections fixed their point, and reported 3 points, all to fix
+before the release by its verdict and none in the runtime: a test that could
+not show when the lookups stop (a cutoff at the first answered lookup, and a
+place that looks up once more after a reply that came after the cutoff, both
+passed it), and two statements of the architecture (that the recovery reads
+no session of its runs again, where the eviction it can cause does, and that
+only a record makes a session known as AZPR's, where one that this process
+created is refused without a lookup too). The test now runs on a clock of
+the test: a reply before the first deadline lets its place look up another
+session, and one after it does not; both variants fail it. The runtime is
+that of `da7902d`, which the third and the fourth review of the corrections
+read; after the fourth, the person who settled the scope chose to release
+with its corrections and no further review.
 
 ### Not verified
 
