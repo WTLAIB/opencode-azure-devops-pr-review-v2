@@ -6871,14 +6871,23 @@ test('a review command whose session is still being looked up is stopped there b
   await within(third.asked.promise);
   assert.match(await g.command('pr-stop', ''), /stopped before it started; nothing ran/);
   assert.match(await g.command('pr-comment', saved), /\] PREVIEW; source review=/);
-  // A review admitted after the stop is still being admitted when the stopped one's lookup ends: it keeps its place.
-  const fourth = hold();
-  const next = quiet(g.command());
-  await within(fourth.asked.promise);
   third.go.resolve();
   await assert.rejects(stopped, /Stopped before it started/);
-  await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /already running for this conversation/);
+  // A review admitted after a stop is still being admitted when the stopped one's lookup ends: it keeps its place.
+  const fourth = hold();
+  let settled = false;
+  const late = g.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' });
+  late.then(() => { settled = true; }, () => { settled = true; });
+  await within(fourth.asked.promise);
+  assert.match(await g.command('pr-stop', ''), /stopped before it started; nothing ran/);
+  const fifth = hold();
+  const next = quiet(g.command());
+  await within(fifth.asked.promise);
+  assert.equal(settled, false, 'The stopped review is still being looked up when the next one takes the place.');
   fourth.go.resolve();
+  await assert.rejects(late, /Stopped before it started/);
+  await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /already running for this conversation/);
+  fifth.go.resolve();
   assert.match(await next, COMPLETE);
   // While a review runs, another one is refused at once, before any lookup of its session.
   const answer = deferred(), started = deferred();
@@ -6938,23 +6947,65 @@ test('a recovery while debugging keeps no session that OpenCode says is gone', a
   assert.ok(interruptedReceipts(g)[0].text.includes('\nSession notice: 9 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended). 1 are kept on record while debug.enabled is on, like those of a review that did not complete.\n'), interruptedReceipts(g)[0].text);
 });
 
+// As many lookups at a time as deletions (SESSION_REMOVALS in runtime.mjs).
+const LOOKUPS = 8;
+const slowStages = ids => ids.map(sessionID => ({ sessionID, role: 'azpr-review-reviewer', status: 'RUNNING' }));
 test('a recovery while debugging asks OpenCode no more once a lookup goes unanswered, and keeps what it does not know', async t => {
-  // As many lookups at a time as deletions (SESSION_REMOVALS in runtime.mjs).
-  const width = 8, ids = Array.from({ length: 3 * width }, (_, index) => `ses_slow_${String(index).padStart(2, '0')}`);
-  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000d', { stages: ids.map(sessionID => ({ sessionID, role: 'azpr-review-reviewer', status: 'RUNNING' })) })]);
-  // OpenCode answers no lookup of these sessions until the test ends.
+  // The first lookup is never answered; the others are, a moment later, so that every other place goes on looking
+  // up until that one is given up.
+  const ids = Array.from({ length: 40 * LOOKUPS }, (_, index) => `ses_slow_${String(index).padStart(3, '0')}`);
+  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000d', { stages: slowStages(ids) })]);
   const never = deferred(), asked = [];
   t.after(() => never.resolve());
   let g;
   g = await fixture(t, { directory: first.directory, azure: first.azure, removeTimeoutMs: 20, async conversation(sessionID) {
-    if (ids.includes(sessionID)) { asked.push(sessionID); await never.promise; }
+    if (ids.includes(sessionID)) { asked.push(sessionID); await (sessionID === ids[0] ? never.promise : sleep(5)); }
     return { id: sessionID, location: { directory: g.directory } };
   } });
   await g.waitFor(() => interruptedReceipts(g).length === 1);
   await g.cleanup();
-  assert.deepEqual(asked, ids.slice(0, width), 'One lookup for each place; none once a lookup went unanswered.');
+  assert.ok(asked.length > LOOKUPS && asked.length < ids.length, `Looked up until a lookup went unanswered, then no more: ${asked.length} of ${ids.length}.`);
+  assert.deepEqual(asked, ids.slice(0, asked.length), 'In their order.');
   assert.deepEqual((await sessionRecords(g)).kept, [ids]);
   assert.ok(interruptedReceipts(g)[0].text.includes(`\nSession notice: ${ids.length} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`), interruptedReceipts(g)[0].text);
+});
+
+test('once a lookup of a recovery goes unanswered, no later run of that recovery is looked up', async t => {
+  const ids = run => Array.from({ length: LOOKUPS + 4 }, (_, index) => `ses_${run}_${String(index).padStart(2, '0')}`);
+  const earlier = ids('e'), later = ids('f');
+  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000e', { stages: slowStages(earlier) }), leftRun(directory, 'ffff000f', { stages: slowStages(later) })]);
+  const never = deferred(), asked = [];
+  t.after(() => never.resolve());
+  let g;
+  g = await fixture(t, { directory: first.directory, azure: first.azure, removeTimeoutMs: 20, async conversation(sessionID) {
+    if (/^ses_[ef]_/.test(sessionID)) { asked.push(sessionID); await never.promise; }
+    return { id: sessionID, location: { directory: g.directory } };
+  } });
+  await g.waitFor(() => interruptedReceipts(g).length === 2);
+  await g.cleanup();
+  // The runs are dealt with in the order of their names.
+  assert.deepEqual(asked, earlier.slice(0, LOOKUPS));
+  assert.deepEqual((await sessionRecords(g)).kept, [earlier, later]);
+  for (const receipt of interruptedReceipts(g)) assert.ok(receipt.text.includes(`\nSession notice: ${LOOKUPS + 4} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`), receipt.text);
+});
+
+test('once a read of a recovery goes unanswered, a deletion that OpenCode refuses reads nothing more', async t => {
+  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000e', { stages: slowStages(['ses_e_1']) }), leftRun(directory, 'ffff000f', { stages: slowStages(['ses_f_1']) })]);
+  const never = deferred(), asked = [];
+  t.after(() => never.resolve());
+  let g;
+  g = await fixture(t, { directory: first.directory, azure: first.azure, removeTimeoutMs: 20, settings: s => { s.debug.enabled = false; },
+    remove(sessionID) { if (/^ses_[ef]_/.test(sessionID)) throw new Error('Fixture refusal'); },
+    async conversation(sessionID) {
+      if (/^ses_[ef]_/.test(sessionID)) { asked.push(sessionID); await never.promise; }
+      return { id: sessionID, location: { directory: g.directory } };
+    } });
+  await g.waitFor(() => interruptedReceipts(g).length === 2);
+  await g.cleanup();
+  // The first refused deletion is read once, unanswered; the second is not read.
+  assert.deepEqual(asked, ['ses_e_1']);
+  assert.deepEqual((await sessionRecords(g)).retried, [['ses_e_1'], ['ses_f_1']]);
+  for (const receipt of interruptedReceipts(g)) assert.ok(receipt.text.includes(' 1 could not be deleted yet: they take no commands, and AZPR tries again after every run.'), receipt.text);
 });
 
 test('a pass leaves alone the records of a recovery that a live process has claimed', async t => {

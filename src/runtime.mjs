@@ -472,11 +472,18 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   /**
    * Whether OpenCode may still have the session: false only when OpenCode says
    * it does not exist. A read that fails otherwise settles nothing, so the
-   * session stays on record.
+   * session stays on record. Within a recovery (`job`), once a read went
+   * unanswered OpenCode is read no more: every session counts as still there.
    */
-  async function sessionExists(sessionID) {
-    try { await deadline(() => context.session.get({ sessionID }), options.removeTimeoutMs ?? 5000); return true; }
-    catch (error) { return !isSessionNotFound(error); }
+  async function sessionExists(sessionID, job) {
+    if (job?.stalled) return true;
+    let answered = false;
+    const lookup = Promise.resolve().then(() => context.session.get({ sessionID })).finally(() => { answered = true; });
+    try { await deadline(() => lookup, options.removeTimeoutMs ?? 5000); return true; }
+    catch (error) {
+      if (!answered && job) job.stalled = true;
+      return !answered || !isSessionNotFound(error);
+    }
   }
   /**
    * Delete AZPR's own reviewer sessions, a few at a time so a host that stalls
@@ -488,7 +495,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * whose deletion OpenCode had not answered when this process stopped
    * waiting, so it may still be carried out.
    */
-  async function removeSessions(sessionIDs) {
+  async function removeSessions(sessionIDs, job) {
     const requested = [...new Set(sessionIDs ?? [])];
     if (!deletesSessions) return { left: requested, unanswered: [] };
     const pending = [...requested], left = [], unanswered = [];
@@ -502,7 +509,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         catch (error) {
           if (!answered) unanswered.push(sessionID);
           // A session that is gone already needs no further attempt; OpenCode says so here, or when it is read.
-          else if (!isSessionNotFound(error) && await sessionExists(sessionID)) left.push(sessionID);
+          else if (!isSessionNotFound(error) && await sessionExists(sessionID, job)) left.push(sessionID);
         }
       }
     };
@@ -815,12 +822,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    */
   async function recoverInterrupted() {
     let kept = false;
+    // One job: once OpenCode leaves a read of a session unanswered, no run of it reads another.
+    const job = { stalled: false };
     try {
       if (!inventoryRead || !place.directory) return;
       // The records this load read, each once; an unload waits for all of them, so that no claim of this process is
       // left behind while it still runs.
       for (const entry of runRecords) {
-        try { kept = (await recoverEntry(entry))?.kept || kept; }
+        try { kept = (await recoverEntry(entry, job))?.kept || kept; }
         catch { /* A later load tries again. */ }
         finally { recoveryHolds.get(entry.id)?.(); }
       }
@@ -830,7 +839,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (kept) void releaseExpired();
     }
   }
-  async function recoverEntry(entry) {
+  async function recoverEntry(entry, job) {
     const listed = entry.record;
     if (!samePlace(listed.place) || listed.process.host !== identity.host) return;
     const owner = entry.claimant === undefined ? listed.process : entry.claimant;
@@ -840,14 +849,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const claim = await store.runs.claim(entry.name, identity).catch(() => null);
     if (!claim) return;
     let done = false;
-    try { done = await recoverRun(claim, listed); }
+    try { done = await recoverRun(claim, listed, job); }
     finally {
       // Given back for a later load where it was not dealt with whole.
       if (!done) await store.runs.release(claim).catch(() => {});
     }
     return done;
   }
-  async function recoverRun(claim, listed) {
+  async function recoverRun(claim, listed, job) {
     // What the claimed record holds now: its process may have written it after this load read it. It must be of
     // the process that was found ended (not a run of the same ID made since), and its sessions are private from now.
     const record = await store.runs.read(claim);
@@ -855,9 +864,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // The session the receipt goes to is needed from now until the receipt is out, as for a command's own receipt:
     // no eviction meanwhile deletes it.
     const answered = record.ended ? () => {} : hold(answering, record.receiptSession);
-    try { return await recoverClaimed(claim, record); } finally { answered(); }
+    try { return await recoverClaimed(claim, record, job); } finally { answered(); }
   }
-  async function recoverClaimed(claim, record) {
+  async function recoverClaimed(claim, record, job) {
     for (const stage of record.stages) createdEarlier.add(stage.sessionID);
     const key = `${record.run}i`, source = record.review ?? record.run;
     // What owns sessions, read from disk now (the run may have saved its review after this load); where any of it
@@ -883,18 +892,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
     // A session that OpenCode says is gone is kept no more, and counts as gone: it would take a place of the newest
     // unfinished runs from one that is there. One whose lookup fails stays kept. They are looked up a few at a time,
-    // and once OpenCode leaves a lookup unanswered it is asked no more: what is not known stays kept.
+    // and once OpenCode leaves a lookup of this job unanswered it is asked no more: what is not known stays kept.
     const exists = new Map(), lookups = [...keep];
-    let stalled = false;
     await Promise.all(Array.from({ length: Math.min(SESSION_REMOVALS, lookups.length) }, async () => {
-      while (lookups.length) {
-        const id = lookups.shift();
-        if (stalled) { exists.set(id, true); continue; }
-        let answered = false;
-        const lookup = Promise.resolve().then(() => context.session.get({ sessionID: id })).finally(() => { answered = true; });
-        try { await deadline(() => lookup, options.removeTimeoutMs ?? 5000); exists.set(id, true); }
-        catch (error) { if (!answered) stalled = true; exists.set(id, answered ? !isSessionNotFound(error) : true); }
-      }
+      while (lookups.length) { const id = lookups.shift(); exists.set(id, await sessionExists(id, job)); }
     }));
     const present = keep.filter(id => exists.get(id));
     const outcome = { sessions: sessions.length, gone: keep.length - present.length, left: 0, kept: present.length, notDeleted: sessions.length > 0 && !deletesSessions };
@@ -905,7 +906,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       for (const id of added) closing.add(id);
       try { await store.retrySessions(key, due); }
       catch (error) { for (const id of added) closing.delete(id); throw error; }
-      const { left, unanswered } = await removeSessions(due);
+      const { left, unanswered } = await removeSessions(due, job);
       const survivors = [...left, ...unanswered];
       for (const id of due) if (!survivors.includes(id)) closing.delete(id);
       await store.retrySessions(key, survivors).catch(() => { /* The record still names them all. */ });
