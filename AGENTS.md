@@ -805,7 +805,8 @@ settings, backups and failure records. Never upload `.local/`.
   settings, closed to commands before they are written, like those of a run
   that saved no review. What the run chose to delete (a session of the run
   that its review lists as closing) and what an earlier recovery recorded as
-  still to be deleted are deleted whatever the settings.
+  still to be deleted are deleted also while debugging, where the loader
+  deletes sessions at all.
   Then the claim goes, and INTERRUPTED goes where the receipt would have gone,
   except for a run marked as ended. It says no more than the record and the
   disk do: a stage's status where the record has it, a saved review by its

@@ -146,14 +146,21 @@ export function createReviewWrites() {
  * A directory of AZPR's own state: a directory of this user that no one else can write to, so that nothing someone
  * else put there is taken for one of AZPR's records. The state directory itself may be reached through a symbolic
  * link that a person made; what AZPR creates in it may not be one. A directory of this user that others could
- * write to loses that permission; anything else is refused.
+ * write to loses that permission, and one whose file system keeps no modes is refused, like anything else.
  */
 export async function privateDirectory(path, { link = false } = {}) {
   await mkdir(path, { recursive: true, mode: 0o700 });
-  const info = link ? await stat(path) : await lstat(path);
+  const look = () => (link ? stat(path) : lstat(path));
   const uid = process.getuid?.();
-  if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) throw new Error(`${path} is not a directory of this user.`);
-  if (info.mode & 0o022) await chmod(path, info.mode & 0o755);
+  const own = info => info.isDirectory() && (uid === undefined || info.uid === uid);
+  let info = await look();
+  if (!own(info)) throw new Error(`${path} is not a directory of this user.`);
+  if (!(info.mode & 0o022)) return;
+  await chmod(path, info.mode & 0o755);
+  // A file system that keeps no modes (a CIFS mount without Unix extensions, say) leaves them as they were: there the
+  // directory is not AZPR's own, and its files would not be read as AZPR's either.
+  info = await look();
+  if (!own(info) || (info.mode & 0o022)) throw new Error(`${path} stays writable by others: its file system keeps no modes.`);
 }
 
 /**

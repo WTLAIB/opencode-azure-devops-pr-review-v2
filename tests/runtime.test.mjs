@@ -4430,6 +4430,32 @@ test('automatic publication posts ordinary links and holds back only the comment
   assert.equal(g.azure.callsTo('createThread').length, 0);
 });
 
+test('a repeated automatic publication says that its plan is saved only where a save carried it', async t => {
+  let discussed = null, failing = false;
+  const f = await fixture(t, { answer({ role, packet }) {
+    if (ROLES[role].format !== 'comment-plan' || discussed === null) return undefined;
+    // From this answer on, the review's record cannot be written.
+    failing = true;
+    return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
+  } });
+  const original = fsPromises.writeFile;
+  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
+  t.after(restore);
+  fsPromises.writeFile = async (file, data, ...rest) => {
+    if (failing && String(file).startsWith(join(f.stateDirectory, 'reviews'))) throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' });
+    return original(file, data, ...rest);
+  };
+  syncBuiltinESMExports();
+  assert.match((await commentStep(f, await f.command('pr-review', `${f.azure.prUrl()} --publish`))).receipt, /\] POSTED; /);
+  discussed = f.azure.state.threads.find(thread => thread.threadContext).id;
+  const receipt = await f.command('pr-review', `${f.azure.prUrl()} --publish`);
+  const again = (await commentStep(f, receipt)).receipt;
+  restore();
+  assert.match(again, /\] NOTHING_TO_POST; source review=/);
+  assert.doesNotMatch(again, /The plan is saved/);
+  assert.match(again, new RegExp(`\\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${reviewId(receipt)} plans it again\\.\\n`), again);
+});
+
 test('automatic publication that finds the PR changed posts nothing and does not offer the held items for publication', async t => {
   let f;
   f = await fixture(t, { answer: ({ role, packet }) => {

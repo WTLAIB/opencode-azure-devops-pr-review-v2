@@ -808,7 +808,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * last. It is claimed first, so that one loader deals with it. Its sessions that its saved review keeps or another
    * record names are left to them; the others go on records of their own, by this load's settings: deleted, kept
    * while debugging, or, where sessions are not deleted, nowhere. Those its review lists as closing were chosen for
-   * deletion by the run itself, and go whatever the settings. Then the claim goes and the run's receipt is
+   * deletion by the run itself, and go also while debugging. Then the claim goes and the run's receipt is
    * delivered where its receipt would have gone, unless the run had one already (a record marked as ended).
    * Where a write fails, the claim stays for a later load.
    */
@@ -851,6 +851,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // the process that was found ended (not a run of the same ID made since), and its sessions are private from now.
     const record = await store.runs.read(claim);
     if (!usableRun(record) || !samePlace(record.place) || !sameProcess(record.process, listed.process)) return false;
+    // The session the receipt goes to is needed from now until the receipt is out, as for a command's own receipt:
+    // no eviction meanwhile deletes it.
+    const answered = record.ended ? () => {} : hold(answering, record.receiptSession);
+    try { return await recoverClaimed(claim, record); } finally { answered(); }
+  }
+  async function recoverClaimed(claim, record) {
     for (const stage of record.stages) createdEarlier.add(stage.sessionID);
     const key = `${record.run}i`, source = record.review ?? record.run;
     // What owns sessions, read from disk now (the run may have saved its review after this load); where any of it
@@ -870,7 +876,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     for (const entry of records) for (const id of entry.ids) (entry.key !== key ? owned : entry.retry ? ownDue : ownKept).add(id);
     const sessions = [...new Set([...stages, ...ownKept, ...ownDue])].filter(id => !owned.has(id));
     // What the run chose to delete, or an earlier recovery recorded as still to be deleted, may be deleted already, or
-    // may still be: it goes, whatever this load's settings say of the rest.
+    // may still be: it goes also while debugging, where this load deletes sessions at all.
     const decided = id => ownDue.has(id) || chosen.has(id);
     const due = deletesSessions ? sessions.filter(id => decided(id) || !settings.debug.enabled) : [];
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
@@ -891,15 +897,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // What an earlier recovery kept and this one handed on to the record above is kept no more.
     if (deletesSessions && !keep.length && ownKept.size) await store.keepSessions(key, []);
     await store.runs.remove(claim);
-    if (!record.ended) {
-      // The session the receipt goes to is needed until the receipt is out, as for a command's own receipt; a review
-      // is named as saved where it is still saved here (one taken up above may have been the oldest, and gone).
-      const answered = hold(answering, record.receiptSession);
-      try {
-        await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
-          saved: Boolean(review) && completed.has(review.id) }, settings), record.run);
-      } finally { answered(); }
-    }
+    // A review is named as saved where it is still saved here (one taken up above may have been the oldest, and gone).
+    if (!record.ended) await deliver(record.receiptSession, renderInterruptedReceipt(record, { ...outcome, review: review ? describeReview(review) : undefined,
+      saved: Boolean(review) && completed.has(review.id) }, settings), record.run);
     return outcome;
   }
   /**
@@ -2152,7 +2152,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const holds = !held.length ? '' : status === 'PREVIEW'
       ? `Automatic publication held back every item: ${held.join('; ')}. Nothing was posted; after reading the preview, post it with /pr-comment ${review.id} --publish\n`
       : `Automatic publication held back ${held.length} item(s) for a person: ${held.join('; ')}. They are not published${status === 'STALE' ? '.' : `; after reading the preview, post them with /pr-comment ${review.id} --publish`}\n`;
-    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}. The plan is saved.\n` : '';
+    // Said only where a save carried the plan: a plan that is not on disk is named by the save notice instead.
+    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${unsavedOf(run).has('preview') ? '' : ' The plan is saved.'}\n` : '';
     const adjusted = changed.length ? `Adjusted by a person: ${changed.join('; ')}.${status === 'PREVIEW' ? ' The comments were planned again, so their wording may differ: read the whole preview before publishing.' : ''}\n` : '';
     // After a preview nothing is posted yet: say what a person can type next, without the review ID.
     const next = status === 'PREVIEW' ? `${previewNextSteps(review, { held: Boolean(hold) })}\n` : '';

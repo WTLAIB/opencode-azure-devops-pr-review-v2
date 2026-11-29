@@ -913,8 +913,8 @@ once that load has succeeded:
   newest twenty); or, where sessions are not deleted, nowhere. A session of
   the run that its review lists as closing was chosen for deletion by the run
   itself, which ended before that was done or recorded elsewhere: it is
-  deleted whatever the settings, like what an earlier recovery recorded as
-  still to be deleted.
+  deleted also while debugging (where sessions are deleted at all), like what
+  an earlier recovery recorded as still to be deleted.
 - A saved review that the recovery found on disk and the loading process
   does not hold is that process's from then on, so that the review the
   receipt names can be shown there; the oldest saved review beyond the limit
@@ -948,7 +948,11 @@ for its process to end; a saved review that another process saved from an
 older copy between a run's cleanup and its recovery, whose list of closing
 sessions the recovery goes by; records of AZPR's own that someone renamed
 while the state directory could be written by others, before 0.5.5 made it
-private; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
+private; a loader that ends between the two steps of giving a claim back,
+after which the run can be dealt with, and reported, twice; a run whose
+record could not be removed after its receipt (the state directory refused
+it), which a later load takes for one that OpenCode's end interrupted and
+reports again; and a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
 identify such sessions.
 
 A new review cannot be started from a session AZPR created, also after a

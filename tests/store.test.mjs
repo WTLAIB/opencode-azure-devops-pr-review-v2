@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import fsPromises, { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID } from '../src/store.mjs';
@@ -416,6 +417,14 @@ test('the state directory is private: a directory of this user that no one else 
   await assert.rejects(createReviewStore({ root: other }), /is not a directory of this user/);
   // A root of a name that others can predict is not followed through a link.
   await assert.rejects(createReviewStore({ root: linked, linkedRoot: false }), /is not a directory of this user/);
+  // On a file system that keeps no modes, taking the permission away changes nothing: the directory is refused.
+  const modeless = await root(t);
+  await chmod(modeless, 0o777);
+  const original = fsPromises.chmod;
+  fsPromises.chmod = async () => {};
+  syncBuiltinESMExports();
+  try { await assert.rejects(createReviewStore({ root: modeless }), /stays writable by others: its file system keeps no modes/); }
+  finally { fsPromises.chmod = original; syncBuiltinESMExports(); }
 });
 
 test('a record of a run holds the types its writer writes, or it is no record', async t => {
