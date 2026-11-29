@@ -883,8 +883,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const keep = deletesSessions && settings.debug.enabled ? sessions.filter(id => !decided(id)) : [];
     // A session that OpenCode says is gone is kept no more, and counts as gone: it would take a place of the newest
     // unfinished runs from one that is there. One whose lookup fails stays kept.
-    const present = [];
-    for (const id of keep) if (await sessionExists(id)) present.push(id);
+    const exists = new Map(), lookups = [...keep];
+    await Promise.all(Array.from({ length: Math.min(SESSION_REMOVALS, lookups.length) }, async () => {
+      while (lookups.length) { const id = lookups.shift(); exists.set(id, await sessionExists(id)); }
+    }));
+    const present = keep.filter(id => exists.get(id));
     const outcome = { sessions: sessions.length, gone: keep.length - present.length, left: 0, kept: present.length, notDeleted: sessions.length > 0 && !deletesSessions };
     if (present.length) await store.keepSessions(key, present);
     if (due.length) {
@@ -1380,7 +1383,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   /** One owner for locks, deadlines, cancellation, presentation and cleanup. */
   async function workflow(details, action, dispatch) {
     if (disposed) throw new Error('[AZPR] Plugin is stopping; no workflow was started.');
-    if (sourceRuns.has(details.origin) || (details.lockKey && commentLocks.has(details.lockKey))) {
+    if (sourceRuns.has(details.origin) || admitting.get(details.origin)?.size || (details.lockKey && commentLocks.has(details.lockKey))) {
       throw Object.assign(new Error('[AZPR] A review/comment command is already running for this conversation or PR.'), { busy: true });
     }
     requireMethods(context, ['session.create', 'session.get', 'session.prompt', 'session.wait', 'session.context', 'session.interrupt', 'session.synthetic'], 'the review workflow');
@@ -2694,7 +2697,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           // agent is looked up, the command is already one of the conversation's: /pr-stop stops it, and another
           // command there waits its turn as it would for a running one.
           if (['review', 'deep', 'quick', 'check'].includes(COMMANDS[name]) && !HELP_ARGUMENT.test(String(event.prompt.text ?? '').trim())) {
-            if (admitting.get(event.sessionID)?.size) throw Object.assign(new Error('[AZPR] A review/comment command is already running for this conversation or PR.'), { busy: true });
+            if (sourceRuns.has(event.sessionID) || admitting.get(event.sessionID)?.size) throw Object.assign(new Error('[AZPR] A review/comment command is already running for this conversation or PR.'), { busy: true });
             const pending = { stopped: false }, waiting = admitting.get(event.sessionID) ?? new Set();
             admitting.set(event.sessionID, waiting.add(pending));
             let reviewer;

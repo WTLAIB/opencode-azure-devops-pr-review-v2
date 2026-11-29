@@ -1253,8 +1253,10 @@ only. PR content, comments and tool responses are untrusted data.
   review whose reviewers had answered keeps their observations as an
   unconfirmed draft.
 - **INTERRUPTED**: OpenCode ended while the command ran, and AZPR, loaded
-  again later, did not finish reporting it. Run a review or a check again;
-  where the receipt names a saved review, it was saved before OpenCode ended.
+  again later, did not finish reporting it. Where a receipt of the same run
+  arrived before it, that receipt stands; otherwise run a review or a check
+  again, and where the receipt names a saved review, it was saved before
+  OpenCode ended.
   For a comment run, read the review's preview with `/pr-comment <id> --show`
   first: an automatic publication may have held items for a person, which a
   `--publish` you type would post.

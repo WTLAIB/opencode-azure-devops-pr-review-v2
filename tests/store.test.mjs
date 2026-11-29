@@ -541,6 +541,28 @@ test('a directory of run records that is not AZPR\'s own is not used, and a file
   assert.deepEqual(await readdir(join(other, 'sessions')), []);
 });
 
+test('a record is read from the very file that was checked, also where its name points elsewhere meanwhile', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const swapped = join(directory, 'runs', 'swapped.tmp');
+  await writeFile(swapped, JSON.stringify({ ...runRecord('aaaaaaaa', { stages: [{ sessionID: 'ses_swapped', role: 'azpr-review-reviewer', status: 'RUNNING' }] }), format: 1 }), { mode: 0o600 });
+  // Right after the check of the open file, its name is given to another file.
+  const original = fsPromises.open;
+  fsPromises.open = async (path, ...rest) => {
+    const handle = await original(path, ...rest);
+    if (String(path).endsWith('aaaaaaaa.json')) {
+      const stat = handle.stat.bind(handle);
+      handle.stat = async (...args) => { const info = await stat(...args); await fsPromises.rename(swapped, path); return info; };
+    }
+    return handle;
+  };
+  syncBuiltinESMExports();
+  let listed;
+  try { listed = await store.runs.list(); } finally { fsPromises.open = original; syncBuiltinESMExports(); }
+  assert.deepEqual(listed.find(entry => entry.id === 'aaaaaaaa').record.stages.map(stage => stage.sessionID), ['ses_a']);
+});
+
 test('a claim given back does not replace a record of the run\'s name that was made meanwhile', async t => {
   const directory = await root(t);
   const store = await createReviewStore({ root: directory });

@@ -6834,26 +6834,46 @@ test('a recovery hands on what an earlier one kept, and a claim whose run\'s pro
 });
 
 test('a review command whose session is still being looked up is stopped there by /pr-stop, and another command waits its turn', async t => {
-  let holding = false, g;
-  const asked = deferred(), go = deferred();
-  t.after(() => go.resolve());
+  // The lookup of the conversation is held where a test opens a gate: `asked` resolves once it is held.
+  let gate = null, g;
+  const hold = () => { gate = { asked: deferred(), go: deferred() }; t.after(() => gate?.go.resolve()); return gate; };
   g = await fixture(t, { files: ['/src/Main.java'], async conversation(sessionID) {
-    if (holding) { holding = false; asked.resolve(); await go.promise; }
+    const held = gate;
+    if (held) { gate = null; held.asked.resolve(); await held.go.promise; }
     return { id: sessionID, location: { directory: g.directory } };
   } });
-  holding = true;
+  const first = hold();
   const review = g.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${g.azure.prUrl()} --publish` }, delivery: 'steer' });
-  await within(asked.promise);
+  await within(first.asked.promise);
   await assert.rejects(g.commands.get('pr-check').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' }), /already running for this conversation/);
   assert.match(await g.command('pr-stop', ''), /stopped before it started; nothing ran/);
-  go.resolve();
+  first.go.resolve();
   await assert.rejects(review, /Stopped before it started/);
   assert.deepEqual([g.notices.filter(notice => /\] STARTED /.test(notice.text)).length, g.azure.callsTo('createThread').length, (await runFiles(g)).length], [0, 0, 0]);
   // Without a stop, the next command starts as before.
-  assert.match(await g.command(), COMPLETE);
+  const saved = reviewId(await g.command());
+  // While a review is being admitted, a comment run of the conversation waits its turn too.
+  const second = hold();
+  const admitted = g.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: g.azure.prUrl() }, delivery: 'steer' });
+  await within(second.asked.promise);
+  await assert.rejects(g.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: saved }, delivery: 'steer' }), /already running for this conversation/);
+  second.go.resolve();
+  await admitted;
+  // While a review runs, another one is refused at once, before any lookup of its session.
+  const answer = deferred(), started = deferred();
+  t.after(() => answer.resolve());
+  let lookups = 0;
+  const busy = await fixture(t, { files: ['/src/Main.java'], async answer() { started.resolve(); await answer.promise; return undefined; },
+    conversation(sessionID) { lookups++; return { id: sessionID, location: { directory: busy.directory } }; } });
+  const running = busy.command();
+  await within(started.promise);
+  const before = lookups;
+  await assert.rejects(busy.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${busy.azure.prUrl()} --publish` }, delivery: 'steer' }), /already running for this conversation/);
+  assert.equal(lookups, before, 'Refused before its session is looked up.');
+  answer.resolve();
+  assert.match(await running, COMPLETE);
 });
-
-test('a refreshed preview that is stopped and cannot be saved says that the earlier preview is still the one on disk', async t => {
+test('a refreshed preview that is stopped and cannot be saved says that an earlier saved preview may come back', async t => {
   let hold = false, f;
   const asked = deferred(), never = deferred();
   t.after(() => never.resolve());
@@ -6879,7 +6899,7 @@ test('a refreshed preview that is stopped and cannot be saved says that the earl
   const receipt = await refreshing;
   restore();
   assert.match(receipt, /\] CANCELLED; source review=/);
-  assert.ok(receipt.includes(`\nSave notice: the earlier preview of review ${review} is still the one on disk: after an OpenCode restart, /pr-comment ${review} --show shows it again and --publish would post it, so plan a new one first.\n`), receipt);
+  assert.ok(receipt.includes(`\nSave notice: that this run dropped the earlier preview of review ${review} could not be saved: after an OpenCode restart, an earlier saved preview may come back. Read /pr-comment ${review} --show before you publish.\n`), receipt);
 });
 
 test('a recovery while debugging keeps no session that OpenCode says is gone', async t => {

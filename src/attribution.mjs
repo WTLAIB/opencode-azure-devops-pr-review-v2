@@ -513,7 +513,7 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
   if (unsaved.has('preview')) text += unsaved.has('review') ? '\nSave notice: this preview could not be saved either.\n'
     : `\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${review} plans it again.\n`;
   // The run dropped the preview it found and no save carried that: the earlier one comes back after a restart.
-  if (unsaved.has('dropped') && !unsaved.has('review')) text += `\nSave notice: the earlier preview of review ${review} is still the one on disk: after an OpenCode restart, /pr-comment ${review} --show shows it again and --publish would post it, so plan a new one first.\n`;
+  if (unsaved.has('dropped') && !unsaved.has('review')) text += `\nSave notice: that this run dropped the earlier preview of review ${review} could not be saved: after an OpenCode restart, an earlier saved preview may come back. Read /pr-comment ${review} --show before you publish.\n`;
   if (unsaved.has('publication')) text += '\nSave notice: the record of what this run posted could not be saved: when publication runs again, it finds the comments already on the PR by their markers.\n';
   if (unsaved.has('record')) text += recordGap === 'session'
     ? `\nRecord notice: a session of this run was prompted before a write of the run's record named it (${recordError ?? 'the state directory refused it'}), so had OpenCode ended then, that session would not have been dealt with after the restart.\n`
