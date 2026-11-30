@@ -1,10 +1,11 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
 import { commentFindings, adjustmentInput, publicationItems, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
-import { markersInThreads, markerTexts, deletedThreads, threadMarkers } from './azure.mjs';
+import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
 import { mapRange, splitLines } from './diff.mjs';
+import { Buffer } from 'node:buffer';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
@@ -517,18 +518,23 @@ const UNPLACED = {
  * Where the inline comments of a review go on the PR's source commit `head`, which is not the reviewed one: a
  * function of an item that answers `{ start, end }` (its lines at `head`) or `{ problem, why }` (it is not posted).
  * An item is placed by its saved range (`mapRange`): its file read at both commits under the saved path, spelled
- * as saved. A comment for several places lists the other places in its text by the reviewed lines, so each of them
- * must be at the same lines, unchanged. A read that fails for another reason than a missing, binary or too large
- * file throws, so that the item fails and can be tried again.
+ * as saved, and compared line by line as bytes, so that bytes which are no UTF-8 still compare exactly. A comment for
+ * several places lists the other places in its text by the reviewed lines, so each of them must be at the same lines,
+ * unchanged. A read that fails for another reason than a missing, binary or too large file throws, so that the item
+ * fails and can be tried again.
  */
 function placeComments(run, review, azure, head) {
   const texts = new Map();
   const lines = (path, version, which) => {
     const key = `${version}\n${path}`;
     if (!texts.has(key)) {
-      texts.set(key, azure.fileContent(run, review.snapshot, path, version).then(splitLines, error => {
+      texts.set(key, azure.readFile(run, review.snapshot, path, version).then(file => {
+        if (file.binary) return { problem: 'binary' };
+        if (file.tooLarge) return { problem: 'too-large' };
+        // Lines of bytes, one character each: valid UTF-8 encodes back to its own bytes.
+        return splitLines(file.latin1 ?? Buffer.from(file.text, 'utf8').toString('latin1'));
+      }, error => {
         if (error?.kind === 'not-found') return { problem: which === 'current' ? 'gone' : 'unreadable' };
-        if (error?.kind === 'binary' || error?.kind === 'too-large') return { problem: error.kind };
         throw error;
       }));
     }
@@ -597,11 +603,17 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     if (threadId === undefined || (earlier?.state === 'CREATED' && earlier.threadId === threadId)) continue;
     await attempts.set(item.marker, { state: 'CREATED', threadId, at: earlier?.at ?? at(), ...(earlier?.review ? { review: earlier.review } : {}) }).catch(() => {});
   }
+  // Where an earlier attempt sent an item to other lines (a PR whose source had moved), its attempt record says so:
+  // a row of that same thread or attempt keeps it. Nothing is said of a thread that no such record names.
+  const placement = value => isCommitSha(value?.head) && Number.isSafeInteger(value.startLine) && Number.isSafeInteger(value.endLine) && value.startLine > 0 && value.endLine >= value.startLine;
+  const sentBefore = (earlier, threadId) => placement(earlier?.sentAt) && (threadId === undefined || earlier.threadId === threadId)
+    ? { sentAt: { head: earlier.sentAt.head, startLine: earlier.sentAt.startLine, endLine: earlier.sentAt.endLine } } : {};
   let written = 0, halted = '';
   for (const [index, item] of items.entries()) {
     if (!run.active) throw new Error(run.reason || 'Publication stopped.');
     if (present.has(item.marker)) {
-      record(item, { state: 'ALREADY_PRESENT', threadId: present.get(item.marker), ...(texts && texts.get(item.marker) !== item.content ? { earlierText: true } : {}) });
+      const threadId = present.get(item.marker);
+      record(item, { state: 'ALREADY_PRESENT', threadId, ...sentBefore(attempts.get(item.marker), threadId), ...(texts && texts.get(item.marker) !== item.content ? { earlierText: true } : {}) });
       continue;
     }
     if (halted) { record(item, { state: 'FAILED', error: halted }); continue; }
@@ -609,11 +621,11 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     if (earlier?.state === 'CREATED') {
       // Azure DevOps returned a thread for it; a lagging thread list is no reason to send it again,
       // and a comment someone deleted on the PR stays deleted (read-back reports it).
-      record(item, { state: 'POSTED', threadId: earlier.threadId, earlierAttempt: earlier.review ?? true });
+      record(item, { state: 'POSTED', threadId: earlier.threadId, earlierAttempt: earlier.review ?? true, ...sentBefore(earlier) });
       continue;
     }
     if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= settleMs)) {
-      record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.` });
+      record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.`, ...sentBefore(earlier) });
       continue;
     }
     // On a PR whose source moved, an inline item is placed before anything about it is recorded or sent.
@@ -635,19 +647,19 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       where = { sentAt: { head: current.head, startLine: placed.start, endLine: placed.end } };
       if (placed.start !== item.startLine) moved.shifted++;
     }
-    try { await attempts.set(item.marker, { state: 'SENDING', at: at(), review: review.id }); }
+    // Where it goes is in the attempt record, whose write must succeed before anything is sent.
+    try { await attempts.set(item.marker, { state: 'SENDING', at: at(), review: review.id, ...where }); }
     catch (error) {
       halted = `The publication attempt could not be saved (${String(error?.message ?? error).slice(0, 200)}); nothing was sent.`;
       record(item, { state: 'FAILED', error: halted });
       continue;
     }
-    // Where it goes is on record before it is sent.
     record(item, { state: 'SENDING', ...where });
     await persist?.();
     try {
       const created = await azure.createThread(run, review.snapshot, sent);
       record(item, { state: 'POSTED', threadId: created.threadId, ...where, ...(created.contentMatches === false ? { contentMismatch: true } : {}) });
-      try { await attempts.set(item.marker, { state: 'CREATED', threadId: created.threadId, at: at(), review: review.id }); }
+      try { await attempts.set(item.marker, { state: 'CREATED', threadId: created.threadId, at: at(), review: review.id, ...where }); }
       catch (error) { halted = `The created thread could not be recorded (${String(error?.message ?? error).slice(0, 200)}); publication stopped.`; }
     } catch (error) {
       if (!run.active) throw error;

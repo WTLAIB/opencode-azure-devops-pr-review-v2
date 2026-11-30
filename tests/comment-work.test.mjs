@@ -894,6 +894,46 @@ test('on a moved PR an item already there is found without reading a file, and a
   assert.deepEqual([second.status, second.counts], ['POSTED', { ALREADY_PRESENT: 2, VERIFIED: 1 }]);
   assert.deepEqual(created(f.azure).at(-1), [2, 2, 'F-1']);
   assert.equal(reads() - before, 1, 'Only the file of the comment that was still to be sent is read, at the new head; the reviewed version was read before.');
+  // A publication of a moved PR where every item is on the PR already reads no file at all.
+  const fresh = publisher(f.azure, f.attempts);
+  f.azure.state.head = 'f'.repeat(40);
+  const before2 = reads();
+  const all = await publishPlan({ run: fresh.run, review: f.review, azure: fresh.api, attempts: f.attempts });
+  assert.deepEqual([all.status, all.counts, reads() - before2], ['POSTED', { ALREADY_PRESENT: 3 }, 0]);
+});
+
+test('where a comment goes is in its attempt record when it is sent, whatever becomes of the review\'s save, and a later publication\'s row of that thread keeps it', async t => {
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  const [markerF1, markerF2] = f.review.plan.comments.map(c => c.marker);
+  let atPost;
+  f.azure.state.fail.createThread = call => { if (call.body.threadContext && !atPost) atPost = structuredClone(f.attempts.entries); return undefined; };
+  // The review's record cannot be saved: the attempt record is what is on disk.
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, persist: async () => false });
+  assert.deepEqual([atPost[markerF1].state, atPost[markerF1].sentAt], ['SENDING', { head: H2, startLine: 2, endLine: 2 }]);
+  assert.deepEqual(f.attempts.entries[markerF2].sentAt, { head: H2, startLine: 3, endLine: 3 });
+  assert.equal(f.attempts.entries[markerF2].state, 'CREATED');
+  // The next publication finds the comments by their markers and still says where they went.
+  const again = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(f.review, id).state, row(f.review, id).sentAt?.startLine]), [['ALREADY_PRESENT', 2], ['ALREADY_PRESENT', 3]]);
+  assert.match(renderPublication(f.review, again), /- F-1 \(\/src\/Main\.java:1 → 2 at cccccccccccc\): ALREADY_PRESENT; thread=/);
+  // A thread on the PR that the attempt record does not name is not given its place.
+  f.attempts.entries[markerF1] = { ...f.attempts.entries[markerF1], threadId: 999999 };
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.equal(Object.hasOwn(row(f.review, 'F-1'), 'sentAt'), false);
+});
+
+test('a file that is no UTF-8 is compared by its bytes: a changed letter is a changed line, an unchanged file places its comments', async t => {
+  const latin1 = text => Buffer.from(text, 'latin1');
+  // é and è at the reviewed commit and after it: as UTF-8 both read as one replacement character.
+  const changed = await movedReview(t, latin1('code for F-1 caf\u00e8\ncode for F-2\n'));
+  changed.azure.state.sources[`${head}:/src/Main.java`] = latin1('code for F-1 caf\u00e9\ncode for F-2\n');
+  await publishPlan({ run: changed.run, review: changed.review, azure: changed.api, attempts: changed.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(changed.review, id).state), ['CHANGED', 'VERIFIED']);
+  // The same bytes at both commits, moved by a line above: placed, as any unchanged file.
+  const same = await movedReview(t, latin1('added\ncode for F-1 caf\u00e9\ncode for F-2\n'));
+  same.azure.state.sources[`${head}:/src/Main.java`] = latin1('code for F-1 caf\u00e9\ncode for F-2\n');
+  await publishPlan({ run: same.run, review: same.review, azure: same.api, attempts: same.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(same.review, id).state, row(same.review, id).sentAt?.startLine]), [['VERIFIED', 2], ['VERIFIED', 3]]);
 });
 
 test('the place of a comment is on record before it is sent, and a publication of an unmoved PR reads no file and sends what it always sent', async t => {

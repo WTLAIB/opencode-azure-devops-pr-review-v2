@@ -234,9 +234,12 @@ To act on an older review of the conversation, put its eight-character ID
 first, as in `/pr-comment 1a2b3c4d --publish`; `/pr-comment --list` shows the
 saved reviews with their IDs and PRs.
 
-This explicit command posts the saved preview through your PAT after checking
-that the PR's source commit is unchanged; a PR that was completed meanwhile
-takes the comments all the same. Existing markers are skipped. Check the
+This explicit command posts the saved preview through your PAT; a PR that was
+completed meanwhile takes the comments all the same. It does not refuse a PR
+whose source commit moved after the review: it posts the summary, sends each
+inline comment where the lines it quotes are at the PR's commit then, and
+leaves out (`CHANGED`) those whose lines changed. Existing markers are
+skipped. Check the
 publication receipt for failures or incomplete read-back.
 An adjusted review needs a saved preview planned after its latest adjustment,
 also after `--reset`; `--publish` refuses if that preview is missing. Once

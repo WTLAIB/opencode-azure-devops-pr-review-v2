@@ -10,6 +10,7 @@ import { createAzureClient, parsePullRequestUrl } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { movedLimitation } from '../src/attribution.mjs';
 
 test('shard helpers keep directories together', () => {
   assert.deepEqual(shardFiles(['/b/2', '/a/1', '/b/1', '/a/2', '/c'], 2), [['/a/1', '/a/2'], ['/b/1', '/b/2'], ['/c']]);
@@ -270,7 +271,9 @@ test('a moved source changes no status: the review stays one of the reviewed com
   assert.deepEqual(final.initialObservations, [], 'A COMPLETE review keeps no reference observations.');
   assert.deepEqual(final.sourceMoved, { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, checkedAt: final.freshness.checkedAt,
     files: ['/src/b.ts', '/docs/notes.md'], complete: true, findings: ['F-2'] });
-  assert.equal(final.reviewWarnings[0], 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: /src/b.ts, /docs/notes.md. Reported findings in them: F-2. Publication posts an inline comment only where the lines it quotes did not change.');
+  // On record only: the review's warnings are what comment planning is given, and nobody reviewed what changed.
+  assert.ok(!final.reviewWarnings.some(message => /moved|\/docs\/notes\.md/.test(message)), JSON.stringify(final.reviewWarnings));
+  assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2. Publication posts an inline comment only where the lines it quotes did not change.');
   // The comparison is between the two iterations, named on its request.
   assert.deepEqual(changed.azure.state.calls.filter(call => call.query.$compareTo).map(call => [call.path.split('/').slice(-2).join('/'), call.query.$compareTo]), [['2/changes', '1']]);
   // A list that cannot be read is said so, and the move stays on record; the status does not change.
@@ -281,7 +284,7 @@ test('a moved source changes no status: the review stays one of the reviewed com
   assert.equal(notListed.status, 'COMPLETE');
   assert.deepEqual([notListed.sourceMoved.reviewed, notListed.sourceMoved.current, notListed.sourceMoved.files], ['b'.repeat(40), 'c'.repeat(40), undefined]);
   assert.match(notListed.sourceMoved.listError, /HTTP 503/);
-  assert.match(notListed.reviewWarnings[0], /What changed after the reviewed commit could not be listed \(.*HTTP 503.*\)\. Publication posts/);
+  assert.match(movedLimitation(notListed.sourceMoved), /What changed after the reviewed commit could not be listed \(.*HTTP 503.*\)\. Publication posts/);
   // Without a later iteration to compare with (the PR's head moved without one), nothing is asked and that is said.
   const sameIteration = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => []) });
   sameIteration.azure.state.afterVersions = { head: 'c'.repeat(40), iteration: 1 };
@@ -307,7 +310,29 @@ test('what changed after the reviewed commit is listed with every page asking fo
   assert.deepEqual(pages.map(call => [call.query.$compareTo, call.query.$skip ?? '0']), [['1', '0'], ['1', '2000']]);
   assert.equal(final.sourceMoved.files.length, 2001);
   assert.deepEqual(final.sourceMoved.findings, ['F-1'], 'A finding is matched against every listed path, not only those shown.');
-  assert.match(final.reviewWarnings[0], /Azure DevOps lists 2001 changed path\(s\) between the two: \/gen\/file0\.ts, .*\/gen\/file19\.ts, … \(1981 more\)\. Reported findings in them: F-1\./);
+  assert.match(movedLimitation(final.sourceMoved), /Azure DevOps lists 2001 changed path\(s\) between the two: `\/gen\/file0\.ts`, .*`\/gen\/file19\.ts`, … \(1981 more\)\. Reported findings in them: F-1\./);
+  // A list that Azure DevOps leaves continued at the page limit is incomplete, and is said to be.
+  const cut = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/a.ts:1')]) });
+  cut.azure.state.delta = Array.from({ length: 100 * 2000 + 1 }, (_, index) => `/gen/f${index}.ts`);
+  cut.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const incomplete = await runReview(cut.ctx, cut.run, cut.request);
+  assert.deepEqual([incomplete.sourceMoved.complete, incomplete.sourceMoved.files.length, incomplete.sourceMoved.findings], [false, 200000, []]);
+  assert.match(movedLimitation(incomplete.sourceMoved), /lists at least 200000 changed path\(s\) between the two \(the list is incomplete\)/);
+  // A page after the first that fails: the move stays on record, and no list is called complete.
+  const later = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/a.ts:1')]) });
+  later.azure.state.delta = Array.from({ length: 2001 }, (_, index) => `/gen/f${index}.ts`);
+  later.azure.state.fail.changes = call => call.query.$compareTo && call.query.$skip === '2000' ? azureError(503, 'ServiceUnavailableException', 'Busy.') : undefined;
+  later.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const failedLater = await runReview(later.ctx, later.run, later.request);
+  assert.equal(failedLater.status, 'COMPLETE');
+  assert.deepEqual([failedLater.sourceMoved.current, failedLater.sourceMoved.files, failedLater.sourceMoved.complete], ['c'.repeat(40), undefined, undefined]);
+  assert.match(failedLater.sourceMoved.listError, /HTTP 503/);
+  // A rename: a finding on the earlier name is in a listed change.
+  const renamed = await context(t, { files: ['/src/old.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/old.ts:1')]) });
+  renamed.azure.state.delta = [{ path: '/src/new.ts', originalPath: '/src/old.ts', changeType: 'rename' }];
+  renamed.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const followed = await runReview(renamed.ctx, renamed.run, renamed.request);
+  assert.deepEqual([followed.sourceMoved.files, followed.sourceMoved.findings], [['/src/new.ts'], ['F-1']]);
 });
 
 test('a session that fails costs its files in its pass only; a review whose every session fails has no result', async t => {

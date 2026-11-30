@@ -74,9 +74,9 @@ export function renderCommentActions(id, language, after, { unsaved = false } = 
     `**自動預覽**（${source}）：AZPR 接著以另一道指令規劃留言預覽，並另送收據；不會發布。沒有可留言的發現時不會預覽。`,
     `**自动预览**（${source}）：AZPR 接着以另一条命令规划留言预览，并另送回执；不会发布。没有可留言的发现时不会预览。`)
     : after?.mode === 'publish' ? pick(language,
-      `**Automatic publication** (${source}): AZPR now plans the comments and posts them as the PAT owner, as a separate command with its own receipt. A comment with an @mention, an image, embedded content, hidden text or a script link waits in the preview for a person while the others are posted, and nothing new is posted when every finding is already discussed on the PR. A review without findings to comment on gets no comments.`,
-      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會留在預覽等人確認，其他照常發布；每個發現在 PR 上都已有討論時，不會再發布。沒有可留言的發現時不會留言。`,
-      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会留在预览等人确认，其他照常发布；每个发现在 PR 上都已有讨论时，不会再发布。没有可留言的发现时不会留言。`)
+      `**Automatic publication** (${source}): AZPR now plans the comments and posts them as the PAT owner, as a separate command with its own receipt. A comment with an @mention, an image, embedded content, hidden text or a script link waits in the preview for a person while the others are posted, and nothing new is posted when every finding is already discussed on the PR. Nothing is posted when the PR's source is no longer the reviewed commit: the preview then waits for a person. A review without findings to comment on gets no comments.`,
+      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會留在預覽等人確認，其他照常發布；每個發現在 PR 上都已有討論時，不會再發布。PR 的原始碼已不是審查的 commit 時，什麼都不發布，預覽留給人決定。沒有可留言的發現時不會留言。`,
+      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会留在预览等人确认，其他照常发布；每个发现在 PR 上都已有讨论时，不会再发布。PR 的源码已不是审查的 commit 时，什么都不发布，预览留给人决定。没有可留言的发现时不会留言。`)
       : after ? pick(language, `Automatic comments are off for this review (${source}).`, `這份審查不自動留言（${source}）。`, `这份审查不自动留言（${source}）。`) : '';
   // The short commands come first: a person should not have to find or type the review ID. The
   // ID form stays, since a short command copied from an old receipt acts on the current review.
@@ -239,6 +239,29 @@ const reportVocabulary = {
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者' },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
+
+// How many changed paths the report names; the findings in them are matched against every listed path.
+export const MOVED_PATHS_SHOWN = 20;
+
+/** A path as literal text: a code span that holds it whatever it holds, with control characters shown as "?". */
+function literalPath(path) {
+  const text = String(path).replace(/[\u0000-\u001f\u007f]/g, '?');
+  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
+  const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+/**
+ * The line of a report's checks and limitations that says what the final recheck saw of a PR whose source moved:
+ * the two commits and what Azure DevOps listed as changed between them, each path as literal text.
+ */
+export function movedLimitation(move) {
+  const short = sha => String(sha).slice(0, 12);
+  const listed = move.listError ? ` What changed after the reviewed commit could not be listed (${String(move.listError).replace(/[\u0000-\u001f\u007f]/g, ' ')}).`
+    : !move.files.length ? ` Azure DevOps lists no changed file between the two${move.complete ? '' : ', but its list is incomplete'}.`
+      : ` Azure DevOps lists ${move.complete ? move.files.length : `at least ${move.files.length}`} changed path(s) between the two${move.complete ? '' : ' (the list is incomplete)'}: ${move.files.slice(0, MOVED_PATHS_SHOWN).map(literalPath).join(', ')}${move.files.length > MOVED_PATHS_SHOWN ? `, … (${move.files.length - MOVED_PATHS_SHOWN} more)` : ''}. Reported findings in them: ${move.findings.length ? move.findings.join(', ') : 'none'}.`;
+  return `The PR source moved during the review (${short(move.reviewed)} → ${short(move.current)}). This review describes ${short(move.reviewed)}; changes after it were not reviewed.${listed} Publication posts an inline comment only where the lines it quotes did not change.`;
+}
 
 /**
  * The opening of the report of a review whose PR source moved during it (`final.sourceMoved`), in the report's
@@ -446,7 +469,8 @@ export function renderFinalReport(final, language) {
   const usable = final.status === 'COMPLETE';
   const moved = final.sourceMoved ? `**${movedBanner(final.sourceMoved, language)}**\n\n` : '';
   const banner = `${moved}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n`;
-  const limitations = (final.reviewWarnings ?? []).map(message => `- ${message}`).join('\n');
+  // The move first: it is on record only, never among the warnings that comment planning is given.
+  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
   const reportedIds = reported.map(f => f.id);
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');

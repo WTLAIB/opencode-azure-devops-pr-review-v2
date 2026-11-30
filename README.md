@@ -1505,9 +1505,11 @@ or on the PR, the step is skipped and the notice names the command to run.
 
 Automatic publication posts as the PAT owner, item by item, and holds back
 for a person every item whose text could notify someone, load content or run a
-script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`).
-A command you type, such as `/pr-comment --publish`, posts every item of the
-saved preview, held ones included.
+script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`),
+and nothing is posted where the PR's source commit is no longer the reviewed
+one. A command you type, such as `/pr-comment --publish`, posts every item of
+the saved preview, held ones included, placed as
+[Publication](#publication) describes.
 
 <details>
 <summary>What automatic publication holds back, exactly</summary>
@@ -1551,8 +1553,10 @@ every item of the saved preview, held ones included, placed as
 Publication is runtime code: it reads the PR's source commit, lists every
 existing thread, skips items whose hidden marker already exists, creates the
 rest with the exact saved text, and reads the markers back. Where the PR moved
-after the reviewed commit, each inline comment goes where the lines it quotes
-are now, and only where they are unchanged: a comment whose quoted lines were
+after the reviewed commit, AZPR sends each inline comment for the lines its
+quoted code is on at the commit it read, and only where they are unchanged
+(Azure DevOps shows the comment on those lines of that update; see
+[validation](docs/VALIDATION.md)): a comment whose quoted lines were
 edited, moved apart or repeated, or whose file is gone at that path, is not
 posted (`CHANGED`, with the reason), and the receipt names both commits. A
 comment for several places is posted only where every place it lists is

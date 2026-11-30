@@ -399,10 +399,12 @@ settings, backups and failure records. Never upload `.local/`.
   reviewed commit and the one it saw, with their iterations, and what Azure
   DevOps lists as changed between the two iterations, matched with the
   reported findings); a failed recheck records none, as before. The report
-  opens with it, the receipt names the two commits and nothing from Azure
-  DevOps but their SHAs (the panel reads a receipt's own lines), and a
-  preview of such a review says it inside its document. The list is advice
-  for a person: nothing else depends on it. No review ends STALE any more; the
+  opens with it and lists the paths as literal text, the receipt names the
+  two commits and nothing from Azure DevOps but their SHAs (the panel reads a
+  receipt's own lines), and a preview of such a review says it inside its
+  document. The list is advice for a person: nothing else depends on it, and
+  it is no model's input (it is not among the review's warnings, which
+  comment planning is given). No review ends STALE any more; the
   panel still reads that word in notices of earlier versions.
 
 **Bounded, recoverable execution.**
@@ -600,15 +602,18 @@ settings, backups and failure records. Never upload `.local/`.
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
   is read at both commits under the saved path, and its saved range is sent
-  on the lines it maps to (`mapRange` in `diff.mjs`) only where every line of
+  on the lines it maps to (`mapRange` in `diff.mjs`; lines are compared as
+  bytes, so that bytes that are no UTF-8 compare exactly) only where every line of
   it is unchanged, the lines stay consecutive and its text is the same
   occurrence of a text that occurs as often as before; a comment for several
   places also needs every place it lists unchanged on the same lines, since
   its text names them. Any other item is `CHANGED`: nothing is sent and no
   attempt is recorded for it, its row says why, and every publication decides
   it again. A read that fails for another reason than a missing, binary or
-  too large file fails the item instead. The row of a placed item names the
-  head and lines it was sent on before it is sent. What a person approves in
+  too large file fails the item instead. The attempt record of a placed item,
+  whose write must succeed before anything is sent, names the head and lines
+  it is sent on; a later row of that same thread or attempt keeps them, and no
+  other is given any. What a person approves in
   a preview is its items' text: a publication to a PR that moved may post
   fewer of them, never more and never other text, and its receipt says which
   and why. The status counts the items delivered, found or failed; a

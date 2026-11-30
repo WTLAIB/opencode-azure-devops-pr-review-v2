@@ -654,15 +654,20 @@ each finding (the whole file when small) and a digest of every live thread, both
 read deterministically; findings are inline. A page usually
 finishes in one model request without tools.
 
-Publication (runtime) rechecks that the head is unchanged (the PR's status
-stops nothing; one that is not active is named in the receipt), lists every
+Publication (runtime) reads the head once (the PR's status stops nothing; one
+that is not active is named in the receipt). Where the head moved after the
+reviewed commit, automatic publication sends nothing, and a publication a
+person starts places each inline item on that head first
+(`placeComments`: unchanged lines only, else `CHANGED`; see
+[commenting](COMMENTING.md#publication)). It lists every
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
 the iteration context itself), records each result immediately, and reads all
 markers back (`VERIFIED`). Creation results are `POSTED`, `ALREADY_PRESENT`,
 `FAILED`, `UNCERTAIN` (resolved by read-back), `UNVERIFIED` or `DELETED` (a
 recorded thread whose comment someone deleted on the PR; it is not posted
-again). Re-running publication is safe.
+again); an item left out on a moved PR is `CHANGED`, neither posted nor
+failed. Re-running publication is safe.
 
 A `/pr-comment` command without a review ID acts on the conversation's current
 review: in one of a review's own sessions that review, otherwise the

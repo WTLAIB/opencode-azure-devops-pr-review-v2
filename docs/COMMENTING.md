@@ -83,10 +83,12 @@ flag right after the PR URL of a review command (`--preview`, `--publish`,
 publication after a review:
 
 1. Only a COMPLETE review hands on; PARTIAL, INCOMPLETE, CANCELLED and
-   TIMED_OUT reviews never do, and nothing starts while the plugin unloads. A
-   review whose PR's source moved while it ran is COMPLETE and hands on like
-   any other; automatic publication then posts nothing (step 1 of
-   [Publication](#publication)). A
+   TIMED_OUT reviews never do, and nothing starts while the plugin unloads.
+   Whether the PR's source moved while the review ran does not decide this:
+   the review's answers decide its status. Whether automatic publication posts
+   is decided later, by the head that publication reads (step 1 of
+   [Publication](#publication)): where it is not the reviewed commit, nothing
+   is posted; where the PR is back at the reviewed commit, it posts. A
    `/pr-stop`, timeout or unload that arrives while a finished review's report
    is still being delivered keeps the review COMPLETE (it can still be
    commented on by hand) but starts no step; its receipt says `Automatic
@@ -160,11 +162,14 @@ publication after a review:
    second summary for the same findings each time an unchanged PR is reviewed
    again). `/pr-comment <id> --publish`, like every command you type, applies
    none of these safeguards: it posts every item of the saved preview, and
-   items already posted are `ALREADY_PRESENT`.
+   items already posted are `ALREADY_PRESENT`; on a PR whose source moved
+   after the review it leaves out the inline items whose quoted lines changed
+   (`CHANGED`, step 3 of [Publication](#publication)).
 
-Publication then follows the usual rules below (unchanged head, markers,
+Publication then follows the usual rules below (the head read once, markers,
 read-back). Automatic publication posts as the PAT owner, like
-`/pr-comment --publish`.
+`/pr-comment --publish`, and posts nothing where the head it reads is not the
+reviewed commit.
 
 ## What is posted
 

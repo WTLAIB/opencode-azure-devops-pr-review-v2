@@ -73,7 +73,11 @@ export function fakeAzure(options = {}) {
     ['changes', 'GET', /^\/([^/]+)\/([^/]+)\/_apis\/git\/repositories\/([^/]+)\/pullRequests\/(\d+)\/iterations\/(\d+)\/changes$/i, request => {
       const top = Math.min(Number(request.query.get('$top') ?? 100), 2000), skip = Number(request.query.get('$skip') ?? 0);
       if (request.query.get('$compareTo')) {
-        const entries = state.delta.slice(skip, skip + top).map((path, index) => ({ changeTrackingId: skip + index + 1, changeId: skip + index + 1, item: { objectId: 'e'.repeat(40), path }, changeType: 'edit' }));
+        // An entry is a path, or { path, originalPath, changeType } for a rename.
+        const entries = state.delta.slice(skip, skip + top).map((entry, index) => {
+          const { path, originalPath, changeType = 'edit' } = typeof entry === 'string' ? { path: entry } : entry;
+          return { changeTrackingId: skip + index + 1, changeId: skip + index + 1, item: { objectId: 'e'.repeat(40), path }, changeType, ...(originalPath ? { originalPath } : {}) };
+        });
         const more = skip + top < state.delta.length;
         return json(200, { changeEntries: entries, ...(more ? { nextSkip: skip + top, nextTop: top } : {}) });
       }
@@ -108,7 +112,9 @@ export function fakeAzure(options = {}) {
         if (state.missing.has(`${version}:${path}`) || (!state.files.includes(path) && !Object.hasOwn(state.sources, path) && !Object.hasOwn(state.sources, `${version}:${path}`))) {
           return azureError(404, 'GitItemNotFoundException', `TF401174: The item '${path}' could not be found in the repository 'repo' at the version specified by '${version}'.`);
         }
-        const bytes = state.binary.has(path) ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) : Buffer.from(source(path, version), 'utf8');
+        // A source is text, or bytes as they are (a file that is no UTF-8, say).
+        const raw = source(path, version);
+        const bytes = state.binary.has(path) ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) : raw instanceof Uint8Array ? Buffer.from(raw) : Buffer.from(raw, 'utf8');
         return { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length), ...AZURE_HEADERS }, body: bytes };
       }
       const prefix = scope === '/' ? '/' : `${scope}/`;
