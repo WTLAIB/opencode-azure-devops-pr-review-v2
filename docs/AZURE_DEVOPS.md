@@ -224,8 +224,11 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   nothing was sent. An error answer without Azure DevOps' `X-TFS-ProcessId`
   response header (which Azure DevOps puts on every answer) is reported as the
   answer of a proxy or gateway, not as a PAT or permission problem.
-- Files are read once per run and cached; binary files (a NUL byte in the first
-  8,000 bytes) and files over 10 MB are reported, not shown.
+- The text of a file is read once per run and cached; binary files (a NUL byte
+  in the first 8,000 bytes) and files over 10 MB are reported, not shown. A
+  publication to a PR that moved reads the bytes of each file it places
+  comments in, at both commits, once per publication and apart from that
+  cache.
 
 ## Troubleshooting
 

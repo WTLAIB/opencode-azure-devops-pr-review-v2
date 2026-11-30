@@ -1510,8 +1510,8 @@ script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`),
 and nothing is posted where the source commit it reads is not the reviewed
 one. A command you type, such as `/pr-comment --publish`, applies none of
 these holds: it posts the saved preview, held items included, except that on a
-PR whose source moved it leaves out each inline comment whose quoted lines
-changed ([Publication](#publication)).
+PR whose source moved it leaves out each inline comment it cannot place there
+([Publication](#publication)).
 
 <details>
 <summary>What automatic publication holds back, exactly</summary>
@@ -1546,8 +1546,8 @@ each time). Automatic publication posts nothing, not even the summary, when
 the source commit it reads is not the reviewed one: the preview waits for
 you. A command you type, such as `/pr-comment --publish`, applies none of
 these holds: it posts the saved preview, held items included, except that on a
-PR whose source moved it leaves out each inline comment whose quoted lines
-changed ([Publication](#publication)).
+PR whose source moved it leaves out each inline comment it cannot place there
+([Publication](#publication)).
 
 </details>
 

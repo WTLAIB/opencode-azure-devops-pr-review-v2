@@ -950,6 +950,21 @@ test('a file that is no UTF-8 is compared by its bytes: a changed letter is a ch
   assert.deepEqual(['F-1', 'F-2'].map(id => row(added.review, id).state), ['CHANGED', 'VERIFIED']);
 });
 
+test('on a moved PR a binary or oversized file holds no placeable lines: its comments are CHANGED, with no attempt and no create', async t => {
+  const binary = await movedReview(t, reviewedText);
+  binary.azure.state.binary.add('/src/Main.java');
+  await publishPlan({ run: binary.run, review: binary.review, azure: binary.api, attempts: binary.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(binary.review, id).state, row(binary.review, id).reason]),
+    [['CHANGED', 'its file is binary at one of the two commits'], ['CHANGED', 'its file is binary at one of the two commits']]);
+  assert.deepEqual([created(binary.azure).map(([, , id]) => id), Object.keys(binary.attempts.entries).length], [['summary'], 1]);
+  // Over the size a file is read at, at the commit the publication read.
+  const large = await movedReview(t, reviewedText + 'x'.repeat(10 * 1024 * 1024));
+  await publishPlan({ run: large.run, review: large.review, azure: large.api, attempts: large.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(large.review, id).state, row(large.review, id).reason]),
+    [['CHANGED', 'its file is too large to read at one of the two commits'], ['CHANGED', 'its file is too large to read at one of the two commits']]);
+  assert.deepEqual([created(large.azure).map(([, , id]) => id), Object.keys(large.attempts.entries).length], [['summary'], 1]);
+});
+
 test('a placement is never given to another thread: the read-back that finds a comment on a thread its record does not name drops it', async t => {
   const f = await movedReview(t, reviewedText);
   const [markerF1] = f.review.plan.comments.map(c => c.marker);
@@ -957,6 +972,7 @@ test('a placement is never given to another thread: the read-back that finds a c
   // of this publication misses and the read-back finds.
   f.attempts.entries[markerF1] = { state: 'CREATED', threadId: 1000, at: new Date().toISOString(), review: 'earlier', sentAt: { head: H2, startLine: 1, endLine: 1 } };
   f.azure.state.threads.push({ id: 1001, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: `elsewhere\n\n${markerF1}`, commentType: 'text' }], threadContext: { filePath: '/src/Main.java', rightFileStart: { line: 1, offset: 1 }, rightFileEnd: { line: 1, offset: 5 } } });
+  f.azure.state.nextThread = 2000;
   let lists = 0;
   f.azure.state.fail.threads = () => (lists++ === 0 ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) } : undefined);
   await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });

@@ -1059,8 +1059,9 @@ Every Azure DevOps call — runtime or tool — goes through one queue
 (`azure.concurrency`) with a per-call timeout that aborts the HTTP request.
 Reads retry network errors, timeouts, throttling (honouring `Retry-After`) and
 5xx twice with backoff; authentication (HTTP 203 sign-in page or 401),
-permission, validation and not-found errors and every write fail at once. Files
-are cached per run. With debug enabled each call is logged to
+permission, validation and not-found errors and every write fail at once. The
+text of files is cached per run; the bytes that placement compares are read
+once per publication, apart from it. With debug enabled each call is logged to
 `azure-calls.jsonl` (method, call, path or range, attempt, status, duration,
 outcome; never comment bodies or credentials). Slots are released in
 `finally`, never by a hook. Every request carries the `azure.proxy`,
