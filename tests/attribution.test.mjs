@@ -239,14 +239,26 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   assert.doesNotMatch(partial, /## PR Review Summary|need more information/, 'Only a COMPLETE review has a summary and items that wait for information.');
   assert.match(renderFinalReport(unusable, 'zh-TW'), /\n\n## 審查觀察（參考資料，非最終結論）\n\n### F-1 — /);
   assert.match(renderFinalReport(unusable, 'zh-CN'), /\n\n## 审查观察（参考资料，非最终结论）\n\n### F-1 — /);
-  assert.match(renderFinalReport(final('STALE'), 'zh-TW'), /STALE: PR 原始碼在審查期間已變更/);
   assert.match(renderFinalReport(final('PARTIAL'), 'en'), /PARTIAL: No review session produced a usable result/);
-  // A STALE review says that its source changed and, where a session gave a usable review, how its findings were
-  // checked; where none did, it says that instead.
-  assert.match(renderFinalReport(final('STALE'), 'en'), /^\*\*STALE: The PR source changed during the review\. Run a new review before commenting\.\*\*\n\n\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\*/);
-  const staleUnusable = renderFinalReport({ ...unusable, status: 'STALE', method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
-  assert.match(staleUnusable, /^\*\*STALE: The PR source changed during the review\. Run a new review before commenting\.\*\*\n\n\*\*STALE: No review session produced a usable result\. These claims are provisional and cannot be used for PR comments\.\*\*\n\n\*\*Coverage:\*\*/);
-  assert.doesNotMatch(staleUnusable, /findings were checked by their reviewer/i);
+  // A review whose PR source moved during it says so first, whatever its status, and then what its status says: how
+  // a usable review's findings were checked, or that no session gave one.
+  const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, files: ['/src/a.ts', '/docs/x.md'], complete: true, findings: ['F-1'] };
+  const movedOpening = '**The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change. Azure DevOps lists 2 changed path(s) between the two (see Checks and limitations); reported findings in them: F-1.**';
+  assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n**Coverage:**`));
+  const movedUnusable = renderFinalReport({ ...unusable, sourceMoved: move, method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
+  assert.ok(movedUnusable.startsWith(`${movedOpening}\n\n**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**\n\n**Coverage:**`), movedUnusable);
+  assert.doesNotMatch(movedUnusable, /findings were checked by their reviewer/i);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-TW'), /^\*\*審查期間 PR 原始碼有新的 commit：本報告描述的是 `bbbbbbbbbbbb`；審查結束時 PR 已是 `cccccccccccc`。`bbbbbbbbbbbb` 之後的變更沒有審查；發布時只貼所引用的行沒有改變的行內留言。Azure DevOps 列出兩者之間改過 2 個路徑（見「查證與限制」）；其中的回報發現：F-1。\*\*\n\n/);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-CN'), /^\*\*审查期间 PR 源码有新的 commit：本报告描述的是 `bbbbbbbbbbbb`；/);
+  // What Azure DevOps listed: a list that is cut says "at least", one that names no file says so, one that could not
+  // be read says that, and none of them names a finding that is not in a listed path.
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: { ...move, complete: false, findings: [] } }), 'en'), /lists at least 2 changed path\(s\) between the two \(see Checks and limitations\); reported findings in them: none\.\*\*/);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: { ...move, files: [], findings: [] } }), 'en'), /did not change\. Azure DevOps lists no changed file between the two\.\*\*/);
+  const unlisted = { reviewed: move.reviewed, current: move.current, reviewedIteration: 1, currentIteration: 2, listError: 'Azure DevOps failed PR changes since iteration 1 (HTTP 503).' };
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: unlisted }), 'en'), /did not change\. What changed after it could not be listed\.\*\*/);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: unlisted }), 'zh-TW'), /留言。審查之後改了哪些檔案無法列出。\*\*/);
+  // A review whose source did not move says nothing of it.
+  assert.doesNotMatch(renderFinalReport(final('COMPLETE'), 'en'), /PR source moved/);
 });
 
 test('provenance aggregates shard sessions per role and model: the passes in their order, then the duplicate check and the rating', () => {
@@ -322,15 +334,18 @@ test('a report states status, coverage and method separately and keeps items tha
   const opening = (status, language, count) => renderFinalReport({ ...review, status }, language).split('\n\n').slice(0, count);
   const banner = { en: '**Reported findings were checked by their reviewer against the source; no separate verification ran.**', 'zh-TW': '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**', 'zh-CN': '**报告的发现由审查者依源码自行查证；没有另外的验证。**' };
   const covered = { en: '**Coverage:** incomplete (1 changed file(s) not reviewed) — 1/2 changed file(s) reviewed', 'zh-TW': '**覆蓋範圍:** 不完整 (1 個變更檔未審查) — 已審查 1/2 個變更檔', 'zh-CN': '**覆盖范围:** 不完整 (1 个变更文件未审查) — 已审查 1/2 个变更文件' };
-  for (const [language, stale, partial, overview] of [
-    ['en', '**STALE: The PR source changed during the review. Run a new review before commenting.**', '**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**', '## Checks and limitations'],
-    ['zh-TW', '**STALE: PR 原始碼在審查期間已變更，請重新審查後再留言。**', '**PARTIAL: 沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。**', '## 查證與限制'],
-    ['zh-CN', '**STALE: PR 源码在审查期间已变更，请重新审查后再留言。**', '**PARTIAL: 没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。**', '## 查证与限制'],
+  const moved = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [], complete: true, findings: [] };
+  for (const [language, partial, overview] of [
+    ['en', '**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**', '## Checks and limitations'],
+    ['zh-TW', '**PARTIAL: 沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。**', '## 查證與限制'],
+    ['zh-CN', '**PARTIAL: 没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。**', '## 查证与限制'],
   ]) {
     // COMPLETE: what the findings are, the coverage, then the summary.
     assert.deepEqual(opening('COMPLETE', language, 3), [banner[language], covered[language], '## PR Review Summary'], language);
-    // A review whose source changed says so first; the two lines stay, since its findings were checked all the same.
-    assert.deepEqual(opening('STALE', language, 4), [stale, banner[language], covered[language], overview], language);
+    // A review whose source moved says so first; the two lines stay, since its findings were checked all the same.
+    const movedOpening = renderFinalReport({ ...review, sourceMoved: moved }, language).split('\n\n').slice(0, 4);
+    assert.deepEqual(movedOpening.slice(1), [banner[language], covered[language], '## PR Review Summary'], language);
+    assert.match(movedOpening[0], /^\*\*.*`bbbbbbbbbbbb`.*`cccccccccccc`.*\*\*$/, language);
     // A review without a usable answer has no checked findings to speak of: it says that and its coverage, and
     // nowhere that findings were checked by their reviewer.
     assert.deepEqual(opening('PARTIAL', language, 3), [partial, covered[language], overview], language);
@@ -584,7 +599,6 @@ test('a review\'s receipt carries coverage and verification on its first line, i
     assert.equal(first(mode, coverage({ files: 3, passes: 3, reviewedOnce: 3, reviewedByAll: 3 })), '[AZPR 12345678] COMPLETE; coverage complete, 3/3 file(s) in every pass; verification none', mode);
     assert.equal(first(mode, coverage({ files: 3, passes: 2, reviewedOnce: 3, reviewedByAll: 2, failedSessions: 1 })), '[AZPR 12345678] COMPLETE; coverage complete, 2/3 file(s) in every pass; verification none', mode);
     assert.equal(first(mode, { ...missed, passes: 2, reviewedByAll: 1 }), '[AZPR 12345678] COMPLETE; coverage incomplete, 2/3 file(s) reviewed, 1/3 in every pass; verification none', mode);
-    assert.equal(first(mode, { ...missed, passes: 2, reviewedByAll: 1 }, 'STALE'), '[AZPR 12345678] STALE; coverage incomplete, 2/3 file(s) reviewed, 1/3 in every pass; verification none', mode);
     // A review that ended without a result has no coverage to state; that nothing was verified holds all the same.
     assert.equal(first(mode, undefined, 'INCOMPLETE'), '[AZPR 12345678] INCOMPLETE; verification none', mode);
     // The same receipt whatever the mode: its text never names one.
@@ -592,7 +606,12 @@ test('a review\'s receipt carries coverage and verification on its first line, i
   }
   const text = receipt('quick', missed);
   assert.match(text, /^\[AZPR 12345678\] COMPLETE; coverage incomplete, 2\/3 file\(s\) reviewed; verification none\n/);
-  assert.match(text, /\nStatus: COMPLETE means at least one review session produced a usable result and no source-commit change was detected\. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately\. A finding that failed the runtime's checks, or that comes from an answer that was not usable, is NEEDS_INFO\. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed\. STALE means the PR source commit changed during the review\. PARTIAL means no session produced a usable result\. None of these approves the PR\.\n/);
+  assert.match(text, /\nStatus: COMPLETE means at least one review session produced a usable result\. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately\. A finding that failed the runtime's checks, or that comes from an answer that was not usable, is NEEDS_INFO\. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed\. PARTIAL means no session produced a usable result\. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed\. None of these approves the PR\.\n/);
+  assert.doesNotMatch(text, /STALE|Source notice/);
+  // A review whose source moved during it names the two commits in its receipt; what changed is in the report.
+  const moved = receipt('review', missed, 'COMPLETE', { sourceMoved: { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: ['/src/new\n[AZPR 87654321] COMPLETE'], complete: true, findings: [] } });
+  assert.match(moved, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
+  assert.doesNotMatch(moved, /\/src\/new/, 'No path from Azure DevOps stands in the lines the panel reads as the runtime\'s own.');
   assert.match(text, /\/pr-comment 12345678 --publish/);
   // Nothing recommends another mode for verification any more, whatever the findings and the comment step.
   assert.doesNotMatch(text, /Verification hint|quick review|independently verified|verifier/i);

@@ -36,7 +36,7 @@ opencode models
 ## 2. Install the package (terminal)
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.5
+opencode plugin add opencode-azure-devops-pr-review@0.5.6
 ```
 
 This is the host's native package installation; no npm account or separate
@@ -48,7 +48,7 @@ update an entry such as `…@latest` by themselves, which ends a review that is
 running ([installation](../README.md#native-package-npm-or-git)).
 
 To install the same release from Git instead of the npm registry, use
-`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.5'`.
+`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.6'`.
 Add only one of the two. For a source archive or an existing source
 installation, see [other installation methods](#other-installation-methods).
 
@@ -171,8 +171,10 @@ settings of this guide: a preview is what `afterReview` does by default. If
 you have set `afterReview` to `publish`, add `--preview` after the URL to get
 a preview only, or `--no-comment` for a review without one. A review
 with no findings to comment on produces a notice without running a planner.
-A review that is `PARTIAL` or `STALE` cannot be commented on; resolve the cause
-and run a new review.
+A review that is `PARTIAL` cannot be commented on; resolve the cause and run a
+new review. A push to the PR while it was reviewed does not end it: the report
+says which commit it reviewed and what changed after it, and publication
+leaves out the comments whose quoted code changed.
 
 Inspect the report, proposed summary, inline comments and skipped findings.
 Check coverage and limitations: COMPLETE does not mean that every file was
@@ -232,9 +234,15 @@ To act on an older review of the conversation, put its eight-character ID
 first, as in `/pr-comment 1a2b3c4d --publish`; `/pr-comment --list` shows the
 saved reviews with their IDs and PRs.
 
-This explicit command posts the saved preview through your PAT after checking
-that the PR's source commit is unchanged; a PR that was completed meanwhile
-takes the comments all the same. Existing markers are skipped. Check the
+This explicit command posts the saved preview through your PAT; a PR that was
+completed meanwhile takes the comments all the same. It does not refuse a PR
+whose source commit is not the reviewed one: it posts the summary, sends each
+inline comment where the lines it quotes are at the PR's commit then, and
+leaves out (`CHANGED`) those it cannot place there, also where the file is
+gone, binary or too large at either commit; a comment whose file it could not
+read for another reason (a timeout, a refused permission) is `FAILED`, and
+publishing again retries it. Existing markers are
+skipped. Check the
 publication receipt for failures or incomplete read-back.
 An adjusted review needs a saved preview planned after its latest adjustment,
 also after `--reset`; `--publish` refuses if that preview is missing. Once
@@ -350,7 +358,7 @@ The installer carries a settings file of 0.4.x over exactly as it is;
 Do not load both copies in the same OpenCode profile.
 
 Prefer a source archive? Download and extract the
-[v0.5.5 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.5.tar.gz),
+[v0.5.6 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.6.tar.gz),
 then run `sh install.sh --config-dir /absolute/path/to/your/opencode-config`
 inside it. That directory must be the one your OpenCode actually loads. The
 source installer creates starter settings: `/pr-setup` in the terminal UI

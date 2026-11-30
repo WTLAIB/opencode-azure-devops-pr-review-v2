@@ -94,6 +94,105 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.5.6 release candidate acceptance (2026-12-01)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services, and the maintainer's OpenCode 2.4.2 service and
+Azure DevOps Services for the live check. 0.5.6 is one pull request on
+`25c327a` (0.5.5 and a pull request that changed only the validation record).
+
+0.5.6 keeps a review whose PR's source moved. A moved source commit no longer
+makes a review `STALE`: it ends as its answers earn, is saved and hands on,
+and records the reviewed commit, the one seen at the final recheck and what
+Azure DevOps lists as changed between the two iterations (rendered in the
+report; given to no model of AZPR's). A publication to a PR that moved reads
+each inline comment's file at both commits as bytes, sends a comment only
+where the lines it quotes are unchanged, on the lines they are on at the
+commit it read, and leaves the others `CHANGED`; automatic publication posts
+nothing then. The summary names the reviewed commit, and the terminal panel
+draws every session with a solid dot. No prompt changed (the hash test holds
+them), no setting is new, and the package has the files of 0.5.5.
+
+### Before the change
+
+Read from the source of 0.5.5: the final recheck made a review whose source
+moved `STALE`; only a COMPLETE review was saved, so it had no review ID and
+no comment step, and its data was discarded unless debug was on. Publication
+refused a PR whose source was not the reviewed commit, also for a COMPLETE
+review whose PR moved after it. Measured on Azure DevOps Services on
+2026-10-10 (above): a thread created with a path and right-side lines and no
+iteration context got the iteration context 1/1 from Azure DevOps, on a PR of
+one iteration; no thread AZPR had created was on a PR of several.
+
+### Offline
+
+- `npm run check` passes, and `npm test` on the final candidate runs 902
+  tests (886 for 0.5.5), all passing. New or changed: a review whose source moves after the snapshot
+  (usable, unusable, a list that is cut at the page limit, a second page that
+  fails, a rename, no later iteration to compare with, a moved base only);
+  the report's warning in three languages and the receipt's notice, which
+  names no path; the mapping of a range (unchanged, moved, a line inside it,
+  a changed line, whitespace, line endings, repeated text whose occurrences
+  change, the diff's limit); publication to a moved PR (a push to another
+  file, lines added above, a quoted line changed, repeated text, a file
+  deleted, a read that fails, a comment for several places, Latin-1 bytes, a
+  byte order mark, an item already on the PR read without any file, a
+  second publication after another push, the place in the attempt record when
+  the POST is made and in a later row of the same thread only, a binary or
+  oversized file at either commit); the comparison between the reviewed
+  iteration and one several pushes later; the automatic
+  hold (no request at all, the summary included), and an unmoved publication
+  that sends what 0.5.5 sent; the summary's commit in English and both
+  Chinese forms; the panel's solid dot.
+- 54 targeted mutations of the new rules, each made as written and in other
+  plausible ways (the rule removed, applied to the first line only, counting
+  occurrences without their order, the move recorded for a moved base, the
+  list read on its first page only, a place given to another thread), made a
+  test fail and passed again when restored.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `74e0e8a`,
+  on `d063ffd` and on `301f426`, with the counts of 0.5.5 (fresh installation 123
+  model requests and 212 Azure DevOps calls, replacement 102 and 182, native
+  129 and 228; the panel runs 47 and 73).
+
+### Live, on Azure DevOps Services
+
+- **Where a thread without an iteration context goes.** On the maintainer's
+  test PR with one changed file, a push made the PR one of two iterations. A
+  thread created as AZPR creates one (a path and right-side lines, no
+  iteration context), on line 14 of the latest version, got the iteration
+  context 2/2 from Azure DevOps and the lines sent; listed for the first
+  iteration, the same thread was on line 12, the same code before the two
+  lines the push added. The thread was deleted afterwards.
+- **A publication to a PR that moved, end to end.** The release candidate
+  (`d063ffd`) on the maintainer's OpenCode 2.4.2 service, `gpt-6-luna` for
+  both passes: the review of the same PR completed on its second iteration,
+  and its preview had three inline comments (lines 26, 31 and 39) and a
+  summary that named the reviewed commit. A push then added two lines between
+  the first and the second commented places and changed the third commented
+  line. The publication sent the first comment on line 26 and the second on
+  line 33, and sent nothing for the third (`CHANGED`: its quoted lines
+  changed); its receipt named both commits and that one comment went to other
+  lines. A read-back of the threads, independent of AZPR: both comments on the
+  lines sent, which held the code they quote, with the iteration context of
+  the third iteration, the one the publication read. Two items were at first
+  `DELETED`: comments with the same markers from an earlier live run had been
+  deleted on the PR, and AZPR does not post such a comment again. After those
+  two attempt records were removed, a second publication of the same preview
+  placed them as above and showed the place of the first comment, which was
+  on the PR already, from its attempt record. The comments were deleted and
+  the file restored afterwards.
+
+### Not verified
+
+- Only OpenCode 2.4.2 ran.
+- The automatic hold ran with the fake services only.
+- A push while a publication posts (a stated limit) ran nowhere.
+- A file that is no UTF-8 ran with the fake services only.
+
 ## 0.5.5 after publication (2026-11-29)
 
 - **The tag and the release.** The annotated tag `v0.5.5` points at the

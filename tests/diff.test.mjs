@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, diffHunks, renderHunk, splitLines } from '../src/diff.mjs';
+import { diffLines, diffHunks, renderHunk, splitLines, mapRange } from '../src/diff.mjs';
 
 const lcs = (a, b) => {
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -104,4 +104,36 @@ test('a large replacement builds its edit script without exceeding the argument 
   const ops = diffLines(Array(80000).fill('old'), Array(80000).fill('new'));
   assert.equal(ops.length, 160000);
   assert.deepEqual([ops[0].kind, ops.at(-1).kind], ['-', '+']);
+});
+
+test('a range is mapped only where every line of it is unchanged, consecutive and the same occurrence of its text', () => {
+  const lines = text => splitLines(text);
+  const before = lines('one\ntwo\nthree\nfour\n');
+  // Unchanged, and moved by lines added above it.
+  assert.deepEqual(mapRange(before, before, 2, 3), { start: 2, end: 3 });
+  assert.deepEqual(mapRange(before, lines('new\nnewer\none\ntwo\nthree\nfour\n'), 2, 3), { start: 4, end: 5 });
+  assert.deepEqual(mapRange(before, lines('two\nthree\nfour\n'), 2, 3), { start: 1, end: 2 }, 'Moved up by a deleted line above it.');
+  assert.deepEqual(mapRange(before, lines('one\ntwo\nthree\nfour\nfive\n'), 4, 4), { start: 4, end: 4 }, 'A line added below changes nothing.');
+  // A line of it changed, removed, or a line came in between.
+  assert.deepEqual(mapRange(before, lines('one\nTWO\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, lines('one\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, lines('one\ntwo\ninserted\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, lines('one\ntwo \nthree\nfour\n'), 2, 2), { problem: 'changed' }, 'Whitespace is part of a line.');
+  // Line endings and a final newline are no change.
+  assert.deepEqual(mapRange(lines('a\r\nb\r\n'), lines('a\nb'), 2, 2), { start: 2, end: 2 });
+  // Not a range of the earlier text.
+  for (const [start, end] of [[0, 1], [3, 2], [4, 5], [1.5, 2], [Number.NaN, 1]]) assert.deepEqual(mapRange(before, before, start, end), { problem: 'range' }, `${start}-${end}`);
+  assert.deepEqual(mapRange([], [], 1, 1), { problem: 'range' });
+  // Repeated text: where its occurrences changed, which copy was quoted cannot be told.
+  const calls = lines('call()\ncall()\nend\n');
+  assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 1, 1), { problem: 'repeated' });
+  assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 2, 2), { problem: 'changed' });
+  assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('call()\na\ncall()\nb\n'), 2, 2), { problem: 'repeated' }, 'A copy added above.');
+  assert.deepEqual(mapRange(lines('a\ncall()\nb\ncall()\n'), lines('x\na\ncall()\nb\ncall()\n'), 4, 4), { start: 5, end: 5 }, 'The same occurrence, moved.');
+  assert.deepEqual(mapRange(lines('call()\nx\ncall()\ny\n'), lines('x\ncall()\ny\ncall()\n'), 3, 3), { problem: 'repeated' }, 'As many copies as before, but the quoted one would land on another.');
+  // Beyond the diff's limit only the common start and end are known.
+  const many = Array.from({ length: 3000 }, (_, index) => `line ${index}`), changed = many.map((line, index) => (index % 2 ? `${line} changed` : line));
+  assert.deepEqual(mapRange(many, changed, 1, 1), { start: 1, end: 1 });
+  assert.deepEqual(mapRange(many, changed, 1001, 1001), { problem: 'limit' });
+  assert.deepEqual(mapRange([...many, 'tail'], [...changed, 'tail'], 3001, 3001), { start: 3001, end: 3001 });
 });

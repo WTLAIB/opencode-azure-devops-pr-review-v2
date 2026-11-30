@@ -74,9 +74,9 @@ export function renderCommentActions(id, language, after, { unsaved = false } = 
     `**自動預覽**（${source}）：AZPR 接著以另一道指令規劃留言預覽，並另送收據；不會發布。沒有可留言的發現時不會預覽。`,
     `**自动预览**（${source}）：AZPR 接着以另一条命令规划留言预览，并另送回执；不会发布。没有可留言的发现时不会预览。`)
     : after?.mode === 'publish' ? pick(language,
-      `**Automatic publication** (${source}): AZPR now plans the comments and posts them as the PAT owner, as a separate command with its own receipt. A comment with an @mention, an image, embedded content, hidden text or a script link waits in the preview for a person while the others are posted, and nothing new is posted when every finding is already discussed on the PR. A review without findings to comment on gets no comments.`,
-      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會留在預覽等人確認，其他照常發布；每個發現在 PR 上都已有討論時，不會再發布。沒有可留言的發現時不會留言。`,
-      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会留在预览等人确认，其他照常发布；每个发现在 PR 上都已有讨论时，不会再发布。没有可留言的发现时不会留言。`)
+      `**Automatic publication** (${source}): AZPR now plans the comments and posts them as the PAT owner, as a separate command with its own receipt. A comment with an @mention, an image, embedded content, hidden text or a script link waits in the preview for a person while the others are posted, and nothing new is posted when every finding is already discussed on the PR. Nothing is posted if the source commit it reads is not the reviewed one: the preview then waits for a person. A review without findings to comment on gets no comments.`,
+      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會留在預覽等人確認，其他照常發布；每個發現在 PR 上都已有討論時，不會再發布。它讀到的原始碼 commit 不是審查的那個時，什麼都不發布，預覽留給人決定。沒有可留言的發現時不會留言。`,
+      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会留在预览等人确认，其他照常发布；每个发现在 PR 上都已有讨论时，不会再发布。它读到的源码 commit 不是审查的那个时，什么都不发布，预览留给人决定。没有可留言的发现时不会留言。`)
       : after ? pick(language, `Automatic comments are off for this review (${source}).`, `這份審查不自動留言（${source}）。`, `这份审查不自动留言（${source}）。`) : '';
   // The short commands come first: a person should not have to find or type the review ID. The
   // ID form stays, since a short command copied from an old receipt acts on the current review.
@@ -220,25 +220,69 @@ export function commentAttribution(provenance, language, commentModel, { method 
 // Presentation uses validated fields; it neither translates nor invents claims.
 const reportVocabulary = {
   en: { scope: 'Scope and versions', overview: 'Checks and limitations', decisions: 'Finding decisions', evidence: 'Evidence and impact', counter: 'Counterevidence', suggestion: 'Correction and verification', location: 'Location', none: 'None reported.', draft: 'Incomplete review draft',
-    warning: 'AI-generated, unconfirmed review observations. The review did not complete. This is not an approved review or input for PR comments.', failure: 'Failure', candidates: 'Unconfirmed review observations', gaps: 'Coverage gaps', coverage: 'Coverage', stale: 'The PR source changed during the review. Run a new review before commenting.',
+    warning: 'AI-generated, unconfirmed review observations. The review did not complete. This is not an approved review or input for PR comments.', failure: 'Failure', candidates: 'Unconfirmed review observations', gaps: 'Coverage gaps', coverage: 'Coverage',
     banner: 'Reported findings were checked by their reviewer against the source; no separate verification ran.', complete: 'complete', incomplete: 'incomplete',
     once: (x, y) => `${x}/${y} changed file(s) reviewed`, every: (z, y, n) => `${z}/${y} in all ${n} passes`, findings: 'Reported findings',
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
     reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer' },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
-    warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍', stale: 'PR 原始碼在審查期間已變更，請重新審查後再留言。',
+    warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
     banner: '回報的發現由審查者依原始碼自行查證；沒有另外的驗證。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查都審過`, findings: '回報的問題',
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
     reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者' },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
-    warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围', stale: 'PR 源码在审查期间已变更，请重新审查后再留言。',
+    warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
     banner: '报告的发现由审查者依源码自行查证；没有另外的验证。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查都审过`, findings: '报告的问题',
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者' },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
+
+// How many changed paths the report names; the findings in them are matched against every listed path.
+export const MOVED_PATHS_SHOWN = 20;
+
+/** A path as literal text: a code span that holds it whatever it holds, with control characters shown as "?". */
+export function literalPath(path) {
+  const text = String(path).replace(/[\u0000-\u001f\u007f]/g, '?');
+  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
+  const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+/**
+ * The line of a report's checks and limitations that says what the final recheck saw of a PR whose source moved:
+ * the two commits and what Azure DevOps listed as changed between them, each path as literal text.
+ */
+export function movedLimitation(move) {
+  const short = sha => String(sha).slice(0, 12);
+  const listed = move.listError ? ` What changed after the reviewed commit could not be listed (${String(move.listError).replace(/[\u0000-\u001f\u007f]/g, ' ')}).`
+    : !move.files.length ? ` Azure DevOps lists no changed file between the two${move.complete ? '' : ', but its list is incomplete'}.`
+      : ` Azure DevOps lists ${move.complete ? move.files.length : `at least ${move.files.length}`} changed path(s) between the two${move.complete ? '' : ' (the list is incomplete)'}: ${move.files.slice(0, MOVED_PATHS_SHOWN).map(literalPath).join(', ')}${move.files.length > MOVED_PATHS_SHOWN ? `, … (${move.files.length - MOVED_PATHS_SHOWN} more)` : ''}. Reported findings in them: ${move.findings.length ? move.findings.join(', ') : 'none'}.`;
+  return `The PR source moved during the review (${short(move.reviewed)} → ${short(move.current)}). This review describes ${short(move.reviewed)}; changes after it were not reviewed.${listed} Publication posts an inline comment only where the lines it quotes did not change.`;
+}
+
+/**
+ * The opening of the report of a review whose PR source moved during it (`final.sourceMoved`), in the report's
+ * language: the reviewed commit and the one seen when the review ended, that later changes were not reviewed, how
+ * publication treats such a review, and what Azure DevOps listed as changed (the paths are under Checks and
+ * limitations).
+ */
+export function movedBanner(move, language) {
+  const [h0, h1] = [move.reviewed, move.current].map(sha => `\`${String(sha).slice(0, 12)}\``);
+  const count = move.files ? (move.complete ? String(move.files.length) : pick(language, `at least ${move.files.length}`, `至少 ${move.files.length}`, `至少 ${move.files.length}`)) : '';
+  const findings = move.findings?.length ? move.findings.join(', ') : pick(language, 'none', '無', '无');
+  const listed = move.listError ? pick(language, ' What changed after it could not be listed.', '審查之後改了哪些檔案無法列出。', '审查之后改了哪些文件无法列出。')
+    : !move.files.length && move.complete ? pick(language, ' Azure DevOps lists no changed file between the two.', 'Azure DevOps 列出兩者之間沒有改過的檔案。', 'Azure DevOps 列出两者之间没有改过的文件。')
+      : pick(language, ` Azure DevOps lists ${count} changed path(s) between the two (see Checks and limitations); reported findings in them: ${findings}.`,
+        `Azure DevOps 列出兩者之間改過 ${count} 個路徑（見「查證與限制」）；其中的回報發現：${findings}。`,
+        `Azure DevOps 列出两者之间改过 ${count} 个路径（见「查证与限制」）；其中的报告发现：${findings}。`);
+  return pick(language,
+    `The PR source moved during the review: this report describes ${h0}; when the review ended the PR was at ${h1}. Changes after ${h0} were not reviewed, and publication posts an inline comment only where the lines it quotes did not change.${listed}`,
+    `審查期間 PR 原始碼有新的 commit：本報告描述的是 ${h0}；審查結束時 PR 已是 ${h1}。${h0} 之後的變更沒有審查；發布時只貼所引用的行沒有改變的行內留言。${listed}`,
+    `审查期间 PR 源码有新的 commit：本报告描述的是 ${h0}；审查结束时 PR 已是 ${h1}。${h0} 之后的变更没有审查；发布时只贴所引用的行没有改变的行内留言。${listed}`);
+}
 
 function displayLocation(value) {
   // A structured location (a JSON string or an object, as 0.4.x saved some) reads as the text form; an end it leaves
@@ -421,10 +465,12 @@ export function renderFinalReport(final, language) {
   const counts = c && Number.isInteger(c.files) ? ` — ${w.once(c.reviewedOnce, c.files)}${c.passes > 1 ? `, ${w.every(c.reviewedByAll, c.files, c.passes)}` : ''}` : '';
   const coverageLine = `**${w.coverage}:** ${c?.complete ? w.complete : `${w.incomplete}${gap ? ` (${gap})` : ''}`}${counts}`;
   // A review without a usable answer has no checked findings to speak of: it says only that, and its coverage. A
-  // STALE review says that its source changed, and whether a session gave a usable review.
-  const usable = final.status === 'COMPLETE' || (final.status === 'STALE' && answered(final));
-  const banner = `${final.status === 'STALE' ? `**STALE: ${w.stale}**\n\n` : ''}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n`;
-  const limitations = (final.reviewWarnings ?? []).map(message => `- ${message}`).join('\n');
+  // review whose PR source moved during it says that first, whatever its status.
+  const usable = final.status === 'COMPLETE';
+  const moved = final.sourceMoved ? `**${movedBanner(final.sourceMoved, language)}**\n\n` : '';
+  const banner = `${moved}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n`;
+  // The move first: it is on record only, never among the warnings that comment planning is given.
+  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
   const reportedIds = reported.map(f => f.id);
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
@@ -466,11 +512,25 @@ export function enclose(name, text) {
 
 /** Publication ledger rows for receipts. */
 export function renderPublication(review, result) {
+  // An item sent on other lines than the plan's (the PR's source had moved) shows both: the reviewed commit's
+  // lines, and those it was sent on at the commit the publication read.
+  const at = entry => `${entry.path}:${entry.startLine}${entry.sentAt ? ` → ${entry.sentAt.startLine} at ${String(entry.sentAt.head).slice(0, 12)}` : ''}`;
   const rows = [...(review.publication ?? new Map()).values()].map(entry =>
-    `- ${entry.kind === 'summary' ? 'PR summary' : `${(entry.findingIds ?? [entry.findingId]).join(', ')} (${entry.path}:${entry.startLine})`}: ${entry.state}${entry.threadId ? `; thread=${entry.threadId}` : ''}${entry.error ? `; error=${entry.error}` : ''}${entry.contentMismatch ? '; returned text differs' : ''}${entry.earlierText ? '; the PR keeps its earlier text' : ''}`).join('\n');
+    `- ${entry.kind === 'summary' ? 'PR summary' : `${(entry.findingIds ?? [entry.findingId]).join(', ')} (${at(entry)})`}: ${entry.state}${entry.threadId ? `; thread=${entry.threadId}` : ''}${entry.reason ? `; ${entry.reason}` : ''}${entry.error ? `; error=${entry.error}` : ''}${entry.contentMismatch ? '; returned text differs' : ''}${entry.earlierText ? '; the PR keeps its earlier text' : ''}`).join('\n');
   const counts = result?.counts ? Object.entries(result.counts).map(([state, count]) => `${state}=${count}`).join(', ') : '';
   // A PR that is not active takes comments all the same; its status is named, so a wrong PR shows.
-  return `Publication${counts ? ` (${counts})` : ''}${result?.readBack && result.readBack !== 'complete' ? `; read-back ${result.readBack}` : ''}${result?.prStatus ? `; the PR is ${result.prStatus}` : ''}:\n${rows || '- Nothing recorded.'}\n\nPOSTED/VERIFIED entries were created by AZPR and VERIFIED ones were read back from Azure DevOps. ALREADY_PRESENT entries existed before this run. DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again. FAILED entries are safe to retry with /pr-comment ${review.id} --publish; existing comments are skipped by their markers. UNVERIFIED entries were created but not found when read back; a re-run checks them again and never posts them twice. UNCERTAIN entries may still appear from an earlier attempt and are retried only after their marker check settles.`;
+  return `Publication${counts ? ` (${counts})` : ''}${result?.readBack && result.readBack !== 'complete' ? `; read-back ${result.readBack}` : ''}${result?.prStatus ? `; the PR is ${result.prStatus}` : ''}:\n${rows || '- Nothing recorded.'}\n\nPOSTED/VERIFIED entries were created by AZPR and VERIFIED ones were read back from Azure DevOps. ALREADY_PRESENT entries existed before this run. DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again. FAILED entries are safe to retry with /pr-comment ${review.id} --publish; existing comments are skipped by their markers. UNVERIFIED entries were created but not found when read back; a re-run checks them again and never posts them twice. UNCERTAIN entries may still appear from an earlier attempt and are retried only after their marker check settles.${result?.moved || [...(review.publication ?? new Map()).values()].some(entry => entry.state === 'CHANGED') ? ' CHANGED entries were not posted: the PR\'s source was not the reviewed commit, and the lines they quote changed or could not be placed at the commit the publication read (the reason says which); every later publication checks them again, and a new review covers what changed.' : ''}`;
+}
+
+/**
+ * What the document of a publication to a PR whose source is not the reviewed commit opens with, before the preview:
+ * the reviewed commit, the one the publication read, and how many comments it placed on other lines or did not post,
+ * each of those with its place as literal text. It says nothing of when the source moved: during the review or after it.
+ */
+export function movedPublication(moved) {
+  const place = item => `${item.findingIds.join(', ')} at ${literalPath(`${item.path}:${item.startLine}${item.endLine !== item.startLine ? `-${item.endLine}` : ''}`)} (${item.why})`;
+  const changed = moved.changed?.length ? ` ${moved.changed.length} comment(s) were not posted because the lines they quote changed or could not be placed: ${moved.changed.map(place).join('; ')}.` : '';
+  return `The PR's source is not the reviewed commit: the review describes ${String(moved.reviewed).slice(0, 12)}, and this publication read ${String(moved.current).slice(0, 12)}. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now${moved.shifted ? ` (${moved.shifted} on other lines than the preview shows)` : ''}.${changed}`;
 }
 
 function renderStageReceipt(stage) {
@@ -568,13 +628,15 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.stages.some(s => s.followUp)) body += '\nFollow-up notice: a session answered PARTIAL and named unfinished work, so the same session was asked once to continue (follow-up=completed, still-partial, unusable or failed). A follow-up that failed or gave no usable answer kept the answer it followed.\n';
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
   if (run.sessionsRemoved) body += `\nSession notice: ${run.sessionsRemoved} reviewer session(s) of this run were deleted when it ended; only a session that holds the report or draft is kept (deletePrivateSessions). debug.enabled keeps them all.\n`;
+  // Only the two commits, which Azure DevOps gave as SHAs: what changed after the reviewed one is in the report.
+  if (run.sourceMoved) body += `\nSource notice: the PR source moved during the review (${run.sourceMoved.reviewed.slice(0, 12)} → ${run.sourceMoved.current.slice(0, 12)}); the report describes ${run.sourceMoved.reviewed.slice(0, 12)}.\n`;
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
     : run.mode === 'comment'
       ? ''
-      : '\nStatus: COMPLETE means at least one review session produced a usable result and no source-commit change was detected. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. STALE means the PR source commit changed during the review. PARTIAL means no session produced a usable result. None of these approves the PR.\n';
+      : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';
   if (report) {
     const last = run.reportStage;
@@ -583,7 +645,7 @@ export function renderReceipt(run, report, status, error, settings) {
     const unsaved = Boolean(run.unsaved?.has('review'));
     if (last?.reportQueued) body += `\nReport delivery: report queued to session=${last.sessionID}.\n${unsaved ? 'The review could not be saved, so that session may be deleted after an OpenCode restart: the report is enclosed below as well.\n' : ''}`;
     else if (run.stages.length) body += '\nReport delivery: the report could not be queued to a review session; it is enclosed below.\n';
-    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE', 'STALE'].includes(status) || !last?.reportQueued || unsaved) {
+    if (settings.returnReport === 'full' || run.draft || ['PARTIAL', 'INCOMPLETE'].includes(status) || !last?.reportQueued || unsaved) {
       body += `\nReport data:\n<azpr_report_data>\n${enclose('report', report)}\n</azpr_report_data>\n`;
     }
   }

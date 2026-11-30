@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.5.6 — 2026-12-01
+
+A push to the PR no longer costs a review. Until 0.5.5 a review whose PR's
+source branch received a commit while it ran ended `STALE`: it was not saved,
+and none of its comments could be posted, however small the push; a review
+whose PR moved after it could be previewed but not posted. The tested host
+stays OpenCode 2.4.2. The prompt files are those of 0.5.5, no setting is new,
+and settings and saved reviews are used as they are.
+
+- **A COMPLETE review whose PR moved while it ran is saved and can be
+  commented on.** A changed source commit no longer changes a review's
+  status: it is COMPLETE where an answer was usable and PARTIAL otherwise (a
+  PARTIAL review is not saved, as before), and it stays a review of the commit
+  it read. The report opens with that commit, the one the PR was at when the
+  review ended, and what Azure DevOps lists as changed between those two
+  updates of the PR (the first 20 paths as literal text, and the reported
+  findings in any of them); the receipt names the two commits (`Source
+  notice`), and a preview of such a review says it inside the preview. None
+  of this is given to AZPR's models. The comment step follows as for any
+  COMPLETE review. No review ends `STALE` any more.
+- **Publication places each comment on the PR's current commit.** Where the
+  PR's source is not the reviewed commit, a publication you start reads each
+  inline comment's file at both commits, as the bytes it holds, and sends the
+  comment where the lines it quotes are now, only where every one of them is
+  unchanged and they are still together; repeated text must be the same
+  occurrence as before, and a comment for several places is sent only where
+  every place it lists is still on the same lines. Any other comment is
+  `CHANGED`: it is not sent, its row says why, and every later publication
+  checks it again. The receipt opens with both commits and shows where a
+  comment went that is not on the lines the preview shows; the attempt record
+  keeps that place, so a later publication still shows it. What you approve
+  in a preview is its text: after a push some of it may be left out, never
+  added to or changed. A publication to a PR that did not move sends what
+  0.5.5 sent.
+- **Automatic publication waits for you when the PR moved.** With
+  `afterReview: publish` or `--publish` after the PR URL, nothing is posted,
+  not even the summary, if the source commit it reads is not the reviewed
+  one: the run ends `PREVIEW`, and `/pr-comment <id> --publish` posts the saved
+  preview, placed as above, without a model.
+- **The summary names the reviewed commit.** Every summary planned from now on
+  has a line with the reviewed source commit under its index, since the places
+  it lists are that commit's.
+- **The terminal panel draws every session with a solid dot.** A finished
+  session had a hollow circle; its colour and the word after its name still
+  say its state.
+
 ## 0.5.5 — 2026-11-29
 
 What a command leaves when OpenCode ends while it runs (it is stopped, or the

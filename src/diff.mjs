@@ -21,26 +21,70 @@ export const splitLines = text => {
  * Myers' shortest edit script between two line arrays.
  * @returns {{kind: '='|'-'|'+', a: number, b: number}[]} a/b are 0-based indexes (-1 when absent)
  */
-export function diffLines(a, b, { maxEdits = MAX_EDITS } = {}) {
+export function diffLines(a, b, options = {}) {
+  return diffScript(a, b, options).ops;
+}
+
+/**
+ * The same script, and whether its middle is one replacement because the edit is beyond `maxEdits` (`capped`): then
+ * only the common prefix and suffix are known to be unchanged.
+ */
+function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length, endB = b.length;
   while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
   const ops = [];
   for (let i = 0; i < start; i++) ops.push({ kind: '=', a: i, b: i });
+  const middle = middleScript(a, b, start, endA, start, endB, maxEdits);
   // Not push(...script): a long script exceeds the engine's argument limit.
-  for (const op of middleScript(a, b, start, endA, start, endB, maxEdits)) ops.push(op);
+  for (const op of middle.ops) ops.push(op);
   for (let i = 0; i < a.length - endA; i++) ops.push({ kind: '=', a: endA + i, b: endB + i });
-  return ops;
+  return { ops, capped: middle.capped };
+}
+
+/**
+ * Where lines `start`..`end` (one-based, inclusive) of `before` are in `after`, two line arrays of one file at two
+ * commits: `{ start, end }` where every one of those lines is unchanged and they stay consecutive, and their text
+ * occurs as often in `after` as in `before` with the range being the same occurrence (counted from the top), so that
+ * repeated text never stands in for the lines that were quoted. Otherwise `{ problem }`: `range` (not a range of
+ * `before`), `changed` (a line of it changed, or lines came in between), `limit` (the diff stopped at its limit of
+ * edits, so the middle of the file cannot be mapped) or `repeated` (the occurrences of its text changed).
+ */
+export function mapRange(before, after, start, end) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end > before.length) return { problem: 'range' };
+  const { ops, capped } = diffScript(before, after);
+  const to = new Map();
+  for (const op of ops) if (op.kind === '=') to.set(op.a, op.b);
+  const first = to.get(start - 1);
+  for (let line = start - 1; line < end; line++) {
+    const mapped = to.get(line);
+    if (mapped === undefined) {
+      // A capped diff marks its whole middle as replaced: that says nothing about whether these lines changed.
+      return { problem: capped ? 'limit' : 'changed' };
+    }
+    if (mapped !== first + (line - (start - 1))) return { problem: 'changed' };
+  }
+  const quoted = before.slice(start - 1, end);
+  const occurrences = lines => {
+    const found = [];
+    for (let index = 0; index + quoted.length <= lines.length; index++) {
+      if (quoted.every((line, offset) => lines[index + offset] === line)) found.push(index);
+    }
+    return found;
+  };
+  const was = occurrences(before), now = occurrences(after);
+  if (was.length !== now.length || was.indexOf(start - 1) !== now.indexOf(first)) return { problem: 'repeated' };
+  return { start: first + 1, end: first + 1 + (end - start) };
 }
 
 function middleScript(a, b, a0, a1, b0, b1, maxEdits) {
   const n = a1 - a0, m = b1 - b0;
-  const replace = () => [
+  const replace = capped => ({ capped, ops: [
     ...Array.from({ length: n }, (_, i) => ({ kind: '-', a: a0 + i, b: -1 })),
     ...Array.from({ length: m }, (_, i) => ({ kind: '+', a: -1, b: b0 + i })),
-  ];
-  if (!n || !m) return replace();
+  ] });
+  if (!n || !m) return replace(false);
   const limit = Math.min(n + m, maxEdits), offset = limit + 1;
   const v = new Int32Array(2 * limit + 3);
   const trace = [];
@@ -55,7 +99,7 @@ function middleScript(a, b, a0, a1, b0, b1, maxEdits) {
       if (x >= n && y >= m) { found = d; break; }
     }
   }
-  if (found < 0) return replace();
+  if (found < 0) return replace(true);
   const script = [];
   let x = n, y = m;
   for (let d = found; d > 0; d--) {
@@ -69,7 +113,7 @@ function middleScript(a, b, a0, a1, b0, b1, maxEdits) {
     x = prevX; y = prevY;
   }
   while (x > 0 && y > 0) { script.push({ kind: '=', a: a0 + x - 1, b: b0 + y - 1 }); x--; y--; }
-  return script.reverse();
+  return { capped: false, ops: script.reverse() };
 }
 
 const indentOf = line => {

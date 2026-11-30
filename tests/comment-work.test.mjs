@@ -10,8 +10,8 @@ import { createCommentData, captureObservation, observationIndex, anchorObservat
 import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
-import { publicationItems, inlineMarker, sharedMarker, reviewMethod, publishableFindings } from '../src/comments.mjs';
-import { renderPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
+import { publicationItems, inlineMarker, sharedMarker, reviewMethod, publishableFindings, publicationStarted } from '../src/comments.mjs';
+import { renderPublication, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { ROLES, PROMPTS, roleFor, promptVariant, buildAgents, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 
@@ -735,16 +735,11 @@ test('nothing is sent when the attempt cannot be saved first', async t => {
   assert.equal(azure.state.threads.length, 3);
 });
 
-test('publication refuses a changed source commit before writing; the PR\'s status stops nothing and is named', async t => {
+test('the PR\'s status stops nothing and is named', async t => {
   const azure = fakeAzure();
   const { review } = await plannedReview(t, azure);
   const { api, run, attempts } = publisher(azure);
-  azure.state.head = 'c'.repeat(40);
-  const stale = await publishPlan({ run, review, azure: api, attempts });
-  assert.equal(stale.status, 'STALE');
-  assert.equal(azure.callsTo('createThread').length, 0);
   // A PR completed before its review was commented on (merged too early, say) takes the comments like an active one.
-  azure.state.head = head;
   azure.state.status = 'completed';
   const posted = await publishPlan({ run, review, azure: api, attempts });
   assert.equal(posted.status, 'POSTED');
@@ -761,10 +756,282 @@ test('publication refuses a changed source commit before writing; the PR\'s stat
   const active = await publishPlan({ run, review, azure: api, attempts });
   assert.equal(Object.hasOwn(active, 'prStatus'), false);
   assert.match(renderPublication(review, active), /^Publication \(ALREADY_PRESENT=3\):\n/);
-  // The changed source commit of a completed PR is refused like any other.
-  azure.state.status = 'completed';
-  azure.state.head = 'c'.repeat(40);
-  assert.equal((await publishPlan({ run, review, azure: api, attempts })).status, 'STALE');
+});
+
+// ------------------------------------------------------------ publication to a PR whose source moved
+const H2 = 'c'.repeat(40);
+const reviewedText = 'code for F-1\ncode for F-2\n';
+/** A planned review of this pipeline whose comments quote line 1 (F-1) and line 2 (F-2) of /src/Main.java at the reviewed head; the PR then moves to H2 with `after` as that file's text. */
+async function movedReview(t, after, { azure = fakeAzure() } = {}) {
+  azure.state.sources[`${head}:/src/Main.java`] = reviewedText;
+  const ctx = await plannedReview(t, azure, 'reviewers');
+  assert.deepEqual(ctx.review.plan.comments.map(c => [c.findingId, c.startLine, c.endLine]), [['F-1', 1, 1], ['F-2', 2, 2]]);
+  azure.state.head = H2;
+  if (after !== undefined) azure.state.sources[`${H2}:/src/Main.java`] = after;
+  return { ...ctx, ...publisher(azure) };
+}
+const created = azure => azure.callsTo('createThread').map(call => [call.body.threadContext?.rightFileStart.line ?? null, call.body.threadContext?.rightFileEnd.line ?? null,
+  call.body.threadContext ? /high: (F-\d+) loses/.exec(call.body.comments[0].content)[1] : 'summary']);
+const row = (review, id) => [...review.publication.values()].find(entry => entry.findingId === id);
+
+test('a publication to a PR whose source moved posts each inline comment where the lines it quotes are now, and only there', async t => {
+  // A push to another file: the comments stand on the same lines of the commit the publication read.
+  const same = await movedReview(t, reviewedText);
+  const first = await publishPlan({ run: same.run, review: same.review, azure: same.api, attempts: same.attempts });
+  assert.equal(first.status, 'POSTED');
+  assert.deepEqual(created(same.azure), [[null, null, 'summary'], [1, 1, 'F-1'], [2, 2, 'F-2']]);
+  assert.deepEqual(first.moved, { reviewed: head, current: H2, shifted: 0, changed: [] });
+  assert.deepEqual(row(same.review, 'F-1').sentAt, { head: H2, startLine: 1, endLine: 1 });
+  // Lines added above: each comment is sent on the lines its quoted code moved to, with its saved offsets, and the
+  // receipt shows both places.
+  const shifted = await movedReview(t, 'added\nadded too\n' + reviewedText);
+  const result = await publishPlan({ run: shifted.run, review: shifted.review, azure: shifted.api, attempts: shifted.attempts });
+  assert.equal(result.status, 'POSTED');
+  assert.deepEqual(created(shifted.azure), [[null, null, 'summary'], [3, 3, 'F-1'], [4, 4, 'F-2']]);
+  const sentF1 = shifted.azure.callsTo('createThread')[1].body.threadContext;
+  assert.deepEqual([sentF1.rightFileStart.offset, sentF1.rightFileEnd.offset], [1, 'code for F-1'.length]);
+  assert.deepEqual(result.moved, { reviewed: head, current: H2, shifted: 2, changed: [] });
+  // What the document opens with says what was read, not when the source moved.
+  assert.equal(movedPublication(result.moved), 'The PR\'s source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now (2 on other lines than the preview shows).');
+  const receipt = renderPublication(shifted.review, result);
+  assert.match(receipt, /^Publication \(VERIFIED=3\):\n/);
+  assert.match(receipt, /- F-1 \(\/src\/Main\.java:1 → 3 at cccccccccccc\): VERIFIED; thread=/);
+  // Only what was sent and is on the PR counts as placed on other lines: a send that was refused does not.
+  const refused = await movedReview(t, 'added\nadded too\n' + reviewedText);
+  refused.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? azureError(400, 'InvalidArgumentValueException', 'No.') : undefined;
+  const partly = await publishPlan({ run: refused.run, review: refused.review, azure: refused.api, attempts: refused.attempts });
+  assert.deepEqual([partly.status, row(refused.review, 'F-1').state, partly.moved.shifted], ['PARTIALLY_POSTED', 'FAILED', 1]);
+  assert.match(movedPublication(partly.moved), /\(1 on other lines than the preview shows\)\.$/);
+  // Nor does a send whose outcome is unknown (it timed out): it may still land, and its row says so.
+  const unknown = await movedReview(t, 'added\nadded too\n' + reviewedText);
+  unknown.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? new Promise(() => {}) : undefined;
+  const pending = await publishPlan({ run: unknown.run, review: unknown.review, azure: unknown.api, attempts: unknown.attempts });
+  assert.deepEqual([row(unknown.review, 'F-1').state, row(unknown.review, 'F-1').sentAt?.startLine, pending.moved.shifted], ['UNCERTAIN', 3, 1]);
+  // A publication counts only what it sent itself: a later one that finds an earlier creation (the thread list lags)
+  // sends nothing, and counts nothing, though the row keeps that creation's place.
+  const lagging = await movedReview(t, 'added\n' + reviewedText);
+  const once = await publishPlan({ run: lagging.run, review: lagging.review, azure: lagging.api, attempts: lagging.attempts });
+  assert.equal(once.moved.shifted, 2);
+  lagging.azure.state.fail.threads = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) });
+  const twice = await publishPlan({ run: lagging.run, review: lagging.review, azure: lagging.api, attempts: lagging.attempts });
+  assert.deepEqual([twice.moved.shifted, row(lagging.review, 'F-1').state, row(lagging.review, 'F-1').sentAt?.startLine, lagging.azure.callsTo('createThread').length], [0, 'UNVERIFIED', 2, 3]);
+  // The markers are the plan's: nothing of the place goes into them, so a later run finds the comment.
+  assert.deepEqual(markersInThreads(shifted.azure.state.threads).size, 3);
+  const again = await publishPlan({ run: shifted.run, review: shifted.review, azure: shifted.api, attempts: shifted.attempts });
+  assert.deepEqual([again.status, again.counts, shifted.azure.callsTo('createThread').length], ['POSTED', { ALREADY_PRESENT: 3 }, 3]);
+});
+
+test('an inline comment whose quoted lines changed, moved apart or cannot be told from a copy is not posted, and the receipt says which and why', async t => {
+  const outcome = async (after, mutate) => {
+    const f = await movedReview(t, after);
+    mutate?.(f.review.plan, f.azure);
+    const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+    return { ...f, result, rows: ['F-1', 'F-2'].map(id => [id, row(f.review, id).state, row(f.review, id).reason ?? '']) };
+  };
+  // F-1's line changed; F-2's did not.
+  const changed = await outcome('code for F-1, changed\ncode for F-2\n');
+  assert.deepEqual(changed.rows, [['F-1', 'CHANGED', 'the lines it quotes changed since the reviewed commit'], ['F-2', 'VERIFIED', '']]);
+  assert.deepEqual(created(changed.azure), [[null, null, 'summary'], [2, 2, 'F-2']]);
+  assert.deepEqual(changed.result.counts, { VERIFIED: 2, CHANGED: 1 });
+  assert.equal(changed.result.status, 'POSTED');
+  assert.deepEqual(changed.result.moved.changed, [{ findingIds: ['F-1'], path: '/src/Main.java', startLine: 1, endLine: 1, why: 'the lines it quotes changed since the reviewed commit' }]);
+  assert.equal(Object.hasOwn(changed.attempts.entries, changed.review.plan.comments[0].marker), false, 'No attempt is recorded for what is not sent.');
+  // Each place left out as literal text, so that `__init__` in a path stays what it is.
+  assert.match(movedPublication(changed.result.moved), / 1 comment\(s\) were not posted because the lines they quote changed or could not be placed: F-1 at `\/src\/Main\.java:1` \(the lines it quotes changed since the reviewed commit\)\.$/);
+  assert.match(movedPublication({ ...changed.result.moved, changed: [{ findingIds: ['F-7'], path: '/pkg/__init__.py', startLine: 3, endLine: 4, why: 'x' }] }), /F-7 at `\/pkg\/__init__\.py:3-4` \(x\)/);
+  const text = renderPublication(changed.review, changed.result);
+  assert.match(text, /^Publication \(VERIFIED=2, CHANGED=1\):\n/);
+  assert.match(text, /- F-1 \(\/src\/Main\.java:1\): CHANGED; the lines it quotes changed since the reviewed commit\n/);
+  assert.match(text, /CHANGED entries were not posted: /);
+  // A line came in between the lines of a range: it is no longer the quoted text.
+  const inside = await outcome('code for F-1\ninserted\ncode for F-2\n', plan => { plan.comments[0].endLine = 2; });
+  assert.deepEqual(inside.rows[0], ['F-1', 'CHANGED', 'the lines it quotes changed since the reviewed commit']);
+  // The quoted text became repeated: which copy is the quoted one cannot be told, so it is not posted.
+  const copied = await outcome('code for F-2\ncode for F-1\ncode for F-2\n');
+  assert.deepEqual(copied.rows, [['F-1', 'VERIFIED', ''], ['F-2', 'CHANGED', 'the text it quotes is repeated in its file and its occurrences changed since the reviewed commit']]);
+  assert.deepEqual(created(copied.azure).slice(1), [[2, 2, 'F-1']]);
+  // A file that changed beyond the diff's limit: lines in its middle cannot be mapped.
+  const many = Array.from({ length: 3000 }, (_, index) => `line ${index}`);
+  const limit = await outcome(many.map((line, index) => index % 2 ? `${line} changed` : line).join('\n') + '\n', (plan, azure) => {
+    azure.state.sources[`${head}:/src/Main.java`] = many.join('\n') + '\n';
+    Object.assign(plan.comments[0], { startLine: 1000, endLine: 1000 });
+    Object.assign(plan.comments[1], { startLine: 1, endLine: 1 });
+  });
+  assert.deepEqual(limit.rows, [['F-1', 'CHANGED', 'its file changed too much since the reviewed commit to map the lines it quotes'], ['F-2', 'VERIFIED', '']]);
+  // The file is not at that path at the commit the publication read.
+  const gone = await outcome(undefined, (plan, azure) => { azure.state.missing.add(`${H2}:/src/Main.java`); });
+  assert.deepEqual(gone.rows.map(([id, state, reason]) => [id, state, reason]), [['F-1', 'CHANGED', 'its file is not at this path at the commit the publication read'], ['F-2', 'CHANGED', 'its file is not at this path at the commit the publication read']]);
+  // Only the summary was posted; that is what the status says, and the summary closes the adjustments as before.
+  assert.equal(gone.result.status, 'POSTED');
+  assert.deepEqual(gone.result.counts, { VERIFIED: 1, CHANGED: 2 });
+  assert.equal(publicationStarted(gone.review), true);
+});
+
+test('a comment for several places is posted on a moved PR only where every place it lists is unchanged on the same lines', async t => {
+  const listing = plan => { plan.comments[0].otherPlaces = [{ findingId: 'F-2', place: '/src/Main.java:2' }]; };
+  // The places it lists are where its text says: it is posted.
+  const kept = await movedReview(t, reviewedText + 'added below\n');
+  listing(kept.review.plan);
+  assert.equal((await publishPlan({ run: kept.run, review: kept.review, azure: kept.api, attempts: kept.attempts })).status, 'POSTED');
+  assert.equal(row(kept.review, 'F-1').state, 'VERIFIED');
+  // A line above the listed place moves it: the list would name the wrong line, so the comment is not posted, while
+  // its own quoted line did not move.
+  const moved = await movedReview(t, 'code for F-1\nadded\ncode for F-2\n');
+  listing(moved.review.plan);
+  const result = await publishPlan({ run: moved.run, review: moved.review, azure: moved.api, attempts: moved.attempts });
+  assert.deepEqual([row(moved.review, 'F-1').state, row(moved.review, 'F-1').reason], ['CHANGED', 'a place it lists (`/src/Main.java:2`) changed or moved since the reviewed commit']);
+  assert.deepEqual(created(moved.azure).map(([, , id]) => id), ['summary', 'F-2']);
+  assert.match(movedPublication(result.moved), /F-1 at `\/src\/Main\.java:1` \(a place it lists \(`\/src\/Main\.java:2`\)/);
+});
+
+test('on a moved PR a read that fails for another reason fails its item and sends nothing for it; the next publication tries again', async t => {
+  const f = await movedReview(t, reviewedText);
+  let refusing = true;
+  f.azure.state.fail.items = call => refusing && call.query['versionDescriptor.version'] === H2 ? azureError(503, 'ServiceUnavailableException', 'Busy.') : undefined;
+  const failed = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(f.review, id).state), ['FAILED', 'FAILED']);
+  assert.match(row(f.review, 'F-1').error, /^Its file could not be read to place it on cccccccccccc \(.*HTTP 503.*\); nothing was sent\.$/);
+  assert.deepEqual(created(f.azure), [[null, null, 'summary']]);
+  assert.equal(failed.status, 'PARTIALLY_POSTED');
+  assert.equal(publicationStarted(f.review), true, 'The summary is on the PR.');
+  refusing = false;
+  const retried = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([retried.status, retried.counts], ['POSTED', { ALREADY_PRESENT: 1, VERIFIED: 2 }]);
+  // A summary that fails while every inline comment was not placed is a publication that failed.
+  const none = await movedReview(t, 'all\nnew\n');
+  none.azure.state.fail.createThread = () => azureError(400, 'InvalidArgumentValueException', 'No.');
+  const nothing = await publishPlan({ run: none.run, review: none.review, azure: none.api, attempts: none.attempts });
+  assert.deepEqual([nothing.status, nothing.counts], ['FAILED', { FAILED: 1, CHANGED: 2 }]);
+  assert.equal(publicationStarted(none.review), false, 'Nothing was sent: the review can still be adjusted.');
+});
+
+test('on a moved PR an item already there is found without reading a file, and a comment whose lines came back is posted by a later publication', async t => {
+  const f = await movedReview(t, 'code for F-1, changed\ncode for F-2\n');
+  const first = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual(first.counts, { VERIFIED: 2, CHANGED: 1 });
+  // Another push puts F-1's line back: the next publication places it; what is on the PR is found by its marker.
+  f.azure.state.head = 'e'.repeat(40);
+  f.azure.state.sources[`${'e'.repeat(40)}:/src/Main.java`] = 'top\n' + reviewedText;
+  const reads = () => f.azure.callsTo('items').length;
+  const before = reads();
+  const second = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([second.status, second.counts], ['POSTED', { ALREADY_PRESENT: 2, VERIFIED: 1 }]);
+  assert.deepEqual(created(f.azure).at(-1), [2, 2, 'F-1']);
+  assert.equal(reads() - before, 2, 'Only the file of the comment that was still to be sent is read: at the reviewed commit and at the new head (placement keeps no bytes between publications).');
+  // A publication of a moved PR where every item is on the PR already reads no file at all.
+  const fresh = publisher(f.azure, f.attempts);
+  f.azure.state.head = 'f'.repeat(40);
+  const before2 = reads();
+  const all = await publishPlan({ run: fresh.run, review: f.review, azure: fresh.api, attempts: f.attempts });
+  assert.deepEqual([all.status, all.counts, reads() - before2], ['POSTED', { ALREADY_PRESENT: 3 }, 0]);
+});
+
+test('where a comment goes is in its attempt record when it is sent, whatever becomes of the review\'s save, and a later publication\'s row of that thread keeps it', async t => {
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  const [markerF1, markerF2] = f.review.plan.comments.map(c => c.marker);
+  let atPost;
+  f.azure.state.fail.createThread = call => { if (call.body.threadContext && !atPost) atPost = structuredClone(f.attempts.entries); return undefined; };
+  // The review's record cannot be saved: the attempt record is what is on disk.
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, persist: async () => false });
+  assert.deepEqual([atPost[markerF1].state, atPost[markerF1].sentAt], ['SENDING', { head: H2, startLine: 2, endLine: 2 }]);
+  assert.deepEqual(f.attempts.entries[markerF2].sentAt, { head: H2, startLine: 3, endLine: 3 });
+  assert.equal(f.attempts.entries[markerF2].state, 'CREATED');
+  // The next publication finds the comments by their markers and still says where they went.
+  const again = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(f.review, id).state, row(f.review, id).sentAt?.startLine]), [['ALREADY_PRESENT', 2], ['ALREADY_PRESENT', 3]]);
+  assert.match(renderPublication(f.review, again), /- F-1 \(\/src\/Main\.java:1 → 2 at cccccccccccc\): ALREADY_PRESENT; thread=/);
+  // A thread on the PR that the attempt record does not name is not given its place, also where the record could not
+  // be brought up to date with the thread found (its write fails, and nothing is to be sent).
+  f.attempts.entries[markerF1] = { ...f.attempts.entries[markerF1], threadId: 999999 };
+  f.attempts.fail = true;
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.equal(f.attempts.entries[markerF1].threadId, 999999);
+  assert.equal(Object.hasOwn(row(f.review, 'F-1'), 'sentAt'), false);
+  assert.equal(row(f.review, 'F-2').sentAt?.startLine, 3, 'The thread its record names keeps its place.');
+});
+
+test('a file that is no UTF-8 is compared by its bytes: a changed letter is a changed line, an unchanged file places its comments', async t => {
+  const latin1 = text => Buffer.from(text, 'latin1');
+  // é and è at the reviewed commit and after it: as UTF-8 both read as one replacement character.
+  const changed = await movedReview(t, latin1('code for F-1 caf\u00e8\ncode for F-2\n'));
+  changed.azure.state.sources[`${head}:/src/Main.java`] = latin1('code for F-1 caf\u00e9\ncode for F-2\n');
+  await publishPlan({ run: changed.run, review: changed.review, azure: changed.api, attempts: changed.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(changed.review, id).state), ['CHANGED', 'VERIFIED']);
+  // The same bytes at both commits, moved by a line above: placed, as any unchanged file.
+  const same = await movedReview(t, latin1('added\ncode for F-1 caf\u00e9\ncode for F-2\n'));
+  same.azure.state.sources[`${head}:/src/Main.java`] = latin1('code for F-1 caf\u00e9\ncode for F-2\n');
+  await publishPlan({ run: same.run, review: same.review, azure: same.api, attempts: same.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(same.review, id).state, row(same.review, id).sentAt?.startLine]), [['VERIFIED', 2], ['VERIFIED', 3]]);
+  // A byte order mark is part of the first line's bytes: the same mark at both commits is no change, also where a
+  // later line is no UTF-8 at one of them, and a mark added after the review is one.
+  const bom = text => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'latin1')]);
+  const kept = await movedReview(t, bom('code for F-1\ncode for F-2\nafter \u00e9\n'));
+  kept.azure.state.sources[`${head}:/src/Main.java`] = bom('code for F-1\ncode for F-2\n');
+  await publishPlan({ run: kept.run, review: kept.review, azure: kept.api, attempts: kept.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(kept.review, id).state), ['VERIFIED', 'VERIFIED']);
+  const added = await movedReview(t, bom('code for F-1\ncode for F-2\n'));
+  await publishPlan({ run: added.run, review: added.review, azure: added.api, attempts: added.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(added.review, id).state), ['CHANGED', 'VERIFIED']);
+});
+
+test('on a moved PR a binary or oversized file holds no placeable lines: its comments are CHANGED, with no attempt and no create', async t => {
+  const binary = await movedReview(t, reviewedText);
+  binary.azure.state.binary.add('/src/Main.java');
+  await publishPlan({ run: binary.run, review: binary.review, azure: binary.api, attempts: binary.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(binary.review, id).state, row(binary.review, id).reason]),
+    [['CHANGED', 'its file is binary at one of the two commits'], ['CHANGED', 'its file is binary at one of the two commits']]);
+  assert.deepEqual([created(binary.azure).map(([, , id]) => id), Object.keys(binary.attempts.entries).length], [['summary'], 1]);
+  // Over the size a file is read at, at the commit the publication read.
+  const large = await movedReview(t, reviewedText + 'x'.repeat(10 * 1024 * 1024));
+  await publishPlan({ run: large.run, review: large.review, azure: large.api, attempts: large.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => [row(large.review, id).state, row(large.review, id).reason]),
+    [['CHANGED', 'its file is too large to read at one of the two commits'], ['CHANGED', 'its file is too large to read at one of the two commits']]);
+  assert.deepEqual([created(large.azure).map(([, , id]) => id), Object.keys(large.attempts.entries).length], [['summary'], 1]);
+});
+
+test('a placement is never given to another thread: the read-back that finds a comment on a thread its record does not name drops it', async t => {
+  const f = await movedReview(t, reviewedText);
+  const [markerF1] = f.review.plan.comments.map(c => c.marker);
+  // An earlier attempt recorded a thread that is not on the PR; the comment is on another thread, which the first list
+  // of this publication misses and the read-back finds.
+  f.attempts.entries[markerF1] = { state: 'CREATED', threadId: 1000, at: new Date().toISOString(), review: 'earlier', sentAt: { head: H2, startLine: 1, endLine: 1 } };
+  f.azure.state.threads.push({ id: 1001, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: `elsewhere\n\n${markerF1}`, commentType: 'text' }], threadContext: { filePath: '/src/Main.java', rightFileStart: { line: 1, offset: 1 }, rightFileEnd: { line: 1, offset: 5 } } });
+  f.azure.state.nextThread = 2000;
+  let lists = 0;
+  f.azure.state.fail.threads = () => (lists++ === 0 ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) } : undefined);
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, Object.hasOwn(row(f.review, 'F-1'), 'sentAt')], ['VERIFIED', 1001, false]);
+});
+
+test('the place of a comment is on record before it is sent, and a publication of an unmoved PR reads no file and sends what it always sent', async t => {
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  const seen = [];
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, persist: async () => { for (const entry of f.review.publication.values()) if (entry.state === 'SENDING') seen.push(JSON.stringify(entry.sentAt ?? null)); } });
+  assert.ok(seen.includes(JSON.stringify({ head: H2, startLine: 2, endLine: 2 })), seen.join(' '));
+  // The usual case: the head is the reviewed one, and nothing but the PR, its iterations and threads is read.
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure, 'reviewers');
+  const { api, run, attempts } = publisher(azure);
+  const plain = await publishPlan({ run, review, azure: api, attempts });
+  assert.equal(plain.status, 'POSTED');
+  assert.equal(Object.hasOwn(plain, 'moved'), false);
+  assert.deepEqual(azure.state.calls.map(call => call.route), ['pr', 'iterations', 'threads', 'createThread', 'createThread', 'createThread', 'threads']);
+  assert.deepEqual(azure.callsTo('createThread').map(call => call.body), publicationItems(review.plan).map(item => ({ comments: [{ parentCommentId: 0, content: item.content, commentType: 1 }], status: 1,
+    ...(item.kind === 'summary' ? {} : { threadContext: { filePath: item.path, rightFileStart: { line: item.startLine, offset: item.startOffset }, rightFileEnd: { line: item.endLine, offset: item.endOffset } } }) })));
+  assert.ok([...review.publication.values()].every(entry => !Object.hasOwn(entry, 'sentAt')));
+});
+
+test('automatic publication sends nothing to a PR whose source moved, the summary included', async t => {
+  const f = await movedReview(t, reviewedText);
+  const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, automatic: true });
+  assert.deepEqual(result, { status: 'MOVED', moved: { reviewed: head, current: H2, shifted: 0, changed: [] } });
+  assert.deepEqual([f.azure.callsTo('createThread').length, f.azure.callsTo('threads').length, f.azure.callsTo('items').length], [0, 0, 0]);
+  assert.equal(f.review.publication.size, 0);
+  // Where the head is the reviewed one, automatic publication posts as before.
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure, 'reviewers');
+  const { api, run, attempts } = publisher(azure);
+  assert.equal((await publishPlan({ run, review, azure: api, attempts, automatic: true })).status, 'POSTED');
 });
 
 test('the discussion digest lists only live threads, compactly', () => {

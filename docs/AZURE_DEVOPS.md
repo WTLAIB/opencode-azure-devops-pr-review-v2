@@ -121,6 +121,7 @@ Paths are relative to
 | PR identity, status, title, description, refs | `GET pullRequests/{id}` | Code (Read) |
 | Iterations: latest source commit and merge base (`commonRefCommit`) | `GET pullRequests/{id}/iterations` | Code (Read) |
 | Changed files of the latest iteration against the merge base | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
+| Only where the PR's source moved during a review: what changed between the reviewed iteration and the one seen at the final recheck | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={reviewed}` | Code (Read) |
 | The PR's commit messages (newest 100), reviewer context | `GET pullRequests/{id}/commits?$top=100` | Code (Read) |
 | Discussions, existing markers and read-back | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
@@ -201,7 +202,10 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   reports no merge base, base is the target branch tip and the report says so.
 - **files** are the latest iteration's changes against the merge base, read in
   pages of 2,000 until Azure reports no further page.
-- Only a changed head makes a review STALE; a moved base is a warning.
+- A head that moved during the review is recorded and changes no status; a
+  moved base is a warning. Publication reads the head again and places each
+  inline comment where the lines it quotes are at that head
+  ([commenting](COMMENTING.md#publication)).
 
 ## Reliability
 
@@ -220,8 +224,11 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   nothing was sent. An error answer without Azure DevOps' `X-TFS-ProcessId`
   response header (which Azure DevOps puts on every answer) is reported as the
   answer of a proxy or gateway, not as a PAT or permission problem.
-- Files are read once per run and cached; binary files (a NUL byte in the first
-  8,000 bytes) and files over 10 MB are reported, not shown.
+- The text of a file is read once per run and cached; binary files (a NUL byte
+  in the first 8,000 bytes) and files over 10 MB are reported, not shown. A
+  publication to a PR that moved reads the bytes of each file it places
+  comments in, at both commits, once per publication and apart from that
+  cache.
 
 ## Troubleshooting
 

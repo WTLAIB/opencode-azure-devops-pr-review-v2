@@ -392,7 +392,21 @@ settings, backups and failure records. Never upload `.local/`.
   background command woke it), that later answer stands alone. A turn can
   hold several continued answers; recognise each, wherever it stands, and
   count every stream that was recovered (`continuedText`).
-- Only a changed source commit makes a review STALE.
+- A changed source commit changes no status: a review is COMPLETE where an
+  answer was usable and PARTIAL otherwise, whatever the PR did meanwhile, and
+  stays a review of the commit it reviewed (its snapshot, findings, coverage
+  and method). The final recheck records a move (`final.sourceMoved`: the
+  reviewed commit and the one it saw, with their iterations, and what Azure
+  DevOps lists as changed between the two iterations, matched with the
+  reported findings); a failed recheck records none, as before. The report
+  opens with it and lists the paths as literal text, the receipt names the
+  two commits and nothing from Azure DevOps but their SHAs (the panel reads a
+  receipt's own lines), and a preview of such a review says it inside its
+  document. The list is advice for a person: nothing else depends on it, and
+  no model of AZPR's is given it (it is not among the review's warnings, which
+  comment planning is given); a receipt that encloses the report hands it to
+  the conversation like the rest of the report. No review ends STALE any more; the
+  panel still reads that word in notices of earlier versions.
 
 **Bounded, recoverable execution.**
 - All AZPR Azure DevOps traffic shares the queue in `tool-queue.mjs` (concurrency and
@@ -582,15 +596,42 @@ settings, backups and failure records. Never upload `.local/`.
   for that save.
 
 **Publication is idempotent.**
-- Recheck the PR's head before writing; skip existing markers; save each
-  result immediately; read markers back. Posting a saved preview runs no
+- Read the PR's head once before writing; skip existing markers; save each
+  result immediately; read markers back. Where the head is the reviewed
+  commit, every item is sent as planned, request for request as before.
+  Where it moved, a person's publication places each inline item that is to
+  be sent on the head it read, after the markers on the PR and the earlier
+  attempts were looked at (`placeComments` in `comment-work.mjs`): its file
+  is read at both commits under the saved path, and its saved range is sent
+  on the lines it maps to (`mapRange` in `diff.mjs`; lines are compared as the
+  bytes the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes
+  that are no UTF-8 among them) only where every line of
+  it is unchanged, the lines stay consecutive and its text is the same
+  occurrence of a text that occurs as often as before; a comment for several
+  places also needs every place it lists unchanged on the same lines, since
+  its text names them. Any other item is `CHANGED`: nothing is sent and no
+  attempt is recorded for it, its row says why, and every publication decides
+  it again. A read that fails for another reason than a missing, binary or
+  too large file fails the item instead. The attempt record of a placed item,
+  whose write must succeed before anything is sent, names the head and lines
+  it is sent on; a later row of that same thread or attempt keeps them, and no
+  other is given any. What a person approves in
+  a preview is its items' text: a publication to a PR that moved may post
+  fewer of them, never more and never other text, and its receipt says which
+  and why. The status counts the items delivered, found or failed; a
+  `CHANGED` item is none of them and does not start publication. The head is
+  read once: a push after that read is a stated limit, as is a thread that
+  Azure DevOps puts on another iteration than the one of the head it was sent
+  for (no iteration context is sent). The summary names the reviewed commit
+  under its index, since the places it lists are that commit's. Posting a saved preview runs no
   model: it reads neither the model catalog nor the private agents. Re-running is always safe. The PR's
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.
 - Automatic publication (`afterReview: publish` or `--publish` after the PR
   URL) follows only a COMPLETE review with findings to comment on that nothing
-  stopped. It posts item by item: an item whose text has an `@<…>` mention,
+  stopped, and posts nothing, not even the summary, where the head it reads is
+  not the reviewed commit: the preview waits for a person. It posts item by item: an item whose text has an `@<…>` mention,
   an image, HTML that embeds content, runs a script or hides text, or a `javascript:`,
   `vbscript:`, `data:` or `file://` link (mentions and script links also after
   decoding escapes and character references, script links also without tabs

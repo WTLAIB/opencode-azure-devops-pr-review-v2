@@ -1229,22 +1229,54 @@ test('a hung Azure DevOps read is aborted, retried and reported without blocking
   assert.match(receipt, /tool-timeouts=1/);
 });
 
-test('stale reviews are reported and cannot be commented on; a moved base stays COMPLETE', async t => {
-  const stale = await fixture(t);
-  stale.azure.state.afterVersions = { head: 'c'.repeat(40) };
-  const receipt = await stale.command();
-  assert.match(receipt, /\] STALE/);
-  await assert.rejects(stale.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' } }), /No completed review/);
+test('a review whose PR source moved during it is COMPLETE, saved and commented on, and says so where a person reads it; a moved base stays COMPLETE', async t => {
+  const moved = await fixture(t, { settings: s => { s.returnReport = 'full'; } });
+  moved.azure.state.delta = ['/src/Main.java', '/pkg/__after_review__.py'];
+  moved.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const receipt = await moved.command();
+  assert.match(receipt, COMPLETE);
+  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
+  // The report, which the panel shows, opens with it.
+  assert.match(receipt, /<azpr_report_data>\n\*\*The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`\. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change\. Azure DevOps lists 2 changed path\(s\) between the two \(see Checks and limitations\); reported findings in them: F-1, F-2\.\*\*\n/);
+  // It is saved as the reviewed commit's review when the review ends, with what the final recheck saw.
+  const [saved] = await savedReviews(moved);
+  assert.deepEqual([saved.status, saved.snapshot.head, saved.final.sourceMoved.reviewed, saved.final.sourceMoved.current], ['COMPLETE', 'b'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]);
+  // Each path as literal text, so that `__` stays what it is.
+  assert.match(receipt, /- The PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\)\. This review describes bbbbbbbbbbbb; changes after it were not reviewed\. Azure DevOps lists 2 changed path\(s\) between the two: `\/src\/Main\.java`, `\/pkg\/__after_review__\.py`\. Reported findings in them: F-1, F-2\./);
+  // What changed after the reviewed commit is no model's input: not the comment planner's of the preview that follows.
+  const planned = await moved.command('pr-comment', reviewId(receipt));
+  assert.match(planned, /\] PREVIEW; /);
+  assert.ok(moved.prompts().length > 0 && !moved.prompts().some(call => /__after_review__|moved during the review/.test(call.text)), 'No prompt names what changed after the review.');
+  // Its preview says, inside the document the panel shows, what the review saw when it ended.
+  const preview = planned;
+  assert.match(preview, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\n`));
+  assert.match(preview, new RegExp(`<azpr_comment_data>\\nSource note: when review ${reviewId(receipt)} ended, the PR's source had moved from bbbbbbbbbbbb to cccccccccccc\\. This preview places the comments on the lines of bbbbbbbbbbbb; posting places each inline comment where the lines it quotes are unchanged on the commit the PR is at then, and names those it leaves out\\.\\n\\n`));
+  assert.match(preview, /\n\nReviewed source commit: `bbbbbbbbbbbb`\n\n/);
+  // After an OpenCode restart the saved review is the reviewed commit's, with its move on record: shown again, its
+  // preview says what the review saw; posted to the PR, which is still at the later commit, its comments are placed
+  // there, without a model.
+  await moved.cleanup();
+  const restarted = await fixture(t, { directory: moved.directory, azure: moved.azure });
+  const shown = await restarted.command('pr-comment', `${reviewId(receipt)} --show`);
+  assert.match(shown, /Source note: when review [a-f0-9]{8} ended, the PR's source had moved from bbbbbbbbbbbb to cccccccccccc\./);
+  const posted = await restarted.command('pr-comment', `${reviewId(receipt)} --publish`);
+  assert.match(posted, /\] POSTED; source review=/);
+  assert.match(posted, /<azpr_comment_data>\nThe PR's source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./, 'What was sent and left out comes first in the document.');
+  assert.equal(restarted.prompts().length, 0, 'The saved preview is published without a model request.');
   const drift = await fixture(t);
   drift.azure.state.afterVersions = { base: 'd'.repeat(40) };
-  assert.match(await drift.command(), /\] COMPLETE/);
-  // A STALE review in which no session gave a usable answer says both, and nowhere that a reviewer checked its
-  // findings: the receipt speaks of REPORTED findings only, and the report and its provenance of attempts.
-  const garbledStale = await fixture(t, { settings: s => { s.returnReport = 'full'; }, answer: garbled });
-  garbledStale.azure.state.afterVersions = { head: 'c'.repeat(40) };
-  const unchecked = await garbledStale.command();
-  assert.match(unchecked, /^\[AZPR [a-f0-9]{8}\] STALE; /);
-  assert.match(unchecked, /\*\*STALE: The PR source changed during the review\. Run a new review before commenting\.\*\*\n\n\*\*STALE: No review session produced a usable result\. These claims are provisional and cannot be used for PR comments\.\*\*/);
+  const unmoved = await drift.command();
+  assert.match(unmoved, /\] COMPLETE/);
+  assert.doesNotMatch(unmoved, /Source notice/);
+  // A review in which no session gave a usable answer stays PARTIAL with the move on record, and says nowhere that a
+  // reviewer checked its findings: the receipt speaks of REPORTED findings only, and the report and its provenance of
+  // attempts.
+  const garbledMoved = await fixture(t, { settings: s => { s.returnReport = 'full'; }, answer: garbled });
+  garbledMoved.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const unchecked = await garbledMoved.command();
+  assert.match(unchecked, /^\[AZPR [a-f0-9]{8}\] PARTIAL; /);
+  assert.match(unchecked, /\*\*The PR source moved during the review: [^\n]*\*\*\n\n\*\*PARTIAL: No review session produced a usable result\. These claims are provisional and cannot be used for PR comments\.\*\*/);
+  await assert.rejects(garbledMoved.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' } }), /No completed review/);
   assert.match(unchecked, /2 independent reviewer passes were asked to review the changed files, each shard in a session of its own\. 2 of the 2 reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed\. No reviewer session gave a usable review, so the findings on record are observations that nothing checked\./);
   assert.doesNotMatch(unchecked, /findings were checked by their reviewer|Each reviewer checked its own findings|Each finding was checked/i);
 });
@@ -1257,8 +1289,9 @@ test('a failed final version recheck keeps the review COMPLETE with a warning', 
   const receipt = await f.command();
   assert.match(receipt, COMPLETE);
   assert.match(receipt, /The final version recheck failed \([^\n]*HTTP 404[^\n]*\); publication re-checks the source commit before posting\./);
-  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result and no source-commit change was detected\. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately\. A finding that failed the runtime's checks, or that comes from an answer that was not usable, is NEEDS_INFO\. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed\./);
-  assert.match(receipt, /STALE means the PR source commit changed during the review\./);
+  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result\. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately\. A finding that failed the runtime's checks, or that comes from an answer that was not usable, is NEEDS_INFO\. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed\./);
+  assert.match(receipt, /A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed\./);
+  assert.doesNotMatch(receipt, /Source notice/, 'A recheck that failed saw no move.');
 });
 
 test('publication sends nothing when the attempt record cannot be written', async t => {
@@ -3556,7 +3589,7 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   assert.match(f.notices[0].text, /\] STARTED \/pr-quick \(1 pass: fixture\/quick-reviewer\)\. /);
   assert.ok(f.notices.some(n => /PROGRESS — Review: 2 session\(s\) for 2 shard\(s\); no separate verification follows\./.test(n.text)));
   assert.ok(f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed\./.test(n.text)));
-  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result and no source-commit change was detected\./);
+  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result\. /);
   assert.doesNotMatch(receipt, /Verification hint/);
   assert.match(receipt, /\/pr-comment [a-f0-9]{8} --publish/);
   // One session per shard, then the rating by the reviewer's model; each file has one session's findings, so nothing is compared.
@@ -4331,12 +4364,31 @@ test('afterReview publish posts after a COMPLETE review and reads the comments b
   await noCommentStep(h);
 });
 
-test('only a COMPLETE review hands on: STALE and cancelled reviews make no comments', async t => {
-  const stale = await fixture(t, { settings: s => { s.afterReview = { review: 'publish' }; } });
-  stale.azure.state.afterVersions = { head: 'c'.repeat(40) };
-  assert.match(await stale.command(), /\] STALE/);
-  await noCommentStep(stale);
-  assert.equal(stale.azure.callsTo('createThread').length, 0);
+test('a review whose PR moved hands on, and automatic publication posts nothing then: one command posts the preview, with no model', async t => {
+  const moved = await fixture(t, { settings: s => { s.afterReview = { review: 'publish' }; } });
+  moved.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const receipt = await moved.command();
+  assert.match(receipt, COMPLETE);
+  const step = await commentStep(moved, receipt);
+  assert.match(step.receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source is not the reviewed commit \\(bbbbbbbbbbbb → cccccccccccc\\)\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
+  // Why nothing was posted opens the document, before the preview that can still be posted.
+  assert.match(step.receipt, /<azpr_comment_data>\nNothing was posted: the PR's source is not the reviewed commit \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
+  assert.equal(moved.azure.callsTo('createThread').length, 0, 'Not even the summary.');
+  // The preview that can be posted follows it in the same document, as `--show` shows it.
+  const shown = await moved.command('pr-comment', `${reviewId(receipt)} --show`);
+  const previewOf = text => /<azpr_comment_data>\n([\s\S]*?)\n<\/azpr_comment_data>/.exec(text)[1];
+  assert.ok(previewOf(step.receipt).endsWith(`\n\n${previewOf(shown)}`), 'The hold is followed by the saved preview.');
+  // The saved preview is posted by the command the receipt names, without a model: each inline comment where the
+  // lines it quotes are now.
+  const prompts = moved.prompts().length;
+  const posted = await moved.command('pr-comment', `${reviewId(receipt)} --publish`);
+  assert.match(posted, /\] POSTED; source review=/);
+  assert.match(posted, /<azpr_comment_data>\nThe PR's source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./);
+  assert.equal(moved.prompts().length, prompts, 'No model request.');
+  assert.equal(moved.azure.callsTo('createThread').length, 3);
+});
+
+test('only a COMPLETE review hands on: cancelled reviews make no comments', async t => {
   const entered = deferred(), release = deferred();
   const f = await fixture(t, { async during({ role }) { if (ROLES[role].format === 'initial') { entered.resolve(); await release.promise; } } });
   t.after(() => release.resolve());
@@ -4456,7 +4508,7 @@ test('a repeated automatic publication says that its plan is saved only where a 
   assert.match(again, new RegExp(`\\nSave notice: this preview could not be saved: after an OpenCode restart, /pr-comment ${reviewId(receipt)} plans it again\\.\\n`), again);
 });
 
-test('automatic publication that finds the PR changed posts nothing and does not offer the held items for publication', async t => {
+test('automatic publication that finds the PR moved after planning posts nothing, says what it would have held, and offers the preview', async t => {
   let f;
   f = await fixture(t, { answer: ({ role, packet }) => {
     const plan = defaultAnswer({ role, packet });
@@ -4466,8 +4518,12 @@ test('automatic publication that finds the PR changed posts nothing and does not
   } });
   const receipt = await f.command('pr-review', `${f.azure.prUrl()} --publish`);
   const step = await commentStep(f, receipt);
-  assert.match(step.receipt, new RegExp(`\\] STALE; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication held back 1 item\\(s\\) for a person: the comment for F-1 \\(/src/Main\\.java:1\\) contains an image\\. They are not published\\.\\nReason: The PR source commit changed after the review`));
+  assert.match(step.receipt, new RegExp(`\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source is not the reviewed commit \\(bbbbbbbbbbbb → eeeeeeeeeeee\\)\\. It would have held back 1 item\\(s\\) for a person in any case: the comment for F-1 \\(/src/Main\\.java:1\\) contains an image\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
+  assert.doesNotMatch(step.receipt, /Reason: /);
   assert.equal(f.azure.callsTo('createThread').length, 0);
+  // A preview is what the panel offers next: its steps are on the notice.
+  const notice = f.notices.find(n => n.text === step.receipt);
+  assert.ok(notice.metadata?.azpr?.next, JSON.stringify(notice.metadata));
 });
 
 test('a repeated automatic publication of an unchanged PR has nothing new to post; a typed --publish still can', async t => {

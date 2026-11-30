@@ -243,8 +243,14 @@ on, or when every finding is already discussed on the PR. `/pr-check` lists
 the `afterReview` setting of each mode and who posts. An automatic preview
 still uses a model.
 
-The runtime posts the saved preview, rechecks that the PR's source commit is
-unchanged, and skips existing comment markers. A completed or abandoned PR
+The runtime posts the saved preview and skips existing comment markers. It
+reads the PR's source commit first: where that is not the reviewed commit,
+automatic publication posts nothing, and a publication a person starts posts
+the summary and only the inline comments it can place on that commit (each
+where the lines it quotes are unchanged). A comment it cannot place is left
+out, `CHANGED`, also where its file is gone, binary or too large at either
+commit; one whose file it could not read for another reason (a timeout, a
+refused permission) is `FAILED`, and publishing again retries it. A completed or abandoned PR
 takes comments like an active one; the receipt names that status. If no
 preview is saved, `--publish` plans and publishes in the same command; run the
 preview first when you want to inspect the text. Publication uses the PAT

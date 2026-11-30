@@ -92,6 +92,13 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   answered is tried again after every later run, a review or check is
   refused in one of AZPR's sessions that an earlier process left, and a
   receipt says what its run could not save.
+- **A push does not cost a review (0.5.6).** A review whose PR's source
+  moved while it ran is completed and saved, and says which commit it
+  reviewed and what changed after it. A publication to a PR that moved sends
+  each inline comment where the lines it quotes are unchanged at the commit it
+  reads, on the lines they are on there, and leaves out the others
+  (`CHANGED`); automatic publication posts nothing then. The summary names the
+  reviewed commit.
 - **Rows the host's read returns whole (0.5.1).** The pages of AZPR's
   private data hold rows short enough for OpenCode's native read, which cut
   every row after 2,000 characters, so a model that read a large value in
@@ -159,8 +166,12 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   limitations and the receipt state that sessions could not search file
   contents, with the setting's value where a larger one would help. Before,
   only the models were told.
-- **Only source changes are stale.** A moved base is a warning; a changed head
-  is STALE. Publication rechecks the head before writing.
+- **A moved source is recorded, not stale.** A moved base is a warning; a
+  head that moved during the review is recorded, and the review stays usable
+  as one of the commit it read. Publication reads the head before writing and
+  places each inline comment where the lines it quotes are at that head, or
+  leaves it out where they changed; automatic publication then posts nothing.
+  Before 0.5.6 such a review was STALE and could not be commented on.
 - **Sharded reviews.** Every review pass runs per file shard, and all passes
   of all shards share one bound on parallel sessions. The runtime gives the
   review's finding IDs once every session has answered, so they do not depend

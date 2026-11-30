@@ -363,15 +363,21 @@ never whether a defect is real.
    lowers other models' findings too, so the first reviewer model, or the
    named rater, should be one whose scale is sound.
 8. **Recheck** — a fresh PR and iteration read compares versions. A changed
-   head is STALE; a changed base only adds a warning. A failed recheck is a
-   warning because publication rechecks the head anyway.
+   head changes no status: the review stays one of the commit it read, and
+   the move is recorded (`final.sourceMoved`) with what Azure DevOps lists as
+   changed between the two iterations; the report opens with it, the receipt
+   names the two commits, and publication places each comment on the head it
+   reads (see [commenting](COMMENTING.md#publication)). A changed base only
+   adds a warning. A failed recheck is a warning because publication reads
+   the head anyway.
 
 A review states its status, its coverage and its method separately:
 
 - **Status.** COMPLETE needs at least one reviewer session with a usable
-  answer and an unchanged head. When sessions answered but none was usable,
-  the review is PARTIAL and cannot be commented on; a changed head makes it
-  STALE. When every reviewer session failed, the run ends INCOMPLETE. A pass
+  answer. When sessions answered but none was usable, the review is PARTIAL
+  and cannot be commented on. A head that moved meanwhile changes neither
+  (versions before 0.5.6 ended such a review STALE). When every reviewer
+  session failed, the run ends INCOMPLETE. A pass
   that fails leaves the others' work.
 - **Findings.** A disposition is REPORTED (the finding passed the runtime's
   checks), NEEDS_INFO (it did not, also after the correction turns, or its
@@ -648,15 +654,21 @@ each finding (the whole file when small) and a digest of every live thread, both
 read deterministically; findings are inline. A page usually
 finishes in one model request without tools.
 
-Publication (runtime) rechecks that the head is unchanged (the PR's status
-stops nothing; one that is not active is named in the receipt), lists every
+Publication (runtime) reads the head once (the PR's status stops nothing; one
+that is not active is named in the receipt). Where the head moved after the
+reviewed commit, automatic publication sends nothing, and a publication a
+person starts looks at the markers on the PR and the earlier attempts first,
+as always, and then places each inline item that is still to be sent on that
+head (`placeComments`: unchanged lines only, else `CHANGED`; see
+[commenting](COMMENTING.md#publication)). It lists every
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
 the iteration context itself), records each result immediately, and reads all
 markers back (`VERIFIED`). Creation results are `POSTED`, `ALREADY_PRESENT`,
 `FAILED`, `UNCERTAIN` (resolved by read-back), `UNVERIFIED` or `DELETED` (a
 recorded thread whose comment someone deleted on the PR; it is not posted
-again). Re-running publication is safe.
+again); an item left out on a moved PR is `CHANGED`, neither posted nor
+failed. Re-running publication is safe.
 
 A `/pr-comment` command without a review ID acts on the conversation's current
 review: in one of a review's own sessions that review, otherwise the
@@ -1047,8 +1059,9 @@ Every Azure DevOps call — runtime or tool — goes through one queue
 (`azure.concurrency`) with a per-call timeout that aborts the HTTP request.
 Reads retry network errors, timeouts, throttling (honouring `Retry-After`) and
 5xx twice with backoff; authentication (HTTP 203 sign-in page or 401),
-permission, validation and not-found errors and every write fail at once. Files
-are cached per run. With debug enabled each call is logged to
+permission, validation and not-found errors and every write fail at once. The
+text of files is cached per run; the bytes that placement compares are read
+once per publication, apart from it. With debug enabled each call is logged to
 `azure-calls.jsonl` (method, call, path or range, attempt, status, duration,
 outcome; never comment bodies or credentials). Slots are released in
 `finally`, never by a hook. Every request carries the `azure.proxy`,

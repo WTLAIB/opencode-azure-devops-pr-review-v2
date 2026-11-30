@@ -44,6 +44,8 @@ export function fakeAzure(options = {}) {
     // Per-path change types ({ changeType: 'delete' | 'add' | 'rename', originalPath }) and "version:path" items that do not exist.
     changes: options.changes ?? {}, missing: new Set(options.missing ?? []),
     sources: options.sources ?? {}, threads: [], nextThread: 1000, calls: [], fail: {}, afterVersions: null, snapshotTaken: false,
+    // What the iteration changes list with $compareTo answers: the paths changed between two iterations.
+    delta: options.delta ?? [],
     commits: options.commits ?? [{ commitId: options.head ?? 'b'.repeat(40), comment: 'Fixture change' }],
   };
   const pr = () => ({
@@ -55,7 +57,13 @@ export function fakeAzure(options = {}) {
   const iterations = () => Array.from({ length: state.iteration }, (_, index) => ({ id: index + 1, reason: index ? 'push' : 'create',
     sourceRefCommit: { commitId: state.head }, targetRefCommit: { commitId: state.target }, commonRefCommit: { commitId: state.base } }));
   const source = (path, version) => state.sources[`${version}:${path}`] ?? state.sources[path] ?? `fixture code\nsecond line of ${path}\n`;
-  const moved = () => { if (state.snapshotTaken && state.afterVersions) { Object.assign(state, state.afterVersions); state.afterVersions = null; } };
+  // A push after the snapshot: the versions change, and a new head is a new iteration unless the test names one.
+  const moved = () => {
+    if (!state.snapshotTaken || !state.afterVersions) return;
+    const next = state.afterVersions;
+    state.afterVersions = null;
+    Object.assign(state, next.head && next.head !== state.head && next.iteration === undefined ? { iteration: state.iteration + 1 } : {}, next);
+  };
 
   const routes = [
     // Setup's access check: at most one pull request of the organization, whatever its project.
@@ -64,6 +72,15 @@ export function fakeAzure(options = {}) {
     ['iterations', 'GET', /^\/([^/]+)\/([^/]+)\/_apis\/git\/repositories\/([^/]+)\/pullRequests\/(\d+)\/iterations$/i, () => { moved(); return json(200, { value: iterations(), count: state.iteration }); }],
     ['changes', 'GET', /^\/([^/]+)\/([^/]+)\/_apis\/git\/repositories\/([^/]+)\/pullRequests\/(\d+)\/iterations\/(\d+)\/changes$/i, request => {
       const top = Math.min(Number(request.query.get('$top') ?? 100), 2000), skip = Number(request.query.get('$skip') ?? 0);
+      if (request.query.get('$compareTo')) {
+        // An entry is a path, or { path, originalPath, changeType } for a rename.
+        const entries = state.delta.slice(skip, skip + top).map((entry, index) => {
+          const { path, originalPath, changeType = 'edit' } = typeof entry === 'string' ? { path: entry } : entry;
+          return { changeTrackingId: skip + index + 1, changeId: skip + index + 1, item: { objectId: 'e'.repeat(40), path }, changeType, ...(originalPath ? { originalPath } : {}) };
+        });
+        const more = skip + top < state.delta.length;
+        return json(200, { changeEntries: entries, ...(more ? { nextSkip: skip + top, nextTop: top } : {}) });
+      }
       const entries = state.files.slice(skip, skip + top).map((path, index) => ({ changeTrackingId: skip + index + 1, changeId: skip + index + 1, item: { objectId: 'f'.repeat(40), path },
         changeType: state.changes[path]?.changeType ?? 'edit', ...(state.changes[path]?.originalPath ? { originalPath: state.changes[path].originalPath } : {}) }));
       const more = skip + top < state.files.length;
@@ -95,7 +112,9 @@ export function fakeAzure(options = {}) {
         if (state.missing.has(`${version}:${path}`) || (!state.files.includes(path) && !Object.hasOwn(state.sources, path) && !Object.hasOwn(state.sources, `${version}:${path}`))) {
           return azureError(404, 'GitItemNotFoundException', `TF401174: The item '${path}' could not be found in the repository 'repo' at the version specified by '${version}'.`);
         }
-        const bytes = state.binary.has(path) ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) : Buffer.from(source(path, version), 'utf8');
+        // A source is text, or bytes as they are (a file that is no UTF-8, say).
+        const raw = source(path, version);
+        const bytes = state.binary.has(path) ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) : raw instanceof Uint8Array ? Buffer.from(raw) : Buffer.from(raw, 'utf8');
         return { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length), ...AZURE_HEADERS }, body: bytes };
       }
       const prefix = scope === '/' ? '/' : `${scope}/`;

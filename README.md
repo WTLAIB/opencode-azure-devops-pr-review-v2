@@ -71,7 +71,7 @@ the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.5.5
+   opencode plugin add opencode-azure-devops-pr-review@0.5.6
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -148,8 +148,10 @@ option replaces its earlier list.
 
 - **Control what gets posted.** Read a preview, exclude findings or change
   severity, then inspect the newly planned comments. The original review stays
-  intact. Publication rechecks the PR head, skips matching comments and reads
-  new comments back; automatic publication is opt-in.
+  intact. Publication rechecks the PR head, places each comment where the
+  code it quotes is now (or leaves it out when that code changed), skips
+  matching comments and reads new comments back; automatic publication is
+  opt-in.
 - **Read beyond the diff.** Reviewers can follow definitions, callers and
   tests at the selected PR commit, without a local checkout or an Azure Code
   Search index.
@@ -507,8 +509,11 @@ comments, and what is kept on your machine.
    (`""`, the default), a model you name, or none (`false`: the reviewers'
    levels stay). A finding without a usable rating keeps its reviewer's
    level.
-6. The runtime rechecks the PR versions. Only a changed **source** commit makes
-   the review STALE; a moved base is reported as a warning.
+6. The runtime rechecks the PR versions. A push during the review does not
+   cost the review: it completes as a review of the commit it read, its report
+   opens with the commit it reviewed, the one the PR moved to and what Azure
+   DevOps lists as changed in between, and its comments can still be posted
+   (see [Publication](#publication)). A moved base is reported as a warning.
 7. `/pr-comment` plans a preview with the mode's first reviewer model. With
    `--publish`, the runtime posts the saved text itself, skipping comments
    that already exist and reading every created comment back from Azure
@@ -581,14 +586,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.5
+opencode plugin add opencode-azure-devops-pr-review@0.5.6
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.5'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.6'
 ```
 
 Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
@@ -603,7 +608,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.5.5",
+    "package": "opencode-azure-devops-pr-review@0.5.6",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -644,7 +649,7 @@ For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.5 &&
+opencode plugin add opencode-azure-devops-pr-review@0.5.6 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -679,7 +684,8 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates (2.4.0 and later).
-See the [0.5.5 release notes](docs/releases/v0.5.5.md) for what a command leaves when OpenCode ends while it runs, the
+See the [0.5.6 release notes](docs/releases/v0.5.6.md) for a review whose PR moved while it ran or before its comments were posted, the
+[0.5.5 release notes](docs/releases/v0.5.5.md) for what a command leaves when OpenCode ends while it runs, the
 [0.5.4 release notes](docs/releases/v0.5.4.md) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
 [0.5.3 release notes](docs/releases/v0.5.3.md) for a declined shell request that ends its turn, the
 [0.5.2 release notes](docs/releases/v0.5.2.md) for the move to OpenCode 2.4.2, the
@@ -762,8 +768,8 @@ says so, and `/pr-setup` then updates it as above.
 <details>
 <summary>Source installation and replacement</summary>
 
-Download the [v0.5.5 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.5.tar.gz)
-and extract it, or check out tag `v0.5.5`. The installer needs POSIX `sh` and
+Download the [v0.5.6 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.6.tar.gz)
+and extract it, or check out tag `v0.5.6`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -1240,12 +1246,14 @@ Text after the URL (and the flag) is supplementary context for that command
 only. PR content, comments and tool responses are untrusted data.
 
 <details>
-<summary>Status meanings: COMPLETE, STALE, PARTIAL, and what a receipt states</summary>
+<summary>Status meanings: COMPLETE, PARTIAL, and what a receipt states</summary>
 
 - **COMPLETE**: at least one review session produced a usable result (a
-  parsed answer is not enough) and no source-commit change was detected.
-  Only COMPLETE reviews can be commented on.
-- **STALE**: the PR source commit changed during the review; run a new one.
+  parsed answer is not enough). Only COMPLETE reviews can be commented on.
+  Where the PR's source moved while the review ran, the report says so first
+  and the receipt has a `Source notice:` line: the review describes the commit
+  it reviewed, and nothing after it was reviewed. AZPR versions before 0.5.6
+  ended such a review **STALE** and kept no comments of it.
 - **PARTIAL**: review sessions answered, but none produced a usable result;
   what they wrote is shown for reference only.
 - **INCOMPLETE / CANCELLED / TIMED_OUT**: the command did not finish. A
@@ -1285,7 +1293,7 @@ latest usable answer, with the items it would have repaired degraded
 
 A failed final version recheck adds a warning; it does not by itself prevent
 COMPLETE in any review mode. Read the receipt warnings. Publication separately
-rechecks that the PR's source commit is unchanged before posting.
+reads the PR's source commit before posting.
 
 </details>
 
@@ -1498,9 +1506,12 @@ or on the PR, the step is skipped and the notice names the command to run.
 
 Automatic publication posts as the PAT owner, item by item, and holds back
 for a person every item whose text could notify someone, load content or run a
-script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`).
-A command you type, such as `/pr-comment --publish`, posts every item of the
-saved preview, held ones included.
+script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`),
+and nothing is posted where the source commit it reads is not the reviewed
+one. A command you type, such as `/pr-comment --publish`, applies none of
+these holds: it posts the saved preview, held items included, except that on a
+PR whose source moved it leaves out each inline comment it cannot place there
+([Publication](#publication)).
 
 <details>
 <summary>What automatic publication holds back, exactly</summary>
@@ -1531,17 +1542,33 @@ When every finding is already discussed on the PR, typically by AZPR's own
 comment from an earlier run, there is nothing new to post: the receipt says
 `NOTHING_TO_POST` and the plan is saved (the summary's marker follows the
 inline comments, so re-reviewing an unchanged PR would otherwise add a summary
-each time). Publication itself still rechecks that the PR's source commit is
-unchanged. A command you type, such as `/pr-comment --publish`, posts
-every item of the saved preview, held ones included.
+each time). Automatic publication posts nothing, not even the summary, when
+the source commit it reads is not the reviewed one: the preview waits for
+you. A command you type, such as `/pr-comment --publish`, applies none of
+these holds: it posts the saved preview, held items included, except that on a
+PR whose source moved it leaves out each inline comment it cannot place there
+([Publication](#publication)).
 
 </details>
 
 ### Publication
 
-Publication is runtime code: it refuses a changed source commit, lists every
+Publication is runtime code: it reads the PR's source commit, lists every
 existing thread, skips items whose hidden marker already exists, creates the
-rest with the exact saved text, and reads the markers back. The PR's status
+rest with the exact saved text, and reads the markers back. Where the PR moved
+after the reviewed commit, AZPR sends each inline comment for the lines its
+quoted code is on at the commit it read, and only where they are unchanged
+(on the maintainer's test PR, Azure DevOps showed such a comment on the update
+the publication read, at the lines sent; see
+[validation](docs/VALIDATION.md)): a comment whose quoted lines were
+edited, moved apart or repeated, or whose file is gone at that path, is not
+posted (`CHANGED`, with the reason), and the receipt names both commits. A
+comment for several places is posted only where every place it lists is
+still on the same lines. The approved preview is what is posted, text for
+text; after a push some of it may be left out, never added to. The PR's source
+is read once per publication, so a push while it posts can still put the
+comments after that moment on lines of the newer commit. The summary names
+the commit it reviewed, since the places it lists are that commit's. The PR's status
 stops nothing: a PR that was completed or abandoned, such as one merged before
 its review was commented on, is reviewed and takes comments like an active
 one, and the receipt names that status.
@@ -1664,8 +1691,8 @@ dependency and is not built on your machine.
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.5.5` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.5'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.5.6` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.6'`;
 the external settings, PAT file and private review state remain available.
 
 [Architecture](docs/ARCHITECTURE.md), [commenting](docs/COMMENTING.md),
@@ -1678,7 +1705,7 @@ or personal model selections.
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.5.5](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.5)
+release scope, [v0.5.6](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.6)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.
