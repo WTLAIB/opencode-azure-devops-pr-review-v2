@@ -130,6 +130,7 @@ test('a range is mapped only where every line of it is unchanged, consecutive an
   assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 2, 2), { problem: 'changed' });
   assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('call()\na\ncall()\nb\n'), 2, 2), { problem: 'repeated' }, 'A copy added above.');
   assert.deepEqual(mapRange(lines('a\ncall()\nb\ncall()\n'), lines('x\na\ncall()\nb\ncall()\n'), 4, 4), { start: 5, end: 5 }, 'The same occurrence, moved.');
+  assert.deepEqual(mapRange(lines('call()\nx\ncall()\ny\n'), lines('x\ncall()\ny\ncall()\n'), 3, 3), { problem: 'repeated' }, 'As many copies as before, but the quoted one would land on another.');
   // Beyond the diff's limit only the common start and end are known.
   const many = Array.from({ length: 3000 }, (_, index) => `line ${index}`), changed = many.map((line, index) => (index % 2 ? `${line} changed` : line));
   assert.deepEqual(mapRange(many, changed, 1, 1), { start: 1, end: 1 });
