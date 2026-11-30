@@ -657,8 +657,9 @@ finishes in one model request without tools.
 Publication (runtime) reads the head once (the PR's status stops nothing; one
 that is not active is named in the receipt). Where the head moved after the
 reviewed commit, automatic publication sends nothing, and a publication a
-person starts places each inline item on that head first
-(`placeComments`: unchanged lines only, else `CHANGED`; see
+person starts looks at the markers on the PR and the earlier attempts first,
+as always, and then places each inline item that is still to be sent on that
+head (`placeComments`: unchanged lines only, else `CHANGED`; see
 [commenting](COMMENTING.md#publication)). It lists every
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds

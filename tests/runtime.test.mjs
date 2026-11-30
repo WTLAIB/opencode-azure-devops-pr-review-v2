@@ -1238,15 +1238,15 @@ test('a review whose PR source moved during it is COMPLETE, saved and commented 
   assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb and says what changed after it\.\n/);
   // The report, which the panel shows, opens with it.
   assert.match(receipt, /<azpr_report_data>\n\*\*The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`\. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change\. Azure DevOps lists 2 changed path\(s\) between the two \(see Checks and limitations\); reported findings in them: F-1, F-2\.\*\*\n/);
+  // It is saved as the reviewed commit's review when the review ends, with what the final recheck saw.
+  const [saved] = await savedReviews(moved);
+  assert.deepEqual([saved.status, saved.snapshot.head, saved.final.sourceMoved.reviewed, saved.final.sourceMoved.current], ['COMPLETE', 'b'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]);
   // Each path as literal text, so that `__` stays what it is.
   assert.match(receipt, /- The PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\)\. This review describes bbbbbbbbbbbb; changes after it were not reviewed\. Azure DevOps lists 2 changed path\(s\) between the two: `\/src\/Main\.java`, `\/pkg\/__after_review__\.py`\. Reported findings in them: F-1, F-2\./);
   // What changed after the reviewed commit is no model's input: not the comment planner's of the preview that follows.
   const planned = await moved.command('pr-comment', reviewId(receipt));
   assert.match(planned, /\] PREVIEW; /);
   assert.ok(moved.prompts().length > 0 && !moved.prompts().some(call => /__after_review__|moved during the review/.test(call.text)), 'No prompt names what changed after the review.');
-  // It is saved as the reviewed commit's review, with what the final recheck saw.
-  const [saved] = await savedReviews(moved);
-  assert.deepEqual([saved.status, saved.snapshot.head, saved.final.sourceMoved.reviewed, saved.final.sourceMoved.current], ['COMPLETE', 'b'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]);
   // Its preview says, inside the document the panel shows, what the review saw when it ended.
   const preview = planned;
   assert.match(preview, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\n`));

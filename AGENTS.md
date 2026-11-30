@@ -403,8 +403,9 @@ settings, backups and failure records. Never upload `.local/`.
   two commits and nothing from Azure DevOps but their SHAs (the panel reads a
   receipt's own lines), and a preview of such a review says it inside its
   document. The list is advice for a person: nothing else depends on it, and
-  it is no model's input (it is not among the review's warnings, which
-  comment planning is given). No review ends STALE any more; the
+  no model of AZPR's is given it (it is not among the review's warnings, which
+  comment planning is given); a receipt that encloses the report hands it to
+  the conversation like the rest of the report. No review ends STALE any more; the
   panel still reads that word in notices of earlier versions.
 
 **Bounded, recoverable execution.**
@@ -602,8 +603,9 @@ settings, backups and failure records. Never upload `.local/`.
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
   is read at both commits under the saved path, and its saved range is sent
-  on the lines it maps to (`mapRange` in `diff.mjs`; lines are compared as
-  bytes, so that bytes that are no UTF-8 compare exactly) only where every line of
+  on the lines it maps to (`mapRange` in `diff.mjs`; lines are compared as the
+  bytes the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes
+  that are no UTF-8 among them) only where every line of
   it is unchanged, the lines stay consecutive and its text is the same
   occurrence of a text that occurs as often as before; a comment for several
   places also needs every place it lists unchanged on the same lines, since

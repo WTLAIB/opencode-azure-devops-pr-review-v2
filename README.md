@@ -1506,10 +1506,11 @@ or on the PR, the step is skipped and the notice names the command to run.
 Automatic publication posts as the PAT owner, item by item, and holds back
 for a person every item whose text could notify someone, load content or run a
 script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`),
-and nothing is posted where the PR's source commit is no longer the reviewed
-one. A command you type, such as `/pr-comment --publish`, posts every item of
-the saved preview, held ones included, placed as
-[Publication](#publication) describes.
+and nothing is posted where the source commit it reads is not the reviewed
+one. A command you type, such as `/pr-comment --publish`, applies none of
+these holds: it posts the saved preview, held items included, except that on a
+PR whose source moved it leaves out each inline comment whose quoted lines
+changed ([Publication](#publication)).
 
 <details>
 <summary>What automatic publication holds back, exactly</summary>
@@ -1541,10 +1542,11 @@ comment from an earlier run, there is nothing new to post: the receipt says
 `NOTHING_TO_POST` and the plan is saved (the summary's marker follows the
 inline comments, so re-reviewing an unchanged PR would otherwise add a summary
 each time). Automatic publication posts nothing, not even the summary, when
-the PR's source commit is no longer the reviewed one: the preview waits for
-you. A command you type, such as `/pr-comment --publish`, posts
-every item of the saved preview, held ones included, placed as
-[Publication](#publication) describes.
+the source commit it reads is not the reviewed one: the preview waits for
+you. A command you type, such as `/pr-comment --publish`, applies none of
+these holds: it posts the saved preview, held items included, except that on a
+PR whose source moved it leaves out each inline comment whose quoted lines
+changed ([Publication](#publication)).
 
 </details>
 
@@ -1555,7 +1557,8 @@ existing thread, skips items whose hidden marker already exists, creates the
 rest with the exact saved text, and reads the markers back. Where the PR moved
 after the reviewed commit, AZPR sends each inline comment for the lines its
 quoted code is on at the commit it read, and only where they are unchanged
-(Azure DevOps shows the comment on those lines of that update; see
+(on the maintainer's test PR, Azure DevOps showed such a comment on the update
+the publication read, at the lines sent; see
 [validation](docs/VALIDATION.md)): a comment whose quoted lines were
 edited, moved apart or repeated, or whose file is gone at that path, is not
 posted (`CHANGED`, with the reason), and the receipt names both commits. A

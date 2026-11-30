@@ -938,6 +938,29 @@ test('a file that is no UTF-8 is compared by its bytes: a changed letter is a ch
   same.azure.state.sources[`${head}:/src/Main.java`] = latin1('code for F-1 caf\u00e9\ncode for F-2\n');
   await publishPlan({ run: same.run, review: same.review, azure: same.api, attempts: same.attempts });
   assert.deepEqual(['F-1', 'F-2'].map(id => [row(same.review, id).state, row(same.review, id).sentAt?.startLine]), [['VERIFIED', 2], ['VERIFIED', 3]]);
+  // A byte order mark is part of the first line's bytes: the same mark at both commits is no change, also where a
+  // later line is no UTF-8 at one of them, and a mark added after the review is one.
+  const bom = text => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'latin1')]);
+  const kept = await movedReview(t, bom('code for F-1\ncode for F-2\nafter \u00e9\n'));
+  kept.azure.state.sources[`${head}:/src/Main.java`] = bom('code for F-1\ncode for F-2\n');
+  await publishPlan({ run: kept.run, review: kept.review, azure: kept.api, attempts: kept.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(kept.review, id).state), ['VERIFIED', 'VERIFIED']);
+  const added = await movedReview(t, bom('code for F-1\ncode for F-2\n'));
+  await publishPlan({ run: added.run, review: added.review, azure: added.api, attempts: added.attempts });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(added.review, id).state), ['CHANGED', 'VERIFIED']);
+});
+
+test('a placement is never given to another thread: the read-back that finds a comment on a thread its record does not name drops it', async t => {
+  const f = await movedReview(t, reviewedText);
+  const [markerF1] = f.review.plan.comments.map(c => c.marker);
+  // An earlier attempt recorded a thread that is not on the PR; the comment is on another thread, which the first list
+  // of this publication misses and the read-back finds.
+  f.attempts.entries[markerF1] = { state: 'CREATED', threadId: 1000, at: new Date().toISOString(), review: 'earlier', sentAt: { head: H2, startLine: 1, endLine: 1 } };
+  f.azure.state.threads.push({ id: 1001, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: `elsewhere\n\n${markerF1}`, commentType: 'text' }], threadContext: { filePath: '/src/Main.java', rightFileStart: { line: 1, offset: 1 }, rightFileEnd: { line: 1, offset: 5 } } });
+  let lists = 0;
+  f.azure.state.fail.threads = () => (lists++ === 0 ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) } : undefined);
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, Object.hasOwn(row(f.review, 'F-1'), 'sentAt')], ['VERIFIED', 1001, false]);
 });
 
 test('the place of a comment is on record before it is sent, and a publication of an unmoved PR reads no file and sends what it always sent', async t => {

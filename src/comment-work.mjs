@@ -5,7 +5,6 @@ import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitS
 import { listedPlaces, listablePlace } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
 import { mapRange, splitLines } from './diff.mjs';
-import { Buffer } from 'node:buffer';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
@@ -518,7 +517,8 @@ const UNPLACED = {
  * Where the inline comments of a review go on the PR's source commit `head`, which is not the reviewed one: a
  * function of an item that answers `{ start, end }` (its lines at `head`) or `{ problem, why }` (it is not posted).
  * An item is placed by its saved range (`mapRange`): its file read at both commits under the saved path, spelled
- * as saved, and compared line by line as bytes, so that bytes which are no UTF-8 still compare exactly. A comment for
+ * as saved, and compared line by line as the bytes the file holds (a byte order mark, and bytes that are no UTF-8,
+ * among them). A comment for
  * several places lists the other places in its text by the reviewed lines, so each of them must be at the same lines,
  * unchanged. A read that fails for another reason than a missing, binary or too large file throws, so that the item
  * fails and can be tried again.
@@ -528,11 +528,11 @@ function placeComments(run, review, azure, head) {
   const lines = (path, version, which) => {
     const key = `${version}\n${path}`;
     if (!texts.has(key)) {
-      texts.set(key, azure.readFile(run, review.snapshot, path, version).then(file => {
+      texts.set(key, azure.fileBytes(run, review.snapshot, path, version).then(file => {
         if (file.binary) return { problem: 'binary' };
         if (file.tooLarge) return { problem: 'too-large' };
-        // Lines of bytes, one character each: valid UTF-8 encodes back to its own bytes.
-        return splitLines(file.latin1 ?? Buffer.from(file.text, 'utf8').toString('latin1'));
+        // Lines of the file's own bytes, one character each.
+        return splitLines(file.latin1);
       }, error => {
         if (error?.kind === 'not-found') return { problem: which === 'current' ? 'gone' : 'unreadable' };
         throw error;
@@ -686,7 +686,10 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
         // A comment this run did not create (an earlier attempt's, or one the first list did not show yet,
         // also after a refused write) keeps its own text.
         const earlierText = textsAfter && (entry.state !== 'POSTED' || entry.earlierAttempt) && textsAfter.get(item.marker) !== item.content;
-        Object.assign(entry, { state: 'VERIFIED', threadId: after.get(item.marker), ...(earlierText ? { earlierText: true } : {}) });
+        // Where it was sent is known only of the thread that was recorded with it.
+        const found = after.get(item.marker);
+        if (entry.sentAt && entry.threadId !== found) delete entry.sentAt;
+        Object.assign(entry, { state: 'VERIFIED', threadId: found, ...(earlierText ? { earlierText: true } : {}) });
       }
       else if (entry.state === 'POSTED') entry.state = removedAfter.has(entry.threadId) ? 'DELETED' : 'UNVERIFIED';
     }

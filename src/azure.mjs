@@ -542,16 +542,13 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
       if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
       if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };
-      // Bytes that are not UTF-8 decode to replacement characters, so two different bytes can read the same: such a
-      // file keeps its bytes as well, one character each (`latin1`), for what must compare them exactly.
-      try { return { path: normalized, version, text: new TextDecoder('utf-8', { fatal: true }).decode(result.bytes), size: result.bytes.length }; }
-      catch { return { path: normalized, version, text: new TextDecoder('utf-8').decode(result.bytes), latin1: Buffer.from(result.bytes).toString('latin1'), size: result.bytes.length }; }
+      const content = new TextDecoder('utf-8').decode(result.bytes);
+      return { path: normalized, version, text: content, size: result.bytes.length };
     })();
     cache.entries.set(key, pending);
-    const held = file => (file.text?.length ?? 0) + (file.latin1?.length ?? 0);
     pending.then(file => {
-      cache.characters += held(file);
-      if (cache.characters > FILE_CACHE_CHARACTERS) { cache.entries.delete(key); cache.characters -= held(file); }
+      cache.characters += file.text?.length ?? 0;
+      if (cache.characters > FILE_CACHE_CHARACTERS) { cache.entries.delete(key); cache.characters -= file.text?.length ?? 0; }
     }, () => cache.entries.delete(key));
     return pending;
   }
@@ -595,6 +592,19 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       return now;
     },
     readFile,
+    /**
+     * A file's bytes at a commit as they are, one character each (`latin1`), for what must compare them exactly: text
+     * decoding drops a byte order mark and reads bytes that are no UTF-8 as one replacement character. Not cached;
+     * a binary or oversized file says so (`binary`, `tooLarge`).
+     */
+    async fileBytes(run, snapshot, path, version) {
+      const normalized = normalizePath(path);
+      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12), bytes: true },
+        query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
+      if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
+      if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };
+      return { path: normalized, version, latin1: Buffer.from(result.bytes).toString('latin1'), size: result.bytes.length };
+    },
     /** File text at a commit; binary and oversized files are errors here. */
     async fileContent(run, snapshot, path, version) {
       const file = await readFile(run, snapshot, path, version);
