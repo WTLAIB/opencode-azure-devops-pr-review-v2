@@ -121,6 +121,7 @@ Paths are relative to
 | PR identity, status, title, description, refs | `GET pullRequests/{id}` | Code (Read) |
 | Iterations: latest source commit and merge base (`commonRefCommit`) | `GET pullRequests/{id}/iterations` | Code (Read) |
 | Changed files of the latest iteration against the merge base | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
+| Only where the PR's source moved during a review: what changed between the reviewed iteration and the one seen at the final recheck | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={reviewed}` | Code (Read) |
 | The PR's commit messages (newest 100), reviewer context | `GET pullRequests/{id}/commits?$top=100` | Code (Read) |
 | Discussions, existing markers and read-back | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
@@ -201,7 +202,10 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   reports no merge base, base is the target branch tip and the report says so.
 - **files** are the latest iteration's changes against the merge base, read in
   pages of 2,000 until Azure reports no further page.
-- Only a changed head makes a review STALE; a moved base is a warning.
+- A head that moved during the review is recorded and changes no status; a
+  moved base is a warning. Publication reads the head again and places each
+  inline comment where the lines it quotes are at that head
+  ([commenting](COMMENTING.md#publication)).
 
 ## Reliability
 

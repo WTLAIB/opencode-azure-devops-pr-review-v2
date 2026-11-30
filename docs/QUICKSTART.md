@@ -171,8 +171,10 @@ settings of this guide: a preview is what `afterReview` does by default. If
 you have set `afterReview` to `publish`, add `--preview` after the URL to get
 a preview only, or `--no-comment` for a review without one. A review
 with no findings to comment on produces a notice without running a planner.
-A review that is `PARTIAL` or `STALE` cannot be commented on; resolve the cause
-and run a new review.
+A review that is `PARTIAL` cannot be commented on; resolve the cause and run a
+new review. A push to the PR while it was reviewed does not end it: the report
+says which commit it reviewed and what changed after it, and publication
+leaves out the comments whose quoted code changed.
 
 Inspect the report, proposed summary, inline comments and skipped findings.
 Check coverage and limitations: COMPLETE does not mean that every file was

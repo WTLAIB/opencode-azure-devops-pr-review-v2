@@ -148,8 +148,10 @@ option replaces its earlier list.
 
 - **Control what gets posted.** Read a preview, exclude findings or change
   severity, then inspect the newly planned comments. The original review stays
-  intact. Publication rechecks the PR head, skips matching comments and reads
-  new comments back; automatic publication is opt-in.
+  intact. Publication rechecks the PR head, places each comment where the
+  code it quotes is now (or leaves it out when that code changed), skips
+  matching comments and reads new comments back; automatic publication is
+  opt-in.
 - **Read beyond the diff.** Reviewers can follow definitions, callers and
   tests at the selected PR commit, without a local checkout or an Azure Code
   Search index.
@@ -507,8 +509,11 @@ comments, and what is kept on your machine.
    (`""`, the default), a model you name, or none (`false`: the reviewers'
    levels stay). A finding without a usable rating keeps its reviewer's
    level.
-6. The runtime rechecks the PR versions. Only a changed **source** commit makes
-   the review STALE; a moved base is reported as a warning.
+6. The runtime rechecks the PR versions. A push during the review does not
+   cost the review: it completes as a review of the commit it read, its report
+   opens with the commit it reviewed, the one the PR moved to and what Azure
+   DevOps lists as changed in between, and its comments can still be posted
+   (see [Publication](#publication)). A moved base is reported as a warning.
 7. `/pr-comment` plans a preview with the mode's first reviewer model. With
    `--publish`, the runtime posts the saved text itself, skipping comments
    that already exist and reading every created comment back from Azure
@@ -1240,12 +1245,14 @@ Text after the URL (and the flag) is supplementary context for that command
 only. PR content, comments and tool responses are untrusted data.
 
 <details>
-<summary>Status meanings: COMPLETE, STALE, PARTIAL, and what a receipt states</summary>
+<summary>Status meanings: COMPLETE, PARTIAL, and what a receipt states</summary>
 
 - **COMPLETE**: at least one review session produced a usable result (a
-  parsed answer is not enough) and no source-commit change was detected.
-  Only COMPLETE reviews can be commented on.
-- **STALE**: the PR source commit changed during the review; run a new one.
+  parsed answer is not enough). Only COMPLETE reviews can be commented on.
+  Where the PR's source moved while the review ran, the report says so first
+  and the receipt has a `Source notice:` line: the review describes the commit
+  it reviewed, and nothing after it was reviewed. AZPR versions before 0.5.6
+  ended such a review **STALE** and kept no comments of it.
 - **PARTIAL**: review sessions answered, but none produced a usable result;
   what they wrote is shown for reference only.
 - **INCOMPLETE / CANCELLED / TIMED_OUT**: the command did not finish. A
@@ -1285,7 +1292,7 @@ latest usable answer, with the items it would have repaired degraded
 
 A failed final version recheck adds a warning; it does not by itself prevent
 COMPLETE in any review mode. Read the receipt warnings. Publication separately
-rechecks that the PR's source commit is unchanged before posting.
+reads the PR's source commit before posting.
 
 </details>
 
@@ -1531,17 +1538,29 @@ When every finding is already discussed on the PR, typically by AZPR's own
 comment from an earlier run, there is nothing new to post: the receipt says
 `NOTHING_TO_POST` and the plan is saved (the summary's marker follows the
 inline comments, so re-reviewing an unchanged PR would otherwise add a summary
-each time). Publication itself still rechecks that the PR's source commit is
-unchanged. A command you type, such as `/pr-comment --publish`, posts
-every item of the saved preview, held ones included.
+each time). Automatic publication posts nothing, not even the summary, when
+the PR's source commit is no longer the reviewed one: the preview waits for
+you. A command you type, such as `/pr-comment --publish`, posts
+every item of the saved preview, held ones included, placed as
+[Publication](#publication) describes.
 
 </details>
 
 ### Publication
 
-Publication is runtime code: it refuses a changed source commit, lists every
+Publication is runtime code: it reads the PR's source commit, lists every
 existing thread, skips items whose hidden marker already exists, creates the
-rest with the exact saved text, and reads the markers back. The PR's status
+rest with the exact saved text, and reads the markers back. Where the PR moved
+after the reviewed commit, each inline comment goes where the lines it quotes
+are now, and only where they are unchanged: a comment whose quoted lines were
+edited, moved apart or repeated, or whose file is gone at that path, is not
+posted (`CHANGED`, with the reason), and the receipt names both commits. A
+comment for several places is posted only where every place it lists is
+still on the same lines. The approved preview is what is posted, text for
+text; after a push some of it may be left out, never added to. The PR's source
+is read once per publication, so a push while it posts can still put the
+comments after that moment on lines of the newer commit. The summary names
+the commit it reviewed, since the places it lists are that commit's. The PR's status
 stops nothing: a PR that was completed or abandoned, such as one merged before
 its review was commented on, is reviewed and takes comments like an active
 one, and the receipt names that status.

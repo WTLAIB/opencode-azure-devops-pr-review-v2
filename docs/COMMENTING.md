@@ -82,8 +82,11 @@ flag right after the PR URL of a review command (`--preview`, `--publish`,
 `--no-comment`, which wins for that run) starts the same planning and
 publication after a review:
 
-1. Only a COMPLETE review hands on; STALE, PARTIAL, INCOMPLETE, CANCELLED and
+1. Only a COMPLETE review hands on; PARTIAL, INCOMPLETE, CANCELLED and
    TIMED_OUT reviews never do, and nothing starts while the plugin unloads. A
+   review whose PR's source moved while it ran is COMPLETE and hands on like
+   any other; automatic publication then posts nothing (step 1 of
+   [Publication](#publication)). A
    `/pr-stop`, timeout or unload that arrives while a finished review's report
    is still being delivered keeps the review COMPLETE (it can still be
    commented on by hand) but starts no step; its receipt says `Automatic
@@ -572,8 +575,12 @@ system prompt, the saved review and the receipts are unchanged.
 Publication is deterministic runtime code using the Azure DevOps REST API
 (api-version 7.1; see [Azure DevOps access](AZURE_DEVOPS.md)):
 
-1. Read the PR and its iterations. Refuse if its source commit differs from
-   the reviewed head (STALE). The PR's status stops nothing: a completed or
+1. Read the PR and its iterations, once. Where its source commit is the
+   reviewed one, every item is sent as planned. Where it moved, automatic
+   publication sends nothing, not even the summary: the run ends `PREVIEW`,
+   says so, and `/pr-comment <id> --publish` posts the saved preview without a
+   model. A publication you start places each inline comment on the commit it
+   read (step 3). The PR's status stops nothing: a completed or
    abandoned PR, such as one merged before its review was commented on, takes
    the comments like an active one, and the receipt names that status
    (`Publication (…); the PR is completed:`).
@@ -581,7 +588,23 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    from live comments.
 3. For each saved item: skip it when its marker exists (`ALREADY_PRESENT`),
    otherwise create it with the exact saved content and right-side coordinates
-   (`POSTED`); Azure DevOps attaches the iteration context itself. Each result
+   (`POSTED`); Azure DevOps attaches the iteration context itself. Where the
+   PR's source moved after the reviewed commit, an inline item is first placed
+   on the commit step 1 read: its file is read at both commits under its saved
+   path and compared line by line. It is sent on the lines its quoted lines
+   are on now only where every one of them is unchanged, they are still
+   consecutive, and their text occurs as often as before with this being the
+   same occurrence; a comment for several places also needs every place it
+   lists unchanged on the same lines, since its text names them. Otherwise it
+   is `CHANGED`: nothing is sent for it, its row says why (its quoted lines
+   changed, could not be mapped, repeat, a listed place moved, or its file is
+   gone at that path or binary or too large), and the next publication
+   decides again. A read that fails for another reason makes the item
+   `FAILED`. The row of an item sent on other lines shows both, and the
+   receipt opens with the two commits. A `CHANGED` item counts neither as
+   posted nor as failed, and does not close adjustments. The head is read
+   once, so a push during the publication can still put the comments sent
+   after it on lines of the newer commit. Each result
    is saved immediately. A failed item does not stop the others (`FAILED`); a
    create whose outcome is unknown (timeout, a lost connection, or a stop or
    restart during the request) is `UNCERTAIN`. Writes are never retried

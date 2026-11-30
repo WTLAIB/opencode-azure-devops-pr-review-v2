@@ -159,8 +159,12 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   limitations and the receipt state that sessions could not search file
   contents, with the setting's value where a larger one would help. Before,
   only the models were told.
-- **Only source changes are stale.** A moved base is a warning; a changed head
-  is STALE. Publication rechecks the head before writing.
+- **A push does not cost a review (0.5.6).** A moved base is a warning; a
+  head that moved during the review is recorded, and the review stays usable
+  as one of the commit it read. Publication reads the head before writing and
+  places each inline comment where the lines it quotes are at that head, or
+  leaves it out where they changed; automatic publication then posts nothing.
+  Before 0.5.6 such a review was STALE and could not be commented on.
 - **Sharded reviews.** Every review pass runs per file shard, and all passes
   of all shards share one bound on parallel sessions. The runtime gives the
   review's finding IDs once every session has answered, so they do not depend

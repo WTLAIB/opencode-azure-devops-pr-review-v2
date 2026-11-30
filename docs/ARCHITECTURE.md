@@ -363,15 +363,21 @@ never whether a defect is real.
    lowers other models' findings too, so the first reviewer model, or the
    named rater, should be one whose scale is sound.
 8. **Recheck** — a fresh PR and iteration read compares versions. A changed
-   head is STALE; a changed base only adds a warning. A failed recheck is a
-   warning because publication rechecks the head anyway.
+   head changes no status: the review stays one of the commit it read, and
+   the move is recorded (`final.sourceMoved`) with what Azure DevOps lists as
+   changed between the two iterations; the report opens with it, the receipt
+   names the two commits, and publication places each comment on the head it
+   reads (see [commenting](COMMENTING.md#publication)). A changed base only
+   adds a warning. A failed recheck is a warning because publication reads
+   the head anyway.
 
 A review states its status, its coverage and its method separately:
 
 - **Status.** COMPLETE needs at least one reviewer session with a usable
-  answer and an unchanged head. When sessions answered but none was usable,
-  the review is PARTIAL and cannot be commented on; a changed head makes it
-  STALE. When every reviewer session failed, the run ends INCOMPLETE. A pass
+  answer. When sessions answered but none was usable, the review is PARTIAL
+  and cannot be commented on. A head that moved meanwhile changes neither
+  (versions before 0.5.6 ended such a review STALE). When every reviewer
+  session failed, the run ends INCOMPLETE. A pass
   that fails leaves the others' work.
 - **Findings.** A disposition is REPORTED (the finding passed the runtime's
   checks), NEEDS_INFO (it did not, also after the correction turns, or its
