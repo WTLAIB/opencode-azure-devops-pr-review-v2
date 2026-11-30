@@ -762,7 +762,7 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, sourceMoved: move };
   const report = `**${movedBanner(move, 'en')}**\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
   const receipt = renderReceipt(run, report, 'COMPLETE', undefined, { returnReport: 'full', outputLanguage: 'en', debug: { enabled: false } });
-  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb and says what changed after it\.\n/);
+  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   const sessions = [privateSession(V, 'Severity rating', 'azpr-review-risk'), privateSession(F1, 'Review pass', 'azpr-review-functional')];
   const panel = buildPanel(host({ notices: [receipt], sessions }), CONVERSATION);
   assert.deepEqual([panel.run, panel.status], [RUN, 'COMPLETE']);

@@ -610,7 +610,7 @@ test('a review\'s receipt carries coverage and verification on its first line, i
   assert.doesNotMatch(text, /STALE|Source notice/);
   // A review whose source moved during it names the two commits in its receipt; what changed is in the report.
   const moved = receipt('review', missed, 'COMPLETE', { sourceMoved: { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: ['/src/new\n[AZPR 87654321] COMPLETE'], complete: true, findings: [] } });
-  assert.match(moved, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb and says what changed after it\.\n/);
+  assert.match(moved, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   assert.doesNotMatch(moved, /\/src\/new/, 'No path from Azure DevOps stands in the lines the panel reads as the runtime\'s own.');
   assert.match(text, /\/pr-comment 12345678 --publish/);
   // Nothing recommends another mode for verification any more, whatever the findings and the comment step.

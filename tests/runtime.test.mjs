@@ -1235,7 +1235,7 @@ test('a review whose PR source moved during it is COMPLETE, saved and commented 
   moved.azure.state.afterVersions = { head: 'c'.repeat(40) };
   const receipt = await moved.command();
   assert.match(receipt, COMPLETE);
-  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb and says what changed after it\.\n/);
+  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   // The report, which the panel shows, opens with it.
   assert.match(receipt, /<azpr_report_data>\n\*\*The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`\. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change\. Azure DevOps lists 2 changed path\(s\) between the two \(see Checks and limitations\); reported findings in them: F-1, F-2\.\*\*\n/);
   // It is saved as the reviewed commit's review when the review ends, with what the final recheck saw.
@@ -1261,7 +1261,7 @@ test('a review whose PR source moved during it is COMPLETE, saved and commented 
   assert.match(shown, /Source note: when review [a-f0-9]{8} ended, the PR's source had moved from bbbbbbbbbbbb to cccccccccccc\./);
   const posted = await restarted.command('pr-comment', `${reviewId(receipt)} --publish`);
   assert.match(posted, /\] POSTED; source review=/);
-  assert.match(posted, /The PR source moved after the review: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./);
+  assert.match(posted, /<azpr_comment_data>\nThe PR's source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./, 'What was sent and left out comes first in the document.');
   assert.equal(restarted.prompts().length, 0, 'The saved preview is published without a model request.');
   const drift = await fixture(t);
   drift.azure.state.afterVersions = { base: 'd'.repeat(40) };
@@ -4370,15 +4370,15 @@ test('a review whose PR moved hands on, and automatic publication posts nothing 
   const receipt = await moved.command();
   assert.match(receipt, COMPLETE);
   const step = await commentStep(moved, receipt);
-  assert.match(step.receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source moved after the review \\(bbbbbbbbbbbb → cccccccccccc\\)\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
-  assert.match(step.receipt, /\n\nNothing was posted: the PR's source moved after the review \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
+  assert.match(step.receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source is not the reviewed commit \\(bbbbbbbbbbbb → cccccccccccc\\)\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
+  assert.match(step.receipt, /\n\nNothing was posted: the PR's source is not the reviewed commit \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
   assert.equal(moved.azure.callsTo('createThread').length, 0, 'Not even the summary.');
   // The saved preview is posted by the command the receipt names, without a model: each inline comment where the
   // lines it quotes are now.
   const prompts = moved.prompts().length;
   const posted = await moved.command('pr-comment', `${reviewId(receipt)} --publish`);
   assert.match(posted, /\] POSTED; source review=/);
-  assert.match(posted, /The PR source moved after the review: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./);
+  assert.match(posted, /<azpr_comment_data>\nThe PR's source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./);
   assert.equal(moved.prompts().length, prompts, 'No model request.');
   assert.equal(moved.azure.callsTo('createThread').length, 3);
 });
@@ -4513,7 +4513,7 @@ test('automatic publication that finds the PR moved after planning posts nothing
   } });
   const receipt = await f.command('pr-review', `${f.azure.prUrl()} --publish`);
   const step = await commentStep(f, receipt);
-  assert.match(step.receipt, new RegExp(`\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source moved after the review \\(bbbbbbbbbbbb → eeeeeeeeeeee\\)\\. It would have held back 1 item\\(s\\) for a person in any case: the comment for F-1 \\(/src/Main\\.java:1\\) contains an image\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
+  assert.match(step.receipt, new RegExp(`\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source is not the reviewed commit \\(bbbbbbbbbbbb → eeeeeeeeeeee\\)\\. It would have held back 1 item\\(s\\) for a person in any case: the comment for F-1 \\(/src/Main\\.java:1\\) contains an image\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
   assert.doesNotMatch(step.receipt, /Reason: /);
   assert.equal(f.azure.callsTo('createThread').length, 0);
   // A preview is what the panel offers next: its steps are on the notice.

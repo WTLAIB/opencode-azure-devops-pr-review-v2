@@ -11,7 +11,7 @@ import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { publicationItems, inlineMarker, sharedMarker, reviewMethod, publishableFindings, publicationStarted } from '../src/comments.mjs';
-import { renderPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
+import { renderPublication, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { ROLES, PROMPTS, roleFor, promptVariant, buildAgents, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 
@@ -791,8 +791,10 @@ test('a publication to a PR whose source moved posts each inline comment where t
   const sentF1 = shifted.azure.callsTo('createThread')[1].body.threadContext;
   assert.deepEqual([sentF1.rightFileStart.offset, sentF1.rightFileEnd.offset], [1, 'code for F-1'.length]);
   assert.deepEqual(result.moved, { reviewed: head, current: H2, shifted: 2, changed: [] });
+  // What the document opens with says what was read, not when the source moved.
+  assert.equal(movedPublication(result.moved), 'The PR\'s source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now (2 on other lines than the preview shows).');
   const receipt = renderPublication(shifted.review, result);
-  assert.match(receipt, /^The PR source moved after the review: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now \(2 on other lines than the preview shows\)\.\n\nPublication \(VERIFIED=3\):\n/);
+  assert.match(receipt, /^Publication \(VERIFIED=3\):\n/);
   assert.match(receipt, /- F-1 \(\/src\/Main\.java:1 → 3 at cccccccccccc\): VERIFIED; thread=/);
   // The markers are the plan's: nothing of the place goes into them, so a later run finds the comment.
   assert.deepEqual(markersInThreads(shifted.azure.state.threads).size, 3);
@@ -809,22 +811,25 @@ test('an inline comment whose quoted lines changed, moved apart or cannot be tol
   };
   // F-1's line changed; F-2's did not.
   const changed = await outcome('code for F-1, changed\ncode for F-2\n');
-  assert.deepEqual(changed.rows, [['F-1', 'CHANGED', 'the lines it quotes changed after the review'], ['F-2', 'VERIFIED', '']]);
+  assert.deepEqual(changed.rows, [['F-1', 'CHANGED', 'the lines it quotes changed since the reviewed commit'], ['F-2', 'VERIFIED', '']]);
   assert.deepEqual(created(changed.azure), [[null, null, 'summary'], [2, 2, 'F-2']]);
   assert.deepEqual(changed.result.counts, { VERIFIED: 2, CHANGED: 1 });
   assert.equal(changed.result.status, 'POSTED');
-  assert.deepEqual(changed.result.moved.changed, ['F-1 at /src/Main.java:1 (the lines it quotes changed after the review)']);
+  assert.deepEqual(changed.result.moved.changed, [{ findingIds: ['F-1'], path: '/src/Main.java', startLine: 1, endLine: 1, why: 'the lines it quotes changed since the reviewed commit' }]);
   assert.equal(Object.hasOwn(changed.attempts.entries, changed.review.plan.comments[0].marker), false, 'No attempt is recorded for what is not sent.');
+  // Each place left out as literal text, so that `__init__` in a path stays what it is.
+  assert.match(movedPublication(changed.result.moved), / 1 comment\(s\) were not posted because the lines they quote changed or could not be placed: F-1 at `\/src\/Main\.java:1` \(the lines it quotes changed since the reviewed commit\)\.$/);
+  assert.match(movedPublication({ ...changed.result.moved, changed: [{ findingIds: ['F-7'], path: '/pkg/__init__.py', startLine: 3, endLine: 4, why: 'x' }] }), /F-7 at `\/pkg\/__init__\.py:3-4` \(x\)/);
   const text = renderPublication(changed.review, changed.result);
-  assert.match(text, / 1 comment\(s\) were not posted because the lines they quote changed or could not be placed: F-1 at \/src\/Main\.java:1 \(the lines it quotes changed after the review\)\.\n\nPublication \(VERIFIED=2, CHANGED=1\):\n/);
-  assert.match(text, /- F-1 \(\/src\/Main\.java:1\): CHANGED; the lines it quotes changed after the review\n/);
+  assert.match(text, /^Publication \(VERIFIED=2, CHANGED=1\):\n/);
+  assert.match(text, /- F-1 \(\/src\/Main\.java:1\): CHANGED; the lines it quotes changed since the reviewed commit\n/);
   assert.match(text, /CHANGED entries were not posted: /);
   // A line came in between the lines of a range: it is no longer the quoted text.
   const inside = await outcome('code for F-1\ninserted\ncode for F-2\n', plan => { plan.comments[0].endLine = 2; });
-  assert.deepEqual(inside.rows[0], ['F-1', 'CHANGED', 'the lines it quotes changed after the review']);
+  assert.deepEqual(inside.rows[0], ['F-1', 'CHANGED', 'the lines it quotes changed since the reviewed commit']);
   // The quoted text became repeated: which copy is the quoted one cannot be told, so it is not posted.
   const copied = await outcome('code for F-2\ncode for F-1\ncode for F-2\n');
-  assert.deepEqual(copied.rows, [['F-1', 'VERIFIED', ''], ['F-2', 'CHANGED', 'the text it quotes is repeated in its file and its occurrences changed after the review']]);
+  assert.deepEqual(copied.rows, [['F-1', 'VERIFIED', ''], ['F-2', 'CHANGED', 'the text it quotes is repeated in its file and its occurrences changed since the reviewed commit']]);
   assert.deepEqual(created(copied.azure).slice(1), [[2, 2, 'F-1']]);
   // A file that changed beyond the diff's limit: lines in its middle cannot be mapped.
   const many = Array.from({ length: 3000 }, (_, index) => `line ${index}`);
@@ -833,7 +838,7 @@ test('an inline comment whose quoted lines changed, moved apart or cannot be tol
     Object.assign(plan.comments[0], { startLine: 1000, endLine: 1000 });
     Object.assign(plan.comments[1], { startLine: 1, endLine: 1 });
   });
-  assert.deepEqual(limit.rows, [['F-1', 'CHANGED', 'its file changed too much after the review to map the lines it quotes'], ['F-2', 'VERIFIED', '']]);
+  assert.deepEqual(limit.rows, [['F-1', 'CHANGED', 'its file changed too much since the reviewed commit to map the lines it quotes'], ['F-2', 'VERIFIED', '']]);
   // The file is not at that path at the commit the publication read.
   const gone = await outcome(undefined, (plan, azure) => { azure.state.missing.add(`${H2}:/src/Main.java`); });
   assert.deepEqual(gone.rows.map(([id, state, reason]) => [id, state, reason]), [['F-1', 'CHANGED', 'its file is not at this path at the commit the publication read'], ['F-2', 'CHANGED', 'its file is not at this path at the commit the publication read']]);
@@ -855,9 +860,9 @@ test('a comment for several places is posted on a moved PR only where every plac
   const moved = await movedReview(t, 'code for F-1\nadded\ncode for F-2\n');
   listing(moved.review.plan);
   const result = await publishPlan({ run: moved.run, review: moved.review, azure: moved.api, attempts: moved.attempts });
-  assert.deepEqual([row(moved.review, 'F-1').state, row(moved.review, 'F-1').reason], ['CHANGED', 'a place it lists (/src/Main.java:2) changed or moved after the review']);
+  assert.deepEqual([row(moved.review, 'F-1').state, row(moved.review, 'F-1').reason], ['CHANGED', 'a place it lists (`/src/Main.java:2`) changed or moved since the reviewed commit']);
   assert.deepEqual(created(moved.azure).map(([, , id]) => id), ['summary', 'F-2']);
-  assert.match(result.moved.changed[0], /^F-1 at \/src\/Main\.java:1 \(a place it lists/);
+  assert.match(movedPublication(result.moved), /F-1 at `\/src\/Main\.java:1` \(a place it lists \(`\/src\/Main\.java:2`\)/);
 });
 
 test('on a moved PR a read that fails for another reason fails its item and sends nothing for it; the next publication tries again', async t => {

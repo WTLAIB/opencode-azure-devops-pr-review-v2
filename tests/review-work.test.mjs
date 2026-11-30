@@ -311,6 +311,15 @@ test('what changed after the reviewed commit is listed with every page asking fo
   assert.equal(final.sourceMoved.files.length, 2001);
   assert.deepEqual(final.sourceMoved.findings, ['F-1'], 'A finding is matched against every listed path, not only those shown.');
   assert.match(movedLimitation(final.sourceMoved), /Azure DevOps lists 2001 changed path\(s\) between the two: `\/gen\/file0\.ts`, .*`\/gen\/file19\.ts`, … \(1981 more\)\. Reported findings in them: F-1\./);
+  // The comparison is between the reviewed iteration and the one the recheck saw, also where several pushes came
+  // between them: the list is of all of them, not of the last push alone.
+  const pushes = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/a.ts:1')]) });
+  pushes.azure.state.iteration = 4;
+  pushes.azure.state.delta = ['/src/a.ts'];
+  pushes.azure.state.afterVersions = { head: 'c'.repeat(40), iteration: 7 };
+  const across = await runReview(pushes.ctx, pushes.run, pushes.request);
+  assert.deepEqual([across.sourceMoved.reviewedIteration, across.sourceMoved.currentIteration, across.sourceMoved.findings], [4, 7, ['F-1']]);
+  assert.deepEqual(pushes.azure.state.calls.filter(call => call.query.$compareTo).map(call => [call.path.split('/').slice(-2).join('/'), call.query.$compareTo]), [['7/changes', '4']]);
   // A list that Azure DevOps leaves continued at the page limit is incomplete, and is said to be.
   const cut = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/a.ts:1')]) });
   cut.azure.state.delta = Array.from({ length: 100 * 2000 + 1 }, (_, index) => `/gen/f${index}.ts`);

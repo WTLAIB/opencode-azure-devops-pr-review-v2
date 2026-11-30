@@ -28,7 +28,7 @@ import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './revie
 import { runReview } from './review-work.mjs';
 import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
-import { reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, describeReview, conversationTitle, enclose, stagesInOrder, UNSAVED_CHOICE } from './attribution.mjs';
+import { reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
 const text = v => typeof v === 'string' && v.trim().length > 0;
@@ -2129,14 +2129,15 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         throw new Error(`The publication attempt record could not be read (${errorText(error)}); nothing was posted.`);
       });
       const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review), automatic: Boolean(auto) });
-      // Automatic publication sent nothing to a PR whose source moved after the review: the preview waits for a person.
+      // Automatic publication sent nothing to a PR whose source is not the reviewed commit: the preview waits for a person.
       if (result.status === 'MOVED') {
         run.movedHold = result.moved;
-        return { status: 'PREVIEW', report: `${preview}\n\nNothing was posted: the PR's source moved after the review (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.` };
+        return { status: 'PREVIEW', report: `${preview}\n\nNothing was posted: the PR's source is not the reviewed commit (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.` };
       }
       // An adjusted review says what the PR keeps from earlier publications instead of the preview.
       if (everAdjusted(review)) earlier = describeEarlierText(review, result.otherComments);
-      return { status: result.status, report: `${preview}\n\n${renderPublication(review, result)}`, failure: result.reason ?? '' };
+      // Where the PR's source was not the reviewed commit, what was sent and left out comes before the preview.
+      return { status: result.status, report: `${result.moved ? `${movedPublication(result.moved)}\n\n` : ''}${preview}\n\n${renderPublication(review, result)}`, failure: result.reason ?? '' };
     }, dispatch);
     // What this run decides about its own sessions is settled here, before anything is awaited: the command locks
     // are released already, so a later command may be planning or saving while this run's sessions are deleted.
@@ -2183,7 +2184,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
     const moved = run.movedHold;
-    const holds = moved ? `Automatic publication posted nothing: the PR's source moved after the review (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`
+    const holds = moved ? `Automatic publication posted nothing: the PR's source is not the reviewed commit (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`
       : !held.length ? '' : status === 'PREVIEW'
         ? `Automatic publication held back every item: ${held.join('; ')}. Nothing was posted; after reading the preview, post it with /pr-comment ${review.id} --publish\n`
         : `Automatic publication held back ${held.length} item(s) for a person: ${held.join('; ')}. They are not published; after reading the preview, post them with /pr-comment ${review.id} --publish\n`;

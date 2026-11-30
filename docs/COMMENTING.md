@@ -162,8 +162,8 @@ publication after a review:
    second summary for the same findings each time an unchanged PR is reviewed
    again). `/pr-comment <id> --publish`, like every command you type, applies
    none of these safeguards: it posts every item of the saved preview, and
-   items already posted are `ALREADY_PRESENT`; on a PR whose source moved
-   after the review it leaves out the inline items whose quoted lines changed
+   items already posted are `ALREADY_PRESENT`; on a PR whose source is not
+   the reviewed commit it leaves out the inline items it cannot place there
    (`CHANGED`, step 3 of [Publication](#publication)).
 
 Publication then follows the usual rules below (the head read once, markers,
@@ -606,7 +606,8 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    gone at that path or binary or too large), and the next publication
    decides again. A read that fails for another reason makes the item
    `FAILED`. The row of an item sent on other lines shows both, and the
-   receipt opens with the two commits. A `CHANGED` item counts neither as
+   document the receipt encloses opens with the two commits and what was
+   left out, before the preview. A `CHANGED` item counts neither as
    posted nor as failed, and does not close adjustments. The head is read
    once, so a push during the publication can still put the comments sent
    after it on lines of the newer commit. Each result

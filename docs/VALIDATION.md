@@ -127,8 +127,8 @@ one iteration; no thread AZPR had created was on a PR of several.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 901 tests (886 for 0.5.5), all
-  passing. New or changed: a review whose source moves after the snapshot
+- `npm run check` passes, and `npm test` on the final candidate runs 902
+  tests (886 for 0.5.5), all passing. New or changed: a review whose source moves after the snapshot
   (usable, unusable, a list that is cut at the page limit, a second page that
   fails, a rename, no later iteration to compare with, a moved base only);
   the report's warning in three languages and the receipt's notice, which
@@ -139,11 +139,13 @@ one iteration; no thread AZPR had created was on a PR of several.
   deleted, a read that fails, a comment for several places, Latin-1 bytes, a
   byte order mark, an item already on the PR read without any file, a
   second publication after another push, the place in the attempt record when
-  the POST is made and in a later row of the same thread only); the automatic
+  the POST is made and in a later row of the same thread only, a binary or
+  oversized file at either commit); the comparison between the reviewed
+  iteration and one several pushes later; the automatic
   hold (no request at all, the summary included), and an unmoved publication
   that sends what 0.5.5 sent; the summary's commit in English and both
   Chinese forms; the panel's solid dot.
-- 51 targeted mutations of the new rules, each made as written and in other
+- 54 targeted mutations of the new rules, each made as written and in other
   plausible ways (the rule removed, applied to the first line only, counting
   occurrences without their order, the move recorded for a moved base, the
   list read on its first page only, a place given to another thread), made a
@@ -151,8 +153,8 @@ one iteration; no thread AZPR had created was on a PR of several.
 
 ### On the real host
 
-- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `74e0e8a`
-  and again on `d063ffd`, with the counts of 0.5.5 (fresh installation 123
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `74e0e8a`,
+  on `d063ffd` and on `301f426`, with the counts of 0.5.5 (fresh installation 123
   model requests and 212 Azure DevOps calls, replacement 102 and 182, native
   129 and 228; the panel runs 47 and 73).
 

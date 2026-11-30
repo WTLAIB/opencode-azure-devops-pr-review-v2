@@ -2,7 +2,7 @@
 import { commentFindings, adjustmentInput, publicationItems, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
-import { listedPlaces, listablePlace } from './attribution.mjs';
+import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
 import { mapRange, splitLines } from './diff.mjs';
 
@@ -504,9 +504,9 @@ export const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 // Why an inline comment could not be placed on the commit a publication read (`placeComments`), as its row says it.
 const UNPLACED = {
   range: 'its saved lines are not lines of the reviewed file',
-  changed: 'the lines it quotes changed after the review',
-  limit: 'its file changed too much after the review to map the lines it quotes',
-  repeated: 'the text it quotes is repeated in its file and its occurrences changed after the review',
+  changed: 'the lines it quotes changed since the reviewed commit',
+  limit: 'its file changed too much since the reviewed commit to map the lines it quotes',
+  repeated: 'the text it quotes is repeated in its file and its occurrences changed since the reviewed commit',
   gone: 'its file is not at this path at the commit the publication read',
   unreadable: 'the reviewed version of its file can no longer be read',
   binary: 'its file is binary at one of the two commits',
@@ -552,7 +552,7 @@ function placeComments(run, review, azure, head) {
     for (const other of item.otherPlaces ?? []) {
       const at = parseLocation(other.place);
       const there = at?.start ? await map(at.path, at.start, at.end) : { problem: 'range' };
-      if (there.problem || there.start !== at.start) return { problem: 'place', why: `a place it lists (${other.place}) changed or moved after the review` };
+      if (there.problem || there.start !== at.start) return { problem: 'place', why: `a place it lists (${literalPath(other.place)}) changed or moved since the reviewed commit` };
     }
     return own;
   };
@@ -640,7 +640,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       }
       if (placed.problem) {
         record(item, { state: 'CHANGED', reason: placed.why });
-        moved.changed.push(`${(item.findingIds ?? [item.findingId]).join(', ')} at ${item.path}:${item.startLine}${item.endLine !== item.startLine ? `-${item.endLine}` : ''} (${placed.why})`);
+        moved.changed.push({ findingIds: item.findingIds ?? [item.findingId], path: item.path, startLine: item.startLine, endLine: item.endLine, why: placed.why });
         continue;
       }
       sent = { ...item, startLine: placed.start, endLine: placed.end };

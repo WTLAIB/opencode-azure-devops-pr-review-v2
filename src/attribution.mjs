@@ -244,7 +244,7 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 export const MOVED_PATHS_SHOWN = 20;
 
 /** A path as literal text: a code span that holds it whatever it holds, with control characters shown as "?". */
-function literalPath(path) {
+export function literalPath(path) {
   const text = String(path).replace(/[\u0000-\u001f\u007f]/g, '?');
   const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
   const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
@@ -518,18 +518,19 @@ export function renderPublication(review, result) {
   const rows = [...(review.publication ?? new Map()).values()].map(entry =>
     `- ${entry.kind === 'summary' ? 'PR summary' : `${(entry.findingIds ?? [entry.findingId]).join(', ')} (${at(entry)})`}: ${entry.state}${entry.threadId ? `; thread=${entry.threadId}` : ''}${entry.reason ? `; ${entry.reason}` : ''}${entry.error ? `; error=${entry.error}` : ''}${entry.contentMismatch ? '; returned text differs' : ''}${entry.earlierText ? '; the PR keeps its earlier text' : ''}`).join('\n');
   const counts = result?.counts ? Object.entries(result.counts).map(([state, count]) => `${state}=${count}`).join(', ') : '';
-  const moved = result?.moved ? `${movedPublication(result.moved)}\n\n` : '';
   // A PR that is not active takes comments all the same; its status is named, so a wrong PR shows.
-  return `${moved}Publication${counts ? ` (${counts})` : ''}${result?.readBack && result.readBack !== 'complete' ? `; read-back ${result.readBack}` : ''}${result?.prStatus ? `; the PR is ${result.prStatus}` : ''}:\n${rows || '- Nothing recorded.'}\n\nPOSTED/VERIFIED entries were created by AZPR and VERIFIED ones were read back from Azure DevOps. ALREADY_PRESENT entries existed before this run. DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again. FAILED entries are safe to retry with /pr-comment ${review.id} --publish; existing comments are skipped by their markers. UNVERIFIED entries were created but not found when read back; a re-run checks them again and never posts them twice. UNCERTAIN entries may still appear from an earlier attempt and are retried only after their marker check settles.${result?.moved || [...(review.publication ?? new Map()).values()].some(entry => entry.state === 'CHANGED') ? ' CHANGED entries were not posted: the PR\'s source had moved after the review, and the lines they quote changed or could not be placed at the commit the publication read (the reason says which); every later publication checks them again, and a new review covers what changed.' : ''}`;
+  return `Publication${counts ? ` (${counts})` : ''}${result?.readBack && result.readBack !== 'complete' ? `; read-back ${result.readBack}` : ''}${result?.prStatus ? `; the PR is ${result.prStatus}` : ''}:\n${rows || '- Nothing recorded.'}\n\nPOSTED/VERIFIED entries were created by AZPR and VERIFIED ones were read back from Azure DevOps. ALREADY_PRESENT entries existed before this run. DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again. FAILED entries are safe to retry with /pr-comment ${review.id} --publish; existing comments are skipped by their markers. UNVERIFIED entries were created but not found when read back; a re-run checks them again and never posts them twice. UNCERTAIN entries may still appear from an earlier attempt and are retried only after their marker check settles.${result?.moved || [...(review.publication ?? new Map()).values()].some(entry => entry.state === 'CHANGED') ? ' CHANGED entries were not posted: the PR\'s source was not the reviewed commit, and the lines they quote changed or could not be placed at the commit the publication read (the reason says which); every later publication checks them again, and a new review covers what changed.' : ''}`;
 }
 
 /**
- * What a publication to a PR whose source moved after the review says first: the reviewed commit, the one the
- * publication read, and how many comments it placed on other lines or did not post.
+ * What the document of a publication to a PR whose source is not the reviewed commit opens with, before the preview:
+ * the reviewed commit, the one the publication read, and how many comments it placed on other lines or did not post,
+ * each of those with its place as literal text. It says nothing of when the source moved: during the review or after it.
  */
 export function movedPublication(moved) {
-  const changed = moved.changed?.length ? ` ${moved.changed.length} comment(s) were not posted because the lines they quote changed or could not be placed: ${moved.changed.join('; ')}.` : '';
-  return `The PR source moved after the review: the review describes ${String(moved.reviewed).slice(0, 12)}, and this publication read ${String(moved.current).slice(0, 12)}. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now${moved.shifted ? ` (${moved.shifted} on other lines than the preview shows)` : ''}.${changed}`;
+  const place = item => `${item.findingIds.join(', ')} at ${literalPath(`${item.path}:${item.startLine}${item.endLine !== item.startLine ? `-${item.endLine}` : ''}`)} (${item.why})`;
+  const changed = moved.changed?.length ? ` ${moved.changed.length} comment(s) were not posted because the lines they quote changed or could not be placed: ${moved.changed.map(place).join('; ')}.` : '';
+  return `The PR's source is not the reviewed commit: the review describes ${String(moved.reviewed).slice(0, 12)}, and this publication read ${String(moved.current).slice(0, 12)}. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now${moved.shifted ? ` (${moved.shifted} on other lines than the preview shows)` : ''}.${changed}`;
 }
 
 function renderStageReceipt(stage) {
@@ -628,7 +629,7 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
   if (run.sessionsRemoved) body += `\nSession notice: ${run.sessionsRemoved} reviewer session(s) of this run were deleted when it ended; only a session that holds the report or draft is kept (deletePrivateSessions). debug.enabled keeps them all.\n`;
   // Only the two commits, which Azure DevOps gave as SHAs: what changed after the reviewed one is in the report.
-  if (run.sourceMoved) body += `\nSource notice: the PR source moved during the review (${run.sourceMoved.reviewed.slice(0, 12)} → ${run.sourceMoved.current.slice(0, 12)}); the report describes ${run.sourceMoved.reviewed.slice(0, 12)} and says what changed after it.\n`;
+  if (run.sourceMoved) body += `\nSource notice: the PR source moved during the review (${run.sourceMoved.reviewed.slice(0, 12)} → ${run.sourceMoved.current.slice(0, 12)}); the report describes ${run.sourceMoved.reviewed.slice(0, 12)}.\n`;
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'

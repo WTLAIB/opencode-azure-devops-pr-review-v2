@@ -9,9 +9,10 @@ whose PR moved after it could be previewed but not posted. The tested host
 stays OpenCode 2.4.2. The prompt files are those of 0.5.5, no setting is new,
 and settings and saved reviews are used as they are.
 
-- **A review whose PR moved while it ran is completed and saved.** A changed
-  source commit no longer changes a review's status: it is COMPLETE where an
-  answer was usable and PARTIAL otherwise, and it stays a review of the commit
+- **A COMPLETE review whose PR moved while it ran is saved and can be
+  commented on.** A changed source commit no longer changes a review's
+  status: it is COMPLETE where an answer was usable and PARTIAL otherwise (a
+  PARTIAL review is not saved, as before), and it stays a review of the commit
   it read. The report opens with that commit, the one the PR was at when the
   review ended, and what Azure DevOps lists as changed between those two
   updates of the PR (the first 20 paths as literal text, and the reported
@@ -20,7 +21,7 @@ and settings and saved reviews are used as they are.
   of this is given to AZPR's models. The comment step follows as for any
   COMPLETE review. No review ends `STALE` any more.
 - **Publication places each comment on the PR's current commit.** Where the
-  PR moved after the reviewed commit, a publication you start reads each
+  PR's source is not the reviewed commit, a publication you start reads each
   inline comment's file at both commits, as the bytes it holds, and sends the
   comment where the lines it quotes are now, only where every one of them is
   unchanged and they are still together; repeated text must be the same
