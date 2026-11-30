@@ -802,6 +802,11 @@ test('a publication to a PR whose source moved posts each inline comment where t
   const partly = await publishPlan({ run: refused.run, review: refused.review, azure: refused.api, attempts: refused.attempts });
   assert.deepEqual([partly.status, row(refused.review, 'F-1').state, partly.moved.shifted], ['PARTIALLY_POSTED', 'FAILED', 1]);
   assert.match(movedPublication(partly.moved), /\(1 on other lines than the preview shows\)\.$/);
+  // Nor does a send whose outcome is unknown (it timed out): it may still land, and its row says so.
+  const unknown = await movedReview(t, 'added\nadded too\n' + reviewedText);
+  unknown.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? new Promise(() => {}) : undefined;
+  const pending = await publishPlan({ run: unknown.run, review: unknown.review, azure: unknown.api, attempts: unknown.attempts });
+  assert.deepEqual([row(unknown.review, 'F-1').state, row(unknown.review, 'F-1').sentAt?.startLine, pending.moved.shifted], ['UNCERTAIN', 3, 1]);
   // The markers are the plan's: nothing of the place goes into them, so a later run finds the comment.
   assert.deepEqual(markersInThreads(shifted.azure.state.threads).size, 3);
   const again = await publishPlan({ run: shifted.run, review: shifted.review, azure: shifted.api, attempts: shifted.attempts });
