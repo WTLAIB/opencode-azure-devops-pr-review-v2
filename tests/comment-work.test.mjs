@@ -916,10 +916,14 @@ test('where a comment goes is in its attempt record when it is sent, whatever be
   const again = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
   assert.deepEqual(['F-1', 'F-2'].map(id => [row(f.review, id).state, row(f.review, id).sentAt?.startLine]), [['ALREADY_PRESENT', 2], ['ALREADY_PRESENT', 3]]);
   assert.match(renderPublication(f.review, again), /- F-1 \(\/src\/Main\.java:1 → 2 at cccccccccccc\): ALREADY_PRESENT; thread=/);
-  // A thread on the PR that the attempt record does not name is not given its place.
+  // A thread on the PR that the attempt record does not name is not given its place, also where the record could not
+  // be brought up to date with the thread found (its write fails, and nothing is to be sent).
   f.attempts.entries[markerF1] = { ...f.attempts.entries[markerF1], threadId: 999999 };
+  f.attempts.fail = true;
   await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.equal(f.attempts.entries[markerF1].threadId, 999999);
   assert.equal(Object.hasOwn(row(f.review, 'F-1'), 'sentAt'), false);
+  assert.equal(row(f.review, 'F-2').sentAt?.startLine, 3, 'The thread its record names keeps its place.');
 });
 
 test('a file that is no UTF-8 is compared by its bytes: a changed letter is a changed line, an unchanged file places its comments', async t => {
