@@ -1247,6 +1247,17 @@ test('a review whose PR source moved during it is COMPLETE, saved and commented 
   assert.match(preview, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\n`));
   assert.match(preview, new RegExp(`<azpr_comment_data>\\nSource note: when review ${reviewId(receipt)} ended, the PR's source had moved from bbbbbbbbbbbb to cccccccccccc\\. This preview places the comments on the lines of bbbbbbbbbbbb; posting places each inline comment where the lines it quotes are unchanged on the commit the PR is at then, and names those it leaves out\\.\\n\\n`));
   assert.match(preview, /\n\nReviewed source commit: `bbbbbbbbbbbb`\n\n/);
+  // After an OpenCode restart the saved review is the reviewed commit's, with its move on record: shown again, its
+  // preview says what the review saw; posted to the PR, which is still at the later commit, its comments are placed
+  // there, without a model.
+  await moved.cleanup();
+  const restarted = await fixture(t, { directory: moved.directory, azure: moved.azure });
+  const shown = await restarted.command('pr-comment', `${reviewId(receipt)} --show`);
+  assert.match(shown, /Source note: when review [a-f0-9]{8} ended, the PR's source had moved from bbbbbbbbbbbb to cccccccccccc\./);
+  const posted = await restarted.command('pr-comment', `${reviewId(receipt)} --publish`);
+  assert.match(posted, /\] POSTED; source review=/);
+  assert.match(posted, /The PR source moved after the review: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc\./);
+  assert.equal(restarted.prompts().length, 0, 'The saved preview is published without a model request.');
   const drift = await fixture(t);
   drift.azure.state.afterVersions = { base: 'd'.repeat(40) };
   const unmoved = await drift.command();
