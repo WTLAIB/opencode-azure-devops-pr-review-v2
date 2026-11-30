@@ -796,6 +796,12 @@ test('a publication to a PR whose source moved posts each inline comment where t
   const receipt = renderPublication(shifted.review, result);
   assert.match(receipt, /^Publication \(VERIFIED=3\):\n/);
   assert.match(receipt, /- F-1 \(\/src\/Main\.java:1 → 3 at cccccccccccc\): VERIFIED; thread=/);
+  // Only what was sent and is on the PR counts as placed on other lines: a send that was refused does not.
+  const refused = await movedReview(t, 'added\nadded too\n' + reviewedText);
+  refused.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? azureError(400, 'InvalidArgumentValueException', 'No.') : undefined;
+  const partly = await publishPlan({ run: refused.run, review: refused.review, azure: refused.api, attempts: refused.attempts });
+  assert.deepEqual([partly.status, row(refused.review, 'F-1').state, partly.moved.shifted], ['PARTIALLY_POSTED', 'FAILED', 1]);
+  assert.match(movedPublication(partly.moved), /\(1 on other lines than the preview shows\)\.$/);
   // The markers are the plan's: nothing of the place goes into them, so a later run finds the comment.
   assert.deepEqual(markersInThreads(shifted.azure.state.threads).size, 3);
   const again = await publishPlan({ run: shifted.run, review: shifted.review, azure: shifted.api, attempts: shifted.attempts });

@@ -2132,7 +2132,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // Automatic publication sent nothing to a PR whose source is not the reviewed commit: the preview waits for a person.
       if (result.status === 'MOVED') {
         run.movedHold = result.moved;
-        return { status: 'PREVIEW', report: `${preview}\n\nNothing was posted: the PR's source is not the reviewed commit (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.` };
+        // Why nothing was posted comes first in the document, before the preview that can still be posted.
+        return { status: 'PREVIEW', report: `Nothing was posted: the PR's source is not the reviewed commit (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.\n\n${preview}` };
       }
       // An adjusted review says what the PR keeps from earlier publications instead of the preview.
       if (everAdjusted(review)) earlier = describeEarlierText(review, result.otherComments);

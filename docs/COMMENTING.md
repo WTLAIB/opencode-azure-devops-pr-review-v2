@@ -164,7 +164,8 @@ publication after a review:
    none of these safeguards: it posts every item of the saved preview, and
    items already posted are `ALREADY_PRESENT`; on a PR whose source is not
    the reviewed commit it leaves out the inline items it cannot place there
-   (`CHANGED`, step 3 of [Publication](#publication)).
+   (`CHANGED`), and an item whose file it could not read is `FAILED` and
+   retried by the next publication (step 3 of [Publication](#publication)).
 
 Publication then follows the usual rules below (the head read once, markers,
 read-back). Automatic publication posts as the PAT owner, like

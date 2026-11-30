@@ -4371,7 +4371,8 @@ test('a review whose PR moved hands on, and automatic publication posts nothing 
   assert.match(receipt, COMPLETE);
   const step = await commentStep(moved, receipt);
   assert.match(step.receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${reviewId(receipt)}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication posted nothing: the PR's source is not the reviewed commit \\(bbbbbbbbbbbb → cccccccccccc\\)\\. After reading the preview, post it with /pr-comment ${reviewId(receipt)} --publish\\n`));
-  assert.match(step.receipt, /\n\nNothing was posted: the PR's source is not the reviewed commit \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
+  // Why nothing was posted opens the document, before the preview that can still be posted.
+  assert.match(step.receipt, /<azpr_comment_data>\nNothing was posted: the PR's source is not the reviewed commit \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
   assert.equal(moved.azure.callsTo('createThread').length, 0, 'Not even the summary.');
   // The saved preview is posted by the command the receipt names, without a model: each inline comment where the
   // lines it quotes are now.

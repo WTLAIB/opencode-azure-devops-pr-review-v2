@@ -608,6 +608,8 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const placement = value => isCommitSha(value?.head) && Number.isSafeInteger(value.startLine) && Number.isSafeInteger(value.endLine) && value.startLine > 0 && value.endLine >= value.startLine;
   const sentBefore = (earlier, threadId) => placement(earlier?.sentAt) && (threadId === undefined || earlier.threadId === threadId)
     ? { sentAt: { head: earlier.sentAt.head, startLine: earlier.sentAt.startLine, endLine: earlier.sentAt.endLine } } : {};
+  // The items this publication sent: the count of those that went to other lines is taken from what became of them.
+  const sentNow = new Set();
   let written = 0, halted = '';
   for (const [index, item] of items.entries()) {
     if (!run.active) throw new Error(run.reason || 'Publication stopped.');
@@ -645,7 +647,6 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       }
       sent = { ...item, startLine: placed.start, endLine: placed.end };
       where = { sentAt: { head: current.head, startLine: placed.start, endLine: placed.end } };
-      if (placed.start !== item.startLine) moved.shifted++;
     }
     // Where it goes is in the attempt record, whose write must succeed before anything is sent.
     try { await attempts.set(item.marker, { state: 'SENDING', at: at(), review: review.id, ...where }); }
@@ -656,6 +657,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     }
     record(item, { state: 'SENDING', ...where });
     await persist?.();
+    sentNow.add(item.marker);
     try {
       const created = await azure.createThread(run, review.snapshot, sent);
       record(item, { state: 'POSTED', threadId: created.threadId, ...where, ...(created.contentMatches === false ? { contentMismatch: true } : {}) });
@@ -698,6 +700,11 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     readBack = `unavailable: ${String(error?.message ?? error).slice(0, 300)}`;
   }
   await persist?.();
+  // Placed on other lines and on the PR: a send that failed, or whose outcome is unknown, is not counted.
+  if (moved) moved.shifted = [...sentNow].filter(marker => {
+    const entry = ledger.get(marker);
+    return ['VERIFIED', 'POSTED', 'UNVERIFIED'].includes(entry?.state) && entry.sentAt && entry.sentAt.startLine !== entry.startLine;
+  }).length;
   const states = items.map(item => ledger.get(item.marker).state);
   // An item that was not placed was neither delivered nor did it fail: the status counts the others, and the
   // receipt names it apart. A publication of nothing but such items posted nothing.

@@ -247,7 +247,9 @@ The runtime posts the saved preview and skips existing comment markers. It
 reads the PR's source commit first: where that is not the reviewed commit,
 automatic publication posts nothing, and a publication a person starts posts
 the summary and only the inline comments it can place on that commit (each
-where the lines it quotes are unchanged; the others are left out, `CHANGED`). A completed or abandoned PR
+where the lines it quotes are unchanged). A comment it cannot place is left
+out, `CHANGED`; one whose file it could not read is `FAILED`, and publishing
+again retries it. A completed or abandoned PR
 takes comments like an active one; the receipt names that status. If no
 preview is saved, `--publish` plans and publishes in the same command; run the
 preview first when you want to inspect the text. Publication uses the PAT

@@ -238,7 +238,8 @@ This explicit command posts the saved preview through your PAT; a PR that was
 completed meanwhile takes the comments all the same. It does not refuse a PR
 whose source commit is not the reviewed one: it posts the summary, sends each
 inline comment where the lines it quotes are at the PR's commit then, and
-leaves out (`CHANGED`) those it cannot place there. Existing markers are
+leaves out (`CHANGED`) those it cannot place there; a comment whose file it
+could not read is `FAILED`, and publishing again retries it. Existing markers are
 skipped. Check the
 publication receipt for failures or incomplete read-back.
 An adjusted review needs a saved preview planned after its latest adjustment,
