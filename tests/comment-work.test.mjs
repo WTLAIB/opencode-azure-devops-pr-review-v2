@@ -893,7 +893,7 @@ test('on a moved PR an item already there is found without reading a file, and a
   const second = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
   assert.deepEqual([second.status, second.counts], ['POSTED', { ALREADY_PRESENT: 2, VERIFIED: 1 }]);
   assert.deepEqual(created(f.azure).at(-1), [2, 2, 'F-1']);
-  assert.equal(reads() - before, 1, 'Only the file of the comment that was still to be sent is read, at the new head; the reviewed version was read before.');
+  assert.equal(reads() - before, 2, 'Only the file of the comment that was still to be sent is read: at the reviewed commit and at the new head (placement keeps no bytes between publications).');
   // A publication of a moved PR where every item is on the PR already reads no file at all.
   const fresh = publisher(f.azure, f.attempts);
   f.azure.state.head = 'f'.repeat(40);
