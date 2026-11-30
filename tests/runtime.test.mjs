@@ -4374,6 +4374,10 @@ test('a review whose PR moved hands on, and automatic publication posts nothing 
   // Why nothing was posted opens the document, before the preview that can still be posted.
   assert.match(step.receipt, /<azpr_comment_data>\nNothing was posted: the PR's source is not the reviewed commit \(the review describes bbbbbbbbbbbb; the PR is at cccccccccccc\), and automatic publication posts nothing then\. /);
   assert.equal(moved.azure.callsTo('createThread').length, 0, 'Not even the summary.');
+  // The preview that can be posted follows it in the same document, as `--show` shows it.
+  const shown = await moved.command('pr-comment', `${reviewId(receipt)} --show`);
+  const previewOf = text => /<azpr_comment_data>\n([\s\S]*?)\n<\/azpr_comment_data>/.exec(text)[1];
+  assert.ok(previewOf(step.receipt).endsWith(`\n\n${previewOf(shown)}`), 'The hold is followed by the saved preview.');
   // The saved preview is posted by the command the receipt names, without a model: each inline comment where the
   // lines it quotes are now.
   const prompts = moved.prompts().length;

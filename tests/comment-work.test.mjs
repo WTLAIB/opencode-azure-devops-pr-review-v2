@@ -807,6 +807,14 @@ test('a publication to a PR whose source moved posts each inline comment where t
   unknown.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? new Promise(() => {}) : undefined;
   const pending = await publishPlan({ run: unknown.run, review: unknown.review, azure: unknown.api, attempts: unknown.attempts });
   assert.deepEqual([row(unknown.review, 'F-1').state, row(unknown.review, 'F-1').sentAt?.startLine, pending.moved.shifted], ['UNCERTAIN', 3, 1]);
+  // A publication counts only what it sent itself: a later one that finds an earlier creation (the thread list lags)
+  // sends nothing, and counts nothing, though the row keeps that creation's place.
+  const lagging = await movedReview(t, 'added\n' + reviewedText);
+  const once = await publishPlan({ run: lagging.run, review: lagging.review, azure: lagging.api, attempts: lagging.attempts });
+  assert.equal(once.moved.shifted, 2);
+  lagging.azure.state.fail.threads = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) });
+  const twice = await publishPlan({ run: lagging.run, review: lagging.review, azure: lagging.api, attempts: lagging.attempts });
+  assert.deepEqual([twice.moved.shifted, row(lagging.review, 'F-1').state, row(lagging.review, 'F-1').sentAt?.startLine, lagging.azure.callsTo('createThread').length], [0, 'UNVERIFIED', 2, 3]);
   // The markers are the plan's: nothing of the place goes into them, so a later run finds the comment.
   assert.deepEqual(markersInThreads(shifted.azure.state.threads).size, 3);
   const again = await publishPlan({ run: shifted.run, review: shifted.review, azure: shifted.api, attempts: shifted.attempts });
