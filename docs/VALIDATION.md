@@ -62,7 +62,12 @@ acceptance runs, including the MCP-based runs, are preserved in
   gpt-6-luna review of each of the three test PRs and its preview, all
   COMPLETE and nothing posted ([with a real model](#with-a-real-model-1)),
   and the same with the 0.5.3 candidate, where the review without findings
-  started no preview ([with a real model](#with-a-real-model)).
+  started no preview ([with a real model](#with-a-real-model)). With the
+  0.5.6 candidate, a gpt-6-luna review of the 1-file PR whose preview was
+  posted after a push to the PR: the comments whose quoted lines had not
+  changed went to the lines those were on then, and the one whose line had
+  changed was left out
+  ([0.5.6 acceptance](#056-release-candidate-acceptance-2026-12-01)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -93,6 +98,37 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.6 after publication (2026-12-01)
+
+- **The tag and the release.** The annotated tag `v0.5.6` points at the
+  merge commit `f6c4c8d`, whose tree is the candidate `38a8a97` that passed
+  the review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **The npm package.** `opencode-azure-devops-pr-review@0.5.6` was
+  published from a clean export of the tag, with the 35 files of 0.5.5. The
+  registry's integrity and shasum are those of the package built from the
+  tag, the tarball downloaded from the registry is byte-identical to it, and
+  `latest` names 0.5.6. Installed from the registry, the package passed the
+  native smoke (129 model requests, 221 Azure DevOps calls), the panel (47,
+  73), the setup (0, 16) and the confirmed update of settings of 0.4.x (0,
+  7); installed from the Git tag, the same four with the same counts. Before
+  the tag, the candidate's commit installed from GitHub passed the native
+  smoke, the panel and the setup with the same counts, its source archive
+  installed with the installer (the runtime, the prompts and the license as
+  in the archive, the settings kept byte for byte by `--replace`), and a
+  clean export of it passed `npm ci`, `npm run check` and the 902 tests; so
+  did a clean export of the tag.
+- **On one real machine.** After the release the maintainer's machine went
+  from `opencode-azure-devops-pr-review@0.5.5` to `@0.5.6` with the two
+  plugin commands, without a restart of its OpenCode service. One
+  `/pr-check` there, against Azure DevOps Services, was READY with every row
+  `ok`, among them "OpenCode 2.4.2, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.5.6". No model ran and nothing was
+  written to Azure DevOps.
 
 ## 0.5.6 release candidate acceptance (2026-12-01)
 
@@ -145,16 +181,19 @@ one iteration; no thread AZPR had created was on a PR of several.
   hold (no request at all, the summary included), and an unmoved publication
   that sends what 0.5.5 sent; the summary's commit in English and both
   Chinese forms; the panel's solid dot.
-- 54 targeted mutations of the new rules, each made as written and in other
+- 63 targeted mutations of the new rules, each made as written and in other
   plausible ways (the rule removed, applied to the first line only, counting
   occurrences without their order, the move recorded for a moved base, the
   list read on its first page only, a place given to another thread), made a
-  test fail and passed again when restored.
+  test fail and passed again when restored. Made once more on the candidate
+  that passed the review, the 58 whose code was still there each made a test
+  fail; the other 5 aimed at code that later corrections replaced.
 
 ### On the real host
 
 - **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `74e0e8a`,
-  on `d063ffd` and on `301f426`, with the counts of 0.5.5 (fresh installation 123
+  `d063ffd`, `301f426`, `8d5c25c` and `38a8a97`, the candidate that passed
+  the review, with the counts of 0.5.5 (fresh installation 123
   model requests and 212 Azure DevOps calls, replacement 102 and 182, native
   129 and 228; the panel runs 47 and 73).
 
@@ -185,6 +224,52 @@ one iteration; no thread AZPR had created was on a PR of several.
   placed them as above and showed the place of the first comment, which was
   on the PR already, from its attempt record. The comments were deleted and
   the file restored afterwards.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and what it relies on of
+Azure DevOps, with Microsoft's REST reference (api-version 7.1) and the
+measured thread contexts; not the results of the checks above.
+
+The design review reported 14 points. Ten changed the design before code,
+all within the settled scope: placement stated against the head that a
+publication reads, what approving a preview means, one mapping rule
+(unchanged lines that stay together, the same occurrence of repeated text),
+what the record of a move holds and how its list is read, adjustments of a
+review whose PR moved, the order of a repeated publication and its attempt
+records, what the receipt counts, the warnings where the terminal panel
+shows them, a failure model that tells the reads that can fail apart, and the
+rules of the development guide. Three made the acceptance checks specific
+(the live check as an observation of where the threads went, a saved review
+loaded again, an unmoved publication compared request for request), and
+one, on the order of the work, was folded into the live check.
+
+The first round, two independent reviews, reported 23 points, counted once
+per cause. The 9 that needed a fix before the release were fixed, among
+them: what changed after the reviewed commit was given to comment planning,
+lines were compared after a lossy UTF-8 decoding, the place a comment was
+sent to was kept only in a save that can fail and was dropped by a later
+publication, documents still said that publication checks that the source
+did not change, one test could not tell whether the markers on the PR were
+looked at first, and a list cut at the page limit or failing on its second
+page was not tested. 2 more were fixed in passing,
+and the other 12, smaller, are recorded for a later version. The second
+round reviewed the corrections and reported 9 points, 7 to fix (among them:
+a byte order mark that one path dropped and another kept, which a read of
+the file's own bytes for placement replaced, and a placement that a
+read-back gave to another thread). The third reported 5, of which the 3 to
+fix were documents and tests. One full review followed: 12 points, 6 fixed
+(the outcome of a moved publication opens its document, its wording does not
+date the push, the places left out are literal text, and what the guides
+and the release notes said of manual publication, PARTIAL reviews and
+renames), the others recorded or fixed in passing. Two rounds reviewed those
+corrections: 5 points, 4 fixed (among them: the count of comments sent on
+other lines is taken from what became of them, and the automatic hold opens
+its document); then 3 points, 1 to fix, in documents, which ended the review
+at `38a8a97`.
 
 ### Not verified
 
