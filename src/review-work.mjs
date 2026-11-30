@@ -98,7 +98,10 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
   return reviewTask;
 }
 
-/** Deterministic final version recheck. Only a changed source commit is stale. */
+/**
+ * Deterministic final version recheck. A changed source commit changes no status: it is recorded (`moved`) and the
+ * review stays a review of the snapshot's commit.
+ */
 async function finalRecheck(ctx, run, snapshot, warnings) {
   let freshness;
   try {
@@ -111,9 +114,39 @@ async function finalRecheck(ctx, run, snapshot, warnings) {
     freshness = { error: String(error?.message ?? error) };
     warnings.push(`The final version recheck failed (${freshness.error}); publication re-checks the source commit before posting.`);
   }
-  const stale = Boolean(freshness.head && freshness.head !== snapshot.head);
-  if (stale) warnings.unshift(`The PR source changed during the review (${snapshot.head.slice(0, 10)} → ${freshness.head.slice(0, 10)}). Run a new review before commenting.`);
-  return { freshness, stale };
+  return { freshness, moved: Boolean(freshness.head && freshness.head !== snapshot.head) };
+}
+
+// How many changed paths the review's warning names; the findings in them are matched against every listed path.
+export const MOVED_PATHS_SHOWN = 20;
+
+/**
+ * What the final recheck saw of a PR whose source moved during the review: the reviewed commit and the one seen then,
+ * with their iterations, and what Azure DevOps lists as changed between the two iterations, matched with the reported
+ * findings (`findings`: their IDs, by every listed path and the earlier path of a rename). The list is advice for a
+ * person: a list that cannot be read is said so (`listError`), and nothing else depends on it.
+ */
+async function describeMove(ctx, run, snapshot, freshness, reported) {
+  const move = { reviewed: snapshot.head, current: freshness.head, reviewedIteration: snapshot.iteration ?? null, currentIteration: freshness.iteration ?? null, checkedAt: freshness.checkedAt };
+  try {
+    const listed = await ctx.azure.changesBetween(run, snapshot, move.reviewedIteration, move.currentIteration);
+    const paths = new Set(listed.files.flatMap(file => [file.path, ...(file.originalPath ? [file.originalPath] : [])]));
+    Object.assign(move, { files: listed.files.map(file => file.path), complete: listed.complete,
+      findings: reported.filter(row => paths.has(locationPath(row.finding?.location))).map(row => row.id) });
+  } catch (error) {
+    if (!run.active) throw error;
+    move.listError = String(error?.message ?? error).slice(0, 300);
+  }
+  return move;
+}
+
+/** The review's warning of a moved source, in English like its other warnings; the report's banner says it in its own language. */
+export function movedWarning(move) {
+  const short = sha => String(sha).slice(0, 12);
+  const listed = move.listError ? ` What changed after the reviewed commit could not be listed (${move.listError}).`
+    : !move.files.length ? ` Azure DevOps lists no changed file between the two${move.complete ? '' : ', but its list is incomplete'}.`
+      : ` Azure DevOps lists ${move.complete ? move.files.length : `at least ${move.files.length}`} changed path(s) between the two${move.complete ? '' : ' (the list is incomplete)'}: ${move.files.slice(0, MOVED_PATHS_SHOWN).join(', ')}${move.files.length > MOVED_PATHS_SHOWN ? `, … (${move.files.length - MOVED_PATHS_SHOWN} more)` : ''}. Reported findings in them: ${move.findings.length ? move.findings.join(', ') : 'none'}.`;
+  return `The PR source moved during the review (${short(move.reviewed)} → ${short(move.current)}). This review describes ${short(move.reviewed)}; changes after it were not reviewed.${listed} Publication posts an inline comment only where the lines it quotes did not change.`;
 }
 
 // ------------------------------------------------------------------ findings and their checks
@@ -616,10 +649,12 @@ export async function runReview(ctx, run, request) {
   const reported = dispositions.filter(row => row.status === 'REPORTED').length;
   progress(run, `Review finished: ${reported} reported finding(s), ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} in every pass` : ''}.`);
 
-  const { freshness, stale } = await finalRecheck(ctx, run, snapshot, warnings);
-  const status = stale ? 'STALE' : usable ? 'COMPLETE' : 'PARTIAL';
+  const { freshness, moved } = await finalRecheck(ctx, run, snapshot, warnings);
+  const sourceMoved = moved ? await describeMove(ctx, run, snapshot, freshness, dispositions.filter(row => row.status === 'REPORTED')) : undefined;
+  if (sourceMoved) warnings.unshift(movedWarning(sourceMoved));
+  const status = usable ? 'COMPLETE' : 'PARTIAL';
   return {
-    status, snapshot, freshness, dispositions, newFindings: [], findings,
+    status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), dispositions, newFindings: [], findings,
     report: reports.join('\n\n'),
     reviewWarnings: [...new Set(warnings)],
     coverage, coverageSummary, discoveredFiles: [...discovered], initialReports, verification: 'none',

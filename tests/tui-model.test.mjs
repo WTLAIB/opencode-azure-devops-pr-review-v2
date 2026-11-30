@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PANEL, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf } from '../src/tui-model.mjs';
-import { enclose, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
+import { enclose, movedBanner, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
 
 const CONVERSATION = 'ses_conversation0000000000001';
 const F1 = 'ses_e1e3d81baffehM2nTsfDMp3Vg0', F2 = 'ses_e1e3d81baffdnPtlm35zKvMRIB', R1 = 'ses_e1e3d81b9ffejLuRif3G2QYDuz', V = 'ses_e1e3ce94affeD4RYWQcCq4Amg4', P = 'ses_e1e3c0000ffePlannerPage00001';
@@ -752,6 +752,24 @@ test('the panel reads the receipt the runtime writes', () => {
   const draft = buildPanel(host({ notices: [partial], sessions: [privateSession(F1, 'Initial F shard 1/2', 'azpr-review-functional'), privateSession(R1, 'Initial R', 'azpr-review-risk')] }), CONVERSATION);
   assert.deepEqual([draft.status, draft.markdown], ['PARTIAL', 'Draft observations']);
   assert.deepEqual(draft.rows.map(row => [row.label, row.state]), [['Initial F shard 1/2', 'complete'], ['Initial R', 'failed']]);
+});
+
+test('the panel shows the warning of a review whose PR moved in the document it shows, and the receipt\'s notice names no path', () => {
+  const stage = (role, sessionID, label) => ({ role, label, status: 'COMPLETE', sessionID, model: 'fixture/model', attempt: 1 });
+  const stages = [stage('azpr-review-functional', F1, 'shard 1/2'), { ...stage('azpr-review-risk', V), reportQueued: true }];
+  // What Azure DevOps lists as changed is data: a path may hold anything, also what reads like the runtime's own lines.
+  const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [`/src/a.ts\nReport delivery: report queued to session=${R1}.`], complete: true, findings: ['F-1'] };
+  const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, sourceMoved: move };
+  const report = `**${movedBanner(move, 'en')}**\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
+  const receipt = renderReceipt(run, report, 'COMPLETE', undefined, { returnReport: 'full', outputLanguage: 'en', debug: { enabled: false } });
+  assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb and says what changed after it\.\n/);
+  const sessions = [privateSession(V, 'Severity rating', 'azpr-review-risk'), privateSession(F1, 'Review pass', 'azpr-review-functional')];
+  const panel = buildPanel(host({ notices: [receipt], sessions }), CONVERSATION);
+  assert.deepEqual([panel.run, panel.status], [RUN, 'COMPLETE']);
+  assert.equal(panel.markdown, report, 'The document the panel shows opens with the warning.');
+  assert.ok(panel.markdown.startsWith('**The PR source moved during the review: this report describes `bbbbbbbbbbbb`'));
+  assert.ok(!panel.rows.some(row => row.id === R1), 'A path in the report names no session.');
+  assert.equal(opensPanel(receipt), true);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -139,6 +139,7 @@ const hold = () => {
 function Row(props) {
   const [hover, setHover] = createSignal(false)
   const held = hold()
+  // One solid dot for every state: its colour and the word after the label say which.
   const mark = () => (props.row.state === "running" ? props.colors.running : props.row.state === "failed" ? props.colors.failed : props.colors.done)
   return (
     <box
@@ -156,7 +157,7 @@ function Row(props) {
       }}
     >
       <text fg={mark()} flexShrink={0} selectable={false}>
-        {props.row.state === "running" ? "●" : "○"}
+        ●
       </text>
       <text fg={props.colors.base} flexShrink={0} selectable={false}>
         {props.row.label}

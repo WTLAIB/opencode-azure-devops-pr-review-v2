@@ -159,6 +159,21 @@ export function prVersions(pr, iterations) {
   };
 }
 
+/** The files of an iteration's change list by path (folders left out), each with its change type and earlier path. */
+export function changedFiles(changes) {
+  const files = new Map();
+  for (const entry of Array.isArray(changes) ? changes : []) {
+    const item = entry?.item ?? {};
+    const raw = text(item.path) ? item.path : text(entry?.originalPath) ? entry.originalPath : null;
+    if (!raw || item.isFolder === true || item.gitObjectType === 'tree') continue;
+    const path = normalizePath(raw);
+    if (files.has(path)) continue;
+    const original = text(entry.originalPath) ? normalizePath(entry.originalPath) : text(item.originalPath) ? normalizePath(item.originalPath) : null;
+    files.set(path, { path, changeType: changeTypes(entry.changeType), ...(original && original !== path ? { originalPath: original } : {}) });
+  }
+  return files;
+}
+
 /** Build the runtime-owned snapshot from the PR, its iterations and the latest iteration's changes. */
 export function buildSnapshot({ pr, iterations, changes, complete, commits }, target) {
   if (pr === null || typeof pr !== 'object' || Array.isArray(pr)) throw new AzureError('Azure DevOps returned no pull request object.');
@@ -176,16 +191,7 @@ export function buildSnapshot({ pr, iterations, changes, complete, commits }, ta
   if (versions.baseKind !== 'merge-base') warnings.push('Azure DevOps reported no merge base; BASE is the target branch tip, so target-only differences can appear in comparisons.');
   if (pr.hasMultipleMergeBases === true) warnings.push('The PR has multiple merge bases; BASE is the one Azure DevOps reports for the latest iteration.');
   const repository = pr.repository ?? {};
-  const files = new Map();
-  for (const entry of Array.isArray(changes) ? changes : []) {
-    const item = entry?.item ?? {};
-    const raw = text(item.path) ? item.path : text(entry?.originalPath) ? entry.originalPath : null;
-    if (!raw || item.isFolder === true || item.gitObjectType === 'tree') continue;
-    const path = normalizePath(raw);
-    if (files.has(path)) continue;
-    const original = text(entry.originalPath) ? normalizePath(entry.originalPath) : text(item.originalPath) ? normalizePath(item.originalPath) : null;
-    files.set(path, { path, changeType: changeTypes(entry.changeType), ...(original && original !== path ? { originalPath: original } : {}) });
-  }
+  const files = changedFiles(changes);
   const description = typeof pr.description === 'string' ? pr.description : '';
   // The author's account of each commit; a failed read is a warning, not a failed review.
   if (commits === null) warnings.push('The PR commit list could not be read; reviewers see no commit messages.');
@@ -494,13 +500,16 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     return result.value;
   }
 
-  /** All changes of one iteration against its merge base, paged at the API maximum. */
-  async function iterationChanges(run, snapshot, iteration) {
+  /**
+   * All changes of one iteration against its merge base, or with `compareTo` against that earlier iteration, paged at
+   * the API maximum; every page names the same comparison.
+   */
+  async function iterationChanges(run, snapshot, iteration, compareTo) {
     const changes = [];
     let skip = 0;
     for (let page = 0; page < MAX_CHANGE_PAGES; page++) {
-      const result = await request(run, { path: `${pullRequest(snapshot)}/iterations/${iteration}/changes`, query: { $top: CHANGE_PAGE, $skip: skip || undefined },
-        label: 'PR changes', record: { skip } });
+      const result = await request(run, { path: `${pullRequest(snapshot)}/iterations/${iteration}/changes`, query: { $top: CHANGE_PAGE, $skip: skip || undefined, $compareTo: compareTo },
+        label: compareTo ? `PR changes since iteration ${compareTo}` : 'PR changes', record: { skip, ...(compareTo ? { compareTo } : {}) } });
       const entries = Array.isArray(result?.changeEntries) ? result.changeEntries : null;
       if (!entries) throw new AzureError('Azure DevOps returned no change list.');
       changes.push(...entries);
@@ -564,6 +573,15 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       const latest = latestIteration(all);
       const listed = latest ? await iterationChanges(run, scope, latest.id) : { changes: [], complete: true };
       return buildSnapshot({ pr, iterations: all, ...listed, commits: await pullRequestCommits(run, scope) }, target);
+    },
+    /**
+     * What Azure DevOps lists as changed between two iterations of the PR (`from` earlier than `to`): the files by
+     * path, with `complete` false where the list was cut at its page limit.
+     */
+    async changesBetween(run, snapshot, from, to) {
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to <= from) throw new AzureError('There are no two iterations to compare.');
+      const listed = await iterationChanges(run, snapshot, to, from);
+      return { files: [...changedFiles(listed.changes).values()], complete: listed.complete };
     },
     /** Fresh status and versions, used for the final recheck and before posting. */
     async versions(run, snapshot) {

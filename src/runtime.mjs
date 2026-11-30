@@ -1781,6 +1781,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // method that produced it. A result that does not say both is not saved as a review.
       if (final.verification !== 'none' || final.method?.kind !== 'reviewers') throw new Error('[AZPR] The review did not state how its findings were produced; nothing was saved.');
       run.reviewSummary = { coverage: final.coverageSummary };
+      // The receipt names the two commits of a source that moved during the review; the report says the rest.
+      if (final.sourceMoved) run.sourceMoved = final.sourceMoved;
       const provenance = reviewProvenance(run);
       const rendered = `${renderFinalReport(final, settings.outputLanguage)}\n\n---\n\n${provenanceReport(provenance, final, settings.outputLanguage)}${final.status === 'COMPLETE' ? '\n\n' + renderCommentActions(run.id, settings.outputLanguage, shown) : ''}`;
       const completedReview = final.status !== 'COMPLETE' ? undefined : {
@@ -1865,11 +1867,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   function renderPlan(review) {
     const plan = review.plan;
+    // What the review's final recheck saw, as a record of that moment: the PR may have moved again since.
+    const move = review.final?.sourceMoved;
+    const moved = move ? `Source note: when review ${review.id} ended, the PR's source had moved from ${String(move.reviewed).slice(0, 12)} to ${String(move.current).slice(0, 12)}. This preview places the comments on the lines of ${String(move.reviewed).slice(0, 12)}; posting places each inline comment where the lines it quotes are unchanged on the commit the PR is at then, and names those it leaves out.\n\n` : '';
     // A combined comment lists every finding it covers and why (preview only; Azure DevOps gets the content).
     const comments = plan.comments.map(c => `### ${(c.findingIds ?? [c.findingId]).join(', ')} — ${c.path}:${c.startLine}-${c.endLine}${c.mergeReason ? `\n\nCombined: ${c.mergeReason}` : ''}\n\n${c.content}`).join('\n\n') || 'No inline comments are proposed.';
     // A person's adjustments are stated in the preview only.
     const adjusted = describeAdjustments(review);
-    return `${adjusted ? `${adjusted}\n\n` : ''}${plan.summary?.content ?? ''}\n\nInline comments prepared: ${plan.comments.length}\n\n${comments}\n\nSkipped findings:\n${plan.skipped.map(s => `- ${s.findingId}: ${s.reason}`).join('\n') || '- None.'}`;
+    return `${moved}${adjusted ? `${adjusted}\n\n` : ''}${plan.summary?.content ?? ''}\n\nInline comments prepared: ${plan.comments.length}\n\n${comments}\n\nSkipped findings:\n${plan.skipped.map(s => `- ${s.findingId}: ${s.reason}`).join('\n') || '- None.'}`;
   }
 
   const adjustmentsClosed = review => `[AZPR] Publication of review ${review.id}'s comments has started, so its findings can no longer be adjusted. /pr-comment ${review.id} --publish retries the saved preview; run a new review to change what is posted.`;
@@ -2123,7 +2128,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const attempts = await store.attempts(targetKey(review.target)).catch(error => {
         throw new Error(`The publication attempt record could not be read (${errorText(error)}); nothing was posted.`);
       });
-      const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review) });
+      const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review), automatic: Boolean(auto) });
+      // Automatic publication sent nothing to a PR whose source moved after the review: the preview waits for a person.
+      if (result.status === 'MOVED') {
+        run.movedHold = result.moved;
+        return { status: 'PREVIEW', report: `${preview}\n\nNothing was posted: the PR's source moved after the review (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.` };
+      }
       // An adjusted review says what the PR keeps from earlier publications instead of the preview.
       if (everAdjusted(review)) earlier = describeEarlierText(review, result.otherComments);
       return { status: result.status, report: `${preview}\n\n${renderPublication(review, result)}`, failure: result.reason ?? '' };
@@ -2172,9 +2182,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         : everAdjusted(review) && !review.plan ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
         : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
-    const holds = !held.length ? '' : status === 'PREVIEW'
-      ? `Automatic publication held back every item: ${held.join('; ')}. Nothing was posted; after reading the preview, post it with /pr-comment ${review.id} --publish\n`
-      : `Automatic publication held back ${held.length} item(s) for a person: ${held.join('; ')}. They are not published${status === 'STALE' ? '.' : `; after reading the preview, post them with /pr-comment ${review.id} --publish`}\n`;
+    const moved = run.movedHold;
+    const holds = moved ? `Automatic publication posted nothing: the PR's source moved after the review (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`
+      : !held.length ? '' : status === 'PREVIEW'
+        ? `Automatic publication held back every item: ${held.join('; ')}. Nothing was posted; after reading the preview, post it with /pr-comment ${review.id} --publish\n`
+        : `Automatic publication held back ${held.length} item(s) for a person: ${held.join('; ')}. They are not published; after reading the preview, post them with /pr-comment ${review.id} --publish\n`;
     // Said only where a save carried the plan: a plan that is not on disk is named by the save notice instead.
     const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${unsavedOf(run).has('preview') ? '' : ' The plan is saved.'}\n` : '';
     const adjusted = changed.length ? `Adjusted by a person: ${changed.join('; ')}.${status === 'PREVIEW' ? ' The comments were planned again, so their wording may differ: read the whole preview before publishing.' : ''}\n` : '';

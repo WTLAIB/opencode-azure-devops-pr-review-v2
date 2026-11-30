@@ -465,9 +465,9 @@ try {
   await see(/F-1 — `invoice` drops the guard/, 'The summary cell does not show its text literally.');
   // The report waits in the session of the last stage, the severity rating: the one session the review keeps.
   // The other five (four reviewer sessions and the duplicate check) were deleted, and are counted.
-  await see(/○ Severity rating \(report\) complete ses_/, 'The session that holds the report is not listed.');
+  await see(/● Severity rating \(report\) complete ses_/, 'The session that holds the report is not listed.');
   await see(/5 session\(s\) were deleted when their run ended\./, 'The panel does not say that the sessions of the reviewers and of the duplicate check were deleted.');
-  assert.doesNotMatch(screen(), /[●○] (?:Review pass|Duplicate check)/, 'A deleted session is still listed.');
+  assert.doesNotMatch(screen(), /● (?:Review pass|Duplicate check)/, 'A deleted session is still listed.');
   // No preview follows this review by itself (afterReview is none in this fixture), so the panel offers one, and
   // the findings to adjust before it; nothing can be posted before a preview was read.
   await see(/\[c\] Preview comments\s+\[a\] Adjust findings…/, 'After a review that no preview follows the panel does not offer one, and the findings to adjust before it.');
@@ -481,7 +481,7 @@ try {
   assert.match(receipt, /\nSession notice: 5 reviewer session\(s\) of this run were deleted when it ended; only a session that holds the report or draft is kept \(deletePrivateSessions\)\. debug\.enabled keeps them all\.\n/);
   const reportSession = /^- azpr-review-rating: COMPLETE; session=(ses_[A-Za-z0-9]+)/m.exec(receipt)[1];
   assert.ok(receipt.includes(`\nReport delivery: report queued to session=${reportSession}.\n`), 'The report is not queued to the session of the rating.');
-  assert.match(screen(), new RegExp(`○ Severity rating \\(report\\) complete ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
+  assert.match(screen(), new RegExp(`● Severity rating \\(report\\) complete ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
   result.report = 'rendered from the inbox of the session that holds it, the rating\'s; the five deleted sessions counted';
 
   // 4. A comment preview: its run opens the panel as well, and the preview replaces the report.
@@ -618,7 +618,7 @@ try {
   // The last thing the conversation was told is the saved preview shown again in step 8, which is about the review.
   await see(new RegExp(`AZPR ${review} · COMPLETE`), 'In the report session the panel does not show what the conversation was told last.');
   await see(new RegExp(`\\[AZPR\\] Saved preview of review ${review}`), 'It does not show the document read from the conversation\'s notices.');
-  await see(/○ Severity rating \(report\) complete ses_/, 'The session on screen is not listed as the one holding the report.');
+  await see(/● Severity rating \(report\) complete ses_/, 'The session on screen is not listed as the one holding the report.');
   const own = async () => (await api(`/api/session/${kept[0].id}/inbox`)).data.map(item => item.payload?.text ?? '');
   // A comment run typed here: its notices arrive in this session, and the panel follows them.
   await command('pr-comment', 'Preview, adjust or publish review comments', '');

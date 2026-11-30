@@ -391,14 +391,22 @@ test('a summary carries the disclosure of its review and speaks of confirmed def
   // A review of this pipeline: its own disclosure, with the coverage in the summary, and the same wording for no findings.
   const current = { ...reviewersRows([]), summaryAttribution: 'AI-generated review; not human review or approval. Review method: findings checked by their reviewer against the source, no separate verification; coverage incomplete (1 changed file(s) not reviewed). Models: `x/y`' };
   const now = assemblePlan(current, empty);
-  assert.equal(now.summary.content, `🤖 ${current.summaryAttribution}\n\n## PR Review Summary\n\nhigh: 0 · medium: 0 · low: 0\n\nNo defects reported; this does not establish that the code is bug-free.\n\n${now.summary.marker}`);
+  assert.equal(now.summary.content, `🤖 ${current.summaryAttribution}\n\n## PR Review Summary\n\nhigh: 0 · medium: 0 · low: 0\n\nNo defects reported; this does not establish that the code is bug-free.\n\nReviewed source commit: \`${current.snapshot.head.slice(0, 12)}\`\n\n${now.summary.marker}`);
   assert.equal(now.summary.marker, plan.summary.marker, 'The same summary marker, whatever the review says of itself.');
   // Without a line of its own the summary uses the comments' disclosure.
   assert.match(assemblePlan(reviewersRows([]), empty).summary.content, /^🤖 AI-generated review; not human review or approval\. Review method: findings checked by their reviewer against the source, no separate verification\. Models: `x\/y`\n\n/);
   // A verified review of 0.4.x keeps its words.
   const before = assemblePlan(review([]), empty);
-  assert.equal(before.summary.content, `🤖 AI-generated review; Models: \`x/y\`\n\n## PR Review Summary\n\nhigh: 0 · medium: 0 · low: 0\n\nNo confirmed defects found; this does not establish that the code is bug-free.\n\n${before.summary.marker}`);
+  assert.equal(before.summary.content, `🤖 AI-generated review; Models: \`x/y\`\n\n## PR Review Summary\n\nhigh: 0 · medium: 0 · low: 0\n\nNo confirmed defects found; this does not establish that the code is bug-free.\n\nReviewed source commit: \`${review([]).snapshot.head.slice(0, 12)}\`\n\n${before.summary.marker}`);
   assert.equal(before.summary.marker, plan.summary.marker);
+  // The commit a summary names is the reviewed one, in the review's language (the fallback of the summary's other
+  // words for a language AZPR has no words of), and only where the record holds a commit.
+  for (const [language, line] of [['zh-TW', '審查的來源 commit：'], ['zh-Hant-HK', '審查的來源 commit：'], ['zh-CN', '审查的源 commit：'], ['ja', 'Reviewed source commit: ']]) {
+    const content = assemblePlan({ ...reviewersRows([]), outputLanguage: language }, empty).summary.content;
+    assert.ok(content.includes(`\n\n${line}\`${head.slice(0, 12)}\`\n\n`), `${language}: ${content}`);
+  }
+  const unknown = assemblePlan({ ...reviewersRows([]), snapshot: { ...reviewersRows([]).snapshot, head: 'not a commit' } }, empty).summary.content;
+  assert.doesNotMatch(unknown, /Reviewed source commit/);
 });
 
 test('the disclosure line of every kind of review, in each language, holds nothing that automatic publication leaves to a person', () => {

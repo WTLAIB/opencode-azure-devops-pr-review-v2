@@ -409,7 +409,8 @@ export function publicationItems(plan) {
  */
 export function publicationStarted(review) {
   const ledger = review?.publication instanceof Map ? [...review.publication.values()] : [];
-  return ledger.some(entry => entry?.state !== 'FAILED');
+  // An item that was not placed on a PR whose source moved (`CHANGED`) was not sent either.
+  return ledger.some(entry => entry?.state !== 'FAILED' && entry?.state !== 'CHANGED');
 }
 
 /**
@@ -1293,13 +1294,17 @@ function summaryComment(review, note, details, inlineMarkers, groups = []) {
   const traditional = chinese && new Intl.Locale(review.outputLanguage).maximize().script === 'Hant';
   const heading = chinese ? traditional ? '審查說明' : '审查说明' : 'Review notes';
   const notes = nonempty(note) ? `**${heading}**\n\n${note.trim()}` : '';
+  // The commit the review describes, since the PR may have moved before or after the summary is posted: its index
+  // lists that commit's places.
+  const head = /^[a-f0-9]{40}$/.test(review.snapshot?.head ?? '') ? review.snapshot.head.slice(0, 12) : '';
+  const reviewed = head ? `${chinese ? traditional ? '審查的來源 commit：' : '审查的源 commit：' : 'Reviewed source commit: '}\`${head}\`` : '';
   // Only combinations the plan accepted share an index row.
   const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { verification: reviewVerification(review), groups });
   // The summary's disclosure may add incomplete coverage of a quick review.
   const attribution = review.summaryAttribution ?? review.attribution;
   const disclosure = attribution ? `🤖 ${attribution}\n\n` : '';
   const marker = summaryMarker(review.target, review.snapshot.head, inlineMarkers);
-  return { kind: 'summary', marker, content: `${disclosure}${index}${details ? `\n\n${details}` : ''}\n\n${marker}` };
+  return { kind: 'summary', marker, content: `${disclosure}${index}${reviewed ? `\n\n${reviewed}` : ''}${details ? `\n\n${details}` : ''}\n\n${marker}` };
 }
 
 /** Assemble validated pages into one saved plan with markers and exact content. */

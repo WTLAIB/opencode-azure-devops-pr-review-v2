@@ -846,3 +846,14 @@ test('an action that is open when the terminal part is unloaded sends nothing af
   await settle();
   assert.deepEqual(ui.log.sent, []);
 });
+
+test('a session\'s row opens with one solid dot whatever its state: its colour and the word after the label say which', t => {
+  const view = panelTui([previewNotice], []);
+  t.after(view.stop);
+  // A session no receipt names yet reads "finished"; the row a person sees after a review is that one or "complete".
+  const row = view.sessionRow('ses_made_up');
+  const texts = [];
+  (function walk(node) { if (!node || typeof node !== 'object') return; if (typeof node.text === 'string') texts.push(node.text); for (const child of node.children ?? []) walk(child.shows ?? child); })(row);
+  assert.equal(texts[0], '●', JSON.stringify(texts));
+  assert.ok(!texts.includes('○'), JSON.stringify(texts));
+});

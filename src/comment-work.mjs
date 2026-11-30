@@ -4,6 +4,7 @@ import { observationIndex, anchorObservations, putOnce, rowLines, compactDisposi
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers } from './azure.mjs';
 import { listedPlaces, listablePlace } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
+import { mapRange, splitLines } from './diff.mjs';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
@@ -500,9 +501,63 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
  */
 export const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 
+// Why an inline comment could not be placed on the commit a publication read (`placeComments`), as its row says it.
+const UNPLACED = {
+  range: 'its saved lines are not lines of the reviewed file',
+  changed: 'the lines it quotes changed after the review',
+  limit: 'its file changed too much after the review to map the lines it quotes',
+  repeated: 'the text it quotes is repeated in its file and its occurrences changed after the review',
+  gone: 'its file is not at this path at the commit the publication read',
+  unreadable: 'the reviewed version of its file can no longer be read',
+  binary: 'its file is binary at one of the two commits',
+  'too-large': 'its file is too large to read at one of the two commits',
+};
+
+/**
+ * Where the inline comments of a review go on the PR's source commit `head`, which is not the reviewed one: a
+ * function of an item that answers `{ start, end }` (its lines at `head`) or `{ problem, why }` (it is not posted).
+ * An item is placed by its saved range (`mapRange`): its file read at both commits under the saved path, spelled
+ * as saved. A comment for several places lists the other places in its text by the reviewed lines, so each of them
+ * must be at the same lines, unchanged. A read that fails for another reason than a missing, binary or too large
+ * file throws, so that the item fails and can be tried again.
+ */
+function placeComments(run, review, azure, head) {
+  const texts = new Map();
+  const lines = (path, version, which) => {
+    const key = `${version}\n${path}`;
+    if (!texts.has(key)) {
+      texts.set(key, azure.fileContent(run, review.snapshot, path, version).then(splitLines, error => {
+        if (error?.kind === 'not-found') return { problem: which === 'current' ? 'gone' : 'unreadable' };
+        if (error?.kind === 'binary' || error?.kind === 'too-large') return { problem: error.kind };
+        throw error;
+      }));
+    }
+    return texts.get(key);
+  };
+  const map = async (path, start, end) => {
+    const before = await lines(path, review.snapshot.head, 'reviewed');
+    if (before.problem) return before;
+    const after = await lines(path, head, 'current');
+    return after.problem ? after : mapRange(before, after, start, end);
+  };
+  return async item => {
+    const own = await map(item.path, item.startLine, item.endLine);
+    if (own.problem) return { problem: own.problem, why: UNPLACED[own.problem] };
+    for (const other of item.otherPlaces ?? []) {
+      const at = parseLocation(other.place);
+      const there = at?.start ? await map(at.path, at.start, at.end) : { problem: 'range' };
+      if (there.problem || there.start !== at.start) return { problem: 'place', why: `a place it lists (${other.place}) changed or moved after the review` };
+    }
+    return own;
+  };
+}
+
 /**
  * Publish a saved plan with deterministic Azure DevOps calls.
- * - Refuses if the PR's source commit changed. The PR's status stops nothing: a
+ * - Reads the PR's versions once. Where its source commit is the reviewed one, every item is sent as planned.
+ *   Where it moved, `automatic` publication sends nothing (`MOVED`); a person's publication places each inline item
+ *   that is to be sent on that commit first (`placeComments`), sends a placed one on the lines it is on there, and
+ *   records the others as `CHANGED` with the reason, sending nothing for them. The PR's status stops nothing: a
  *   completed or abandoned PR takes comments like an active one, and the
  *   result names such a status (`prStatus`) for the receipt.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
@@ -520,13 +575,14 @@ export const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
  *   earlier version, since nothing posted is ever changed. The result then
  *   counts the other AZPR comments on the PR (`otherComments`).
  */
-export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), settleMs = UNCERTAIN_SETTLE_MS, only, compare = false }) {
+export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), settleMs = UNCERTAIN_SETTLE_MS, only, compare = false, automatic = false }) {
   const items = publicationItems(review.plan).filter(item => !only || only.has(item.marker));
   const ledger = review.publication ??= new Map();
   const current = await azure.versions(run, review.snapshot);
-  if (current.head !== review.snapshot.head) {
-    return { status: 'STALE', reason: `The PR source commit changed after the review (reviewed ${review.snapshot.head.slice(0, 12)}, current ${current.head.slice(0, 12)}). Run a new review before commenting.` };
-  }
+  const moved = current.head !== review.snapshot.head ? { reviewed: review.snapshot.head, current: current.head, shifted: 0, changed: [] } : null;
+  // A person decides whether a review is posted to a PR whose source moved after it: nothing is sent automatically.
+  if (moved && automatic) return { status: 'MOVED', moved, ...(current.status !== 'active' ? { prStatus: current.status } : {}) };
+  const place = moved ? placeComments(run, review, azure, current.head) : null;
   const listed = await azure.threads(run, review.snapshot);
   const present = markersInThreads(listed);
   const texts = compare ? markerTexts(listed) : null;
@@ -560,22 +616,42 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.` });
       continue;
     }
+    // On a PR whose source moved, an inline item is placed before anything about it is recorded or sent.
+    let sent = item, where = {};
+    if (place && item.kind !== 'summary') {
+      let placed;
+      try { placed = await place(item); }
+      catch (error) {
+        if (!run.active) throw error;
+        record(item, { state: 'FAILED', error: `Its file could not be read to place it on ${current.head.slice(0, 12)} (${String(error?.message ?? error).slice(0, 300)}); nothing was sent.` });
+        continue;
+      }
+      if (placed.problem) {
+        record(item, { state: 'CHANGED', reason: placed.why });
+        moved.changed.push(`${(item.findingIds ?? [item.findingId]).join(', ')} at ${item.path}:${item.startLine}${item.endLine !== item.startLine ? `-${item.endLine}` : ''} (${placed.why})`);
+        continue;
+      }
+      sent = { ...item, startLine: placed.start, endLine: placed.end };
+      where = { sentAt: { head: current.head, startLine: placed.start, endLine: placed.end } };
+      if (placed.start !== item.startLine) moved.shifted++;
+    }
     try { await attempts.set(item.marker, { state: 'SENDING', at: at(), review: review.id }); }
     catch (error) {
       halted = `The publication attempt could not be saved (${String(error?.message ?? error).slice(0, 200)}); nothing was sent.`;
       record(item, { state: 'FAILED', error: halted });
       continue;
     }
-    record(item, { state: 'SENDING' });
+    // Where it goes is on record before it is sent.
+    record(item, { state: 'SENDING', ...where });
     await persist?.();
     try {
-      const created = await azure.createThread(run, review.snapshot, item);
-      record(item, { state: 'POSTED', threadId: created.threadId, ...(created.contentMatches === false ? { contentMismatch: true } : {}) });
+      const created = await azure.createThread(run, review.snapshot, sent);
+      record(item, { state: 'POSTED', threadId: created.threadId, ...where, ...(created.contentMatches === false ? { contentMismatch: true } : {}) });
       try { await attempts.set(item.marker, { state: 'CREATED', threadId: created.threadId, at: at(), review: review.id }); }
       catch (error) { halted = `The created thread could not be recorded (${String(error?.message ?? error).slice(0, 200)}); publication stopped.`; }
     } catch (error) {
       if (!run.active) throw error;
-      if (error?.uncertain) record(item, { state: 'UNCERTAIN', error: String(error?.message ?? error).slice(0, 600) });
+      if (error?.uncertain) record(item, { state: 'UNCERTAIN', error: String(error?.message ?? error).slice(0, 600), ...where });
       else {
         record(item, { state: 'FAILED', error: String(error?.message ?? error).slice(0, 600) });
         // Nothing was created, so the item may be sent again.
@@ -608,15 +684,18 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   }
   await persist?.();
   const states = items.map(item => ledger.get(item.marker).state);
-  const succeeded = states.filter(state => ['VERIFIED', 'ALREADY_PRESENT', 'POSTED', 'DELETED'].includes(state)).length;
-  const status = succeeded === items.length ? 'POSTED' : succeeded ? 'PARTIALLY_POSTED' : 'FAILED';
+  // An item that was not placed was neither delivered nor did it fail: the status counts the others, and the
+  // receipt names it apart. A publication of nothing but such items posted nothing.
+  const counted = states.filter(state => state !== 'CHANGED');
+  const succeeded = counted.filter(state => ['VERIFIED', 'ALREADY_PRESENT', 'POSTED', 'DELETED'].includes(state)).length;
+  const status = !counted.length && items.length ? 'NOTHING_TO_POST' : succeeded === counted.length ? 'POSTED' : succeeded ? 'PARTIALLY_POSTED' : 'FAILED';
   const uncertain = states.filter(state => state === 'UNCERTAIN').length;
   const reason = halted || (uncertain ? `${uncertain} item(s) may still be created by an earlier attempt whose outcome is unknown; they are not posted again until their marker appears or ${Math.round(settleMs / 60000)} minutes have passed since that attempt. Run the same command again later.` : undefined);
   // The other AZPR comments on the PR, counted by thread: a comment for several places has two markers and
   // a reply may quote another thread's, so a thread is another comment when none of the markers it holds is
   // a marker of this preview. That does not depend on the order of the threads.
   const planned = new Set(items.map(item => item.marker));
-  return { status, readBack, ...(reason ? { reason } : {}), ...(current.status !== 'active' ? { prStatus: current.status } : {}),
+  return { status, readBack, ...(reason ? { reason } : {}), ...(moved ? { moved } : {}), ...(current.status !== 'active' ? { prStatus: current.status } : {}),
     counts: Object.fromEntries([...new Set(states)].map(state => [state, states.filter(s => s === state).length])),
     ...(compare ? { otherComments: [...threadMarkers(listed).values()].filter(markers => ![...markers].some(marker => planned.has(marker))).length } : {}) };
 }
