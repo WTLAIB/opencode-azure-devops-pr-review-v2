@@ -396,7 +396,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     const report = reports[index]?.text ?? '';
     // Tool results the runtime recorded for this page's sessions.
     const evidence = () => (review.commentEvidence ?? []).filter(item => item.page === index + 1);
-    progress?.(`Planning comments, page ${index + 1}/${count}`);
+    progress?.(`Planning comments, page ${index + 1} of ${count}`);
     do {
       const assigned = pending;
       // Findings reported twice: groups whose findings are all still open on this page. One defect at
@@ -464,7 +464,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         signatures.add(signature);
         if (stopped) {
           continuation = undefined;
-          progress?.(`Planning comments, page ${index + 1}/${count}: the planner ${stopped}; ${pending.length} finding(s) skipped.`);
+          progress?.(`Planning comments, page ${index + 1} of ${count}: the planner ${stopped}; ${pending.length} finding(s) skipped.`);
         }
       }
       if (!continuation && pending.length) {

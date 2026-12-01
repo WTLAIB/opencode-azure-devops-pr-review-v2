@@ -380,8 +380,8 @@ test('a review returns STARTED, progress notices and one COMPLETE receipt, and p
   // The first notice says how many passes run, and with which models.
   assert.match(texts[0], /\] STARTED \/pr-review \(2 passes: fixture\/review-a, fixture\/review-b\)\. Work continues /);
   assert.ok(texts.some(text => /PROGRESS — PR #123 at bbbbbbbbbb: 2 changed file/.test(text)));
-  assert.ok(texts.some(text => /PROGRESS — Review: 2 session\(s\) for 1 shard\(s\) in 2 independent passes; no separate verification follows\./.test(text)));
-  assert.ok(texts.some(text => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 2\/2 in every pass\./.test(text)));
+  assert.ok(texts.some(text => /PROGRESS — Review: 2 session\(s\), 2 independent reviewers for the changed files; no separate verification follows\./.test(text)));
+  assert.ok(texts.some(text => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 2\/2 by every reviewer\./.test(text)));
   assert.equal(texts.filter(text => RECEIPT.test(text)).length, 1);
   assert.ok(f.azure.callsTo('pr').length >= 2, 'Snapshot and recheck read the PR.');
   assert.ok(f.azure.callsTo('changes').length >= 1, 'The runtime reads the change list.');
@@ -473,7 +473,7 @@ test('coverage is stated as two numbers: the changed files that were reviewed, a
   assert.match(one.report, /\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed, 1\/2 in all 2 passes\n/);
   assert.deepEqual(one.saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 1, failedSessions: 0 });
   assert.deepEqual(one.saved.final.coverage, { 'azpr-review-reviewer': { assigned: 2, covered: 2, failedFiles: [], gaps: [] }, 'azpr-review-reviewerb': { assigned: 2, covered: 1, failedFiles: [], gaps: [] } });
-  assert.ok(one.f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 1\/2 in every pass\./.test(n.text)));
+  assert.ok(one.f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 1\/2 by every reviewer\./.test(n.text)));
   // That pass was asked once to go on with the file it left out; its answer stands.
   assert.match(one.receipt, /\n- azpr-review-reviewerb \[reviewer 2 of 2\]: PARTIAL; [^\n]*follow-up=still-partial\n/);
   const [secondPass] = one.f.sessionsFor('azpr-review-reviewerb');
@@ -1012,7 +1012,7 @@ test('a review without findings is COMPLETE with the reviewers\' own checks and 
   assert.match(receipt, COMPLETE);
   // Nothing was reported, so there is nothing to compare or to rate: the passes are the whole review.
   assert.deepEqual([...f.sessions.values()].map(session => session.agent), ['azpr-review-reviewer', 'azpr-review-reviewerb']);
-  assert.ok(f.notices.some(n => /Review finished: 0 reported finding\(s\), 0 need more information; 1\/1 file\(s\) reviewed, 1\/1 in every pass\./.test(n.text)));
+  assert.ok(f.notices.some(n => /Review finished: 0 reported finding\(s\), 0 need more information; 1\/1 file\(s\) reviewed, 1\/1 by every reviewer\./.test(n.text)));
   assert.ok(!f.notices.some(n => /PROGRESS — (?:Duplicate check|Severity rating)/.test(n.text)));
   // The report is what the reviewers wrote, each pass under its name, and waits in the last reviewer session.
   assert.equal(reportSession(receipt), f.sessionsFor('azpr-review-reviewerb')[0].id);
@@ -3590,7 +3590,7 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   // One pass: coverage is one statement, without the number of files that every pass reviewed.
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
   assert.match(f.notices[0].text, /\] STARTED \/pr-quick \(1 pass: fixture\/quick-reviewer\)\. /);
-  assert.ok(f.notices.some(n => /PROGRESS — Review: 2 session\(s\) for 2 shard\(s\); no separate verification follows\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Review: 2 session\(s\), one reviewer for each of 2 parts of the changed files; no separate verification follows\./.test(n.text)));
   assert.ok(f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed\./.test(n.text)));
   assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result\. /);
   assert.doesNotMatch(receipt, /Verification hint/);

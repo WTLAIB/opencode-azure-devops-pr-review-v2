@@ -99,7 +99,7 @@ test('one pass: one reviewer session per shard, findings reported as their revie
   assert.deepEqual(final.shards, { initial: 2, passes: 1, duplicateChecks: 0, ratings: 1 });
   assert.deepEqual(final.method, { kind: 'reviewers', version: 1, requested: ['p/q'], passes: [{ pass: 1, model: 'p/q', sessions: 2, failed: 0 }],
     duplicateCheck: { groups: 0, failed: 0, merged: 0, refused: 0 }, rating: { state: 'first', model: 'p/q', sessions: 1, failed: 0, rated: 2, kept: 0 } });
-  assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 2 session(s) for 2 shard(s); no separate verification follows.',
+  assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 2 session(s), one reviewer for each of 2 parts of the changed files; no separate verification follows.',
     'Review finished: 2 reported finding(s), 0 need more information; 3/3 file(s) reviewed.']);
   assert.deepEqual(final.reviewWarnings, []);
   assert.deepEqual(final.initialObservations, [], 'A complete review needs no draft of unchecked observations.');
@@ -136,8 +136,8 @@ test('several passes: every pass reviews every shard in a session of its own, wi
     passes: [{ pass: 1, model: 'p/a', sessions: 3, failed: 0 }, { pass: 2, model: 'q/b#high', sessions: 3, failed: 0 }],
     duplicateCheck: { groups: 3, failed: 0, merged: 0, refused: 0 }, rating: { state: 'first', model: 'p/a', sessions: 1, failed: 0, rated: 6, kept: 0 } });
   assert.match(final.report, /^### Reviewer 1 of 2, part 1 of 3\n\nChecked 1\/3\n\n[\s\S]*### Reviewer 2 of 2, part 3 of 3\n\nChecked 3\/3$/);
-  assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 6 session(s) for 3 shard(s) in 2 independent passes; no separate verification follows.',
-    'Review finished: 6 reported finding(s), 0 need more information; 5/5 file(s) reviewed, 5/5 in every pass.']);
+  assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 6 session(s), 2 independent reviewers for each of 3 parts of the changed files; no separate verification follows.',
+    'Review finished: 6 reported finding(s), 0 need more information; 5/5 file(s) reviewed, 5/5 by every reviewer.']);
   assert.deepEqual(final.initialReports.map(report => [report.role, report.shard, report.pass, report.files, report.usable]).slice(2, 4), [['azpr-review-reviewer', '3/3', 1, 1, true], ['azpr-review-reviewerb', '1/3', 2, 2, true]]);
 });
 
@@ -359,7 +359,7 @@ test('a session that fails costs its files in its pass only; a review whose ever
   // /b.ts was reviewed once: no file is unreviewed, and the numbers say that one pass missed it.
   assert.deepEqual(final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 1, failedSessions: 1 });
   assert.deepEqual(final.method.passes, [{ pass: 1, model: 'p/a', sessions: 2, failed: 0 }, { pass: 2, model: 'p/b', sessions: 2, failed: 1 }]);
-  assert.ok(f.notices.includes('Review finished: 2 reported finding(s), 0 need more information; 2/2 file(s) reviewed, 1/2 in every pass.'));
+  assert.ok(f.notices.includes('Review finished: 2 reported finding(s), 0 need more information; 2/2 file(s) reviewed, 1/2 by every reviewer.'));
   // Every session of one pass fails: the review is the other pass's.
   const lost = await context(t, { files, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
     if (pass === 0) throw new Error('model unavailable');

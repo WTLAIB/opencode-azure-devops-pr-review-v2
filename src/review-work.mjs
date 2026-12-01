@@ -436,7 +436,9 @@ export async function runReview(ctx, run, request) {
   // one of its own findings. Every pass of a shard gets the same range, so that no pass's input differs from
   // another's.
   const tasks = roles.flatMap((role, pass) => shards.map((files, index) => ({ role, pass, passes, files, index, count: shards.length, base: (index + 1) * 1000 + 1 })));
-  progress(run, `Review: ${tasks.length} session(s) for ${shards.length} shard(s)${passes > 1 ? ` in ${passes} independent passes` : ''}; no separate verification follows.`);
+  // In the words of the sessions' names: reviewers (passes) and parts of the changed files (shards).
+  const who = passes > 1 ? `${passes} independent reviewers` : 'one reviewer', what = shards.length > 1 ? `each of ${shards.length} parts of the changed files` : 'the changed files';
+  progress(run, `Review: ${tasks.length} session(s), ${who} for ${what}; no separate verification follows.`);
   const reviewTask = reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor: task => ({
     evaluate: (answer, _previous, session) => evaluateReview(answer, { task, snapshot, azure, run, reads: session?.reads }),
     // Only a shard of several files can be split: one of one file keeps an answer it gave before its context overflowed.
@@ -641,7 +643,7 @@ export async function runReview(ctx, run, request) {
   const coverageSummary = { complete: !unreviewedFiles && !reasons.length, unreviewedFiles, filesComplete: snapshot.filesComplete, reasons,
     files: snapshot.files.length, passes, reviewedOnce, reviewedByAll, failedSessions };
   const reported = dispositions.filter(row => row.status === 'REPORTED').length;
-  progress(run, `Review finished: ${reported} reported finding(s), ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} in every pass` : ''}.`);
+  progress(run, `Review finished: ${reported} reported finding(s), ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} by every reviewer` : ''}.`);
 
   const { freshness, moved } = await finalRecheck(ctx, run, snapshot, warnings);
   // Only on record, for the report and a person: the review's warnings are input to comment planning, and what changed
