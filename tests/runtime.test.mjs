@@ -814,6 +814,12 @@ test('a transient provider failure is retried once in a new session', async t =>
   // The session of the second attempt says so in its title, where OpenCode's session list shows it.
   assert.deepEqual(f.calls.filter(call => call.kind === 'create' && call.agent === 'azpr-review-reviewerb').map(call => call.title.replace(/^\[AZPR [a-f0-9]{8}\] /, '')),
     ['Review (reviewer 2 of 2)', 'Review (reviewer 2 of 2), attempt 2']);
+  // With a third attempt allowed, the notice of the second failure names the attempt that failed.
+  let failures = 0;
+  const twice = await fixture(t, { settings: s => { s.workflow.stageRetries = 2; }, answer({ role }) { if (role === 'azpr-review-reviewerb' && failures < 2) { failures++; return { $provider: 503 }; } return undefined; } });
+  assert.match(await twice.command(), COMPLETE);
+  assert.deepEqual(twice.notices.map(n => /PROGRESS — (Review \(reviewer 2 of 2\)(?:, attempt \d)?) failed \(/.exec(n.text)?.[1]).filter(Boolean),
+    ['Review (reviewer 2 of 2)', 'Review (reviewer 2 of 2), attempt 2']);
 });
 
 test('a used-up quota is not retried in a new session although its status is 429, and the receipt says why', async t => {
@@ -3686,6 +3692,16 @@ test('a reviewer that answers PARTIAL with unfinished work continues once in the
   assert.equal(prompts.length, 2);
   assert.match(prompts[1].text, /^AZPR runtime: your answer is PARTIAL and names work that is not finished\.\n- Callers of the changed method were not read\./);
   assert.ok(f.notices.some(n => /PROGRESS — Review reported unfinished work; asking the same session once to continue\./.test(n.text)));
+  // In the session of a second attempt, the notice names that attempt.
+  let refused = false;
+  const retried = await fixture(t, { settings: quickSettings, answer({ role, packet, turn }) {
+    if (role !== 'azpr-quick-reviewer') return undefined;
+    if (!refused) { refused = true; return { $provider: 503 }; }
+    const path = packet.assignment.files[0], first = finding(packet.assignment.firstFindingId, path);
+    return turn === 0 ? partialAnswer(packet, [first]) : completeAnswer(packet, [first]);
+  } });
+  assert.match(await retried.command('pr-quick'), /^\[AZPR [a-f0-9]{8}\] COMPLETE;/);
+  assert.ok(retried.notices.some(n => /PROGRESS — Review, attempt 2 reported unfinished work; asking the same session once to continue\./.test(n.text)), retried.notices.map(n => n.text).join('\n'));
   const [saved] = await savedReviews(f);
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.localId}`), ['F-1:REPORTED:F-1001', 'F-2:REPORTED:F-2'], 'The answer numbered its first finding in its range.');
   assert.equal(saved.final.coverageSummary.complete, true);

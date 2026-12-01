@@ -631,7 +631,10 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     });
   }
   // The report first, then the run under way or last ended, then by name ("part 2 of 12" before "part 10 of 12").
-  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || a.label.localeCompare(b.label, 'en', { numeric: true }));
+  // The name is compared without its parentheses, so that a session comes before its halves and its later attempts
+  // ("Review (reviewer 1 of 2)" before "Review (reviewer 1 of 2, part 1a of 1)" and "…, attempt 2").
+  const byName = label => label.replace(/[()]/g, '');
+  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || byName(a.label).localeCompare(byName(b.label), 'en', { numeric: true }));
   return {
     conversation,
     run,

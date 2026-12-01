@@ -1254,7 +1254,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // answer with nothing to repair that names unfinished work.
         if (!evaluation.issues?.length && evaluation.followUp && !followUp && budget) {
           followUp = { turn: turn + 1, gaps: evaluation.followUp.gaps, uncovered: evaluation.followUp.uncovered };
-          progress(run, `${stageName(spec.label, label)} reported unfinished work; asking the same session once to continue.`);
+          progress(run, `${stageName(spec.label, label, attempt)} reported unfinished work; asking the same session once to continue.`);
           prompt = evaluation.followUp.prompt;
           continue;
         }
@@ -1360,7 +1360,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       try { return await stageAttempt(run, role, payload, handler, { label, attempt, retried }); }
       catch (error) {
         if (!retried(error?.failureClass)) throw error;
-        progress(run, `${stageName(ROLES[role].label, label)} failed (${errorText(error).slice(0, 200)}); retrying in a new session.`);
+        progress(run, `${stageName(ROLES[role].label, label, attempt)} failed (${errorText(error).slice(0, 200)}); retrying in a new session.`);
       }
     }
   }

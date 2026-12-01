@@ -26,9 +26,13 @@ jobs:
     environment: AZPR
     timeout-minutes: 60
     permissions:
-      checks: read
+      actions: read
       contents: read
       id-token: write
+    # Bash with -e and pipefail: a command that fails stops its step, also inside a pipeline.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,13 +57,21 @@ jobs:
       - name: Wait until CI has passed on the tagged commit (it runs the host fixtures, which this job does not)
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK: Ubuntu 22.04 / Node 22
         run: |
           for attempt in $(seq 1 90); do
-            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name="$CHECK" -f filter=all --jq '[.check_runs[] | "\(.status)/\(.conclusion)"] | join(" ")')
-            echo "CI on $GITHUB_SHA: ${runs:-not started yet}"
-            case " $runs " in *" completed/success "*) exit 0 ;; esac
-            if [ -n "$runs" ] && ! printf '%s\n' $runs | grep -qv '^completed/'; then
+            # The runs of ci.yml for this commit, as status/conclusion; a failed request counts as not finished yet.
+            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f per_page=100 \
+              --jq '[.workflow_runs[] | "\(.status)/\(.conclusion)"] | join(" ")') || runs='request/failed'
+            echo "CI (ci.yml) on $GITHUB_SHA: ${runs:-not started yet}"
+            pending=
+            for run in $runs; do
+              case $run in
+                completed/success) exit 0 ;;
+                completed/*) ;;
+                *) pending=yes ;;
+              esac
+            done
+            if [ -n "$runs" ] && [ -z "$pending" ]; then
               echo "::error::CI did not pass on $GITHUB_SHA: $runs"
               exit 1
             fi
@@ -78,7 +90,8 @@ jobs:
         run: |
           package="$RUNNER_TEMP/package"
           mkdir "$package"
-          git archive "$GITHUB_SHA" | tar -x -C "$package"
+          git archive --format=tar --output="$RUNNER_TEMP/source.tar" "$GITHUB_SHA"
+          tar -x -C "$package" -f "$RUNNER_TEMP/source.tar"
           cd "$package"
           npm --version
           npm pack --dry-run --json

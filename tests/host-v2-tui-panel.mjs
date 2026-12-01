@@ -450,7 +450,6 @@ try {
   // The tab shows the beginning of the session's title; the session's own view has the title in full, wrapped over
   // rows beside the session's first message, at whichever space the width gives.
   await see(new RegExp(`^.*Panel fixture.*\\[AZPR ${review}\\] Review`, 'm'), 'A click on a session row did not open that session in a tab.');
-  const wrapped = title => new RegExp(title.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(?: +| *\\n[^\\n]*?)'));
   await see(wrapped(`[AZPR ${review}] Review (reviewer 2 of 2, part 1 of 2)`), 'The session that opened is not the one whose row was clicked.');
   await see(shown => !panelOpen(shown), 'The panel followed into the reviewer session.');
   await click('Panel fixture');

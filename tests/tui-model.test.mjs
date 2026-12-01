@@ -736,6 +736,12 @@ test('sessions named by reviewer and part are listed by those numbers, under the
   const panel = buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions }), CONVERSATION);
   assert.deepEqual(panel.rows.map(row => row.label), ['Review (reviewer 1 of 2, part 2 of 12)', 'Review (reviewer 1 of 2, part 2a of 12)',
     'Review (reviewer 1 of 2, part 10 of 12)', 'Review (reviewer 2 of 2, part 1 of 12)']);
+  // A session before its halves and before its later attempts, as the titles of 0.5.6 sorted (the comma that
+  // follows a name inside its parentheses would otherwise come before the closing one).
+  const split = ['Review (reviewer 1 of 2, part 1b of 1)', 'Review (reviewer 1 of 2), attempt 2', 'Review (reviewer 1 of 2, part 1a of 1)', 'Review (reviewer 1 of 2)']
+    .map((title, index) => privateSession(`ses_half0000000000000000000${index}`, title, 'azpr-review-reviewer'));
+  assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions: split }), CONVERSATION).rows.map(row => row.label),
+    ['Review (reviewer 1 of 2)', 'Review (reviewer 1 of 2), attempt 2', 'Review (reviewer 1 of 2, part 1a of 1)', 'Review (reviewer 1 of 2, part 1b of 1)']);
 });
 
 test('a row has the colour of its state, which it names first: at work, not done as asked, or done', () => {

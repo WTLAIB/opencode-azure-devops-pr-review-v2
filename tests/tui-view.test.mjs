@@ -339,7 +339,7 @@ const startedNotice = { text: `[AZPR ${STARTED_RUN}] STARTED /pr-comment. Work c
  * `arrive` adds a notice afterwards, `screen.panel` is the panel the host shows (none once it was closed), and
  * `focused` says whether the panel has the keyboard.
  */
-function panelTui(notices, answers = [], { without, focused = true } = {}) {
+function panelTui(notices, answers = [], { without, focused = true, theme } = {}) {
   const log = { sent: [], shown: [], toasts: [], opened: [], closed: 0 };
   const queue = [...answers], layers = [], slots = {};
   const entry = (notice, index) => ({ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', delivery: 'steer',
@@ -349,7 +349,7 @@ function panelTui(notices, answers = [], { without, focused = true } = {}) {
   const screen = { panel: { name: 'azpr.panel', sessionID: CONVERSATION } };
   const context = {
     // Colours that say which token they are.
-    theme: { text: { base: 'base', muted: 'muted' }, markdown: { link: 'link', text: 'text' }, border: { base: 'rule' } },
+    theme: theme ?? { text: { base: 'base', muted: 'muted' }, markdown: { link: 'link', text: 'text' }, border: { base: 'rule' } },
     renderer: { idle: async () => {}, nativeScene: {} },
     ui: {
       slot(claim) { slots[claim.append] = claim.render; return () => {}; },
@@ -856,4 +856,22 @@ test('a session\'s row opens with one solid dot whatever its state: its colour a
   (function walk(node) { if (!node || typeof node !== 'object') return; if (typeof node.text === 'string') texts.push(node.text); for (const child of node.children ?? []) walk(child.shows ?? child); })(row);
   assert.equal(texts[0], '●', JSON.stringify(texts));
   assert.ok(!texts.includes('○'), JSON.stringify(texts));
+});
+
+test('a session\'s row says its state first, in the colour of its dot, and then what the session is', t => {
+  // A theme with a colour of its own for each feedback tone, so that the state word cannot borrow another one.
+  const theme = { text: { base: 'base', muted: 'muted', feedback: { info: { base: 'info' }, error: { base: 'error' }, success: { base: 'success' } } },
+    markdown: { link: 'link', text: 'text' }, border: { base: 'rule' } };
+  const view = panelTui([previewNotice], [], { theme });
+  t.after(view.stop);
+  const texts = [];
+  (function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.tag === 'text') texts.push({ fg: node.props.fg, shows: node.children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : '')).join('') });
+    for (const child of node.children ?? []) walk(child.shows ?? child);
+  })(view.sessionRow('ses_made_up'));
+  // A session no receipt names and the host does not list: done, by the panel's word for it, so in the done colour.
+  assert.deepEqual(texts.slice(0, 3).map(text => text.fg), ['success', 'success', 'base'], JSON.stringify(texts));
+  assert.equal(texts[0].shows, '●');
+  assert.match(texts[1].shows, /^ {8}$/, 'The state word comes second, padded to one width.');
 });

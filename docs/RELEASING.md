@@ -66,7 +66,10 @@ workflow file in this environment and gives it a short-lived credential, and
 the version carries provenance that names the commit and the workflow run.
 Check the printed file list as in step 3 and record its `integrity` value. No
 npm token is involved; never commit one or store one in the repository
-settings. Whoever can push a `v*` tag of a commit on `main` can publish it.
+settings. Whoever can push a `v*` tag of a commit on `main` can publish it:
+the checks are the workflow's own, at the tagged commit, while npmjs.com and
+the environment check only the repository, the workflow file, the environment
+and the tag's name.
 
 When the run fails before its last step, nothing was published: fix the cause
 and run it again (a re-run uses the same commit and the tag's workflow), or
@@ -79,25 +82,32 @@ publish within two days of its creation expires; delete it there and create it
 again before the next tag.
 
 Where the workflow cannot publish, a maintainer publishes the same export by
-hand from an npm account with two-factor authentication:
+hand from an npm account with two-factor authentication. Export and pack in a
+new directory, and publish only after the pack succeeded and its file list and
+`integrity` were checked; such a version carries no provenance:
 
 ```sh
-mkdir /tmp/azpr-VERSION && git archive vVERSION | tar -x -C /tmp/azpr-VERSION
-cd /tmp/azpr-VERSION && npm pack --json
-npm publish ./opencode-azure-devops-pr-review-VERSION.tgz --access public
+dir=$(mktemp -d) && git archive --format=tar --output="$dir/source.tar" vVERSION &&
+  tar -x -C "$dir" -f "$dir/source.tar" && cd "$dir" && npm pack --json
+npm publish "$dir/opencode-azure-devops-pr-review-VERSION.tgz" --access public
 ```
 
 Then verify the actual published installation:
 
 ```sh
 npm view opencode-azure-devops-pr-review@VERSION dist.integrity
+npm view opencode-azure-devops-pr-review@VERSION dist.attestations
 node tests/host-v2-smoke.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 node tests/host-v2-tui-panel.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#vVERSION'
 ```
 
-The registry's integrity must equal the recorded value. The fixture installs
+The registry's integrity must equal the recorded value. A version that the
+workflow published has a provenance attestation: its statement
+(`https://registry.npmjs.org/-/npm/v1/attestations/opencode-azure-devops-pr-review@VERSION`)
+must name this repository, `.github/workflows/publish.yml` at the tag and the
+tag's commit. The fixture installs
 the registry package into a disposable profile and runs the review workflow
 against fake services. Use a disposable config/data profile for the Git check
 too. Download the public source archive and repeat its installation check.

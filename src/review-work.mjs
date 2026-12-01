@@ -391,11 +391,13 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
     }
   });
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
-  for (const { items, result, error } of outcomes) {
+  for (const { items, index, count, result, error } of outcomes) {
+    // Each batch says which it is, so that two batches that fail alike are two warnings, not one.
+    const batch = count > 1 ? `batch ${index + 1} of ${count}` : '';
     if (!result) {
       outcome.failed++;
       outcome.kept += items.length;
-      warnings.push(`The severity rating failed (${error?.message ?? 'unknown error'}); its ${items.length} finding(s) keep their reviewer's severity.`);
+      warnings.push(`${stageName('The severity rating', batch)} failed (${error?.message ?? 'unknown error'}); its ${items.length} finding(s) keep their reviewer's severity.`);
       continue;
     }
     const byId = new Map(result.ratings.map(row => [row.id, row]));
@@ -406,7 +408,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
       item.finding = { ...item.finding, severity: row.severity };
       item.ratedSeverity = row.severity;
     }
-    warnings.push(...result.warnings.map(message => `Severity rating: ${message}`));
+    warnings.push(...result.warnings.map(message => `${stageName('Severity rating', batch)}: ${message}`));
   }
   return outcome;
 }
@@ -569,7 +571,7 @@ export async function runReview(ctx, run, request) {
             return { result, issues, usable: result.structured && result.decided === true,
               repairPrompt: issues.length ? duplicateRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
           },
-        }, { label: task.count > 1 ? `file ${task.index + 1} of ${task.count}` : '' });
+        }, { label: task.count > 1 ? `group ${task.index + 1} of ${task.count}` : '' });
         return { ...task, result };
       } catch (error) {
         if (!run.active) throw error;
