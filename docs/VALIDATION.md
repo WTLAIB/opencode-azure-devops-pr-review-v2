@@ -67,11 +67,17 @@ acceptance runs, including the MCP-based runs, are preserved in
   posted after a push to the PR: the comments whose quoted lines had not
   changed went to the lines those were on then, and the one whose line had
   changed was left out
-  ([0.5.6 acceptance](#056-release-candidate-acceptance-2026-12-01)).
+  ([0.5.6 acceptance](#056-release-candidate-acceptance-2026-12-01)). With
+  the 0.5.7 candidate, a gpt-6-luna review of the 35-file PR stopped from the
+  terminal panel and a second one to its preview, and a review of the 1-file
+  PR whose preview was adjusted in the panel and posted
+  ([0.5.7 acceptance](#057-release-candidate-acceptance-2026-12-02)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
   the registry; its integrity must match the package built from the tag.
+  Since 0.5.7 the tag's own workflow publishes it, once CI has passed on the
+  tagged commit, with a provenance attestation.
 - **A public benchmark.** On the 50 real pull requests of Martian's
   [Code Review Bench](#martian-code-review-bench-2026-11-05-and-06),
   `/pr-deep` with Claude Opus 5.5 found 67.7% of the issues a reviewer should
@@ -98,6 +104,178 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.7 after publication (2026-12-02)
+
+- **The tag and the release.** The annotated tag `v0.5.7` points at the
+  merge commit `96d77e5`, whose tree is the candidate `bd84241` that passed
+  the review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited nine and a half minutes for the run
+  of `ci.yml` that the push to `main` started, ran `npm run check` and the 911
+  tests, and published a clean export of the tag with npm 11.21.3 through
+  trusted publishing: no npm token was stored or used. The registry's integrity is
+  the one the workflow's own pack of that export printed, the tarball
+  downloaded from the registry has it too, its 35 files are those of the
+  tag's export (the files of 0.5.6), and `latest` names 0.5.7. Its
+  provenance statement, also in the public transparency log, names this
+  repository, `.github/workflows/publish.yml` at `refs/tags/v0.5.7`, the
+  tag's commit, the workflow run and the package's SHA-512.
+- **Installed from the registry and from the tag.** The package passed the
+  native smoke (129 model requests, 221 Azure DevOps calls), the panel (47,
+  73), the setup (0, 16) and the confirmed update of settings of 0.4.x (0,
+  7); installed from the Git tag, the same four with the same counts. Before
+  the tag, the candidate's commit installed from GitHub passed the same four,
+  its source archive installed with the installer (the runtime, the prompts
+  and the license as in the archive, the settings kept byte for byte by
+  `--replace`), and a clean export of it passed `npm ci`, `npm run check` and
+  the 911 tests.
+- **On one real machine.** After the release the maintainer's machine went
+  from `opencode-azure-devops-pr-review@0.5.6` to `@0.5.7` with the two plugin
+  commands, its installed files those of the tag, without a restart of its
+  OpenCode service. One `/pr-check` there, against
+  Azure DevOps Services, was READY with every row `ok`, among them "OpenCode
+  2.4.2, the tested version" and "Running opencode-azure-devops-pr-review@0.5.7".
+  No model ran and nothing was written to Azure DevOps.
+
+## 0.5.7 release candidate acceptance (2026-12-02)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services, and the maintainer's OpenCode 2.4.2 service, Azure
+DevOps Services and `openai/gpt-6-luna` for the recordings. 0.5.7 is one pull
+request on `a47cab7` (0.5.6 and two pull requests that changed only documents).
+
+0.5.7 names a review's sessions in plain words and publishes the npm package
+from GitHub Actions. A session's name is its stage, its label in parentheses
+and, from a second attempt on, the attempt after them (`Review (reviewer 1 of
+2, part 3 of 7)`, `Severity rating (batch 2 of 2)`, `Duplicate check (group 1
+of 3)`, `Comment plan (page 1 of 2)`, `…, attempt 2`), in session titles,
+receipt rows, progress notices, warnings and the headings of the reviewers'
+notes; a row of the terminal panel begins with its state in the colour of its
+dot. A pushed `v*` tag runs `.github/workflows/publish.yml`, which publishes a
+clean export of the tag through npm's trusted publishing once CI has passed on
+the tagged commit. No prompt changed (the hash test holds them), no setting is
+new, and the package has the files of 0.5.6. The recordings and pictures of
+the README and the demo page were made again.
+
+### Before the change
+
+Read from the source of 0.5.6: a reviewer session was titled `Review pass 1/2
+shard 3/7` (a retry `… (attempt 2)`), the panel drew its rows as the dot, the
+name and the state last in a muted colour, and an interrupted stage had the
+colour of a finished one. The package was published by hand with a granular
+access token that bypasses two-factor authentication; npm's changelog says
+that such tokens lose direct publishing in January 2027.
+
+### Offline
+
+- `npm run check` passes, and `npm test` on the final candidate runs 911
+  tests (902 for 0.5.6), all passing. New or changed: the names of every stage
+  for one and two reviewers, one and several parts, a split part, several
+  ratings and duplicate checks, planning pages and grouping, and a retry; the
+  progress notices, warnings and report headings; a duplicate check of both
+  sides of one file; labels of earlier versions, which still parse and sort;
+  the order of the panel's rows (parts by number, a session before its later
+  attempts and they before the halves of a split, also without a label, and a
+  name a person gave as it is); the state word and its colour on real rows of
+  the panel, and `toneOf` for every state word. The publish workflow: its
+  trigger, environment, permissions, the absence of a stored token, the order
+  of its steps and publication as the job's last step, and runs of its
+  scripts: the guard (the tag and the version, a commit on `main`), the wait
+  for CI (with the API's JSON, counting its requests: a pull request's run,
+  a failed request, runs under way, a failure, a timeout) and the export (the
+  tagged commit rather than HEAD or the working tree, and nothing published
+  when the export fails); git in these tests runs without the caller's
+  `GIT_*` variables.
+- Targeted mutations: 101 of the rules (names, notices, order, tone, the
+  workflow and its tests), each made as written and in other plausible ways,
+  made a test fail and passed again when restored; one that did not at first
+  (a retried session's title that loses its attempt) got a test. The 32 of the
+  names, notices, order and tone, made once more on `ad87e5b`, each made a
+  test fail, but one whose code a correction had replaced.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `9bd03c3`,
+  `9e2c511`, `45ecbbb` and `bd84241`, the candidate that passed the review,
+  with the counts
+  of 0.5.6 (fresh installation 123 model requests and 212 Azure DevOps calls,
+  replacement 102 and 182, native 129 and 228; the panel runs 47 and 73). The
+  first run, on `3a72194`, failed one: the scale fixture with `--cleanup`
+  still expected a rating session's old label.
+- **The setup pictures.** The dialogs of a first setup and the list of
+  settings were recorded in the real terminal UI of OpenCode 2.4.2, in a
+  disposable profile, with a test organization and token and a stand-in for
+  Azure DevOps; no model ran ([the record](DEMO.md#the-setup-dialogs)).
+
+### Live, on Azure DevOps Services
+
+- **The terminal panel.** The candidate `9e2c511`, installed through the
+  plugin manager from GitHub on the maintainer's OpenCode 2.4.2 service,
+  `gpt-6-luna` for every stage, on the 35-file test PR, preview only: a first
+  review stopped from the panel ended `CANCELLED` half a second after the
+  click, with its four sessions deleted; a second one completed in 44 seconds
+  (four reviewer sessions, two reviewers on each of two parts, then the
+  rating; 35 of 35 files by both), and its preview followed 6 seconds later.
+  The panel showed each row with its state first and the new names.
+- **Adjusting findings and publishing.** The same candidate on the one-file
+  test PR: the review completed in 42 seconds (two reviewers, a duplicate
+  check and the rating) with three findings; from the panel one was left out
+  and another lowered to low, and the summary and one inline comment were
+  posted and read back as `VERIFIED`; a second publication reported
+  `ALREADY_PRESENT=2`. The two comments were kept: they are the ones in the
+  README's Azure DevOps captures.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and what it relies on,
+with the source of OpenCode 2.4.2, what npm's and GitHub's documentation said
+on the day, the trusted publisher configured on npmjs.com and the repository's
+`AZPR` environment; not the results of the checks above.
+
+The design review reported 17 points; 11 changed the design before code,
+within the settled scope: the attempt after the name, so that a session sorts
+before its retries; counts named by what they count (`batch`, then `group`);
+a wait for CI before publishing; a stated boundary of what "names a session"
+covers; corrected claims about what reaches a model; and the steps when a
+publication fails or its outcome is unclear.
+
+The first round, two independent reviews, reported 18 and 19 points, 22 once
+per cause; 16 were fixed, among them: the gate chose CI by a check's name
+rather than by `ci.yml`, a retry's notices did not name its attempt, the
+panel sorted a split part's halves before the part, the export was piped
+without a check of its exit status, the release notes' upgrade commands
+dropped an entry's options, and the panel's progress lines still spoke of
+passes and shards. One is recorded for a later version. The second round
+reviewed the corrections and reported 13 points, 12 fixed: the gate also
+counted the CI run of a pull request (which tests a merge commit), the
+release tests could reach a caller's Git repository through `GIT_DIR`, the
+release notes' Git upgrade commands would have removed the only entry, the
+duplicate check's progress counted groups as files, and several tests could
+not fail (a state colour drawn on an empty row, a stand-in that ignored the
+request it was sent, an export that equalled HEAD). One full review followed:
+15 points. The 3 that needed a fix were tests and documents (a BASE-side
+duplicate check that completes was not tested, the manual publication block
+published before the checks it asks for, and the setup pictures had no
+capture record); 6 smaller ones were fixed in passing and 6 are recorded for a
+later version. With the runtime unchanged, the review ended at `bd84241`.
+
+### Not verified
+
+- Only OpenCode 2.4.2 ran.
+- The colour of a row's state is held by the unit tests; the real-TUI
+  fixture reads the panel's text only.
+- The workflow publishes only for a pushed tag; it ran once, for 0.5.7
+  (above).
 
 ## 0.5.6 after publication (2026-12-01)
 
