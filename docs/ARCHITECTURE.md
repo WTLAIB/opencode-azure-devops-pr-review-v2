@@ -247,8 +247,10 @@ never whether a defect is real.
    attempts in a reviewer's turn opens its message first and is refused, which
    ends the turn; that message (or a 413) marks the stage as `overflow`, and the
    runtime splits that shard in half and runs both halves as parts of the
-   same pass (labels `shard 1/5a`, `1/5b`; with several passes
-   `pass 2/2 shard 1/5a`). OpenCode's background summary (`compaction.background`,
+   same pass (labels `part 1a of 5`, `part 1b of 5`; with several passes
+   `reviewer 2 of 2, part 1a of 5`: a session's title, its receipt row and the
+   progress notices name a pass its reviewer and a shard its part, since
+   `pass 1/2` read like a review that had passed). OpenCode's background summary (`compaction.background`,
    on by default from 2.3.1 on; `experimental.background_compaction`, opt-in, in
    earlier releases from 2.1.4) asks for a summary through the same request before the context is
    full and publishes nothing; it is refused before anything is sent and that

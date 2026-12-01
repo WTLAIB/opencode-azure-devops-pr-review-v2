@@ -54,36 +54,77 @@ checksum manifest. Keep raw terminal captures private: they can contain account
 or local path information. Public media must be inspected before uploading.
 GitHub also supplies source archives for the tag.
 
-Build the npm tarball from a clean export of the tag, not from a working tree,
-and check its file list as in step 3:
+Pushing the tag publishes the npm package. The `Publish` workflow
+(`.github/workflows/publish.yml`) runs in the repository's `AZPR` environment,
+which accepts only `v*` tags. It checks that the tag names the version in
+`package.json` and a commit on `main`, and waits up to 30 minutes until CI has
+passed on that commit (CI runs the host fixtures, the workflow does not): in a
+run that a push of the commit started, since the run of a pull request tests a
+merge commit instead. It
+then runs `npm run check` and `npm test`, exports the tag with `git archive`
+into a clean directory, prints `npm pack --dry-run --json` for it and publishes
+that directory through npm's trusted publishing: npmjs.com trusts this
+workflow file in this environment and gives it a short-lived credential, and
+the version carries provenance that names the commit and the workflow run.
+Check the printed file list as in step 3 and record its `integrity` value. No
+npm token is involved; never commit one or store one in the repository
+settings. Whoever can push a `v*` tag of a commit on `main` can publish it:
+the checks are the workflow's own, at the tagged commit, while npmjs.com and
+the environment check only the repository, the workflow file, the environment
+and the tag's name.
+
+When the run fails before its last step, nothing was published: fix the cause
+and run it again (a re-run uses the same commit and the tag's workflow), or
+release a new version. When it is unclear whether the publication went through
+(a run cancelled during the upload, say), read the version back first with
+`npm view opencode-azure-devops-pr-review@VERSION dist.integrity`: a version
+that is on the registry cannot be published again, and a re-run then fails
+without changing anything. A trusted publisher that npmjs.com has not seen
+publish within two days of its creation expires; delete it there and create it
+again before the next tag.
+
+Where the workflow cannot publish, a maintainer publishes the same export by
+hand from an npm account with two-factor authentication; such a version
+carries no provenance. First export and pack the tag in a new directory:
 
 ```sh
-mkdir /tmp/azpr-VERSION && git archive vVERSION | tar -x -C /tmp/azpr-VERSION
-cd /tmp/azpr-VERSION && npm pack --json
+dir=$(mktemp -d) && git archive --format=tar --output="$dir/source.tar" vVERSION &&
+  tar -x -C "$dir" -f "$dir/source.tar" && cd "$dir" && npm pack --json
 ```
 
-Record the tarball's `integrity` value. A maintainer publishes that exact file
-from an npm account with two-factor authentication:
+Check the file list and the `integrity` that the pack printed, as in step 3.
+Only when the pack succeeded and both are right, publish that file from the
+same shell:
 
 ```sh
-npm publish ./opencode-azure-devops-pr-review-VERSION.tgz --access public
+npm publish "$dir/opencode-azure-devops-pr-review-VERSION.tgz" --access public
 ```
-
-A new package's first version must be published this way; later releases may
-use trusted publishing from GitHub Actions instead. Never commit an npm token
-or store one in the repository settings.
 
 Then verify the actual published installation:
 
 ```sh
 npm view opencode-azure-devops-pr-review@VERSION dist.integrity
+curl -s https://registry.npmjs.org/-/npm/v1/attestations/opencode-azure-devops-pr-review@VERSION |
+  node -e 'let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => {
+    for (const { bundle } of JSON.parse(s).attestations) {
+      const statement = JSON.parse(Buffer.from(bundle.dsseEnvelope.payload, "base64"));
+      if (statement.predicateType !== "https://slsa.dev/provenance/v1") continue;
+      const { externalParameters, resolvedDependencies } = statement.predicate.buildDefinition;
+      console.log(JSON.stringify({ workflow: externalParameters.workflow, commit: resolvedDependencies[0].digest.gitCommit,
+        sha512: statement.subject[0].digest.sha512 }, null, 2));
+    } })'
 node tests/host-v2-smoke.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 node tests/host-v2-tui-panel.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode --native --package opencode-azure-devops-pr-review@VERSION
 opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#vVERSION'
 ```
 
-The registry's integrity must equal the recorded value. The fixture installs
+The registry's integrity must equal the recorded value. A version that the
+workflow published has a provenance attestation, whose statement the second
+command decodes: its `workflow` must name this repository,
+`.github/workflows/publish.yml` and `refs/tags/vVERSION`, its `commit` the
+tag's commit, and its `sha512` the package's (the integrity value in
+hexadecimal). A version published by hand has none. The fixture installs
 the registry package into a disposable profile and runs the review workflow
 against fake services. Use a disposable config/data profile for the Git check
 too. Download the public source archive and repeat its installation check.

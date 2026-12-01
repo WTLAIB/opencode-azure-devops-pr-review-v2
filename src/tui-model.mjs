@@ -456,6 +456,25 @@ export function createReader({ inbox, context, lookup, present, list, changed = 
 const TITLE = /^\[AZPR ([a-f0-9]{8})\] /;
 const short = title => String(title).replace(TITLE, '');
 
+// A name the runtime gives a session: its stage, its label in parentheses, and from the second attempt on the
+// attempt after them (stageName in attribution.mjs: "Review (reviewer 1 of 2, part 3 of 7), attempt 2").
+const STAGE_TITLE = /^([^()]*?)(?: \(([^()]*)\))?(?:, attempt (\d+))?$/;
+
+/**
+ * The order of two session rows by their names: numbers by value ("part 2 of 12" before "part 10 of 12"). A name of
+ * the runtime's form is compared by its stage and label, without the parentheses, and then by its attempt, so that a
+ * session comes before its later attempts and they before the halves of a split ("Review", "Review, attempt 2",
+ * "Review (part 1a of 1)"); any other name, one a person gave, as it is.
+ */
+function sessionOrder(a, b) {
+  const parse = label => {
+    const match = STAGE_TITLE.exec(label);
+    return match ? { name: match[2] === undefined ? match[1] : `${match[1]} ${match[2]}`, attempt: Number(match[3] ?? 1) } : { name: label, attempt: 1 };
+  };
+  const x = parse(a), y = parse(b);
+  return x.name.localeCompare(y.name, 'en', { numeric: true }) || x.attempt - y.attempt;
+}
+
 /**
  * The conversation one of AZPR's own sessions belongs to, by what the session itself says: AZPR's
  * metadata, or, for a session AZPR 0.4.0 or earlier created (a child of the conversation that carries
@@ -480,6 +499,13 @@ const belongs = (session, conversation, run) => {
 
 /** Entries of several lists as one, each ID once (a later list's entry wins), for what was read and what arrived meanwhile. */
 export const mergeEntries = (...lists) => [...new Map(lists.flat().filter(entry => typeof entry?.id === 'string').map(entry => [entry.id, entry])).values()];
+
+/**
+ * The colour of a session's row, its dot and its state word alike: at work, not done as asked (a failed stage, or
+ * one that OpenCode ended before its run did), or done. The row says its state first, in this colour, so that what
+ * the session is (such as "Review (reviewer 1 of 2, part 3 of 7)") is never read as whether it is done.
+ */
+export const toneOf = state => state === 'running' ? 'running' : state === 'failed' || state === 'interrupted' ? 'failed' : 'done';
 
 /**
  * What the panel shows for the session on screen.
@@ -623,8 +649,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
       current: azpr?.run === run,
     });
   }
-  // The report first, then the run under way or last ended, then by name ("shard 2/12" before "shard 10/12").
-  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || a.label.localeCompare(b.label, 'en', { numeric: true }));
+  // The report first, then the run under way or last ended, then by name (sessionOrder).
+  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || sessionOrder(a.label, b.label));
   return {
     conversation,
     run,

@@ -1,0 +1,100 @@
+name: Publish
+
+# A pushed release tag publishes the npm package through npm's trusted
+# publishing (OpenID Connect): no npm token is stored anywhere. npmjs.com
+# trusts this workflow file of this repository in the AZPR environment, and
+# that environment accepts only v* tags. The package is published only once CI
+# (which runs the host fixtures) has passed on the tagged commit.
+# docs/RELEASING.md describes the step and what to do when it fails.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+# One run per tag at a time; runs of different tags do not replace each other.
+concurrency:
+  group: publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-22.04
+    environment: AZPR
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    # Bash with -e and pipefail: a command that fails stops its step, also inside a pipeline.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: The tag names the package version and a commit on main
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not name the package version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit $GITHUB_SHA is not on main."
+            exit 1
+          fi
+      - name: Wait until CI has passed on the tagged commit (it runs the host fixtures, which this job does not)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 90); do
+            # The runs of ci.yml that a push of this very commit started (the run of a pull request tests a merge
+            # commit instead), as status/conclusion; a request that failed counts as not finished yet.
+            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f per_page=100 |
+              node -e 'let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => console.log(JSON.parse(s).workflow_runs.map(r => `${r.status}/${r.conclusion}`).join(" ")))') ||
+              runs='request/failed'
+            echo "CI (ci.yml) on $GITHUB_SHA: ${runs:-not started yet}"
+            pending=
+            for run in $runs; do
+              case $run in
+                completed/success) exit 0 ;;
+                completed/*) ;;
+                *) pending=yes ;;
+              esac
+            done
+            if [ -n "$runs" ] && [ -z "$pending" ]; then
+              echo "::error::CI did not pass on $GITHUB_SHA: $runs"
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "::error::CI did not finish on $GITHUB_SHA within 30 minutes."
+          exit 1
+      - name: Run the checks and tests of the tagged tree, as CI does
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+      - name: Install the npm release that publishes (trusted publishing needs 11.5.1 or later)
+        run: npm install --global --no-audit --no-fund npm@11.21.3
+      - name: Publish a clean export of the tag
+        run: |
+          package="$RUNNER_TEMP/package"
+          mkdir "$package"
+          git archive --format=tar --output="$RUNNER_TEMP/source.tar" "$GITHUB_SHA"
+          tar -x -C "$package" -f "$RUNNER_TEMP/source.tar"
+          cd "$package"
+          npm --version
+          npm pack --dry-run --json
+          npm publish --access public

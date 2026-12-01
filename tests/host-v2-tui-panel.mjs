@@ -4,8 +4,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * The real TUI runs in a detached tmux session (tmux is required): the fixture reads its screen and
  * drives its keyboard and mouse. A review of six files starts from the TUI: two passes (two models
  * in models.review.reviewers) over two shards, so four reviewer sessions, which are held until the
- * panel was seen with them running under the names the runtime gave them (pass 1/2 shard 1/2 and so
- * on). The second pass files one finding per file and the first pass one more on the last file, so
+ * panel was seen with them running under the names the runtime gave them (Review (reviewer 1 of 2,
+ * part 1 of 2) and so on), each row beginning with its state. The second pass files one finding per file and the first pass one more on the last file, so
  * the review goes through every stage of the pipeline: a duplicate check merges that one, and the
  * severity rating (rater: "", the default: the first reviewer model rates) sets every level, which
  * the counts of the report and the preview then show. Checked on the screen: while a run is under way
@@ -287,9 +287,9 @@ async function suggested(prefix, expected) {
 }
 
 /** The reviewer sessions of a review here, by the names the runtime gives them: two passes over two shards. */
-const REVIEWER_ROWS = ['Review pass 1/2 shard 1/2', 'Review pass 1/2 shard 2/2', 'Review pass 2/2 shard 1/2', 'Review pass 2/2 shard 2/2'];
-/** Whether the panel lists exactly those four as running, each with the session it opens. */
-const reviewersRunning = shown => JSON.stringify([...shown.matchAll(/● (\S[^\n]*?) running ses_[A-Za-z0-9]+/g)].map(match => match[1]).sort()) === JSON.stringify(REVIEWER_ROWS);
+const REVIEWER_ROWS = ['Review (reviewer 1 of 2, part 1 of 2)', 'Review (reviewer 1 of 2, part 2 of 2)', 'Review (reviewer 2 of 2, part 1 of 2)', 'Review (reviewer 2 of 2, part 2 of 2)'];
+/** Whether the panel lists exactly those four as running, the state first, each with the session it opens. */
+const reviewersRunning = shown => JSON.stringify([...shown.matchAll(/● running +(\S[^\n]*?) ses_[A-Za-z0-9]+/g)].map(match => match[1]).sort()) === JSON.stringify(REVIEWER_ROWS);
 /**
  * A sentence as the panel draws it: it may be broken after any word (and, as the host breaks rows, inside a word
  * after a slash or a hyphen), and the rest of the row and the start of the next one then belong to whatever is
@@ -307,7 +307,7 @@ const stageLines = receipt => {
   const reviewer = line => /^azpr-review-reviewer[b-d]? /.test(line);
   return [...lines.filter(reviewer).sort(), ...lines.filter(line => !reviewer(line))];
 };
-const REVIEWER_STAGES = status => [1, 2].flatMap(pass => [1, 2].map(shard => `azpr-review-reviewer${pass === 2 ? 'b' : ''} [pass ${pass}/2 shard ${shard}/2]: ${status}; model=fixture/${pass === 2 ? SECOND : FIRST}`));
+const REVIEWER_STAGES = status => [1, 2].flatMap(pass => [1, 2].map(shard => `azpr-review-reviewer${pass === 2 ? 'b' : ''} [reviewer ${pass} of 2, part ${shard} of 2]: ${status}; model=fixture/${pass === 2 ? SECOND : FIRST}`));
 // /pr-review's description begins with these words; the command list shows the beginning of it.
 const REVIEW_SUGGESTION = 'Azure DevOps PR review; --help for options';
 const PR_URL = 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/321';
@@ -446,11 +446,11 @@ try {
   result.opensByItself = 'on STARTED, the four reviewer sessions of two passes over two shards running, the prompt keeps the keyboard';
 
   // 2. A click on a row opens that session in a tab; back in the conversation the panel is there again.
-  await click('Review pass 2/2 shard 1/2');
-  // The tab shows the beginning of the session's title, which names the pass; the session's own view has the title
-  // in full, over two rows beside the session's first message.
-  await see(new RegExp(`^.*Panel fixture.*\\[AZPR ${review}\\] Review pass 2`, 'm'), 'A click on a session row did not open that session in a tab.');
-  await see(new RegExp(`\\[AZPR ${review}\\] Review pass 2/2 *\\n[^\\n]*\\bshard 1/2`), 'The session that opened is not the one whose row was clicked.');
+  await click('Review (reviewer 2 of 2, part 1 of 2)');
+  // The tab shows the beginning of the session's title; the session's own view has the title in full, wrapped over
+  // rows beside the session's first message, at whichever space the width gives.
+  await see(new RegExp(`^.*Panel fixture.*\\[AZPR ${review}\\] Review`, 'm'), 'A click on a session row did not open that session in a tab.');
+  await see(wrapped(`[AZPR ${review}] Review (reviewer 2 of 2, part 1 of 2)`), 'The session that opened is not the one whose row was clicked.');
   await see(shown => !panelOpen(shown), 'The panel followed into the reviewer session.');
   await click('Panel fixture');
   await see(panelOpen, 'Back in the conversation the panel did not return.');
@@ -465,9 +465,9 @@ try {
   await see(/F-1 — `invoice` drops the guard/, 'The summary cell does not show its text literally.');
   // The report waits in the session of the last stage, the severity rating: the one session the review keeps.
   // The other five (four reviewer sessions and the duplicate check) were deleted, and are counted.
-  await see(/● Severity rating \(report\) complete ses_/, 'The session that holds the report is not listed.');
+  await see(/● complete +Severity rating \(report\) ses_/, 'The session that holds the report is not listed.');
   await see(/5 session\(s\) were deleted when their run ended\./, 'The panel does not say that the sessions of the reviewers and of the duplicate check were deleted.');
-  assert.doesNotMatch(screen(), /● (?:Review pass|Duplicate check)/, 'A deleted session is still listed.');
+  assert.doesNotMatch(screen(), /● [a-z]+ +(?:Review \(|Duplicate check)/, 'A deleted session is still listed.');
   // No preview follows this review by itself (afterReview is none in this fixture), so the panel offers one, and
   // the findings to adjust before it; nothing can be posted before a preview was read.
   await see(/\[c\] Preview comments\s+\[a\] Adjust findings…/, 'After a review that no preview follows the panel does not offer one, and the findings to adjust before it.');
@@ -481,7 +481,7 @@ try {
   assert.match(receipt, /\nSession notice: 5 reviewer session\(s\) of this run were deleted when it ended; only a session that holds the report or draft is kept \(deletePrivateSessions\)\. debug\.enabled keeps them all\.\n/);
   const reportSession = /^- azpr-review-rating: COMPLETE; session=(ses_[A-Za-z0-9]+)/m.exec(receipt)[1];
   assert.ok(receipt.includes(`\nReport delivery: report queued to session=${reportSession}.\n`), 'The report is not queued to the session of the rating.');
-  assert.match(screen(), new RegExp(`● Severity rating \\(report\\) complete ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
+  assert.match(screen(), new RegExp(`● complete +Severity rating \\(report\\) ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
   result.report = 'rendered from the inbox of the session that holds it, the rating\'s; the five deleted sessions counted';
 
   // 4. A comment preview: its run opens the panel as well, and the preview replaces the report.
@@ -618,7 +618,7 @@ try {
   // The last thing the conversation was told is the saved preview shown again in step 8, which is about the review.
   await see(new RegExp(`AZPR ${review} · COMPLETE`), 'In the report session the panel does not show what the conversation was told last.');
   await see(new RegExp(`\\[AZPR\\] Saved preview of review ${review}`), 'It does not show the document read from the conversation\'s notices.');
-  await see(/● Severity rating \(report\) complete ses_/, 'The session on screen is not listed as the one holding the report.');
+  await see(/● complete +Severity rating \(report\) ses_/, 'The session on screen is not listed as the one holding the report.');
   const own = async () => (await api(`/api/session/${kept[0].id}/inbox`)).data.map(item => item.payload?.text ?? '');
   // A comment run typed here: its notices arrive in this session, and the panel follows them.
   await command('pr-comment', 'Preview, adjust or publish review comments', '');

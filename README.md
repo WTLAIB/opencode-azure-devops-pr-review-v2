@@ -31,21 +31,20 @@ Findings include a source location, evidence and a suggested fix. Preview the
 planned comments in OpenCode, then publish them as inline comments and a PR
 summary.
 
-[![Actual Azure DevOps inline comment on fulfillment.py: the changed line replaces a deep copy with a shallow copy; the review explains the shared-state defect, cites evidence and suggests a fix.](docs/assets/azure-inline-review.png)](docs/assets/azure-inline-review.png)
+[![Actual Azure DevOps inline comment on fulfillment.py: the stock is deducted inside the loop that validates a batch; the high finding explains that a failed batch leaves stock partially deducted, cites evidence and suggests a fix, and the disclosure line names the review method.](docs/assets/azure-inline-review.png)](docs/assets/azure-inline-review.png)
 
-*Actual output on a dedicated test PR with seeded defects, published by AZPR
-0.3.1 in a different run than the recording below. 0.5.0 posts the same
-layout; its disclosure line also names the review method
-([the differences](docs/DEMO.md)). The image joins cropped excerpts of the
-diff and the comment, with identifying UI removed; code and review text are
-unchanged. It shows the output format, not review accuracy. Click the image to
-enlarge, or
+*Actual output on a dedicated test PR with seeded defects, published by the
+AZPR 0.5.7 release candidate after a person left one finding out and lowered
+another ([the recording](docs/DEMO.md#adjust-findings-before-publishing)). The
+image joins cropped excerpts of the diff and the comment, with identifying UI
+removed; code and review text are unchanged. It shows the output format, not
+review accuracy. Click the image to enlarge, or
 [read the pictured comments and capture details](docs/DEMO.md#actual-azure-devops-comments).*
 
 <details>
 <summary>See the complete PR summary from the same review</summary>
 
-[![Actual Azure DevOps PR summary: zero high, three medium and zero low findings, with a review note and a finding index pointing to fulfillment.py lines 24, 29 and 37.](docs/assets/azure-review-summary.png)](docs/assets/azure-review-summary.png)
+[![Actual Azure DevOps PR summary: one high, zero medium and one low finding, with a review note, a finding index pointing to fulfillment.py lines 22-24 and 29, and the reviewed source commit.](docs/assets/azure-review-summary.png)](docs/assets/azure-review-summary.png)
 
 The summary keeps the full finding index in one place. Like the image above, it
 is an actual capture excerpt with identifying UI removed and its text unchanged.
@@ -54,13 +53,12 @@ is an actual capture excerpt with identifying UI removed and its text unchanged.
 
 ## Watch the workflow
 
-[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with the next step at its foot, and the findings as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
+[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, each row beginning with its state, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with the next step at its foot, and the findings as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
 
-*A 15-second edit of a real OpenCode 2.3.0 session with the AZPR 0.4.5 release
-candidate on a dedicated test PR. 0.5.0's panel works the same; the sessions it
-lists are review passes, duplicate checks and the severity rating instead of
-two reviewers and a verifier. Waiting time is shortened, so the length is not
-the review duration.
+*A 15-second edit of a real OpenCode 2.4.2 session with the AZPR 0.5.7 release
+candidate on a dedicated test PR: two reviewers on each of two parts of the
+changed files, then the severity rating. Waiting time is shortened, so the
+length is not the review duration.
 [Recording details and other walkthroughs](docs/DEMO.md), among them
 [adjusting findings before publishing](docs/DEMO.md#adjust-findings-before-publishing).*
 
@@ -71,7 +69,7 @@ the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.5.6
+   opencode plugin add opencode-azure-devops-pr-review@0.5.7
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -221,7 +219,9 @@ A review starts these private sessions:
 - **Review:** one session per pass and shard. A shard holds up to
   `workflow.shardFiles` changed files (25), so a small PR is one shard:
   `/pr-review` with two passes starts two reviewer sessions, `/pr-quick` with
-  one pass starts one.
+  one pass starts one. The panel and OpenCode's session list call a pass a
+  reviewer and a shard a part of the changed files: `Review (reviewer 1 of 2,
+  part 3 of 7)` is the first of two reviewers on the third of seven parts.
 - **Duplicate check:** one session for each file (and side, HEAD or BASE) in
   which different reviewer sessions reported findings. None when no file has
   findings of more than one session, as with one pass over one shard.
@@ -586,14 +586,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.6
+opencode plugin add opencode-azure-devops-pr-review@0.5.7
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.6'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.7'
 ```
 
 Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
@@ -608,7 +608,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.5.6",
+    "package": "opencode-azure-devops-pr-review@0.5.7",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -649,7 +649,7 @@ For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.6 &&
+opencode plugin add opencode-azure-devops-pr-review@0.5.7 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -684,7 +684,8 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates (2.4.0 and later).
-See the [0.5.6 release notes](docs/releases/v0.5.6.md) for a review whose PR moved while it ran or before its comments were posted, the
+See the [0.5.7 release notes](docs/releases/v0.5.7.md) for how the npm package is published now, the
+[0.5.6 release notes](docs/releases/v0.5.6.md) for a review whose PR moved while it ran or before its comments were posted, the
 [0.5.5 release notes](docs/releases/v0.5.5.md) for what a command leaves when OpenCode ends while it runs, the
 [0.5.4 release notes](docs/releases/v0.5.4.md) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
 [0.5.3 release notes](docs/releases/v0.5.3.md) for a declined shell request that ends its turn, the
@@ -768,8 +769,8 @@ says so, and `/pr-setup` then updates it as above.
 <details>
 <summary>Source installation and replacement</summary>
 
-Download the [v0.5.6 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.6.tar.gz)
-and extract it, or check out tag `v0.5.6`. The installer needs POSIX `sh` and
+Download the [v0.5.7 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.7.tar.gz)
+and extract it, or check out tag `v0.5.7`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -864,10 +865,9 @@ command palette has them too ("AZPR: settings").
 
 [![The dialogs of a first setup in OpenCode's terminal UI: the organization, a proxy that Enter skips, the token in a field that shows only bullets and a count, a model from OpenCode's list, what will be saved, and "AZPR is set up".](docs/assets/setup-dialogs.gif)](docs/QUICKSTART.md#3-set-azpr-up-opencodes-terminal-ui)
 
-*AZPR's dialogs in OpenCode 2.3.0's terminal UI, recorded with AZPR 0.4.4, a
-test organization and token and a stand-in for Azure DevOps; waiting time is
-shortened. A first setup asks the same questions in 0.5.0; its summary now
-says that the model gets two passes of `/pr-review` and one of `/pr-quick`.*
+*AZPR's dialogs in OpenCode 2.4.2's terminal UI, recorded with the AZPR 0.5.7
+release candidate, a test organization and token and a stand-in for Azure
+DevOps; waiting time is shortened.*
 
 - **First setup.** Your organization (its name, or the URL of a pull request);
   a proxy, only if your network needs one (Enter skips it; after a proxy, the
@@ -914,9 +914,8 @@ says that the model gets two passes of `/pr-review` and one of `/pr-quick`.*
 
 *The list goes on below what is shown: the settings of reviews, of the terminal
 UI and of diagnostics, and the settings file. Recorded like the picture above,
-with test values and AZPR 0.4.4, whose model rows read Review model, Quick
-model and Deep model. Since 0.5.0 they read Review models, Quick models and
-Deep models, and each shows its passes.*
+with test values; `large ×2` is a model of the recording's configuration for
+two reviewers.*
 
 The dialogs only ask. The plugin's server part checks every answer, writes
 the two files, and is the only part that contacts Azure DevOps. Other OpenCode
@@ -1323,10 +1322,14 @@ and the conversation side by side.
   "terminalPanel": "manual"
   ```
 
-- **Sessions.** While a review runs, each of its sessions is a row with its
-  state: `running` while its model works, `finished` once it has answered, and
-  the stage's result (`complete`, `failed`, or `interrupted` where OpenCode
-  ended before the run did) when the run's receipt names it.
+- **Sessions.** While a review runs, each of its sessions is a row that
+  begins with its state, in the colour of its dot: `running` while its model
+  works, `finished` once it has answered, and the stage's result (`complete`,
+  `failed`, or `interrupted` where OpenCode ended before the run did) when the
+  run's receipt names it. Then what the session does, such as
+  `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (group 1 of 3)`,
+  `Severity rating` or `Comment plan (page 1 of 2)`; a session that runs a
+  stage again says `, attempt 2` after it.
   Click a row to open that session; OpenCode opens it in a tab, and the
   panel is there again when you return to the conversation. After the review
   the rows are the sessions that still exist (see
@@ -1691,8 +1694,8 @@ dependency and is not built on your machine.
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.5.6` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.6'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.5.7` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.7'`;
 the external settings, PAT file and private review state remain available.
 
 [Architecture](docs/ARCHITECTURE.md), [commenting](docs/COMMENTING.md),
@@ -1705,7 +1708,7 @@ or personal model selections.
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.5.6](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.6)
+release scope, [v0.5.7](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.7)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.

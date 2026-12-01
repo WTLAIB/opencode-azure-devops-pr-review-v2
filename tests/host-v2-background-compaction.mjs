@@ -123,7 +123,7 @@ await writeFile(join(dirs.config, 'opencode.json'), JSON.stringify({ update: 'di
 const password = randomUUID();
 const env = { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, TMPDIR: dirs.tmp, OPENCODE_TEST_HOME: dirs.home, OPENCODE_CONFIG_DIR: dirs.config, OPENCODE_PASSWORD: password, OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1', AZPR_TEST_AZURE_BASE_URL: azureURL };
 // What every review of this fixture says of its first pass, whose only session failed after the refused summary.
-const FAILED_PASS = /^- azpr-review-reviewer \[pass 1\/2\]: FAILED; session=ses_[A-Za-z0-9]+; model=fixture\/first; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 401; 2 tool calls observed\)\. Check provider access and the role's tool permissions\. Reviewer execution did not finish successfully \(session=failed; terminal=failed; assistantResponses=3; finish=error\)\.$/m;
+const FAILED_PASS = /^- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; session=ses_[A-Za-z0-9]+; model=fixture\/first; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 401; 2 tool calls observed\)\. Check provider access and the role's tool permissions\. Reviewer execution did not finish successfully \(session=failed; terminal=failed; assistantResponses=3; finish=error\)\.$/m;
 try {
   child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: dirs.work, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const url = await Promise.race([new Promise((resolveReady, reject) => { child.once('error', reject); child.once('exit', code => reject(new Error('Host exited ' + code))); child.stdout.on('data', data => { logs += data; const match = logs.match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (match) resolveReady(match[1]); }); child.stderr.on('data', data => { logs += data; }); }),
@@ -149,7 +149,7 @@ try {
   // was reviewed, none of them in every pass.
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, receipt);
   assert.match(receipt, FAILED_PASS, receipt);
-  assert.match(receipt, /^- azpr-review-reviewerb \[pass 2\/2\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, receipt);
+  assert.match(receipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, receipt);
   assert.doesNotMatch(receipt, /context limit|azpr-review-(?:dedupe|rating)/, receipt);
   assert.ok((await notices()).every(text => !/context limit|splitting/.test(text)), 'No notice of the conversation speaks of a context limit or a split.');
   assert.equal(requests.filter(r => r.model === 'first').length, 3, 'No summary request reached the provider.');
@@ -178,7 +178,7 @@ try {
     const unusable = await review(`${prUrl} nothing-reviewed`);
     assert.match(unusable, /^\[AZPR [a-f0-9]{8}\] PARTIAL; coverage incomplete, 0\/4 file\(s\) reviewed, 0\/4 in every pass; verification none\n/, unusable);
     assert.match(unusable, FAILED_PASS, unusable);
-    assert.match(unusable, /^- azpr-review-reviewerb \[pass 2\/2\]: PARTIAL; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, unusable);
+    assert.match(unusable, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: PARTIAL; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, unusable);
     assert.ok(!/context limit/.test(unusable) && (await notices()).every(text => !/context limit|splitting/.test(text)), 'No split in the second review either.');
     const second = await kept(unusable);
     assert.equal(second.created.length, 2, 'One session per pass.');
@@ -201,13 +201,13 @@ try {
     assert.ok(stage.requestObservations.kinds.compaction >= 1 && stage.requestObservations.rejected >= 1, 'The host asked for a background summary and AZPR refused it.');
     assert.equal(stage.requestObservations.authorizedPrimary, 3, 'The turn went on after the refused summary.');
     assert.deepEqual([stage.status, stage.failureClass, stage.execution?.provider?.status, stage.execution?.compaction], ['FAILED', 'permanent', 401, undefined]);
-    assert.ok(!result.stages.some(other => /shard \d+\/\d+[ab]$/.test(other.label ?? '')), 'No split shard was started.');
+    assert.ok(!result.stages.some(other => /\bpart \d+[a-z]+ of \d+$/.test(other.label ?? '')), 'No half of a split part was started.');
     // The second pass's reviewer met the same refusal (before its third request, and again once it had answered,
     // when the host asks anew), went on and answered: a refused summary ends nothing.
     const [completed] = result.stages.filter(other => other.role === 'azpr-review-reviewerb');
     assert.ok(completed.requestObservations.kinds.compaction >= 1 && completed.requestObservations.rejected >= 1, 'The host asked the second reviewer for a background summary too, and AZPR refused it.');
     assert.deepEqual([completed.status, completed.failureClass, completed.requestObservations.authorizedPrimary], ['COMPLETE', undefined, 3], 'That reviewer went on, and its answer was accepted.');
-    assert.deepEqual(result.stages.map(other => [other.role, other.label, other.status]).sort(), [['azpr-review-reviewer', 'pass 1/2', 'FAILED'], ['azpr-review-reviewerb', 'pass 2/2', 'COMPLETE']], 'One session per pass and no other stage.');
+    assert.deepEqual(result.stages.map(other => [other.role, other.label, other.status]).sort(), [['azpr-review-reviewer', 'reviewer 1 of 2', 'FAILED'], ['azpr-review-reviewerb', 'reviewer 2 of 2', 'COMPLETE']], 'One session per pass and no other stage.');
     // The report states the two numbers of the coverage: every file reviewed, none in both passes.
     assert.match(await readFile(join(debug, 'report.md'), 'utf8'), /^\*\*Coverage:\*\* complete — 4\/4 changed file\(s\) reviewed, 0\/4 in all 2 passes$/m);
     console.log(JSON.stringify({ status: 'PASS', host, review: result.status, firstPassSessions: failed.length,

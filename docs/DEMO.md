@@ -1,52 +1,57 @@
 # See a review before installing
 
-The recordings and captures on this page were made with AZPR 0.1.0 to 0.4.5;
-each section names its version. They show what 0.5.0 keeps: the commands, the
-terminal panel, the comment preview, the adjustments and publication. They
-have not been made again with 0.5.0, in which a review itself is made
-differently:
+The Azure DevOps captures, the terminal panel, the adjustment of findings and
+the setup dialogs on this page were recorded with the 0.5.7 release candidate
+on 2026-12-02. The earlier recording further down was made with AZPR 0.1.0
+and the illustrative example with 0.4.6; each section names its version. A
+review is made differently since 0.5.0:
 
-| | In the recordings (0.1.0 to 0.4.5) | Since 0.5.0 |
+| | In the earlier recording (0.1.0) | Since 0.5.0 |
 | --- | --- | --- |
-| Who reviews | A functional and a risk reviewer, then a verifier that confirmed or rejected their findings | One or more independent passes of one reviewer, each checking its own findings against the source; then a duplicate check and a severity rating. No verifier |
-| Sessions the panel lists | The two reviewers per shard and the verifier | `Review pass 1/2`, `Review pass 2/2`, a `Duplicate check` per file that needs one, `Severity rating` |
+| Who reviews | A functional and a risk reviewer, then a verifier that confirmed or rejected their findings | One or more independent reviewers, each checking its own findings against the source; then a duplicate check and a severity rating. No verifier |
 | Finding IDs | `F-1` and `R-1` by reviewer, `V-1` for the verifier's additions | `F-1 … F-n` for the whole review |
 | Disclosure line of comments | `AI-generated review; not human review or approval. Models: …` | The same, with the method named: `Review method: findings checked by their reviewer against the source, no separate verification.` |
 
 Where a caption below speaks of verified or confirmed findings, it describes
-what that version did. No finding of a 0.5.0 review is verified after its
-reviewer, and its report and comments say so.
+what that version did. No finding of a review since 0.5.0 is verified after
+its reviewer, and its report and comments say so. Since 0.5.7 the panel names
+a review's sessions `Review (reviewer 1 of 2)` and so on, with
+`part 1 of 2` where the changed files are reviewed in parts; before that they
+were `Review pass 1/2 shard 1/2`.
 
 ## Actual Azure DevOps comments
 
-These are **real Azure DevOps browser captures** of comments published by AZPR,
-from a dedicated test PR containing three deliberately seeded regressions in
-`fulfillment.py`. They show the final output of a separate run, not the final
-state of the adjustment recording below.
+These are **real Azure DevOps browser captures** of the two comments that the
+[adjustment recording](#adjust-findings-before-publishing) below posted, on a
+dedicated test PR that changes one `fulfillment.py` file with three
+deliberately seeded regressions.
 
 ### Inline comment with code context
 
-[![Actual inline comment: fulfillment.py changes a deep copy to a shallow copy, and AZPR explains the shared-state defect with evidence and a suggested fix.](assets/azure-inline-review.png)](assets/azure-inline-review.png)
+[![Actual inline comment: in fulfillment.py the stock is deducted inside the loop that validates a batch; AZPR explains, as a high finding, that a failed batch leaves stock partially deducted, with evidence, a suggested fix and the disclosure line that names the review method.](assets/azure-inline-review.png)](assets/azure-inline-review.png)
 
 ### Complete PR summary
 
-[![Actual PR summary: a review note, zero high, three medium and zero low findings, and all three findings with their source locations.](assets/azure-review-summary.png)](assets/azure-review-summary.png)
+[![Actual PR summary: the disclosure line, a review note, one high, zero medium and one low finding, both findings with their source locations, and the reviewed source commit.](assets/azure-review-summary.png)](assets/azure-review-summary.png)
 
-The review and publication ran on **2026-10-29 (Asia/Taipei)** with **AZPR
-0.3.1**, **OpenCode CLI 2.1.4** and `openai/gpt-6-luna` for the review roles
-(two reviewers and a verifier in that version) and
-comment planning. The runtime posted one summary and three inline comments and
-read all four back from Azure DevOps. Model IDs identify the configured
-selection, not an independently attested provider backend. The browser captures
-were taken on **2026-10-30**; no review or publication was rerun to create them.
+The review and publication ran on **2026-12-02 (Asia/Taipei)** with the
+**AZPR 0.5.7** release candidate, **OpenCode CLI 2.4.2** and
+`openai/gpt-6-luna` for every stage: two reviewers, the duplicate check, the
+severity rating and comment planning. Before publication a person left one
+finding out and lowered another to low, as the recording shows; the runtime
+then posted one summary and one inline comment and read both back from Azure
+DevOps. Model IDs identify the configured selection, not an independently
+attested provider backend. The browser captures were taken the same day; no
+review or publication was rerun to create them.
 
 The images compose actual screenshot excerpts inside a presentation frame.
-Author rows, account and organization details, unrelated navigation and action
-buttons are omitted; the inline image joins the file/diff and comment excerpts.
-Titles, background and spacing are added outside those excerpts. The source
-code, line numbers, finding text, counts and AI/model disclosures are preserved
-at the captures' original pixel resolution. Raw captures and private evidence
-stay outside the public assets.
+Author rows, timestamps, account and organization details, unrelated
+navigation and action buttons are omitted; the inline image joins the file
+header, the diff and the comment. Titles, background and spacing are added
+outside those excerpts. The source code, line numbers, finding text, counts and
+AI/model disclosures are preserved at the captures' original pixel resolution;
+the page was zoomed out to 70% so that Azure DevOps laid it out as on a wide
+screen. Raw captures and private evidence stay outside the public assets.
 
 This synthetic test demonstrates the workflow and output format. It is not a
 review-accuracy benchmark or a promise about another PR's findings, latency or
@@ -56,102 +61,101 @@ cost. See [validation and limitations](VALIDATION.md).
 <summary>Read the pictured comments as text</summary>
 
 Each block is a published comment body exactly as posted, in Azure DevOps
-Markdown; hidden publication markers are omitted. In the summary table,
-`&#96;` is an escaped backtick, which Azure DevOps shows as `` ` ``. The
-disclosure line is the one 0.3.1 wrote; a comment of 0.5.0 has the same
-layout and names the review method in that line (see
-[commenting](COMMENTING.md#the-disclosure-line)).
+Markdown, read back through the Azure DevOps REST API; the hidden publication
+markers are omitted. In the summary table, `&#96;` is an escaped backtick,
+which Azure DevOps shows as `` ` ``. The disclosure line names the review
+method (see [commenting](COMMENTING.md#the-disclosure-line)).
 
-**Inline comment** at `fulfillment.py:29`:
+**Inline comment** at `fulfillment.py:24`:
 
 ```markdown
-🟡 medium: Snapshot exposes mutable internal state
+🔴 high: Failed batches can leave stock partially deducted
 
 **📝 Summary**
-When a caller edits nested stock or batch data in the returned snapshot, those edits also change live reservation state; later reservations can likewise affect an earlier snapshot.
+When a later item in a batch is invalid or unavailable, earlier items have already been deducted, so the rejected batch still changes stock.
 
 **🔎 Evidence**
-`.copy()` copies only the outer dictionary, leaving `self._stock` and `self._batches` shared.
+The loop deducts stock at line 24 before validating the remaining items.
 
 **💡 Suggested fix**
-Return a deep copy of the snapshot contents. Test that edits to nested snapshot data do not change live state and that later reservations do not alter an earlier snapshot.
+Validate every item before deducting any stock. Run `test_failed_later_item_preserves_entire_batch` with a later invalid item to cover this case.
 
 ---
-AI-generated review; not human review or approval. Models: `openai/gpt-6-luna`
+AI-generated review; not human review or approval. Review method: findings checked by their reviewer against the source, no separate verification. Models: `openai/gpt-6-luna`
 ```
 
 **PR summary**:
 
 ```markdown
-🤖 AI-generated review; not human review or approval. Models: `openai/gpt-6-luna`
+🤖 AI-generated review; not human review or approval. Review method: findings checked by their reviewer against the source, no separate verification. Models: `openai/gpt-6-luna`
 
 ## PR Review Summary
 
 **Review notes**
 
-The fulfillment refactor changes reservation validation, snapshot copying, and dispatch sorting; restoring atomic updates, isolated snapshots, and absolute-instant ordering will preserve the documented contracts.
+The refactor changes reservation batch handling and snapshot behavior; preserve the documented atomicity and isolation guarantees when updating these helpers.
 
-high: 0 · medium: 3 · low: 0
+high: 1 · medium: 0 · low: 1
 
 | Severity | Summary | Location |
 | --- | --- | --- |
-| 🟡 medium | F-1 — A batch with an invalid later item can decrement earlier stock before raising, violating the all-or-nothing reservation contract. | head:/fulfillment.py:24 |
-| 🟡 medium | F-2 — &#96;snapshot()&#96; exposes references to internal stock and reservation history, allowing callers to mutate live state through the returned snapshot. | head:/fulfillment.py:29 |
-| 🟡 medium | F-3 — Dispatch ordering compares local wall-clock fields instead of absolute instants, so offset-aware schedules can be returned in the wrong order. | head:/fulfillment.py:37 |
+| 🔴 high | F-1 — &#96;reserve()&#96; mutates stock while validating the batch, so a later invalid item leaves earlier deductions applied. | head:/fulfillment.py:22-24 |
+| 🔵 low | F-3 — &#96;snapshot&#96; returns shallow copies that expose the live stock and batch structures instead of isolated snapshots. | head:/fulfillment.py:29 |
+
+Reviewed source commit: `f23fd81310c0`
 ```
 
 </details>
 
 ## The terminal panel
 
-![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation and lists the reviewer sessions, with a step at its foot that stops the run; the reviewers and the verifier finish; the panel shows the report rendered while the comment preview is planned, then the preview with the next step at its foot, and the findings as a list.](assets/terminal-panel-teaser.gif)
+![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation; each session's row says first that it is running, and a step at the panel's foot stops the run; two reviewers on each of two parts of the changed files and the severity rating finish; the panel shows the report rendered while the comment preview is planned, then the preview with the next step at its foot, and the findings as a list.](assets/terminal-panel-teaser.gif)
 
-The 15-second teaser uses a **real OpenCode 2.3.0 session and real configured
+The 15-second teaser uses a **real OpenCode 2.4.2 session and real configured
 model calls**; nothing was posted to Azure DevOps. The PR is a dedicated test
 PR of 35 files: a snapshot of pydantic (MIT) as the base, the changes of the
 next 20 upstream commits as the source, and two deliberately seeded
 regressions. It demonstrates the workflow; it is not a benchmark of review
 accuracy or a promise about the time or cost of another PR.
 
-Recorded on **2026-11-20**, on Ubuntu 22.04 under WSL2, using
-`openai/gpt-6-luna` for the functional reviewer, risk reviewer, verifier and
-comment planner, the stages of a review in that version. OpenCode's plugin manager had installed the plugin from
-public Git commit [`4427f75`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/4427f75828e66d2643128a45945c3d18aebaad96)
-of the 0.4.5 release candidate; the settings were `afterReview: preview`,
+Recorded on **2026-12-02**, on Ubuntu 22.04 under WSL2, using
+`openai/gpt-6-luna` for both reviewers, the severity rating and comment
+planning. OpenCode's plugin manager had installed the plugin from public Git
+commit [`9e2c511`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/9e2c51198552387c8b7464e6275618f5903b9fe6)
+of the 0.5.7 release candidate; the settings were `afterReview: preview`,
 `returnReport: receipt`, `outputLanguage: en` and no debug records. Model IDs
 identify the configured selection, not an independently attested provider
 backend.
 
 The recording follows one conversation, to which `/pr-review <test-pr-url>`
 was sent twice. The teaser shows the second review; the first one was stopped
-from the panel, which the first picture below shows. The panel, its steps and
-the preview work the same in 0.5.0; the sessions it lists and the wording of
-the report are those of 0.4.5.
+from the panel, which the first picture below shows.
 
 1. A first review starts and the panel opens by itself beside the
-   conversation, which the review names after the PR. It lists the four
-   reviewer sessions (two roles, two shards) as running, and its foot offers
-   **Stop this run…**. A click on that step asks first, with "No, let it run"
-   first; "Yes, stop it" ends the run: the panel shows `CANCELLED` within a
-   second and says that the four sessions were deleted and that the run left
-   nothing to show.
-2. The second review completes in about 70 seconds. The reviewers reported
-   two candidates, and the verifier confirmed one finding, one of the two
-   seeded regressions (medium, in `json_schema.py`). While it runs, the foot
-   offers to stop it; the rows of the sessions change from `running` to
-   `finished`, and the verifier follows.
+   conversation, which the review names after the PR. It lists four sessions,
+   two reviewers on each of two parts of the changed files, each row beginning
+   with `running`, and its foot offers **Stop this run…**. A click on that
+   step asks first, with "No, let it run" first; "Yes, stop it" ends the run:
+   within a second the panel shows `CANCELLED` and says that the four sessions
+   were deleted and that the run ended with no report or preview to show.
+2. The second review completes in 44 seconds. While it runs, the foot offers
+   to stop it, and a row changes from `running` to `finished` once its session
+   has answered; the severity rating follows. The review reports one of the
+   seeded regressions (medium, in `json_schema.py`) and a low finding about a
+   test.
 3. The automatic preview is planned in a run of its own, which can be stopped
    as well. Meanwhile the panel shows the report rendered, names the session
    that holds it and says that four sessions were deleted when their run
    ended. With `returnReport: receipt` the conversation shows the receipt, not
    the report.
-4. The preview arrives 7 seconds later, with a summary and one inline comment,
-   and takes the report's place. The foot now offers **Post 2 comments…** and
-   **Adjust findings…**. Nothing is posted.
+4. The preview arrives 6 seconds later, with a summary and one inline comment
+   (a low finding is listed in the summary only), and takes the report's
+   place. The foot now offers **Post 2 comments…** and **Adjust findings…**.
+   Nothing is posted.
 5. A click on **Adjust findings…** opens the findings as a list. It is left
    with Escape, and nothing is changed.
 
-![Actual question before a stop: "Stop this run?", with "No, let it run" and the run's ID and command selected first, and "Yes, stop it" below; behind it the panel with four reviewer sessions running.](assets/terminal-panel-stop.png)
+![Actual question before a stop: "Stop this run?", with "No, let it run" and the run's ID and command selected first, and "Yes, stop it" below; behind it the panel with four reviewer sessions running, each row beginning with its state.](assets/terminal-panel-stop.png)
 
 ![Actual review result in the panel: the comment run's status and sessions, the report with its summary table rendered, and the step that stops the run at the panel's foot, beside the receipt in the conversation.](assets/terminal-panel-report.png)
 
@@ -171,48 +175,61 @@ names it too. The original private cast is unchanged.
 
 ## Adjust findings before publishing
 
-![Real OpenCode terminal recording: a preview with three verified findings, the command that excludes F-3 and lowers F-2 to low, the new preview, and publication read back from Azure DevOps.](assets/adjust-findings-teaser.gif)
+![Real OpenCode terminal recording: a review and its preview with three findings; the findings as a list in the panel, where F-5 is left out and F-3 lowered to low; the new preview, which names both adjustments; posting asks first; the summary and the F-1 comment are read back from Azure DevOps as VERIFIED, and posting again finds both on the PR.](assets/adjust-findings-teaser.gif)
 
-The 15-second teaser uses a **real OpenCode 2.1.4 session, real configured
-model calls and real Azure DevOps publication** on the same dedicated test PR
-as the earlier recording below: one `fulfillment.py` file with three
-deliberately seeded regressions. It demonstrates the workflow; it is not a
-benchmark of review accuracy or a promise about the time or cost of another PR.
+The 17-second teaser uses a **real OpenCode 2.4.2 session, real configured
+model calls and real Azure DevOps publication** on the dedicated test PR of
+the [Azure DevOps captures](#actual-azure-devops-comments) above: one
+`fulfillment.py` file with three deliberately seeded regressions. It
+demonstrates the workflow; it is not a benchmark of review accuracy or a
+promise about the time or cost of another PR.
 
-Recorded on **2026-10-26**, on Ubuntu 22.04 under WSL2, using
-`openai/gpt-6-luna` for the functional reviewer, risk reviewer, verifier and
-comment planner, the stages of a review in that version. The installed plugin matched all 27 runtime and prompt files
-in public Git commit [`dfba561`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/dfba561840c0d61be6f8fc2e921507da8bbcbb11)
-of the 0.3.0 release candidate. Model IDs identify the configured selection,
-not an independently attested provider backend.
+Recorded on **2026-12-02**, right after the panel recording above, with the
+same plugin commit, models and settings. The recording follows one
+conversation:
 
-The recording follows one conversation. The adjustment commands and
-publication work the same in 0.5.0, whose finding IDs all begin with `F-`:
+1. `/pr-review <test-pr-url>` completes the review in 42 seconds: two
+   reviewers, a duplicate check and the severity rating. It reports three
+   findings, one for each seeded regression: F-1 as high, F-3 and F-5 as
+   medium. The automatic preview, 12 seconds later, prepares a summary and
+   three inline comments; nothing is posted.
+2. **Adjust findings…** in the panel lists the findings. F-5 is left out and
+   F-3 lowered to low; applying the list plans a new preview, which names
+   both adjustments and lists F-3 in the summary only, as a low finding.
+3. **Post 2 comments…** asks first, with a first row that posts nothing.
+   Posting creates the summary and the F-1 comment, and both are read back
+   from Azure DevOps as `VERIFIED`.
+4. `/pr-comment --publish`, sent once more, reports `ALREADY_PRESENT=2`:
+   nothing is posted twice. The two comments were kept; they are the ones in
+   the captures above.
 
-1. `/pr-review <test-pr-url> --preview` completes the review in 66 seconds. The
-   verifier confirms three medium findings and merges two duplicate candidates.
-   The automatic preview, 14 seconds later, prepares a summary and three inline
-   comments; nothing is posted.
-2. `/pr-comment 63f7d3d6 --exclude F-3 --severity F-2=low` plans a new preview
-   in 8 seconds. F-3 is left out, F-2 is listed as low in the summary with no
-   inline comment, and the preview names both adjustments.
-3. `/pr-comment 63f7d3d6 --publish` posts the summary and the F-1 comment; both
-   are read back from Azure DevOps as `VERIFIED`.
-4. Repeating the command reports `ALREADY_PRESENT=2`; nothing is posted twice.
-   The two demonstration comments were retained when this recording was made.
+![Actual new preview after leaving F-5 out and lowering F-3 to low: the adjustments, the summary counts and the index with F-1 as high, with the panel's steps at its foot.](assets/adjust-preview.png)
 
-![Actual new preview after excluding F-3 and lowering F-2 to low: the adjustments, the summary counts and the index with F-1 as medium and F-2 as low.](assets/adjust-preview.png)
-
-![Actual publication receipt: F-2 is skipped as a low finding, and the summary and the F-1 comment are read back as VERIFIED.](assets/adjust-publication.png)
+![Actual publication receipt: F-3 is skipped as a low finding, and the summary and the F-1 comment are read back as VERIFIED.](assets/adjust-publication.png)
 
 These are faithful rendered frames from one terminal capture, **not Azure
-DevOps browser screenshots**. Commands were submitted through OpenCode's native
-command API to the session shown in the attached TUI, so they appear as AZPR
-notices and segment captions rather than as typed input. The TUI sidebar was
-hidden before the segments shown, and the bottom seven rows (the empty input
-box with the conversation's chat model, and the status/path bar) are cropped.
-Segments that showed the local debug directory were left out. The original
-private cast is unchanged.
+DevOps browser screenshots**, and they show the whole terminal: nothing is
+cropped. The commands were submitted through OpenCode's native command API to
+the session shown in the attached TUI, so they appear as AZPR's notices and
+segment captions rather than as typed input; the clicks and the keys in the
+panel were sent to the terminal itself. The original private cast is
+unchanged.
+
+## The setup dialogs
+
+The [quickstart](QUICKSTART.md#3-set-azpr-up-opencodes-terminal-ui) shows a
+first setup in OpenCode's terminal UI ([`setup-dialogs.gif`](assets/setup-dialogs.gif))
+and the list of settings afterwards ([`setup-settings.png`](assets/setup-settings.png)).
+Both were recorded on **2026-12-02** in a disposable OpenCode 2.4.2 profile on
+Ubuntu 22.04 under WSL2, with the 0.5.7 release candidate installed by its
+source installer (a working tree of `9bd03c3` or `a1f7ab8`; neither changed
+setup), and rendered from one terminal capture with shortened waiting time.
+Unlike the recordings above, they are not made against Azure DevOps: the
+organization (`contoso`) and the token are test values, a stand-in on the same
+machine answered the one request that checks the token, and the models listed
+are entries of the recording's configuration; no model ran. The line above the
+terminal and the line below it say so, and the terminal's status bar, which
+names the recording's directory, is cropped.
 
 ## Earlier recording: review, preview and publication
 

@@ -3,8 +3,8 @@
 import { use as _$use } from "@opentui/solid";
 import { createComponent as _$createComponent } from "@opentui/solid";
 import { effect as _$effect } from "@opentui/solid";
-import { insert as _$insert } from "@opentui/solid";
 import { memo as _$memo } from "@opentui/solid";
+import { insert as _$insert } from "@opentui/solid";
 import { createTextNode as _$createTextNode } from "@opentui/solid";
 import { insertNode as _$insertNode } from "@opentui/solid";
 import { setProp as _$setProp } from "@opentui/solid";
@@ -34,7 +34,7 @@ import { createElement as _$createElement } from "@opentui/solid";
 // result, which every one of them loads.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { MouseButton, SyntaxStyle, TextAttributes } from "@opentui/core";
-import { PANEL, buildPanel, conversationOf, createReader, opensPanel } from "./tui-model.mjs";
+import { PANEL, buildPanel, conversationOf, createReader, opensPanel, toneOf } from "./tui-model.mjs";
 import { actionRows, createActions } from "./tui-actions.mjs";
 import { SETUP_RPC, createSetup, isSetupNotice } from "./tui-setup.mjs";
 
@@ -189,11 +189,15 @@ const hold = () => {
     }
   };
 };
+
+// The width of the state word that begins a session's row, so that what the sessions are starts in one column.
+const STATE_WIDTH = 8;
 function Row(props) {
   const [hover, setHover] = createSignal(false);
   const held = hold();
-  // One solid dot for every state: its colour and the word after the label say which.
-  const mark = () => props.row.state === "running" ? props.colors.running : props.row.state === "failed" ? props.colors.failed : props.colors.done;
+  // One solid dot for every state. The state comes first, in the dot's colour, and then what the session is:
+  // a name such as "Review (reviewer 1 of 2, part 3 of 7)" was read as a result when the state came last, dim.
+  const mark = () => props.colors[toneOf(props.row.state)];
   return (() => {
     var _el$ = _$createElement("box"),
       _el$2 = _$createElement("text"),
@@ -217,11 +221,11 @@ function Row(props) {
     _$setProp(_el$2, "selectable", false);
     _$setProp(_el$4, "flexShrink", 0);
     _$setProp(_el$4, "selectable", false);
-    _$insert(_el$4, () => props.row.label, null);
-    _$insert(_el$4, () => props.row.report ? " (report)" : "", null);
+    _$insert(_el$4, () => props.row.state.padEnd(STATE_WIDTH));
     _$setProp(_el$5, "flexShrink", 0);
     _$setProp(_el$5, "selectable", false);
-    _$insert(_el$5, () => props.row.state);
+    _$insert(_el$5, () => props.row.label, null);
+    _$insert(_el$5, () => props.row.report ? " (report)" : "", null);
     _$insert(_el$, _$createComponent(Show, {
       get when() {
         return props.wide;
@@ -248,8 +252,8 @@ function Row(props) {
       var _v$3 = hover() ? props.colors.hover : undefined,
         _v$4 = held.drag,
         _v$5 = mark(),
-        _v$6 = props.colors.base,
-        _v$7 = props.colors.muted;
+        _v$6 = mark(),
+        _v$7 = props.colors.base;
       _v$3 !== _p$.e && (_p$.e = _$setProp(_el$, "backgroundColor", _v$3, _p$.e));
       _v$4 !== _p$.t && (_p$.t = _$setProp(_el$, "onMouseDrag", _v$4, _p$.t));
       _v$5 !== _p$.a && (_p$.a = _$setProp(_el$2, "fg", _v$5, _p$.a));

@@ -28,7 +28,7 @@ import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './revie
 import { runReview } from './review-work.mjs';
 import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
-import { reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, UNSAVED_CHOICE } from './attribution.mjs';
+import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
 const text = v => typeof v === 'string' && v.trim().length > 0;
@@ -1143,7 +1143,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const spec = ROLES[role];
     if (spec.mode !== run.profile) throw new Error('[AZPR] Reviewer profile mismatch before invocation.');
     const idModel = stageModel(settings, role);
-    const title = `[AZPR ${run.id}] ${spec.label}${label ? ` ${label}` : ''}${attempt > 1 ? ` (attempt ${attempt})` : ''}`;
+    const title = `[AZPR ${run.id}] ${stageName(spec.label, label, attempt)}`;
     // Marks the session as AZPR's: its run, role and conversation, and for a comment run the review it acts on.
     const metadata = { azpr: { run: run.id, role, conversation: run.origin, ...(run.review ? { review: run.review.id } : {}) } };
     const made = await bounded(() => createReviewSession(context, { origin: run.origin, title, role, model: modelRef(idModel), metadata, signal,
@@ -1254,7 +1254,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // answer with nothing to repair that names unfinished work.
         if (!evaluation.issues?.length && evaluation.followUp && !followUp && budget) {
           followUp = { turn: turn + 1, gaps: evaluation.followUp.gaps, uncovered: evaluation.followUp.uncovered };
-          progress(run, `${spec.label}${label ? ` ${label}` : ''} reported unfinished work; asking the same session once to continue.`);
+          progress(run, `${stageName(spec.label, label, attempt)} reported unfinished work; asking the same session once to continue.`);
           prompt = evaluation.followUp.prompt;
           continue;
         }
@@ -1360,7 +1360,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       try { return await stageAttempt(run, role, payload, handler, { label, attempt, retried }); }
       catch (error) {
         if (!retried(error?.failureClass)) throw error;
-        progress(run, `${ROLES[role].label}${label ? ` ${label}` : ''} failed (${errorText(error).slice(0, 200)}); retrying in a new session.`);
+        progress(run, `${stageName(ROLES[role].label, label, attempt)} failed (${errorText(error).slice(0, 200)}); retrying in a new session.`);
       }
     }
   }
@@ -2091,7 +2091,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         const parallelPages = Math.min(PLANNING_PARALLEL_PAGES, settings.workflow.parallelSessions);
         // The grouping pass, which looks for one defect at several places before the pages are made, is a stage like a page.
         review.plan = await prepareComments(review, data, (payload, handler) => runStage(run, planner, payload, handler,
-          { label: payload.commentWork.kind === 'group' ? 'grouping' : `page ${payload.commentWork.page}/${payload.commentWork.pages}` }),
+          { label: payload.commentWork.kind === 'group' ? 'grouping' : `page ${payload.commentWork.page} of ${payload.commentWork.pages}` }),
           { progress: message => progress(run, message), discussions, posted, parallel: parallelPages, active: () => run.active,
             fetchSource: path => azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
         review.planCreatedAt = new Date().toISOString();

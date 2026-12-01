@@ -7,15 +7,19 @@
  * verifies a finding: the runtime never judges whether a defect is real.
  */
 import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
-import { searchLimitation } from './attribution.mjs';
+import { searchLimitation, stageName } from './attribution.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
 import { splitsWork } from './session.mjs';
 
 export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
-/** How a reviewer session is named in notices, titles and receipts: its pass (when a mode has several) and its shard. */
-const sessionLabel = task => [task.passes > 1 ? `pass ${task.pass + 1}/${task.passes}` : '',
-  task.count > 1 || task.part ? `shard ${task.index + 1}/${task.count}${task.part ?? ''}` : ''].filter(Boolean).join(' ');
+/**
+ * How a reviewer session is named in notices, titles and receipts: which reviewer it is (its pass, when a mode has
+ * several) and which part of the changed files it reviews (its shard, when there are several; a split part adds a
+ * letter), such as "reviewer 1 of 2, part 3 of 7" or "part 3a of 7".
+ */
+const sessionLabel = task => [task.passes > 1 ? `reviewer ${task.pass + 1} of ${task.passes}` : '',
+  task.count > 1 || task.part ? `part ${task.index + 1}${task.part ?? ''} of ${task.count}` : ''].filter(Boolean).join(', ');
 /** The reviewer session a finding comes from, as the record names it: its shard and, with several passes, its pass. */
 const sessionOf = task => `${task.index + 1}/${task.count}${task.part ?? ''}${task.passes > 1 ? ` pass ${task.pass + 1}` : ''}`;
 
@@ -88,7 +92,7 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
       if (splitsWork(error?.failureClass) && task.files.length > 1) {
         const middle = Math.ceil(task.files.length / 2);
         const reached = error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit';
-        progress(run, `${ROLES[task.role].label}${sessionLabel(task) ? ` ${sessionLabel(task)}` : ''} ${reached} on ${task.files.length} files; splitting the shard in two.`);
+        progress(run, `${stageName(ROLES[task.role].label, sessionLabel(task))} ${reached} on ${task.files.length} files; splitting that part in two.`);
         const halves = [task.files.slice(0, middle), task.files.slice(middle)].map((files, half) => ({ ...task, files, part: `${task.part ?? ''}${half ? 'b' : 'a'}` }));
         return [...await reviewTask(halves[0]), ...await reviewTask(halves[1])];
       }
@@ -379,7 +383,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
           return { result, issues, usable: result.structured && result.ratings.length > 0,
             repairPrompt: issues.length ? ratingRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
         },
-      }, { label: task.count > 1 ? `${task.index + 1}/${task.count}` : '' });
+      }, { label: task.count > 1 ? `batch ${task.index + 1} of ${task.count}` : '' });
       return { ...task, result };
     } catch (error) {
       if (!run.active) throw error;
@@ -387,11 +391,13 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
     }
   });
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
-  for (const { items, result, error } of outcomes) {
+  for (const { items, index, count, result, error } of outcomes) {
+    // Each batch says which it is, so that two batches that fail alike are two warnings, not one.
+    const batch = count > 1 ? `batch ${index + 1} of ${count}` : '';
     if (!result) {
       outcome.failed++;
       outcome.kept += items.length;
-      warnings.push(`The severity rating failed (${error?.message ?? 'unknown error'}); its ${items.length} finding(s) keep their reviewer's severity.`);
+      warnings.push(`${stageName('The severity rating', batch)} failed (${error?.message ?? 'unknown error'}); its ${items.length} finding(s) keep their reviewer's severity.`);
       continue;
     }
     const byId = new Map(result.ratings.map(row => [row.id, row]));
@@ -402,7 +408,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
       item.finding = { ...item.finding, severity: row.severity };
       item.ratedSeverity = row.severity;
     }
-    warnings.push(...result.warnings.map(message => `Severity rating: ${message}`));
+    warnings.push(...result.warnings.map(message => `${stageName('Severity rating', batch)}: ${message}`));
   }
   return outcome;
 }
@@ -432,7 +438,9 @@ export async function runReview(ctx, run, request) {
   // one of its own findings. Every pass of a shard gets the same range, so that no pass's input differs from
   // another's.
   const tasks = roles.flatMap((role, pass) => shards.map((files, index) => ({ role, pass, passes, files, index, count: shards.length, base: (index + 1) * 1000 + 1 })));
-  progress(run, `Review: ${tasks.length} session(s) for ${shards.length} shard(s)${passes > 1 ? ` in ${passes} independent passes` : ''}; no separate verification follows.`);
+  // In the words of the sessions' names: reviewers (passes) and parts of the changed files (shards).
+  const who = passes > 1 ? `${passes} independent reviewers` : 'one reviewer', what = shards.length > 1 ? `each of ${shards.length} parts of the changed files` : 'the changed files';
+  progress(run, `Review: ${tasks.length} session(s), ${who} for ${what}; no separate verification follows.`);
   const reviewTask = reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor: task => ({
     evaluate: (answer, _previous, session) => evaluateReview(answer, { task, snapshot, azure, run, reads: session?.reads }),
     // Only a shard of several files can be split: one of one file keeps an answer it gave before its context overflowed.
@@ -453,7 +461,7 @@ export async function runReview(ctx, run, request) {
   const passRecords = roles.map((role, pass) => ({ pass: pass + 1, model: stageModel(settings, role), sessions: 0, failed: 0 }));
   let usable = 0, failedSessions = 0, reviewerGaps = false;
   for (const { task, result, error } of outcomes) {
-    const label = sessionLabel(task), named = `The review ${label || 'session'}`, entry = coverage[task.role], record = passRecords[task.pass];
+    const label = sessionLabel(task), named = stageName('The review session', label), entry = coverage[task.role], record = passRecords[task.pass];
     entry.assigned += task.files.length;
     record.sessions++;
     if (!result) {
@@ -492,7 +500,7 @@ export async function runReview(ctx, run, request) {
     });
     initialReports.push({ role: task.role, shard: `${task.index + 1}/${task.count}${task.part ?? ''}`, ...(passes > 1 ? { pass: task.pass + 1 } : {}), files: task.files.length, status: result.status,
       structured: result.structured, usable: isUsable, report: result.report, gaps: result.coverage.gaps, warnings: result.warnings });
-    warnings.push(...result.warnings.map(message => `Review${label ? ` ${label}` : ''}: ${message}`));
+    warnings.push(...result.warnings.map(message => `${stageName('Review', label)}: ${message}`));
   }
 
   // The review's IDs, in a fixed order, before anything is merged.
@@ -543,8 +551,10 @@ export async function runReview(ctx, run, request) {
   // reviewer model. It only merges, and never two findings of one session; a failed check keeps every finding.
   const groups = duplicateGroups(dispositions);
   const duplicateCheck = { groups: groups.length, failed: 0, merged: 0, refused: 0 };
+  // A group is what was reported on one side of one file, named as a location names that side (base:/a.ts).
+  const place = group => `${group.side === 'base' ? 'base:' : ''}${group.path}`;
   if (groups.length) {
-    progress(run, `Duplicate check: ${groups.length} file(s) hold findings from more than one reviewer session.`);
+    progress(run, `Duplicate check: ${groups.length} group(s) of findings from more than one reviewer session, in ${new Set(groups.map(group => group.path)).size} file(s).`);
     const checker = roleFor(run.profile, 'dedupe');
     const checks = await runPool(groups.map((group, index) => ({ group, index, count: groups.length })), settings.workflow.parallelSessions, async task => {
       const ids = task.group.items.map(item => item.id);
@@ -563,7 +573,7 @@ export async function runReview(ctx, run, request) {
             return { result, issues, usable: result.structured && result.decided === true,
               repairPrompt: issues.length ? duplicateRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
           },
-        }, { label: task.count > 1 ? `${task.index + 1}/${task.count}` : '' });
+        }, { label: task.count > 1 ? `group ${task.index + 1} of ${task.count}` : '' });
         return { ...task, result };
       } catch (error) {
         if (!run.active) throw error;
@@ -575,7 +585,7 @@ export async function runReview(ctx, run, request) {
     for (const { group, result, error } of checks) {
       if (!result) {
         duplicateCheck.failed++;
-        warnings.push(`The duplicate check of ${group.path} failed (${error?.message ?? 'unknown error'}); its ${group.items.length} findings stay reported and may include duplicates.`);
+        warnings.push(`The duplicate check of ${place(group)} failed (${error?.message ?? 'unknown error'}); its ${group.items.length} findings stay reported and may include duplicates.`);
         continue;
       }
       // An answer without usable JSON, or without a list of merges, also after the correction turns, decided
@@ -593,8 +603,8 @@ export async function runReview(ctx, run, request) {
         delete entry.finding; delete entry.inline; delete entry.alsoReported;
         duplicateCheck.merged++;
       }
-      if (text(result.report)) reports.push(`### Duplicate check: ${group.path}\n\n${result.report}`);
-      warnings.push(...result.warnings.map(message => `Duplicate check of ${group.path}: ${message}`));
+      if (text(result.report)) reports.push(`### Duplicate check: ${place(group)}\n\n${result.report}`);
+      warnings.push(...result.warnings.map(message => `Duplicate check of ${place(group)}: ${message}`));
     }
     progress(run, `Duplicate check finished: ${duplicateCheck.merged} finding(s) merged into another session's finding.`);
   }
@@ -618,7 +628,8 @@ export async function runReview(ctx, run, request) {
   });
   const reportOf = ({ session, label, text: body }) => {
     const value = renameReferences(body, named(session, survivorOf));
-    return label ? `### ${label}\n\n${value}` : value;
+    // A heading that says which session wrote it, such as "Reviewer 1 of 2, part 3 of 7".
+    return label ? `### ${label[0].toUpperCase()}${label.slice(1)}\n\n${value}` : value;
   };
   reports.unshift(...answerReports.map(reportOf));
   for (const { role, session, gaps } of answerGaps) coverage[role].gaps.push(...gaps.map(gap => renameReferences(gap, named(session, survivorOf))));
@@ -636,7 +647,7 @@ export async function runReview(ctx, run, request) {
   const coverageSummary = { complete: !unreviewedFiles && !reasons.length, unreviewedFiles, filesComplete: snapshot.filesComplete, reasons,
     files: snapshot.files.length, passes, reviewedOnce, reviewedByAll, failedSessions };
   const reported = dispositions.filter(row => row.status === 'REPORTED').length;
-  progress(run, `Review finished: ${reported} reported finding(s), ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} in every pass` : ''}.`);
+  progress(run, `Review finished: ${reported} reported finding(s), ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} by every reviewer` : ''}.`);
 
   const { freshness, moved } = await finalRecheck(ctx, run, snapshot, warnings);
   // Only on record, for the report and a person: the review's warnings are input to comment planning, and what changed

@@ -509,8 +509,8 @@ try {
     assert.ok((await inbox(firstOrigin)).includes(`[AZPR ${firstReview}] STARTED /pr-review (2 passes: fixture/fixture, fixture/fixture). Work continues in this OpenCode process; the result will return to this conversation. After a COMPLETE review it previews the comments automatically (afterReview.review: preview); nothing is posted. Stop with /pr-stop ${firstReview}.`),
       'The start notice names the passes and the comment step that follows.');
     assert.match(firstReceipt, COMPLETE_TWO_PASSES, firstReceipt);
-    assert.match(firstReceipt, /^- azpr-review-reviewer \[pass 1\/2\]: COMPLETE; session=ses_\w+; model=fixture\/fixture$/m, firstReceipt);
-    assert.match(firstReceipt, /^- azpr-review-reviewerb \[pass 2\/2\]: COMPLETE; session=ses_\w+; model=fixture\/fixture$/m, firstReceipt);
+    assert.match(firstReceipt, /^- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/fixture$/m, firstReceipt);
+    assert.match(firstReceipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/fixture$/m, firstReceipt);
     assert.match(firstReceipt, /^- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/fixture$/m, firstReceipt);
     assert.doesNotMatch(firstReceipt, /azpr-review-dedupe|Repair notice|Retry notice/, 'Identical records need no duplicate check.');
     assert.ok(firstReceipt.includes(STATUS), firstReceipt);
@@ -676,8 +676,8 @@ try {
   const reviewID = /\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1];
   // One line per stage: the two passes (in the order their sessions were created), then the duplicate check,
   // which runs with the first reviewer model and needed one correction turn, then the rating on its own model.
-  assert.match(receipt, /^- azpr-review-reviewer \[pass 1\/2\]: COMPLETE; session=ses_\w+; model=fixture\/first; observed-tool-errors=2$/m, receipt);
-  assert.match(receipt, /^- azpr-review-reviewerb \[pass 2\/2\]: COMPLETE; session=ses_\w+; model=fixture\/second$/m, receipt);
+  assert.match(receipt, /^- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first; observed-tool-errors=2$/m, receipt);
+  assert.match(receipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/second$/m, receipt);
   assert.match(receipt, /\n- azpr-review-dedupe: COMPLETE; session=ses_\w+; model=fixture\/first; repair-turns=1\n- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/rater\n\nRepair notice: some answers did not meet the output contract and the same session was asked to correct them\./, receipt);
   assert.equal(receipt.match(/repair-turns=/g).length, 1, 'Only the duplicate check needed a correction turn.');
   assert.doesNotMatch(receipt, /attempt=2|Retry notice|follow-up=/, receipt);
@@ -685,9 +685,9 @@ try {
   const notices = await inbox(reviewOrigin);
   assert.ok(notices.includes(`[AZPR ${reviewID}] STARTED /pr-review (2 passes: fixture/first, fixture/second). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${reviewID}.`), 'The start notice names the passes and their models.');
   assert.ok(notices.some(text => /PROGRESS — PR #123 at bbbbbbbbbb: 2 changed file/.test(text)), 'Progress notices reach the conversation.');
-  for (const message of ['Review: 2 session(s) for 1 shard(s) in 2 independent passes; no separate verification follows.',
-    'Duplicate check: 1 file(s) hold findings from more than one reviewer session.', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
-    'Severity rating: 1 finding(s) in 1 session(s).', 'Review finished: 1 reported finding(s), 0 need more information; 2/2 file(s) reviewed, 2/2 in every pass.']) {
+  for (const message of ['Review: 2 session(s), 2 independent reviewers for the changed files; no separate verification follows.',
+    'Duplicate check: 1 group(s) of findings from more than one reviewer session, in 1 file(s).', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
+    'Severity rating: 1 finding(s) in 1 session(s).', 'Review finished: 1 reported finding(s), 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.']) {
     assert.ok(notices.includes(`[AZPR ${reviewID}] PROGRESS — ${message}`), message);
   }
   // What the provider was asked during the review, by the stage each request belongs to and by model.
@@ -1003,7 +1003,7 @@ try {
   const cancelReceipt = (await inbox(cancelOrigin)).find(text => RECEIPT.test(text)) ?? '';
   assert.match(cancelReceipt, /^\[AZPR [a-f0-9]{8}\] CANCELLED; verification none\nReason \(review\): User requested \/pr-stop\.\n/, 'Manual cancellation leaves a CANCELLED receipt.');
   // Both passes had started; each session's line says that it was cancelled.
-  for (const [role, label, model] of [['reviewer', 'pass 1/2', 'first'], ['reviewerb', 'pass 2/2', 'second']]) {
+  for (const [role, label, model] of [['reviewer', 'reviewer 1 of 2', 'first'], ['reviewerb', 'reviewer 2 of 2', 'second']]) {
     assert.match(cancelReceipt, new RegExp(`\\n- azpr-review-${role} \\[${label}\\]: FAILED; session=ses_\\w+; model=fixture/${model}; failure=cancelled; error=User requested /pr-stop\\.\\n`), cancelReceipt);
   }
   assert.doesNotMatch(cancelReceipt, /azpr-review-(?:dedupe|rating)|Report data/, 'Nothing follows the stopped passes.');
@@ -1091,14 +1091,14 @@ try {
     ]);
     const recovered = await latest(stallOrigin);
     assert.match(recovered, COMPLETE_TWO_PASSES, recovered);
-    assert.ok(recovered.includes(`\n- azpr-review-reviewer [pass 1/2]: FAILED; session=${stall.sessionID}; model=fixture/first; `), recovered);
-    assert.match(recovered, /\n- azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 60 s after (model request 1 was sent|a model step started) \(workflow\.stageIdleSeconds\)\./);
-    assert.match(recovered, /\n- azpr-review-reviewer \[pass 1\/2\]: COMPLETE; [^\n]*attempt=2/);
-    assert.match(recovered, /\nInactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 60 s without activity: azpr-review-reviewer \[pass 1\/2\] after /);
+    assert.ok(recovered.includes(`\n- azpr-review-reviewer [reviewer 1 of 2]: FAILED; session=${stall.sessionID}; model=fixture/first; `), recovered);
+    assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 60 s after (model request 1 was sent|a model step started) \(workflow\.stageIdleSeconds\)\./);
+    assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; [^\n]*attempt=2/);
+    assert.match(recovered, /\nInactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 60 s without activity: azpr-review-reviewer \[reviewer 1 of 2\] after /);
     assert.match(recovered, /\nRetry notice: a stage failed for a transient reason and ran again in a new session\.\n/);
     assert.doesNotMatch(recovered, /azpr-review-reviewerb [^\n]*(?:FAILED|attempt=2)/, 'The other pass went on meanwhile, in its one session.');
     assert.doesNotMatch(recovered, /Cancellation warning/, 'OpenCode confirmed the interrupted session settled.');
-    assert.ok((await inbox(stallOrigin)).some(text => /PROGRESS — Review pass 1\/2 failed \(\[AZPR\] Stage inactivity watchdog stopped this stage/.test(text)), 'The retry notice names the watchdog.');
+    assert.ok((await inbox(stallOrigin)).some(text => /PROGRESS — Review \(reviewer 1 of 2\) failed \(\[AZPR\] Stage inactivity watchdog stopped this stage/.test(text)), 'The retry notice names the watchdog.');
     assert.ok(stall.closed !== null, 'OpenCode closed the stalled provider stream after the interrupt.');
     const stoppedAfter = (stall.closed - stall.at) / 1000;
     assert.ok(stoppedAfter >= 59 && stoppedAfter < 75, `The stream was closed ${stoppedAfter} s after it stalled.`);
@@ -1109,7 +1109,7 @@ try {
     assert.ok(streamedFor > 62, `The answer streamed for ${streamedFor} s, longer than the window.`);
     assert.doesNotMatch(streamed, /failure=idle|Inactivity notice/, 'Streamed output is activity.');
     assert.doesNotMatch(streamed, /attempt=2|Retry notice/, 'No new session was needed.');
-    assert.match(streamed, new RegExp(`\\n- azpr-review-reviewer \\[pass 1/2\\]: COMPLETE; session=${longStream.sessionID}; model=fixture/first(?:; (?!repair-turns)[^\\n;]+)*\\n`), 'The long answer was accepted as it was streamed, without a correction turn.');
+    assert.match(streamed, new RegExp(`\\n- azpr-review-reviewer \\[reviewer 1 of 2\\]: COMPLETE; session=${longStream.sessionID}; model=fixture/first(?:; (?!repair-turns)[^\\n;]+)*\\n`), 'The long answer was accepted as it was streamed, without a correction turn.');
     results.watchdog = `stalled stream stopped after ${stoppedAfter.toFixed(1)} s (failure=idle), closed by OpenCode, retried in a new session; an answer streamed for ${streamedFor.toFixed(1)} s (${longStream.chunks} chunks) ran on; both COMPLETE in ${((Date.now() - started) / 1000).toFixed(1)} s`;
   }
 

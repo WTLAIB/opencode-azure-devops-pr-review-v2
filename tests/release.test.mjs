@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -72,6 +75,166 @@ test('the terminal part is shipped compiled and binds only what OpenCode provide
   // (terminalPanel), which reaches it with the notices: it keeps no preference of its own.
   assert.deepEqual([...compiled.matchAll(/slash:\s*\{\s*name:\s*"([^"]+)"/g)].map(match => match[1]), ['pr-panel']);
   assert.doesNotMatch(compiled, /\.storage\b/, 'The terminal part stores nothing.');
+});
+
+/** A step's script of publish.yml as the runner gets it: the lines under its `run: |`, without their indentation. */
+function stepScript(workflow, name) {
+  const lines = workflow.split('\n');
+  const at = lines.findIndex(line => line.startsWith(`      - name: ${name}`));
+  assert.ok(at >= 0, `publish.yml has the step "${name}"`);
+  const run = lines.findIndex((line, index) => index > at && line === '        run: |');
+  const body = [];
+  for (const line of lines.slice(run + 1)) {
+    if (line.trim() && !line.startsWith('          ')) break;
+    body.push(line.slice(10));
+  }
+  return body.join('\n');
+}
+
+/**
+ * This process's environment without what selects a Git repository (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE and the
+ * rest): a test run from a Git hook inherits them, and the fixtures' git would then work on the caller's repository.
+ */
+const ownGit = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
+/** git in a fixture's own repository, without the hooks a person's own configuration may name. */
+const gitIn = repo => (...args) => {
+  const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'init.defaultBranch=main', ...args], { encoding: 'utf8', env: ownGit() });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+};
+
+/** Runs a script as the runner does under `shell: bash` (bash -e with pipefail), with stand-ins first on PATH. */
+function runStep(script, { cwd, env = {}, stubs = {} }) {
+  const bin = mkdtempSync(join(tmpdir(), 'azpr-publish-bin-'));
+  try {
+    for (const [name, body] of Object.entries(stubs)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd, encoding: 'utf8', env: { ...ownGit(), PATH: `${bin}:${process.env.PATH}`, ...env } });
+  } finally { rmSync(bin, { recursive: true, force: true }); }
+}
+
+test('a release tag publishes the npm package through trusted publishing, with no stored token', () => {
+  // npmjs.com trusts this file in the AZPR environment; the repository lets only v* tags use that environment.
+  const workflow = read('.github/workflows/publish.yml');
+  assert.equal(/^on:\n([\s\S]*?)\n(?=\S)/m.exec(workflow)?.[1].replace(/\n+$/, ''), "  push:\n    tags:\n      - 'v*'", 'Only a pushed v* tag starts it, and nothing else does.');
+  assert.match(workflow, /^    environment: AZPR$/m, 'It runs in the environment that npmjs.com trusts.');
+  assert.match(workflow, /^      id-token: write$/m, 'It asks GitHub for the short-lived OpenID Connect token.');
+  assert.match(workflow, /^      actions: read$/m, 'It may read the runs of ci.yml.');
+  assert.doesNotMatch(workflow, /secrets\.|NODE_AUTH_TOKEN|_authToken/, 'It names no stored token.');
+  assert.match(workflow, /^    defaults:\n      run:\n        shell: bash$/m, 'Its steps run under bash -e with pipefail.');
+  assert.match(workflow, /^  group: publish-\$\{\{ github\.ref_name \}\}$/m, 'Runs of different tags do not replace each other.');
+  // The order of the steps: the guard, the wait for CI, the checks, then the publication.
+  const order = ['The tag names the package version', 'Wait until CI has passed', 'Run the checks and tests', 'Publish a clean export of the tag'].map(name => workflow.indexOf(`      - name: ${name}`));
+  assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), `The steps keep their order: ${order}`);
+  assert.match(stepScript(workflow, 'Wait until CI has passed'), /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/ci\.yml\/runs" -f head_sha="\$GITHUB_SHA" -f event=push /, 'It reads the runs of ci.yml that a push of the tagged commit started.');
+  // What the steps' scripts take for given, which their own tests supply: the history of main, and gh's credential.
+  assert.match(workflow, /^      - uses: actions\/checkout@[0-9a-f]{40} # v\S+\n        with:\n          fetch-depth: 0\n/m, 'The checkout fetches the history, so that origin/main is there for the guard.');
+  assert.match(workflow, /^      - name: Wait until CI has passed[^\n]*\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n/m, 'gh reads the runs with the job\'s token.');
+  assert.match(stepScript(workflow, 'Publish a clean export of the tag'), /\ncd "\$package"\n(?:npm (?!publish)[^\n]*\n)*npm publish --access public\n?$/, 'It publishes from the export, and nothing after that in its step.');
+  // Nothing runs after the publication, in this job or another: a failure after it would leave a version that is
+  // already on the registry under a failed run (docs/RELEASING.md says what to do then).
+  const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + 1);
+  assert.deepEqual(jobs.match(/^  [\w-]+:$/gm), ['  publish:'], 'The workflow has one job.');
+  assert.doesNotMatch(jobs.slice(jobs.indexOf('      - name: Publish a clean export of the tag') + 1), /^      - /m, 'Publication is the job\'s last step.');
+});
+
+test('the publication waits until CI has passed on the tagged commit, and stops where it did not', () => {
+  const script = stepScript(read('.github/workflows/publish.yml'), 'Wait until CI has passed');
+  const sha = 'a'.repeat(40);
+  // gh answers only the request the step must make, word for word: a GET of the runs of ci.yml that a push of the
+  // tagged commit started, a hundred to a page. It answers with the API's JSON, one answer per call (FAIL: the
+  // request fails); any other request fails. The step's own projection of that JSON runs.
+  const gh = [
+    'request="api -X GET repos/owner/repository/actions/workflows/ci.yml/runs -f head_sha=$GITHUB_SHA -f event=push -f per_page=100"',
+    'if [ "$*" != "$request" ]; then echo "not the request for the runs: $*" >&2; exit 2; fi',
+    'n=$(cat "$ANSWERS.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$ANSWERS.n"',
+    'line=$(sed -n "${n}p" "$ANSWERS"); if [ "$line" = FAIL ]; then exit 1; fi; printf "%s\\n" "$line"'].join('\n');
+  const json = runs => JSON.stringify({ total_count: runs.length, workflow_runs: runs.map((run, index) => {
+    const [status, conclusion] = run.split('/');
+    return { id: index + 1, name: 'CI', event: 'push', head_sha: sha, status, conclusion: conclusion === 'null' ? null : conclusion };
+  }) });
+  // What the step decided, and after how many answers.
+  const outcome = answers => {
+    const dir = mkdtempSync(join(tmpdir(), 'azpr-publish-gate-'));
+    try {
+      writeFileSync(join(dir, 'answers'), answers.map(answer => answer === 'FAIL' ? answer : json(answer.split(' ').filter(Boolean))).join('\n') + '\n');
+      const result = runStep(script, { cwd: dir, env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha, ANSWERS: join(dir, 'answers') }, stubs: { gh, sleep: 'exit 0' } });
+      const verdict = result.status === 0 ? 'publish' : /did not pass/.test(result.stdout) ? 'refused' : /did not finish/.test(result.stdout) ? 'timed out' : `other ${result.status}: ${result.stdout}${result.stderr}`;
+      return [verdict, Number(readFileSync(join(dir, 'answers.n'), 'utf8')) - 1];
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  assert.deepEqual(outcome(['completed/success']), ['publish', 1]);
+  assert.deepEqual(outcome(['completed/failure completed/success']), ['publish', 1], 'A run that passed on this commit is enough.');
+  assert.deepEqual(outcome(['completed/failure']), ['refused', 1]);
+  assert.deepEqual(outcome(['completed/cancelled completed/failure']), ['refused', 1]);
+  assert.deepEqual(outcome(['in_progress/null', 'queued/null', 'completed/success']), ['publish', 3], 'It waits while CI runs.');
+  assert.deepEqual(outcome(['', 'completed/success']), ['publish', 2], 'It waits until CI has started.');
+  assert.deepEqual(outcome(['FAIL', 'completed/success']), ['publish', 2], 'A request that failed is made again.');
+  assert.deepEqual(outcome(['completed/failure in_progress/null', 'completed/failure completed/failure']), ['refused', 2], 'It waits for the run under way, then refuses.');
+  assert.deepEqual(outcome(Array(90).fill('in_progress/null')), ['timed out', 90]);
+});
+
+test('only a tag that names the package version, of a commit on main, passes the publication\'s first step', () => {
+  const script = stepScript(read('.github/workflows/publish.yml'), 'The tag names the package version');
+  const repo = mkdtempSync(join(tmpdir(), 'azpr-publish-guard-'));
+  const git = gitIn(repo);
+  try {
+    git('init', '-q');
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'p', version: '1.2.3' }));
+    git('add', '.'); git('commit', '-q', '-m', 'on main');
+    const onMain = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', onMain);
+    git('checkout', '-q', '-b', 'side');
+    writeFileSync(join(repo, 'other'), 'x');
+    git('add', '.'); git('commit', '-q', '-m', 'off main');
+    const offMain = git('rev-parse', 'HEAD');
+    const passes = (ref, sha) => runStep(script, { cwd: repo, env: { GITHUB_REF_NAME: ref, GITHUB_SHA: sha } }).status === 0;
+    assert.equal(passes('v1.2.3', onMain), true);
+    assert.equal(passes('v1.2.4', onMain), false, 'A tag of another version is refused.');
+    assert.equal(passes('1.2.3', onMain), false, 'A tag without its v is refused.');
+    assert.equal(passes('v1.2.3', offMain), false, 'A commit that is not on main is refused.');
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test('the publication publishes the tagged commit\'s export, and nothing when the export fails', () => {
+  const script = stepScript(read('.github/workflows/publish.yml'), 'Publish a clean export of the tag');
+  const repo = mkdtempSync(join(tmpdir(), 'azpr-publish-export-')), runner = mkdtempSync(join(tmpdir(), 'azpr-publish-runner-'));
+  const git = gitIn(repo);
+  try {
+    git('init', '-q');
+    writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"1.2.3"}\n');
+    git('add', '.'); git('commit', '-q', '-m', 'tagged');
+    const sha = git('rev-parse', 'HEAD');
+    // The checkout holds more than the tagged commit: a later commit is checked out, and its working tree is edited.
+    // What is published is the tagged commit's export, not HEAD and not the working tree.
+    writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"9.9.8"}\n');
+    writeFileSync(join(repo, 'later.txt'), 'in a later commit');
+    git('add', '.'); git('commit', '-q', '-m', 'later');
+    writeFileSync(join(repo, 'untracked.txt'), 'not in the commit');
+    writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"9.9.9"}\n');
+    const log = join(runner, 'npm.log');
+    const npm = 'printf "%s|%s|%s\\n" "$PWD" "$*" "$(ls -A | tr "\\n" " ")" >> "$NPM_LOG"';
+    const ok = runStep(script, { cwd: repo, env: { RUNNER_TEMP: runner, GITHUB_SHA: sha, NPM_LOG: log }, stubs: { npm } });
+    assert.equal(ok.status, 0, ok.stderr);
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('|'));
+    assert.deepEqual(calls.map(([cwd, args]) => args), ['--version', 'pack --dry-run --json', 'publish --access public']);
+    assert.ok(calls.every(([cwd, , files]) => cwd === join(runner, 'package') && files.trim() === 'package.json'), JSON.stringify(calls));
+    assert.equal(readFileSync(join(runner, 'package', 'package.json'), 'utf8'), '{"name":"p","version":"1.2.3"}\n', 'The export is the commit, not the edited checkout.');
+    // An export that fails stops the step before npm runs, also where it failed after writing an archive that tar
+    // would extract.
+    const failedLog = join(runner, 'failed.log'), again = mkdtempSync(join(runner, 'again-'));
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const failed = runStep(script, { cwd: repo, env: { RUNNER_TEMP: again, GITHUB_SHA: sha, NPM_LOG: failedLog }, stubs: { npm, git: `${JSON.stringify(realGit)} "$@"; exit 1` } });
+    assert.notEqual(failed.status, 0);
+    assert.ok(existsSync(join(again, 'source.tar')), 'The failed export left an archive.');
+    assert.equal(existsSync(failedLog), false, 'npm did not run.');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(runner, { recursive: true, force: true });
+  }
 });
 
 test('release notes and install instructions name the package version', () => {
