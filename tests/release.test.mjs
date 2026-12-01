@@ -74,6 +74,18 @@ test('the terminal part is shipped compiled and binds only what OpenCode provide
   assert.doesNotMatch(compiled, /\.storage\b/, 'The terminal part stores nothing.');
 });
 
+test('a release tag publishes the npm package through trusted publishing, with no stored token', () => {
+  // npmjs.com trusts this file in the AZPR environment; the repository lets only v* tags use that environment.
+  const workflow = read('.github/workflows/publish.yml');
+  assert.match(workflow, /^on:\n  push:\n    tags:\n      - 'v\*'\n\n/m, 'Only a pushed v* tag starts it.');
+  assert.match(workflow, /^    environment: AZPR$/m, 'It runs in the environment that npmjs.com trusts.');
+  assert.match(workflow, /^      id-token: write$/m, 'It asks GitHub for the short-lived OpenID Connect token.');
+  assert.doesNotMatch(workflow, /secrets\.|NODE_AUTH_TOKEN|_authToken/, 'It names no stored token.');
+  assert.match(workflow, /"\$GITHUB_REF_NAME" != "v\$version"/, 'The tag names the package version.');
+  assert.match(workflow, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, 'The tagged commit is on main.');
+  assert.match(workflow, /git archive "\$GITHUB_SHA" \| tar -x -C "\$package"\n[\s\S]*\n {10}npm publish --access public\n$/, 'It publishes a clean export of the tag.');
+});
+
 test('release notes and install instructions name the package version', () => {
   const version = pkg.version;
   assert.equal(read('CHANGELOG.md').match(/^## (\S+)/m)?.[1], version, 'The newest changelog section is the package version.');

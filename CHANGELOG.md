@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.7 — 2026-12-02
+
+The package is published differently; AZPR itself has not changed. The
+runtime, the prompt files, the settings and the tested host (OpenCode 2.4.2)
+are those of 0.5.6, so an installation of 0.5.6 has no need to upgrade.
+
+- **The npm package is published from GitHub Actions, with provenance.** A
+  pushed release tag starts `.github/workflows/publish.yml`, which runs in an
+  environment that accepts only `v*` tags, checks that the tag names the
+  package version and a commit on `main`, runs `npm run check` and `npm test`,
+  and publishes a clean export of the tag through npm's trusted publishing
+  (OpenID Connect) instead of a stored npm token. npmjs.com shows the commit
+  and the workflow run each version was built from. `docs/RELEASING.md`
+  describes the step, and how a maintainer publishes by hand where the
+  workflow cannot.
+
 ## 0.5.6 — 2026-12-01
 
 A push to the PR no longer costs a review. Until 0.5.5 a review whose PR's

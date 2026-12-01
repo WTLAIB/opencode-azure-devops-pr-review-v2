@@ -1321,4 +1321,6 @@ rewriting earlier results.
 
 Do not start live models, publish PR comments, change personal settings,
 upgrade installed tools or publish a repository or package without authorization
-for that action. Authorization applies to the current request only.
+for that action. Authorization applies to the current request only. A pushed
+`v*` tag publishes the npm package (`.github/workflows/publish.yml`), so
+pushing one needs the authorization of a publication.

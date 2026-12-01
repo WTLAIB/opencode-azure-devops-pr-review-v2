@@ -1,0 +1,64 @@
+name: Publish
+
+# A pushed release tag publishes the npm package through npm's trusted
+# publishing (OpenID Connect): no npm token is stored anywhere. npmjs.com
+# trusts this workflow file of this repository in the AZPR environment, and
+# that environment accepts only v* tags. docs/RELEASING.md describes the step.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-22.04
+    environment: AZPR
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: The tag names the package version and a commit on main
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not name the package version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit $GITHUB_SHA is not on main."
+            exit 1
+          fi
+      - name: Run the checks and tests of the tagged tree, as CI does
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+      - name: Install the npm release that publishes (trusted publishing needs 11.5.1 or later)
+        run: npm install --global --no-audit --no-fund npm@11.21.3
+      - name: Publish a clean export of the tag
+        run: |
+          package="$RUNNER_TEMP/package"
+          mkdir "$package"
+          git archive "$GITHUB_SHA" | tar -x -C "$package"
+          cd "$package"
+          npm --version
+          npm pack --dry-run --json
+          npm publish --access public
