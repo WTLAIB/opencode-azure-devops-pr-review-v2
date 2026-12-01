@@ -221,7 +221,9 @@ A review starts these private sessions:
 - **Review:** one session per pass and shard. A shard holds up to
   `workflow.shardFiles` changed files (25), so a small PR is one shard:
   `/pr-review` with two passes starts two reviewer sessions, `/pr-quick` with
-  one pass starts one.
+  one pass starts one. The panel and OpenCode's session list call a pass a
+  reviewer and a shard a part of the changed files: `Review (reviewer 1 of 2,
+  part 3 of 7)` is the first of two reviewers on the third of seven parts.
 - **Duplicate check:** one session for each file (and side, HEAD or BASE) in
   which different reviewer sessions reported findings. None when no file has
   findings of more than one session, as with one pass over one shard.
@@ -1324,10 +1326,13 @@ and the conversation side by side.
   "terminalPanel": "manual"
   ```
 
-- **Sessions.** While a review runs, each of its sessions is a row with its
-  state: `running` while its model works, `finished` once it has answered, and
-  the stage's result (`complete`, `failed`, or `interrupted` where OpenCode
-  ended before the run did) when the run's receipt names it.
+- **Sessions.** While a review runs, each of its sessions is a row that
+  begins with its state, in the colour of its dot: `running` while its model
+  works, `finished` once it has answered, and the stage's result (`complete`,
+  `failed`, or `interrupted` where OpenCode ended before the run did) when the
+  run's receipt names it. Then what the session does, such as
+  `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (1 of 3)`,
+  `Severity rating` or `Comment plan (page 1 of 2)`.
   Click a row to open that session; OpenCode opens it in a tab, and the
   panel is there again when you return to the conversation. After the review
   the rows are the sessions that still exist (see

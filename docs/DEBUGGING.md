@@ -52,7 +52,7 @@ conversations and verifies that `/pr-stop` cancels from that same TUI.
 
 | Location | Contents |
 | --- | --- |
-| Receipt in the invoking conversation | Status, coverage and `verification none` in its first line, per-stage rows (role, pass and shard, session, model, attempts, repair turns, tool errors/timeouts, failure class) and notices. |
+| Receipt in the invoking conversation | Status, coverage and `verification none` in its first line, per-stage rows (role, reviewer and part, session, model, attempts, repair turns, tool errors/timeouts, failure class) and notices. |
 | `PROGRESS` notices | Phases of the run: snapshot, session counts, the duplicate check, the severity rating, retries, planning pages, posting. |
 | The last review session (a severity rating when one ran, otherwise a duplicate check or a reviewer; the receipt names it) | The rendered report (`# AZPR <id> — <status>`). |
 | `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/reviews/` | Persisted completed reviews (plans and publication ledgers included). |
@@ -289,7 +289,7 @@ Common receipts:
 | `settings.json changed since OpenCode loaded it` | Restart the OpenCode service. Running commands were unaffected. |
 | `/pr-deep is off: models.deep.reviewers names no model` (or `/pr-quick`) | That mode's list of reviewer models is empty, and no mode falls back to another mode's models. List at least one with `/pr-setup` (`--deep-model`, `--quick-model`) or in the settings file, then restart the OpenCode service. |
 | `The selected review.reviewers[1] model (…) is unavailable in the host catalog` (or `rater`) | The entry at that position of `models.review.reviewers` (positions count from 0), or the named rater, is not a model OpenCode offers; no fallback was selected. Correct it and restart the OpenCode service. |
-| Review warning: `The review pass 2/2 shard 1/3 failed (…); its 25 file(s) were not reviewed in this pass` | One reviewer session failed, after a retry where the failure was transient. The other sessions' work is kept: the files count as reviewed when another pass reviewed them, and the second coverage number (files reviewed in every pass) is lower. |
+| Review warning: `The review session (reviewer 2 of 2, part 1 of 3) failed (…); its 25 file(s) were not reviewed in this pass` | One reviewer session failed, after a retry where the failure was transient. The other sessions' work is kept: the files count as reviewed when another pass reviewed them, and the second coverage number (files reviewed in every pass) is lower. |
 | Review warning: `The duplicate check of /path failed (…); its N findings stay reported and may include duplicates` | The session that compares what different reviewer sessions reported in that file failed. No finding was lost; read those findings for repeats before publishing, or exclude a repeat with `/pr-comment --exclude`. |
 | Review warning: `The severity rating failed (…); its N finding(s) keep their reviewer's severity` | A rating session failed, after a retry where the failure was transient. The findings are complete; their levels are the reviewers' own, which other models may have set on another scale. `/pr-comment --severity` changes a level for publication. |
 | Review warning: `Removed N exact duplicate finding(s)` | Sessions reported records that are identical in every field; the runtime kept one of each. Nothing needs doing. |

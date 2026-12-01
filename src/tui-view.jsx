@@ -23,7 +23,7 @@
 // result, which every one of them loads.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { MouseButton, SyntaxStyle, TextAttributes } from "@opentui/core"
-import { PANEL, buildPanel, conversationOf, createReader, opensPanel } from "./tui-model.mjs"
+import { PANEL, buildPanel, conversationOf, createReader, opensPanel, toneOf } from "./tui-model.mjs"
 import { actionRows, createActions } from "./tui-actions.mjs"
 import { SETUP_RPC, createSetup, isSetupNotice } from "./tui-setup.mjs"
 
@@ -136,11 +136,15 @@ const hold = () => {
   }
 }
 
+// The width of the state word that begins a session's row, so that what the sessions are starts in one column.
+const STATE_WIDTH = 8
+
 function Row(props) {
   const [hover, setHover] = createSignal(false)
   const held = hold()
-  // One solid dot for every state: its colour and the word after the label say which.
-  const mark = () => (props.row.state === "running" ? props.colors.running : props.row.state === "failed" ? props.colors.failed : props.colors.done)
+  // One solid dot for every state. The state comes first, in the dot's colour, and then what the session is:
+  // a name such as "Review (reviewer 1 of 2, part 3 of 7)" was read as a result when the state came last, dim.
+  const mark = () => props.colors[toneOf(props.row.state)]
   return (
     <box
       flexDirection="row"
@@ -159,12 +163,12 @@ function Row(props) {
       <text fg={mark()} flexShrink={0} selectable={false}>
         ●
       </text>
+      <text fg={mark()} flexShrink={0} selectable={false}>
+        {props.row.state.padEnd(STATE_WIDTH)}
+      </text>
       <text fg={props.colors.base} flexShrink={0} selectable={false}>
         {props.row.label}
         {props.row.report ? " (report)" : ""}
-      </text>
-      <text fg={props.colors.muted} flexShrink={0} selectable={false}>
-        {props.row.state}
       </text>
       <Show when={props.wide}>
         <text fg={props.colors.link} attributes={TextAttributes.UNDERLINE} wrapMode="none" selectable={false}>

@@ -482,6 +482,13 @@ const belongs = (session, conversation, run) => {
 export const mergeEntries = (...lists) => [...new Map(lists.flat().filter(entry => typeof entry?.id === 'string').map(entry => [entry.id, entry])).values()];
 
 /**
+ * The colour of a session's row, its dot and its state word alike: at work, not done as asked (a failed stage, or
+ * one that OpenCode ended before its run did), or done. The row says its state first, in this colour, so that what
+ * the session is (such as "Review (reviewer 1 of 2, part 3 of 7)") is never read as whether it is done.
+ */
+export const toneOf = state => state === 'running' ? 'running' : state === 'failed' || state === 'interrupted' ? 'failed' : 'done';
+
+/**
  * What the panel shows for the session on screen.
  *
  * `source` reads the host's data as the TUI has it loaded:
@@ -623,7 +630,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
       current: azpr?.run === run,
     });
   }
-  // The report first, then the run under way or last ended, then by name ("shard 2/12" before "shard 10/12").
+  // The report first, then the run under way or last ended, then by name ("part 2 of 12" before "part 10 of 12").
   rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || a.label.localeCompare(b.label, 'en', { numeric: true }));
   return {
     conversation,

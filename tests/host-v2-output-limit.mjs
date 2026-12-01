@@ -127,9 +127,9 @@ try {
   assert.match(split.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, split.receipt);
   assert.doesNotMatch(split.receipt, /another message/, 'The turn did not fail for another message.');
   assert.deepEqual(split.reviewers.map(stage => [stage.label ?? '', stage.status, stage.failureClass ?? '']),
-    [['', 'FAILED', 'output-limit'], ['shard 1/1a', 'COMPLETE', ''], ['shard 1/1b', 'COMPLETE', '']]);
+    [['', 'FAILED', 'output-limit'], ['part 1a of 1', 'COMPLETE', ''], ['part 1b of 1', 'COMPLETE', '']]);
   assert.match(split.receipt, /^- azpr-review-reviewer: FAILED; session=ses_[A-Za-z0-9]+; model=fixture\/first; failure=output-limit; error=\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. No output of the turn was accepted\.$/m, split.receipt);
-  assert.match(split.receipt, /^- azpr-review-reviewer \[shard 1\/1a\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[shard 1\/1b\]: COMPLETE; /m, split.receipt);
+  assert.match(split.receipt, /^- azpr-review-reviewer \[part 1a of 1\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[part 1b of 1\]: COMPLETE; /m, split.receipt);
   const [cutStage] = split.reviewers;
   assert.equal(cutStage.execution, undefined, 'The turn\'s marker said it succeeded: no execution summary.');
   const cutShapes = shapes(split.messages[cutStage.sessionID]);
@@ -160,7 +160,7 @@ try {
     assert.deepEqual([own[0], own.filter(shape => shape.startsWith('assistant:length')).length, own.filter(shape => shape === 'synthetic').length, own.at(-1)], ['user', 3, 2, 'idle:failed'], JSON.stringify(own));
     assert.equal(steps(exhausted.messages[stage.sessionID]).at(-1).error?.type, 'output-limit', 'OpenCode recorded its own failure for the limit on the marker.');
   }
-  assert.deepEqual(exhausted.reviewers.map(stage => stage.label ?? ''), ['', 'shard 1/1a', 'shard 1/1b']);
+  assert.deepEqual(exhausted.reviewers.map(stage => stage.label ?? ''), ['', 'part 1a of 1', 'part 1b of 1']);
   assert.equal(of('exhausted').length, 9, 'Three cut answers in each of the three sessions.');
 
   // The conversation's own model was asked nothing: every request was a reviewer's.

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   renderReceipt, renderDiagnosticNotices, searchLimitation, describeReview, conversationTitle, renderCommentActions, renderFinalReport, renderCheckReport, renderPublication,
-  reviewProvenance, provenanceReport, methodText, renderIncompleteDraft, renderReviewSummary, commentAttribution, coverageNote, enclose, renderOtherPlaces, stagesInOrder } from '../src/attribution.mjs';
+  reviewProvenance, provenanceReport, methodText, renderIncompleteDraft, renderReviewSummary, commentAttribution, coverageNote, enclose, renderOtherPlaces, stagesInOrder, stageName } from '../src/attribution.mjs';
 import { buildPanel, disclose } from '../src/tui-model.mjs';
 
 function freeze(value) {
@@ -721,4 +721,16 @@ test('the receipt names the stages the inactivity watchdog stopped in the pipeli
   const notice = stages => /\nInactivity notice: [^\n]*\n/.exec(renderReceipt({ ...run(), stages }, '', 'INCOMPLETE', 'Every review session failed.', { ...settings, outputLanguage: 'en' }))?.[0];
   assert.match(notice([first, second]), /ses_first[^\n]*ses_second|pass 1\/2[^\n]*pass 2\/2/);
   assert.equal(notice([second, first]), notice([first, second]), 'Whichever session the host created first.');
+});
+
+test('a stage is named in plain words: the stage, then which of its sessions and which attempt, in parentheses', () => {
+  // "pass 1/2 shard 3/7" read like a review that had passed, and "shard" said nothing: titles and progress name the
+  // reviewer and the part of the changed files instead.
+  assert.equal(stageName('Review', 'reviewer 1 of 2, part 3 of 7'), 'Review (reviewer 1 of 2, part 3 of 7)');
+  assert.equal(stageName('Review', 'reviewer 1 of 2, part 3a of 7', 2), 'Review (reviewer 1 of 2, part 3a of 7, attempt 2)');
+  assert.equal(stageName('Review'), 'Review', 'One pass over one part names the stage alone.');
+  assert.equal(stageName('Duplicate check', '', 2), 'Duplicate check (attempt 2)', 'The first attempt is not named, a later one is.');
+  assert.equal(stageName('Duplicate check', '', 1), 'Duplicate check');
+  assert.equal(stageName('Comment plan', 'page 2 of 3'), 'Comment plan (page 2 of 3)');
+  assert.equal(stageName('Comment plan', 'grouping'), 'Comment plan (grouping)');
 });

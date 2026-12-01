@@ -9,7 +9,7 @@ differently:
 | | In the recordings (0.1.0 to 0.4.5) | Since 0.5.0 |
 | --- | --- | --- |
 | Who reviews | A functional and a risk reviewer, then a verifier that confirmed or rejected their findings | One or more independent passes of one reviewer, each checking its own findings against the source; then a duplicate check and a severity rating. No verifier |
-| Sessions the panel lists | The two reviewers per shard and the verifier | `Review pass 1/2`, `Review pass 2/2`, a `Duplicate check` per file that needs one, `Severity rating` |
+| Sessions the panel lists | The two reviewers per shard and the verifier | `Review (reviewer 1 of 2)`, `Review (reviewer 2 of 2)` (before 0.5.7 `Review pass 1/2`, `Review pass 2/2`), a `Duplicate check` per file that needs one, `Severity rating` |
 | Finding IDs | `F-1` and `R-1` by reviewer, `V-1` for the verifier's additions | `F-1 … F-n` for the whole review |
 | Disclosure line of comments | `AI-generated review; not human review or approval. Models: …` | The same, with the method named: `Review method: findings checked by their reviewer against the source, no separate verification.` |
 

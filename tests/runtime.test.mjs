@@ -444,7 +444,7 @@ test('two passes of two models make one review: its findings are numbered by pla
     assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.status, row.finding.location, row.pass, row.shard, row.localId, row.finding.summary]), expected);
     assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass; verification none\n/);
     assert.deepEqual(f.calls.filter(call => call.kind === 'create' && ROLES[call.agent].format === 'initial').map(call => `${call.agent}: ${call.title.replace(/^\[AZPR [a-f0-9]{8}\] /, '')}`).sort(),
-      ['azpr-review-reviewer: Review pass 1/2 shard 1/2', 'azpr-review-reviewer: Review pass 1/2 shard 2/2', 'azpr-review-reviewerb: Review pass 2/2 shard 1/2', 'azpr-review-reviewerb: Review pass 2/2 shard 2/2']);
+      ['azpr-review-reviewer: Review (reviewer 1 of 2, part 1 of 2)', 'azpr-review-reviewer: Review (reviewer 1 of 2, part 2 of 2)', 'azpr-review-reviewerb: Review (reviewer 2 of 2, part 1 of 2)', 'azpr-review-reviewerb: Review (reviewer 2 of 2, part 2 of 2)']);
     // What follows the passes works on that one numbering: a duplicate check per file side that two sessions reported, and one rating.
     assert.deepEqual(f.sessionsFor('azpr-review-dedupe').map(session => [session.packet.assignment.side, session.packet.assignment.file, session.packet.assignment.findingIds.join(' ')]).sort(),
       [['head', '/src/A.java', 'F-1 F-2 F-3 F-4'], ['head', '/src/B.java', 'F-5 F-6 F-7 F-8']]);
@@ -475,7 +475,7 @@ test('coverage is stated as two numbers: the changed files that were reviewed, a
   assert.deepEqual(one.saved.final.coverage, { 'azpr-review-reviewer': { assigned: 2, covered: 2, failedFiles: [], gaps: [] }, 'azpr-review-reviewerb': { assigned: 2, covered: 1, failedFiles: [], gaps: [] } });
   assert.ok(one.f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 1\/2 in every pass\./.test(n.text)));
   // That pass was asked once to go on with the file it left out; its answer stands.
-  assert.match(one.receipt, /\n- azpr-review-reviewerb \[pass 2\/2\]: PARTIAL; [^\n]*follow-up=still-partial\n/);
+  assert.match(one.receipt, /\n- azpr-review-reviewerb \[reviewer 2 of 2\]: PARTIAL; [^\n]*follow-up=still-partial\n/);
   const [secondPass] = one.f.sessionsFor('azpr-review-reviewerb');
   assert.match(one.f.prompts().filter(call => call.sessionID === secondPass.id)[1].text, /^AZPR runtime: your answer is PARTIAL and names work that is not finished\.\n- Assigned files not listed as reviewed: \/src\/B\.java\n/);
   assert.match(await one.f.command('pr-comment', ''), /\n🤖 AI-generated review; not human review or approval\. Review method: findings checked by their reviewer against the source, no separate verification\. Models: /, 'Complete coverage adds nothing to the summary\'s disclosure.');
@@ -808,16 +808,16 @@ test('a transient provider failure is retried once in a new session', async t =>
   const receipt = await f.command();
   assert.match(receipt, COMPLETE, 'The pass that ran again counts as a pass that reviewed the file.');
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 2);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: FAILED.*failure=transient/);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: COMPLETE.*attempt=2/);
-  assert.ok(f.notices.some(n => /PROGRESS — Review pass 2\/2 failed \([^\n]*\); retrying in a new session\./.test(n.text)));
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=transient/);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE.*attempt=2/);
+  assert.ok(f.notices.some(n => /PROGRESS — Review \(reviewer 2 of 2\) failed \([^\n]*\); retrying in a new session\./.test(n.text)));
 });
 
 test('a used-up quota is not retried in a new session although its status is 429, and the receipt says why', async t => {
   const f = await fixture(t, { answer({ role }) { return role === 'azpr-review-reviewerb' ? { $provider: 429, $providerType: 'provider.quota' } : undefined; } });
   const receipt = await f.command();
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: FAILED.*failure=permanent/);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
   assert.match(receipt, /usage quota as used up \(provider\.quota\), so a new session would fail the same way and is not started/);
   assert.ok(!f.notices.some(n => /retrying in a new session/.test(n.text)));
 });
@@ -836,7 +836,7 @@ test('a used-up ChatGPT usage limit: OpenCode\'s retry is refused, no new sessio
   const receipt = await f.command();
   assert.deepEqual(retry.decision, { retry: false });
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: FAILED.*failure=permanent/);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
   assert.match(receipt, /ChatGPT reports the subscription usage limit as reached \(provider\.chatgpt-limit\), so a new session would fail the same way and is not started/);
   const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
   assert.deepEqual(secondPass.requestObservations.retries, [{ attempt: 2, proposed: true, allowed: false, usedUp: 'provider.chatgpt-limit' }]);
@@ -848,9 +848,9 @@ test('a permanent provider failure is not retried and the other pass continues; 
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
   // The file was reviewed, by one pass of two: coverage is complete, and the second number says how far.
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/1 file\(s\) in every pass; verification none\n/);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: FAILED.*failure=permanent/);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /\n- The review pass 2\/2 failed \([^\n]*\); its 1 file\(s\) were not reviewed in this pass\.\n/, 'The report names the pass that is missing.');
+  assert.match(report, /\n- The review session \(reviewer 2 of 2\) failed \([^\n]*\); its 1 file\(s\) were not reviewed in this pass\.\n/, 'The report names the pass that is missing.');
   assert.match(report, /\*\*Coverage:\*\* complete — 1\/1 changed file\(s\) reviewed, 0\/1 in all 2 passes\n/);
   assert.match(report, /\n- azpr-review-reviewer: 1\/1 assigned file\(s\) reported as reviewed\n- azpr-review-reviewerb: 0\/1 assigned file\(s\) reported as reviewed; 1 file\(s\) in failed shards\n/);
   // The pass that answered is the review: its finding is reported and rated, and no duplicate check has two sessions to compare.
@@ -916,10 +916,10 @@ test('a stalled stage is stopped by the inactivity watchdog, named as such and r
   const [first, second] = f.sessionsFor('azpr-review-reviewerb');
   assert.ok(second, 'The stage ran again in a new session.');
   assert.ok(f.calls.some(call => call.kind === 'interrupt' && call.sessionID === first.id), 'The stalled session was interrupted.');
-  assert.ok(receipt.includes(`azpr-review-reviewerb [pass 2/2]: FAILED; session=${first.id}; model=fixture/review-b; failure=idle; error=[AZPR] Stage inactivity watchdog stopped this stage: no activity for 0.4 s after model request 1 was sent (workflow.stageIdleSeconds).`), receipt);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: COMPLETE; [^\n]*attempt=2/);
-  assert.match(receipt, /Inactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 0\.4 s without activity: azpr-review-reviewerb \[pass 2\/2\] after model request 1 was sent\./);
-  assert.ok(f.notices.some(n => /Review pass 2\/2 failed \(\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after model request 1 was sent \(workflow\.stageIdleSeconds\)\.\); retrying in a new session/.test(n.text)));
+  assert.ok(receipt.includes(`azpr-review-reviewerb [reviewer 2 of 2]: FAILED; session=${first.id}; model=fixture/review-b; failure=idle; error=[AZPR] Stage inactivity watchdog stopped this stage: no activity for 0.4 s after model request 1 was sent (workflow.stageIdleSeconds).`), receipt);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; [^\n]*attempt=2/);
+  assert.match(receipt, /Inactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 0\.4 s without activity: azpr-review-reviewerb \[reviewer 2 of 2\] after model request 1 was sent\./);
+  assert.ok(f.notices.some(n => /Review \(reviewer 2 of 2\) failed \(\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after model request 1 was sent \(workflow\.stageIdleSeconds\)\.\); retrying in a new session/.test(n.text)));
   assert.doesNotMatch(receipt, /Cancellation warning/, 'The interrupted session settled.');
   const stopped = (await stageRecords(receipt)).find(stage => stage.failureClass === 'idle');
   assert.equal(stopped.idleStop.lastActivity, 'model request 1 was sent');
@@ -935,10 +935,10 @@ test('a stage that stalls again fails with the watchdog named in the report; the
   const receipt = await f.command();
   assert.match(receipt, /\] COMPLETE/);
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 2);
-  assert.equal(receipt.match(/azpr-review-reviewerb \[pass 2\/2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after tool read ended/g)?.length, 2, receipt);
+  assert.equal(receipt.match(/azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after tool read ended/g)?.length, 2, receipt);
   assert.match(receipt, /Inactivity notice: the stage inactivity watchdog stopped 2 stage\(s\)/);
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /The review pass 2\/2 failed \(\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after tool read ended \(workflow\.stageIdleSeconds\)\.\); its 1 file\(s\) were not reviewed in this pass\./);
+  assert.match(report, /The review session \(reviewer 2 of 2\) failed \(\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after tool read ended \(workflow\.stageIdleSeconds\)\.\); its 1 file\(s\) were not reviewed in this pass\./);
 });
 
 test('streamed output is activity: an answer that keeps streaming past the window runs on; a stream that goes quiet is stopped and named', async t => {
@@ -958,10 +958,10 @@ test('streamed output is activity: an answer that keeps streaming past the windo
   const receipt = await f.command();
   assert.match(receipt, /\] COMPLETE/);
   assert.equal(f.sessionsFor('azpr-review-reviewer').length, 1, 'The streaming answer was not stopped.');
-  assert.doesNotMatch(receipt, /azpr-review-reviewer \[pass 1\/2\]: FAILED/);
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2\]: COMPLETE; /);
+  assert.doesNotMatch(receipt, /azpr-review-reviewer \[reviewer 1 of 2\]: FAILED/);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; /);
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 2);
-  assert.match(receipt, /azpr-review-reviewerb \[pass 2\/2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after model output was streamed \(workflow\.stageIdleSeconds\)\./);
+  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 0\.4 s after model output was streamed \(workflow\.stageIdleSeconds\)\./);
   assert.equal(f.feeds.size, 0, 'The event feed closes when no stage is watched.');
   assert.ok(f.subscriptions.length > 0);
   for (const options of f.subscriptions) assert.deepEqual(options, { types: [...PROGRESS_EVENT_TYPES] }, 'AZPR subscribes to progress events only.');
@@ -1014,7 +1014,7 @@ test('a review without findings is COMPLETE with the reviewers\' own checks and 
   // The report is what the reviewers wrote, each pass under its name, and waits in the last reviewer session.
   assert.equal(reportSession(receipt), f.sessionsFor('azpr-review-reviewerb')[0].id);
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /## Checks and limitations\n\n### pass 1\/2\n\nNo defects; a test assertion was narrowed \(reviewer\)\.\n\n### pass 2\/2\n\nNo defects; a test assertion was narrowed \(reviewerb\)\.\n/);
+  assert.match(report, /## Checks and limitations\n\n### Reviewer 1 of 2\n\nNo defects; a test assertion was narrowed \(reviewer\)\.\n\n### Reviewer 2 of 2\n\nNo defects; a test assertion was narrowed \(reviewerb\)\.\n/);
   assert.match(report, /No defects reported; this does not establish that the code is bug-free\./);
   assert.match(report, /## Reported findings\n\nNone reported\.\n/);
   const saved = await savedReview(f, reviewId(receipt));
@@ -1031,9 +1031,9 @@ test('a compaction the host attempts marks context overflow and the shard is spl
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass; verification none\n/);
   assert.deepEqual(f.sessionsFor('azpr-review-reviewer').map(s => s.packet.assignment.files.length), [2, 1, 1]);
   assert.deepEqual(f.sessionsFor('azpr-review-reviewerb').map(s => s.packet.assignment.files.length), [2], 'The other pass is not split.');
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=overflow/);
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2 shard 1\/1a\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[pass 1\/2 shard 1\/1b\]: COMPLETE; /);
-  assert.ok(f.notices.some(n => /PROGRESS — Review pass 1\/2 reached its context limit on 2 files; splitting the shard in two\./.test(n.text)));
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=overflow/);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2, part 1a of 1\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[reviewer 1 of 2, part 1b of 1\]: COMPLETE; /);
+  assert.ok(f.notices.some(n => /PROGRESS — Review \(reviewer 1 of 2\) reached its context limit on 2 files; splitting that part in two\./.test(n.text)));
   // Each half numbers its own findings; the review's IDs follow the place, then the pass and the part.
   const saved = await savedReview(f, reviewId(receipt));
   assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.finding.location, row.shard, row.localId]),
@@ -1050,10 +1050,10 @@ test('a response that reaches the model\'s output limit fails its turn as output
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass; verification none\n/);
   assert.deepEqual(f.sessionsFor('azpr-review-reviewer').map(s => s.packet.assignment.files.length), [2, 1, 1]);
   assert.deepEqual(f.sessionsFor('azpr-review-reviewerb').map(s => s.packet.assignment.files.length), [2], 'The other pass is not split.');
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=output-limit/);
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2 shard 1\/1a\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[pass 1\/2 shard 1\/1b\]: COMPLETE; /);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=output-limit/);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2, part 1a of 1\]: COMPLETE; [^\n]*\n- azpr-review-reviewer \[reviewer 1 of 2, part 1b of 1\]: COMPLETE; /);
   assert.doesNotMatch(receipt, /another message/);
-  assert.ok(f.notices.some(n => /PROGRESS — Review pass 1\/2 reached the model's output limit in its answer on 2 files; splitting the shard in two\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Review \(reviewer 1 of 2\) reached the model's output limit in its answer on 2 files; splitting that part in two\./.test(n.text)));
   const failed = (await stageRecords(receipt)).find(stage => stage.status === 'FAILED');
   assert.deepEqual([failed.failureClass, failed.execution, /reached the model's output limit/.test(failed.error)], ['output-limit', undefined, true]);
 });
@@ -1064,7 +1064,7 @@ test('a one-file shard whose answers keep reaching the output limit fails once, 
   } });
   const receipt = await f.command();
   assert.equal(f.sessionsFor('azpr-review-reviewer').length, 1, 'Not tried again in a new session, and one file is not split.');
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=output-limit/);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=output-limit/);
   const failed = (await stageRecords(receipt)).find(stage => stage.status === 'FAILED');
   assert.deepEqual([failed.execution.outputLimit, failed.execution.terminalOutcome, failed.execution.lastFinish], [true, 'failed', 'length']);
   // The other pass reviewed the file.
@@ -1105,8 +1105,8 @@ test('a correction that reaches the output limit after an answer that was not us
   assert.deepEqual(f.sessionsFor('azpr-quick-reviewer').map(s => s.packet.assignment.files.length), [2, 1, 1]);
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
   assert.match(receipt, /\n- azpr-quick-reviewer: FAILED; [^\n]*failure=output-limit/);
-  assert.match(receipt, /\n- azpr-quick-reviewer \[shard 1\/1a\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[shard 1\/1b\]: COMPLETE; /);
-  assert.ok(f.notices.some(n => /PROGRESS — [^\n]* reached the model's output limit in its answer on 2 files; splitting the shard in two\./.test(n.text)));
+  assert.match(receipt, /\n- azpr-quick-reviewer \[part 1a of 1\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[part 1b of 1\]: COMPLETE; /);
+  assert.ok(f.notices.some(n => /PROGRESS — [^\n]* reached the model's output limit in its answer on 2 files; splitting that part in two\./.test(n.text)));
 });
 
 test('a refused background summary does not turn a later permanent failure into an overflow split', async t => {
@@ -1119,7 +1119,7 @@ test('a refused background summary does not turn a later permanent failure into 
   } });
   const receipt = await f.command();
   assert.deepEqual(f.sessionsFor('azpr-review-reviewer').map(s => s.packet.assignment.files.length), [2], 'No split and no new session.');
-  assert.match(receipt, /\n- azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=permanent/);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=permanent/);
   assert.doesNotMatch(receipt, /failure=overflow|context limit/);
   const firstPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewer');
   assert.deepEqual([firstPass.requestObservations.kinds.compaction, firstPass.requestObservations.rejected], [1, 1], 'The summary request was refused.');
@@ -2255,10 +2255,10 @@ test('an incomplete review keeps an unconfirmed draft and leaves no completed re
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] PARTIAL; coverage incomplete, 0\/1 file\(s\) reviewed, 0\/1 in every pass; verification none\n/);
   assert.deepEqual([...f.sessions.values()].map(session => [session.agent, session.turns]), [['azpr-review-reviewer', 3], ['azpr-review-reviewerb', 3]]);
   assert.match(receipt, /\*\*PARTIAL: No review session produced a usable result\. These claims are provisional and cannot be used for PR comments\.\*\*/);
-  for (const pass of ['1/2', '2/2']) assert.ok(receipt.includes(`\n- The review pass ${pass} returned no usable review (no structured answer); its 1 file(s) count as not reviewed in this pass.\n- Review pass ${pass}: The reviewer answer was not structured; its text is kept as it is.\n`), pass);
+  for (const pass of ['1', '2']) assert.ok(receipt.includes(`\n- The review session (reviewer ${pass} of 2) returned no usable review (no structured answer); its 1 file(s) count as not reviewed in this pass.\n- Review (reviewer ${pass} of 2): The reviewer answer was not structured; its text is kept as it is.\n`), pass);
   assert.match(receipt, /\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 0\/1 changed file\(s\) reviewed, 0\/1 in all 2 passes\n/);
   // What the reviewers wrote is kept as it is, in the draft and for reference only.
-  assert.match(receipt, /## Review observations \(reference only, not final conclusions\)\n\n### pass 1\/2\n\nI could not decide anything in JSON\./);
+  assert.match(receipt, /## Review observations \(reference only, not final conclusions\)\n\n### Reviewer 1 of 2\n\nI could not decide anything in JSON\./);
   assert.equal(draftSession(f), reportSession(receipt));
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' } }), /No completed review/);
   assert.deepEqual(await readdir(join(f.stateDirectory, 'reviews')), [], 'No review is saved.');
@@ -2271,8 +2271,8 @@ test('an incomplete review keeps an unconfirmed draft and leaves no completed re
   const saved = await savedReview(g, reviewId(kept));
   assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.status, row.shard]), [['F-1', 'REPORTED', '1/1 pass 1']]);
   assert.deepEqual(saved.final.method.passes, [{ pass: 1, model: 'fixture/review-a', sessions: 1, failed: 0 }, { pass: 2, model: 'fixture/review-b', sessions: 1, failed: 1 }]);
-  assert.ok(saved.final.reviewWarnings.includes('The review pass 2/2 returned no usable review (no structured answer); its 1 file(s) count as not reviewed in this pass.'), saved.final.reviewWarnings.join('\n'));
-  assert.match(g.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text, /## Review observations \(reference only, not final conclusions\)\n\n### pass 2\/2\n\nI could not decide anything in JSON\./);
+  assert.ok(saved.final.reviewWarnings.includes('The review session (reviewer 2 of 2) returned no usable review (no structured answer); its 1 file(s) count as not reviewed in this pass.'), saved.final.reviewWarnings.join('\n'));
+  assert.match(g.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text, /## Review observations \(reference only, not final conclusions\)\n\n### Reviewer 2 of 2\n\nI could not decide anything in JSON\./);
 });
 
 test('planning gets runtime-read discussions and source; transient thread reads are retried and logged', async t => {
@@ -2336,7 +2336,7 @@ test('comment pages are planned two at a time, never more than parallelSessions;
     assert.deepEqual(planners.map(session => session.packet.commentWork.kind), ['group', 'plan', 'plan'], 'Findings in three files: one grouping pass, then the pages.');
     assert.deepEqual(planners.slice(1).map(session => session.packet.commentWork.page).sort(), [1, 2], 'Six findings fill two pages.');
     assert.deepEqual(f.calls.filter(call => call.kind === 'create' && call.agent === 'azpr-review-comment-plan').map(call => call.title.replace(/^\[AZPR [a-f0-9]{8}\] /, '')).sort(),
-      ['Comment plan grouping', 'Comment plan page 1/2', 'Comment plan page 2/2']);
+      ['Comment plan (grouping)', 'Comment plan (page 1 of 2)', 'Comment plan (page 2 of 2)']);
     const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
     assert.equal(saved.commentEvidence.length, 2);
     assert.ok(saved.commentEvidence.every(item => item.page === f.sessions.get(item.sessionID).packet.commentWork.page), 'The runtime tags each planner tool result with its page.');
@@ -2467,7 +2467,7 @@ test('one defect in three files gets one comment that lists the other two; the g
     [1, 2].map(n => [`F-${2 * index + n}`, `head:${path}:1`, defect(n)])), 'Numbered by file, then by pass.');
   assert.ok(f.notices.some(n => /PROGRESS — Planning comments: looking for one defect at several places \(6 findings\)/.test(n.text)));
   const stages = (await stageRecords(preview)).filter(stage => stage.stage === 'comment-plan');
-  assert.deepEqual(stages.map(stage => [stage.commentWork.kind, stage.label, stage.status]).sort(), [['group', 'grouping', 'READY'], ['plan', 'page 1/2', 'READY'], ['plan', 'page 2/2', 'READY']]);
+  assert.deepEqual(stages.map(stage => [stage.commentWork.kind, stage.label, stage.status]).sort(), [['group', 'grouping', 'READY'], ['plan', 'page 1 of 2', 'READY'], ['plan', 'page 2 of 2', 'READY']]);
   const page = planners.find(session => session.packet.repeatCandidates);
   assert.deepEqual(page.packet.repeatCandidates, [['F-1', 'F-3', 'F-5']], 'The group is on one page, in the order of the findings.');
   assert.match(preview, /### F-1, F-3, F-5 — \/src\/A\.java:1-1\n\nCombined: One guard, dropped in each file\.\n\n🔴 high: The guard loses state\n\nTrigger, impact and correction\.\n\n\*\*📍 Also at\*\* \(the same defect; fix these places with it\):\n- `\/src\/B\.java:1` \(F-3\)\n- `\/src\/C\.java:1` \(F-5\)\n\n---\n/);
@@ -2795,7 +2795,7 @@ test('a step OpenCode retried after an interrupted stream is counted on its stag
   const f = await fixture(t, { files: ['/src/Main.java'], answer({ role }) { return role === 'azpr-review-reviewerb' ? { $retried: 2 } : undefined; } });
   const receipt = await f.command();
   assert.match(receipt, COMPLETE);
-  assert.match(receipt, /\n- azpr-review-reviewerb \[pass 2\/2\]: COMPLETE; session=\S+; model=\S+; step-retries=2\n/);
+  assert.match(receipt, /\n- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=\S+; model=\S+; step-retries=2\n/);
   assert.doesNotMatch(receipt, /Retry notice|stream-continuations/);
   assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1, 'No new session: the host already retried the step.');
   const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
@@ -2874,7 +2874,7 @@ test('the receipt lists the passes in their order and the report goes to the las
   const sessions = [...f.sessions.values()];
   assert.deepEqual(sessions.map(session => session.agent), ['azpr-review-reviewerb', 'azpr-review-reviewer'], 'The second pass\'s session exists first, and nothing follows the passes.');
   const rows = receipt.split('\n').filter(line => line.startsWith('- azpr-review-'));
-  assert.deepEqual(rows.map(line => /^- (\S+) \[([^\]]+)\]/.exec(line).slice(1)), [['azpr-review-reviewer', 'pass 1/2'], ['azpr-review-reviewerb', 'pass 2/2']]);
+  assert.deepEqual(rows.map(line => /^- (\S+) \[([^\]]+)\]/.exec(line).slice(1)), [['azpr-review-reviewer', 'reviewer 1 of 2'], ['azpr-review-reviewerb', 'reviewer 2 of 2']]);
   assert.equal(reportSession(receipt), sessions[0].id, 'The report is in the last pass\'s session, not in the one that was created last.');
   assert.ok(f.notices.some(n => n.sessionID === sessions[0].id && /^# AZPR [a-f0-9]{8} — COMPLETE\n/.test(n.text)));
 });
@@ -3594,7 +3594,7 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   assert.match(receipt, /\/pr-comment [a-f0-9]{8} --publish/);
   // One session per shard, then the rating by the reviewer's model; each file has one session's findings, so nothing is compared.
   assert.deepEqual([...f.sessions.values()].map(session => session.agent), ['azpr-quick-reviewer', 'azpr-quick-reviewer', 'azpr-quick-rating']);
-  assert.match(receipt, /\n- azpr-quick-reviewer \[shard 1\/2\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[shard 2\/2\]: COMPLETE; [^\n]*\n- azpr-quick-rating: COMPLETE; session=ses_\d+; model=fixture\/quick-reviewer\n/);
+  assert.match(receipt, /\n- azpr-quick-reviewer \[part 1 of 2\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[part 2 of 2\]: COMPLETE; [^\n]*\n- azpr-quick-rating: COMPLETE; session=ses_\d+; model=fixture\/quick-reviewer\n/);
   const [saved] = await savedReviews(f);
   assert.equal(saved.profile, 'quick');
   assert.equal(saved.verification, 'none');
@@ -3706,7 +3706,7 @@ test('a second PARTIAL stands; complete answers and a zero turn budget get no fo
   assert.match(review, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage incomplete, 1\/1 file\(s\) in every pass; verification none\n/);
   assert.deepEqual([f.sessionsFor('azpr-review-reviewer')[0].turns, f.sessionsFor('azpr-review-reviewerb')[0].turns], [2, 2]);
   assert.equal(review.match(/follow-up=still-partial/g).length, 2);
-  assert.ok(f.notices.some(n => /PROGRESS — Review pass 2\/2 reported unfinished work; asking the same session once to continue\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Review \(reviewer 2 of 2\) reported unfinished work; asking the same session once to continue\./.test(n.text)));
 
   const none = await fixture(t, { settings: s => { quickSettings(s); s.workflow.repairAttempts = 0; }, answer: stop });
   assert.doesNotMatch(await none.command('pr-quick'), /follow-up=/);
@@ -5537,7 +5537,7 @@ test('the terminal panel reads what a review, its report and its preview tell th
   assert.deepEqual(review.rows.map(row => row.id).sort(), [...stageSessions].sort(), 'Every stage the receipt names is a row.');
   const report = f.sessionsFor('azpr-review-rating')[0].id;
   assert.deepEqual(review.rows.filter(row => row.report).map(row => row.id), [report], 'The last session of the review, the rating\'s, holds the report.');
-  assert.deepEqual(review.rows.map(row => row.label).sort(), ['Duplicate check', 'Review pass 1/2', 'Review pass 2/2', 'Severity rating']);
+  assert.deepEqual(review.rows.map(row => row.label).sort(), ['Duplicate check', 'Review (reviewer 1 of 2)', 'Review (reviewer 2 of 2)', 'Severity rating']);
   assert.ok(review.rows.every(row => row.state === 'complete' && !/^azpr-/.test(row.label)), 'Rows carry the sessions\' titles and the stages\' results.');
   assert.match(review.markdown, new RegExp(`^# AZPR ${review.run} — COMPLETE\\n\\n[\\s\\S]*REVIEW_REPORT`), 'The report queued to that session is the document.');
   assert.deepEqual([review.needs, review.inbox, review.deleted], [[], undefined, 0]);
@@ -5756,7 +5756,7 @@ test('a place of a request that cannot be written, or a list in it that cannot b
 
 test('what the host wrote of instructions is taken out of a request where it is as the host builds it; what another hook changed goes out as it is and is counted; a message that only looks like a load is someone else\'s', async t => {
   const load = instructionLoad(), update = { id: 'msg_update', type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED RULES', metadata: { notice: 'instructions' } };
-  const FOREIGN = /azpr-review-reviewer \[pass 1\/2\]: FAILED; [^\n]*failure=transient; error=\[AZPR\] The session received another message during this turn/;
+  const FOREIGN = /azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=transient; error=\[AZPR\] The session received another message during this turn/;
   const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 1\/1 file\(s\) in every pass; verification none\n/;
   // In the first session only: where a stage runs again, its new session gets no such message.
   const once = run => { let first; return input => { if (input.role !== 'azpr-review-reviewer') return; first ??= input.session.id; if (input.session.id === first) return run(input); }; };

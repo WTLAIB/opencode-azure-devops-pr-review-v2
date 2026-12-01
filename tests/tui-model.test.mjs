@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PANEL, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf } from '../src/tui-model.mjs';
+import { PANEL, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf, toneOf } from '../src/tui-model.mjs';
 import { enclose, movedBanner, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
 
 const CONVERSATION = 'ses_conversation0000000000001';
@@ -728,6 +728,21 @@ test('shards sort by number, and sessions of another conversation or another run
   sessions.push(privateSession('ses_oldrun0000000000000000001', 'Initial R shard 4/12', 'azpr-review-risk', '00000000'));
   const panel = buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions }), CONVERSATION);
   assert.deepEqual(panel.rows.map(row => row.label), ['Initial R shard 1/12', 'Initial R shard 2/12', 'Initial R shard 10/12']);
+});
+
+test('sessions named by reviewer and part are listed by those numbers, under the names the runtime gave them', () => {
+  const names = ['reviewer 2 of 2, part 1 of 12', 'reviewer 1 of 2, part 10 of 12', 'reviewer 1 of 2, part 2 of 12', 'reviewer 1 of 2, part 2a of 12'];
+  const sessions = names.map((name, index) => privateSession(`ses_part0000000000000000000${index}`, `Review (${name})`, 'azpr-review-reviewer'));
+  const panel = buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions }), CONVERSATION);
+  assert.deepEqual(panel.rows.map(row => row.label), ['Review (reviewer 1 of 2, part 2 of 12)', 'Review (reviewer 1 of 2, part 2a of 12)',
+    'Review (reviewer 1 of 2, part 10 of 12)', 'Review (reviewer 2 of 2, part 1 of 12)']);
+});
+
+test('a row has the colour of its state, which it names first: at work, not done as asked, or done', () => {
+  assert.equal(toneOf('running'), 'running');
+  for (const state of ['failed', 'interrupted']) assert.equal(toneOf(state), 'failed', state);
+  // Finished before the receipt, then the result the receipt names; a word of an earlier version is done too.
+  for (const state of ['finished', 'complete', 'partial', 'done', 'ready', '']) assert.equal(toneOf(state), 'done', state);
 });
 
 test('the panel reads the receipt the runtime writes', () => {

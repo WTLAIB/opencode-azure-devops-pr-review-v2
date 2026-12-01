@@ -142,6 +142,16 @@ export function stagesInOrder(stages) {
     byLabel(x.stage.label, y.stage.label) || x.index - y.index).map(item => item.stage);
 }
 
+/**
+ * A stage as a person reads it, in its session's title and in progress notices: the stage, then in parentheses
+ * which of its sessions this is (the reviewer and the part of the files, the page, the number) and its attempt.
+ * Plain words on purpose: "pass" read like a test that passed, and "shard" said nothing to people.
+ */
+export function stageName(name, label = '', attempt = 1) {
+  const details = [label, attempt > 1 ? `attempt ${attempt}` : ''].filter(Boolean).join(', ');
+  return details ? `${name} (${details})` : name;
+}
+
 /** Models per role, aggregated over shards and retries: the passes in their order, then the duplicate check and the rating. */
 export function reviewProvenance(run) {
   const rows = new Map();

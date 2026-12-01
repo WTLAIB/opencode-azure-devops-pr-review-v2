@@ -215,10 +215,10 @@ try {
   // One reviewer session of the first pass filled its context; its shard was reviewed in two halves instead.
   const stageLines = receipt.split('\n').filter(line => line.startsWith('- azpr-'));
   assert.deepEqual(stageLines.filter(line => line.includes('failure=')).map(line => line.replace(/session=ses_[A-Za-z0-9]+/, 'session=…')),
-    ['- azpr-review-reviewer [pass 1/2 shard 1/5]: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).'],
+    ['- azpr-review-reviewer [reviewer 1 of 2, part 1 of 5]: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).'],
     'Exactly one stage failed: the shard that filled its context.');
-  for (const half of ['a', 'b']) assert.match(receipt, new RegExp(`^- azpr-review-reviewer \\[pass 1/2 shard 1/5${half}\\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture/first$`, 'm'), `The receipt names half ${half} of the split shard.`);
-  assert.equal((await notices()).filter(text => text === `[AZPR ${reviewId}] PROGRESS — Review pass 1/2 shard 1/5 reached its context limit on 24 files; splitting the shard in two.`).length, 1, 'The conversation was told once that the shard is split.');
+  for (const half of ['a', 'b']) assert.match(receipt, new RegExp(`^- azpr-review-reviewer \\[reviewer 1 of 2, part 1${half} of 5\\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture/first$`, 'm'), `The receipt names half ${half} of the split shard.`);
+  assert.equal((await notices()).filter(text => text === `[AZPR ${reviewId}] PROGRESS — Review (reviewer 1 of 2, part 1 of 5) reached its context limit on 24 files; splitting that part in two.`).length, 1, 'The conversation was told once that the shard is split.');
   assert.equal(overflowShards, 1, 'The fake provider reported a full context once: neither half does.');
   // One role per entry of models.review.reviewers, and with the default rater a rating role; no role of a mode that is off.
   assert.deepEqual((await api('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort(),
@@ -269,8 +269,8 @@ try {
     const compactionObserved = overflowed[0].requestObservations?.kinds?.compaction > 0 && overflowed[0].requestObservations.rejected > 0 && Boolean(overflowed[0].execution?.compaction);
     assert.ok(compactionObserved, 'The host attempted compaction in the failed turn and AZPR refused it.');
     assert.equal(result.stages.filter(stage => stage.requestObservations?.kinds?.compaction > 0).length, 1, 'No other session met a compaction or a background summary.');
-    assert.deepEqual(reviewed(first).map(stage => stage.label).sort(), ['pass 1/2 shard 1/5a', 'pass 1/2 shard 1/5b', 'pass 1/2 shard 2/5', 'pass 1/2 shard 3/5', 'pass 1/2 shard 4/5', 'pass 1/2 shard 5/5'], 'The first pass: the split shard in two halves, and four whole shards.');
-    assert.deepEqual(second.map(stage => [stage.label, stage.status]).sort(), [1, 2, 3, 4, 5].map(shard => [`pass 2/2 shard ${shard}/5`, 'COMPLETE']), 'The second pass: five shards of 24 files.');
+    assert.deepEqual(reviewed(first).map(stage => stage.label).sort(), ['reviewer 1 of 2, part 1a of 5', 'reviewer 1 of 2, part 1b of 5', 'reviewer 1 of 2, part 2 of 5', 'reviewer 1 of 2, part 3 of 5', 'reviewer 1 of 2, part 4 of 5', 'reviewer 1 of 2, part 5 of 5'], 'The first pass: the split shard in two halves, and four whole shards.');
+    assert.deepEqual(second.map(stage => [stage.label, stage.status]).sort(), [1, 2, 3, 4, 5].map(shard => [`reviewer 2 of 2, part ${shard} of 5`, 'COMPLETE']), 'The second pass: five shards of 24 files.');
     assert.ok(first.every(stage => stage.completedTools === 1), 'Each reviewer of the first pass read its first file.');
     assert.ok(second.every(stage => stage.completedTools === 6), 'Each reviewer of the second pass read its six files as diffs.');
     for (const [name, pass] of [['first', first], ['second', second]]) {
@@ -278,7 +278,7 @@ try {
     }
     assert.deepEqual(stages('dedupe').map(stage => [stage.label, stage.status, stage.model]), [['', 'COMPLETE', 'fixture/first']], 'One file holds findings of two reviewer sessions.');
     // The settings name no rater, so the first reviewer model rates: 30 findings in two sessions.
-    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.model]).sort(), [['1/2', 'COMPLETE', 'fixture/first'], ['2/2', 'COMPLETE', 'fixture/first']], 'The first reviewer model rates in two sessions.');
+    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.model]).sort(), [['1 of 2', 'COMPLETE', 'fixture/first'], ['2 of 2', 'COMPLETE', 'fixture/first']], 'The first reviewer model rates in two sessions.');
     assert.equal(result.stages.length, 15, 'Seven and five reviewer sessions, one duplicate check and two ratings.');
     const report = await readFile(join(debug, 'report.md'), 'utf8');
     assert.match(report, /^\*\*Coverage:\*\* complete — 120\/120 changed file\(s\) reviewed, 120\/120 in all 2 passes$/m);
