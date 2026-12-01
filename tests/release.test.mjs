@@ -91,6 +91,19 @@ function stepScript(workflow, name) {
   return body.join('\n');
 }
 
+/**
+ * This process's environment without what selects a Git repository (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE and the
+ * rest): a test run from a Git hook inherits them, and the fixtures' git would then work on the caller's repository.
+ */
+const ownGit = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
+/** git in a fixture's own repository. */
+const gitIn = repo => (...args) => {
+  const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: ownGit() });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+};
+
 /** Runs a script as the runner does under `shell: bash` (bash -e with pipefail), with stand-ins first on PATH. */
 function runStep(script, { cwd, env = {}, stubs = {} }) {
   const bin = mkdtempSync(join(tmpdir(), 'azpr-publish-bin-'));
@@ -99,7 +112,7 @@ function runStep(script, { cwd, env = {}, stubs = {} }) {
       writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
       chmodSync(join(bin, name), 0o755);
     }
-    return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env } });
+    return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd, encoding: 'utf8', env: { ...ownGit(), PATH: `${bin}:${process.env.PATH}`, ...env } });
   } finally { rmSync(bin, { recursive: true, force: true }); }
 }
 
@@ -116,42 +129,56 @@ test('a release tag publishes the npm package through trusted publishing, with n
   // The order of the steps: the guard, the wait for CI, the checks, then the publication.
   const order = ['The tag names the package version', 'Wait until CI has passed', 'Run the checks and tests', 'Publish a clean export of the tag'].map(name => workflow.indexOf(`      - name: ${name}`));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), `The steps keep their order: ${order}`);
-  assert.match(stepScript(workflow, 'Wait until CI has passed'), /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/ci\.yml\/runs" -f head_sha="\$GITHUB_SHA"/, 'It reads the runs of ci.yml for the tagged commit.');
-  assert.match(stepScript(workflow, 'Publish a clean export of the tag'), /\ncd "\$package"\n(?:npm (?!publish)[^\n]*\n)*npm publish --access public\n?$/, 'It publishes from the export, and nothing after that.');
+  assert.match(stepScript(workflow, 'Wait until CI has passed'), /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/ci\.yml\/runs" -f head_sha="\$GITHUB_SHA" -f event=push /, 'It reads the runs of ci.yml that a push of the tagged commit started.');
+  assert.match(stepScript(workflow, 'Publish a clean export of the tag'), /\ncd "\$package"\n(?:npm (?!publish)[^\n]*\n)*npm publish --access public\n?$/, 'It publishes from the export, and nothing after that in its step.');
+  // Nothing runs after the publication, in this job or another: a failure after it would leave a version that is
+  // already on the registry under a failed run (docs/RELEASING.md says what to do then).
+  const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + 1);
+  assert.deepEqual(jobs.match(/^  [\w-]+:$/gm), ['  publish:'], 'The workflow has one job.');
+  assert.doesNotMatch(jobs.slice(jobs.indexOf('      - name: Publish a clean export of the tag') + 1), /^      - /m, 'Publication is the job\'s last step.');
 });
 
 test('the publication waits until CI has passed on the tagged commit, and stops where it did not', () => {
   const script = stepScript(read('.github/workflows/publish.yml'), 'Wait until CI has passed');
-  // gh prints the runs of ci.yml as the step's --jq filter does, one answer per call (FAIL: the request fails).
+  const sha = 'a'.repeat(40);
+  // gh answers the request the step must make, a GET of the runs of ci.yml that a push of the tagged commit started,
+  // with the API's JSON, one answer per call (FAIL: the request fails); any other request fails. The step's own
+  // projection of that JSON runs.
+  const gh = [
+    'for part in "api" "-X GET" "repos/owner/repository/actions/workflows/ci.yml/runs" "-f head_sha=$GITHUB_SHA" "-f event=push"; do',
+    '  case " $* " in *" $part "*) ;; *) echo "not the request for the runs: $*" >&2; exit 2 ;; esac',
+    'done',
+    'n=$(cat "$ANSWERS.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$ANSWERS.n"',
+    'line=$(sed -n "${n}p" "$ANSWERS"); if [ "$line" = FAIL ]; then exit 1; fi; printf "%s\\n" "$line"'].join('\n');
+  const json = runs => JSON.stringify({ total_count: runs.length, workflow_runs: runs.map((run, index) => {
+    const [status, conclusion] = run.split('/');
+    return { id: index + 1, name: 'CI', event: 'push', head_sha: sha, status, conclusion: conclusion === 'null' ? null : conclusion };
+  }) });
+  // What the step decided, and after how many answers.
   const outcome = answers => {
     const dir = mkdtempSync(join(tmpdir(), 'azpr-publish-gate-'));
     try {
-      writeFileSync(join(dir, 'answers'), answers.join('\n') + '\n');
-      const result = runStep(script, { cwd: dir, env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: 'a'.repeat(40), ANSWERS: join(dir, 'answers') }, stubs: {
-        gh: 'n=$(cat "$ANSWERS.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$ANSWERS.n"; line=$(sed -n "${n}p" "$ANSWERS"); if [ "$line" = FAIL ]; then exit 1; fi; printf "%s\\n" "$line"',
-        sleep: 'exit 0' } });
-      return result.status === 0 ? 'publish' : /did not pass/.test(result.stdout) ? 'refused' : /did not finish/.test(result.stdout) ? 'timed out' : `other ${result.status}: ${result.stdout}${result.stderr}`;
+      writeFileSync(join(dir, 'answers'), answers.map(answer => answer === 'FAIL' ? answer : json(answer.split(' ').filter(Boolean))).join('\n') + '\n');
+      const result = runStep(script, { cwd: dir, env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha, ANSWERS: join(dir, 'answers') }, stubs: { gh, sleep: 'exit 0' } });
+      const verdict = result.status === 0 ? 'publish' : /did not pass/.test(result.stdout) ? 'refused' : /did not finish/.test(result.stdout) ? 'timed out' : `other ${result.status}: ${result.stdout}${result.stderr}`;
+      return [verdict, Number(readFileSync(join(dir, 'answers.n'), 'utf8')) - 1];
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
-  assert.equal(outcome(['completed/success']), 'publish');
-  assert.equal(outcome(['completed/failure completed/success']), 'publish', 'A run that passed on this commit is enough.');
-  assert.equal(outcome(['completed/failure']), 'refused');
-  assert.equal(outcome(['completed/cancelled completed/failure']), 'refused');
-  assert.equal(outcome(['in_progress/null', 'queued/null', 'completed/success']), 'publish', 'It waits while CI runs.');
-  assert.equal(outcome(['', 'completed/success']), 'publish', 'It waits until CI has started.');
-  assert.equal(outcome(['FAIL', 'completed/success']), 'publish', 'A request that failed is made again.');
-  assert.equal(outcome(['completed/failure in_progress/null', 'completed/failure completed/failure']), 'refused', 'It waits for the run under way, then refuses.');
-  assert.equal(outcome(Array(90).fill('in_progress/null')), 'timed out');
+  assert.deepEqual(outcome(['completed/success']), ['publish', 1]);
+  assert.deepEqual(outcome(['completed/failure completed/success']), ['publish', 1], 'A run that passed on this commit is enough.');
+  assert.deepEqual(outcome(['completed/failure']), ['refused', 1]);
+  assert.deepEqual(outcome(['completed/cancelled completed/failure']), ['refused', 1]);
+  assert.deepEqual(outcome(['in_progress/null', 'queued/null', 'completed/success']), ['publish', 3], 'It waits while CI runs.');
+  assert.deepEqual(outcome(['', 'completed/success']), ['publish', 2], 'It waits until CI has started.');
+  assert.deepEqual(outcome(['FAIL', 'completed/success']), ['publish', 2], 'A request that failed is made again.');
+  assert.deepEqual(outcome(['completed/failure in_progress/null', 'completed/failure completed/failure']), ['refused', 2], 'It waits for the run under way, then refuses.');
+  assert.deepEqual(outcome(Array(90).fill('in_progress/null')), ['timed out', 90]);
 });
 
 test('only a tag that names the package version, of a commit on main, passes the publication\'s first step', () => {
   const script = stepScript(read('.github/workflows/publish.yml'), 'The tag names the package version');
   const repo = mkdtempSync(join(tmpdir(), 'azpr-publish-guard-'));
-  const git = (...args) => {
-    const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-  };
+  const git = gitIn(repo);
   try {
     git('init', '-q');
     writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'p', version: '1.2.3' }));
@@ -173,17 +200,17 @@ test('only a tag that names the package version, of a commit on main, passes the
 test('the publication publishes the tagged commit\'s export, and nothing when the export fails', () => {
   const script = stepScript(read('.github/workflows/publish.yml'), 'Publish a clean export of the tag');
   const repo = mkdtempSync(join(tmpdir(), 'azpr-publish-export-')), runner = mkdtempSync(join(tmpdir(), 'azpr-publish-runner-'));
-  const git = (...args) => {
-    const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-  };
+  const git = gitIn(repo);
   try {
     git('init', '-q');
     writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"1.2.3"}\n');
     git('add', '.'); git('commit', '-q', '-m', 'tagged');
     const sha = git('rev-parse', 'HEAD');
-    // The checkout holds more than the commit: what is published is the commit's export, not the working tree.
+    // The checkout holds more than the tagged commit: a later commit is checked out, and its working tree is edited.
+    // What is published is the tagged commit's export, not HEAD and not the working tree.
+    writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"9.9.8"}\n');
+    writeFileSync(join(repo, 'later.txt'), 'in a later commit');
+    git('add', '.'); git('commit', '-q', '-m', 'later');
     writeFileSync(join(repo, 'untracked.txt'), 'not in the commit');
     writeFileSync(join(repo, 'package.json'), '{"name":"p","version":"9.9.9"}\n');
     const log = join(runner, 'npm.log');
@@ -194,10 +221,13 @@ test('the publication publishes the tagged commit\'s export, and nothing when th
     assert.deepEqual(calls.map(([cwd, args]) => args), ['--version', 'pack --dry-run --json', 'publish --access public']);
     assert.ok(calls.every(([cwd, , files]) => cwd === join(runner, 'package') && files.trim() === 'package.json'), JSON.stringify(calls));
     assert.equal(readFileSync(join(runner, 'package', 'package.json'), 'utf8'), '{"name":"p","version":"1.2.3"}\n', 'The export is the commit, not the edited checkout.');
-    // An export that fails stops the step before npm runs.
-    const failedLog = join(runner, 'failed.log');
-    const failed = runStep(script, { cwd: repo, env: { RUNNER_TEMP: mkdtempSync(join(runner, 'again-')), GITHUB_SHA: sha, NPM_LOG: failedLog }, stubs: { npm, git: 'exit 1' } });
+    // An export that fails stops the step before npm runs, also where it failed after writing an archive that tar
+    // would extract.
+    const failedLog = join(runner, 'failed.log'), again = mkdtempSync(join(runner, 'again-'));
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const failed = runStep(script, { cwd: repo, env: { RUNNER_TEMP: again, GITHUB_SHA: sha, NPM_LOG: failedLog }, stubs: { npm, git: `${JSON.stringify(realGit)} "$@"; exit 1` } });
     assert.notEqual(failed.status, 0);
+    assert.ok(existsSync(join(again, 'source.tar')), 'The failed export left an archive.');
     assert.equal(existsSync(failedLog), false, 'npm did not run.');
   } finally {
     rmSync(repo, { recursive: true, force: true });

@@ -686,7 +686,7 @@ try {
   assert.ok(notices.includes(`[AZPR ${reviewID}] STARTED /pr-review (2 passes: fixture/first, fixture/second). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${reviewID}.`), 'The start notice names the passes and their models.');
   assert.ok(notices.some(text => /PROGRESS — PR #123 at bbbbbbbbbb: 2 changed file/.test(text)), 'Progress notices reach the conversation.');
   for (const message of ['Review: 2 session(s), 2 independent reviewers for the changed files; no separate verification follows.',
-    'Duplicate check: 1 file(s) hold findings from more than one reviewer session.', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
+    'Duplicate check: 1 group(s) of findings from more than one reviewer session, in 1 file(s).', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
     'Severity rating: 1 finding(s) in 1 session(s).', 'Review finished: 1 reported finding(s), 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.']) {
     assert.ok(notices.includes(`[AZPR ${reviewID}] PROGRESS — ${message}`), message);
   }

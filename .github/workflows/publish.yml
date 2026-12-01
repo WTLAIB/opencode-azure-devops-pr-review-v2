@@ -59,9 +59,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in $(seq 1 90); do
-            # The runs of ci.yml for this commit, as status/conclusion; a failed request counts as not finished yet.
-            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f per_page=100 \
-              --jq '[.workflow_runs[] | "\(.status)/\(.conclusion)"] | join(" ")') || runs='request/failed'
+            # The runs of ci.yml that a push of this very commit started (the run of a pull request tests a merge
+            # commit instead), as status/conclusion; a request that failed counts as not finished yet.
+            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f per_page=100 |
+              node -e 'let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => console.log(JSON.parse(s).workflow_runs.map(r => `${r.status}/${r.conclusion}`).join(" ")))') ||
+              runs='request/failed'
             echo "CI (ci.yml) on $GITHUB_SHA: ${runs:-not started yet}"
             pending=
             for run in $runs; do

@@ -551,8 +551,10 @@ export async function runReview(ctx, run, request) {
   // reviewer model. It only merges, and never two findings of one session; a failed check keeps every finding.
   const groups = duplicateGroups(dispositions);
   const duplicateCheck = { groups: groups.length, failed: 0, merged: 0, refused: 0 };
+  // A group is what was reported on one side of one file, named as a location names that side (base:/a.ts).
+  const place = group => `${group.side === 'base' ? 'base:' : ''}${group.path}`;
   if (groups.length) {
-    progress(run, `Duplicate check: ${groups.length} file(s) hold findings from more than one reviewer session.`);
+    progress(run, `Duplicate check: ${groups.length} group(s) of findings from more than one reviewer session, in ${new Set(groups.map(group => group.path)).size} file(s).`);
     const checker = roleFor(run.profile, 'dedupe');
     const checks = await runPool(groups.map((group, index) => ({ group, index, count: groups.length })), settings.workflow.parallelSessions, async task => {
       const ids = task.group.items.map(item => item.id);
@@ -583,7 +585,7 @@ export async function runReview(ctx, run, request) {
     for (const { group, result, error } of checks) {
       if (!result) {
         duplicateCheck.failed++;
-        warnings.push(`The duplicate check of ${group.path} failed (${error?.message ?? 'unknown error'}); its ${group.items.length} findings stay reported and may include duplicates.`);
+        warnings.push(`The duplicate check of ${place(group)} failed (${error?.message ?? 'unknown error'}); its ${group.items.length} findings stay reported and may include duplicates.`);
         continue;
       }
       // An answer without usable JSON, or without a list of merges, also after the correction turns, decided
@@ -601,8 +603,8 @@ export async function runReview(ctx, run, request) {
         delete entry.finding; delete entry.inline; delete entry.alsoReported;
         duplicateCheck.merged++;
       }
-      if (text(result.report)) reports.push(`### Duplicate check: ${group.path}\n\n${result.report}`);
-      warnings.push(...result.warnings.map(message => `Duplicate check of ${group.path}: ${message}`));
+      if (text(result.report)) reports.push(`### Duplicate check: ${place(group)}\n\n${result.report}`);
+      warnings.push(...result.warnings.map(message => `Duplicate check of ${place(group)}: ${message}`));
     }
     progress(run, `Duplicate check finished: ${duplicateCheck.merged} finding(s) merged into another session's finding.`);
   }

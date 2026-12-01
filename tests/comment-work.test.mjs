@@ -195,6 +195,8 @@ eachKind('CONTINUE checkpoints keep finished work; a checkpoint without progress
   assert.deepEqual(kept.skipped.map(s => [s.findingId, s.reason]), [['F-2', 'The comment planner repeated a checkpoint without progress; it remains in the summary index.']]);
   assert.match(kept.summary.content, /F-2/, 'The skipped finding stays in the summary index.');
   assert.deepEqual(notices.filter(n => /without progress/.test(n)), ['Planning comments, page 1 of 1: the planner repeated a checkpoint without progress; 1 finding(s) skipped.']);
+  // The notice that a page starts, which the panel shows while the comments are planned.
+  assert.equal(notices.filter(n => n === 'Planning comments, page 1 of 1').length, 1, notices.join('\n'));
 });
 
 eachKind('a page gets at most three continuation sessions even when each one reads something new; later pages still run', async (t, kind) => {

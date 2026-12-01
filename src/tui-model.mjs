@@ -456,6 +456,25 @@ export function createReader({ inbox, context, lookup, present, list, changed = 
 const TITLE = /^\[AZPR ([a-f0-9]{8})\] /;
 const short = title => String(title).replace(TITLE, '');
 
+// A name the runtime gives a session: its stage, its label in parentheses, and from the second attempt on the
+// attempt after them (stageName in attribution.mjs: "Review (reviewer 1 of 2, part 3 of 7), attempt 2").
+const STAGE_TITLE = /^([^()]*?)(?: \(([^()]*)\))?(?:, attempt (\d+))?$/;
+
+/**
+ * The order of two session rows by their names: numbers by value ("part 2 of 12" before "part 10 of 12"). A name of
+ * the runtime's form is compared by its stage and label, without the parentheses, and then by its attempt, so that a
+ * session comes before its later attempts and they before the halves of a split ("Review", "Review, attempt 2",
+ * "Review (part 1a of 1)"); any other name, one a person gave, as it is.
+ */
+function sessionOrder(a, b) {
+  const parse = label => {
+    const match = STAGE_TITLE.exec(label);
+    return match ? { name: match[2] === undefined ? match[1] : `${match[1]} ${match[2]}`, attempt: Number(match[3] ?? 1) } : { name: label, attempt: 1 };
+  };
+  const x = parse(a), y = parse(b);
+  return x.name.localeCompare(y.name, 'en', { numeric: true }) || x.attempt - y.attempt;
+}
+
 /**
  * The conversation one of AZPR's own sessions belongs to, by what the session itself says: AZPR's
  * metadata, or, for a session AZPR 0.4.0 or earlier created (a child of the conversation that carries
@@ -630,11 +649,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
       current: azpr?.run === run,
     });
   }
-  // The report first, then the run under way or last ended, then by name ("part 2 of 12" before "part 10 of 12").
-  // The name is compared without its parentheses, so that a session comes before its halves and its later attempts
-  // ("Review (reviewer 1 of 2)" before "Review (reviewer 1 of 2, part 1a of 1)" and "…, attempt 2").
-  const byName = label => label.replace(/[()]/g, '');
-  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || byName(a.label).localeCompare(byName(b.label), 'en', { numeric: true }));
+  // The report first, then the run under way or last ended, then by name (sessionOrder).
+  rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || sessionOrder(a.label, b.label));
   return {
     conversation,
     run,

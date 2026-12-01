@@ -339,7 +339,7 @@ const startedNotice = { text: `[AZPR ${STARTED_RUN}] STARTED /pr-comment. Work c
  * `arrive` adds a notice afterwards, `screen.panel` is the panel the host shows (none once it was closed), and
  * `focused` says whether the panel has the keyboard.
  */
-function panelTui(notices, answers = [], { without, focused = true, theme } = {}) {
+function panelTui(notices, answers = [], { without, focused = true, theme, sessions = [], statuses = {} } = {}) {
   const log = { sent: [], shown: [], toasts: [], opened: [], closed: 0 };
   const queue = [...answers], layers = [], slots = {};
   const entry = (notice, index) => ({ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', delivery: 'steer',
@@ -367,7 +367,9 @@ function panelTui(notices, answers = [], { without, focused = true, theme } = {}
     client: { session: { inbox: { list: async () => [] }, list: async () => ({ data: [] }), command: async input => { log.sent.push(input); } } },
     data: {
       listen: () => () => {},
-      session: { get: id => (id === CONVERSATION ? { id, title: 'A conversation' } : undefined), list: () => [{ id: CONVERSATION, title: 'A conversation' }], status: () => 'idle', sync: async () => {},
+      // The conversation, and the sessions a test adds with what the host says of their state.
+      session: { get: id => (id === CONVERSATION ? { id, title: 'A conversation' } : sessions.find(session => session.id === id)), list: () => [{ id: CONVERSATION, title: 'A conversation' }, ...sessions],
+        status: id => statuses[id] ?? 'idle', sync: async () => {},
         message: { list: () => [] }, pending: { list: id => (id === CONVERSATION ? entries : []) } },
     },
   };
@@ -862,16 +864,21 @@ test('a session\'s row says its state first, in the colour of its dot, and then 
   // A theme with a colour of its own for each feedback tone, so that the state word cannot borrow another one.
   const theme = { text: { base: 'base', muted: 'muted', feedback: { info: { base: 'info' }, error: { base: 'error' }, success: { base: 'success' } } },
     markdown: { link: 'link', text: 'text' }, border: { base: 'rule' } };
-  const view = panelTui([previewNotice], [], { theme });
+  // Two sessions of the run under way: one the host says is at work, one that has answered and that no receipt names yet.
+  const sessions = ['ses_pageatwork00000000000001', 'ses_pageanswered000000000001'].map((id, index) =>
+    ({ id, title: `[AZPR ${STARTED_RUN}] Comment plan (page ${index + 1} of 2)`, metadata: { azpr: { run: STARTED_RUN, role: 'azpr-comment-plan', conversation: CONVERSATION } } }));
+  const view = panelTui([startedNotice], [], { theme, sessions, statuses: { [sessions[0].id]: 'running' } });
   t.after(view.stop);
-  const texts = [];
-  (function walk(node) {
-    if (!node || typeof node !== 'object') return;
-    if (node.tag === 'text') texts.push({ fg: node.props.fg, shows: node.children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : '')).join('') });
-    for (const child of node.children ?? []) walk(child.shows ?? child);
-  })(view.sessionRow('ses_made_up'));
-  // A session no receipt names and the host does not list: done, by the panel's word for it, so in the done colour.
-  assert.deepEqual(texts.slice(0, 3).map(text => text.fg), ['success', 'success', 'base'], JSON.stringify(texts));
-  assert.equal(texts[0].shows, '●');
-  assert.match(texts[1].shows, /^ {8}$/, 'The state word comes second, padded to one width.');
+  const texts = id => {
+    const found = [];
+    (function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      if (node.tag === 'text') found.push({ fg: node.props.fg, shows: node.children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : '')).join('') });
+      for (const child of node.children ?? []) walk(child.shows ?? child);
+    })(view.sessionRow(id));
+    return found.slice(0, 3);
+  };
+  // The dot, the state padded to one width in the dot's colour, then the name in the text's colour.
+  assert.deepEqual(texts(sessions[0].id), [{ fg: 'info', shows: '●' }, { fg: 'info', shows: 'running ' }, { fg: 'base', shows: 'Comment plan (page 1 of 2)' }]);
+  assert.deepEqual(texts(sessions[1].id), [{ fg: 'success', shows: '●' }, { fg: 'success', shows: 'finished' }, { fg: 'base', shows: 'Comment plan (page 2 of 2)' }]);
 });

@@ -593,7 +593,7 @@ test('a file in which two reviewer sessions reported findings gets a private dup
   const report = f.notices.find(n => n.sessionID === rater.id && /^# AZPR/.test(n.text)).text;
   assert.match(report, /F-2 — MERGED → F-1:\*\* Same cause and fix\. \[Runtime: merged by the duplicate check of independent reviewer sessions\.\]/);
   assert.match(report, /\| Duplicate check \| `fixture\/review-a` \| 1 \| — \|/);
-  assert.ok(f.notices.some(n => /PROGRESS — Duplicate check: 1 file\(s\) hold findings from more than one reviewer session\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Duplicate check: 1 group\(s\) of findings from more than one reviewer session, in 1 file\(s\)\./.test(n.text)));
   assert.ok(f.notices.some(n => /PROGRESS — Duplicate check finished: 1 finding\(s\) merged into another session's finding\./.test(n.text)));
   // The record: the finding that stays stands for both sessions and says what was merged into it; the merged one
   // keeps its text apart and is no finding any more.

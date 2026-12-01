@@ -408,7 +408,7 @@ test('findings that different sessions reported in one file get a duplicate chec
   assert.match(final.report, /### Duplicate check: \/src\/a\.ts\n\nF-2 repeats F-1\./);
   assert.deepEqual(final.method.duplicateCheck, { groups: 1, failed: 0, merged: 1, refused: 0 });
   assert.equal(final.shards.duplicateChecks, 1);
-  assert.deepEqual(f.notices.filter(message => /^Duplicate check/.test(message)), ['Duplicate check: 1 file(s) hold findings from more than one reviewer session.',
+  assert.deepEqual(f.notices.filter(message => /^Duplicate check/.test(message)), ['Duplicate check: 1 group(s) of findings from more than one reviewer session, in 1 file(s).',
     'Duplicate check finished: 1 finding(s) merged into another session\'s finding.']);
   // Only what is still reported is rated: the merged finding is not.
   assert.deepEqual(f.of('rating')[0].payload.assignment.findingIds, ['F-1', 'F-3']);
@@ -438,6 +438,21 @@ test('the duplicate check never puts two findings of one session into one findin
     merged: turn ? [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same guard.' }] : [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same guard.' }, { id: 'F-3', mergedInto: 'F-1', reason: 'Same call.' }] }) }));
   const clean = await runReview(corrected.ctx, corrected.run, corrected.request);
   assert.deepEqual([rows(clean), clean.reviewWarnings, clean.method.duplicateCheck], [['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:REPORTED'], [], { groups: 1, failed: 0, merged: 1, refused: 0 }]);
+});
+
+test('the duplicate checks of the two sides of one file are told apart in the progress, the warnings and the method', async t => {
+  // Both passes file a finding on line 1 of /src/a.ts in HEAD and one on line 1 of what the PR removed from it.
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe: async () => { throw new Error('dedupe crashed'); },
+    behave: async ({ payload, pass, read }) => {
+      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
+      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
+    } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(f.of('dedupe').map(call => [call.label, call.payload.assignment.side, call.payload.assignment.file]), [['group 1 of 2', 'base', '/src/a.ts'], ['group 2 of 2', 'head', '/src/a.ts']]);
+  assert.deepEqual(f.notices.filter(message => /^Duplicate check:/.test(message)), ['Duplicate check: 2 group(s) of findings from more than one reviewer session, in 1 file(s).']);
+  assert.deepEqual(final.method.duplicateCheck, { groups: 2, failed: 2, merged: 0, refused: 0 });
+  assert.deepEqual(final.reviewWarnings, ['The duplicate check of base:/src/a.ts failed (dedupe crashed); its 2 findings stay reported and may include duplicates.',
+    'The duplicate check of /src/a.ts failed (dedupe crashed); its 2 findings stay reported and may include duplicates.']);
 });
 
 test('a failed duplicate check keeps every finding; findings of one session alone are not checked', async t => {

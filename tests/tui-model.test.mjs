@@ -742,6 +742,14 @@ test('sessions named by reviewer and part are listed by those numbers, under the
     .map((title, index) => privateSession(`ses_half0000000000000000000${index}`, title, 'azpr-review-reviewer'));
   assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions: split }), CONVERSATION).rows.map(row => row.label),
     ['Review (reviewer 1 of 2)', 'Review (reviewer 1 of 2), attempt 2', 'Review (reviewer 1 of 2, part 1a of 1)', 'Review (reviewer 1 of 2, part 1b of 1)']);
+  // So without a label: one reviewer on one part, whose retry was split ("Review, attempt 2" has no parentheses).
+  const alone = ['Review (part 1b of 1)', 'Review, attempt 2', 'Review (part 1a of 1)', 'Review']
+    .map((title, index) => privateSession(`ses_alone000000000000000000${index}`, title, 'azpr-review-reviewer'));
+  assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions: alone }), CONVERSATION).rows.map(row => row.label),
+    ['Review', 'Review, attempt 2', 'Review (part 1a of 1)', 'Review (part 1b of 1)']);
+  // A name a person gave is compared as it is: its parentheses are not taken out.
+  const renamed = ['Notes x', 'Notes (x) y'].map((title, index) => privateSession(`ses_named000000000000000000${index}`, title, 'azpr-review-reviewer'));
+  assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions: renamed }), CONVERSATION).rows.map(row => row.label), ['Notes (x) y', 'Notes x']);
 });
 
 test('a row has the colour of its state, which it names first: at work, not done as asked, or done', () => {
