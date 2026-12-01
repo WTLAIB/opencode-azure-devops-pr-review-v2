@@ -35,6 +35,11 @@ prompt files, the settings and the tested host (OpenCode 2.4.2) are those of
   and the workflow run it was built from. `docs/RELEASING.md`
   describes the step, and how a maintainer publishes by hand where the
   workflow cannot.
+- **The recordings and pictures show this version.** The recording of the
+  terminal panel at the top of the README, the recording of adjusting
+  findings before publishing, the Azure DevOps comments that it posted and the
+  pictures of the setup dialogs were made again with the 0.5.7 release
+  candidate on OpenCode 2.4.2; `docs/DEMO.md` records how.
 
 ## 0.5.6 — 2026-12-01
 

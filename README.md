@@ -31,21 +31,20 @@ Findings include a source location, evidence and a suggested fix. Preview the
 planned comments in OpenCode, then publish them as inline comments and a PR
 summary.
 
-[![Actual Azure DevOps inline comment on fulfillment.py: the changed line replaces a deep copy with a shallow copy; the review explains the shared-state defect, cites evidence and suggests a fix.](docs/assets/azure-inline-review.png)](docs/assets/azure-inline-review.png)
+[![Actual Azure DevOps inline comment on fulfillment.py: the stock is deducted inside the loop that validates a batch; the high finding explains that a failed batch leaves stock partially deducted, cites evidence and suggests a fix, and the disclosure line names the review method.](docs/assets/azure-inline-review.png)](docs/assets/azure-inline-review.png)
 
-*Actual output on a dedicated test PR with seeded defects, published by AZPR
-0.3.1 in a different run than the recording below. 0.5.0 posts the same
-layout; its disclosure line also names the review method
-([the differences](docs/DEMO.md)). The image joins cropped excerpts of the
-diff and the comment, with identifying UI removed; code and review text are
-unchanged. It shows the output format, not review accuracy. Click the image to
-enlarge, or
+*Actual output on a dedicated test PR with seeded defects, published by the
+AZPR 0.5.7 release candidate after a person left one finding out and lowered
+another ([the recording](docs/DEMO.md#adjust-findings-before-publishing)). The
+image joins cropped excerpts of the diff and the comment, with identifying UI
+removed; code and review text are unchanged. It shows the output format, not
+review accuracy. Click the image to enlarge, or
 [read the pictured comments and capture details](docs/DEMO.md#actual-azure-devops-comments).*
 
 <details>
 <summary>See the complete PR summary from the same review</summary>
 
-[![Actual Azure DevOps PR summary: zero high, three medium and zero low findings, with a review note and a finding index pointing to fulfillment.py lines 24, 29 and 37.](docs/assets/azure-review-summary.png)](docs/assets/azure-review-summary.png)
+[![Actual Azure DevOps PR summary: one high, zero medium and one low finding, with a review note, a finding index pointing to fulfillment.py lines 22-24 and 29, and the reviewed source commit.](docs/assets/azure-review-summary.png)](docs/assets/azure-review-summary.png)
 
 The summary keeps the full finding index in one place. Like the image above, it
 is an actual capture excerpt with identifying UI removed and its text unchanged.
@@ -54,13 +53,12 @@ is an actual capture excerpt with identifying UI removed and its text unchanged.
 
 ## Watch the workflow
 
-[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with the next step at its foot, and the findings as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
+[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, each row beginning with its state, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with the next step at its foot, and the findings as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
 
-*A 15-second edit of a real OpenCode 2.3.0 session with the AZPR 0.4.5 release
-candidate on a dedicated test PR. 0.5.0's panel works the same; the sessions it
-lists are review passes, duplicate checks and the severity rating instead of
-two reviewers and a verifier. Waiting time is shortened, so the length is not
-the review duration.
+*A 15-second edit of a real OpenCode 2.4.2 session with the AZPR 0.5.7 release
+candidate on a dedicated test PR: two reviewers on each of two parts of the
+changed files, then the severity rating. Waiting time is shortened, so the
+length is not the review duration.
 [Recording details and other walkthroughs](docs/DEMO.md), among them
 [adjusting findings before publishing](docs/DEMO.md#adjust-findings-before-publishing).*
 
@@ -867,10 +865,9 @@ command palette has them too ("AZPR: settings").
 
 [![The dialogs of a first setup in OpenCode's terminal UI: the organization, a proxy that Enter skips, the token in a field that shows only bullets and a count, a model from OpenCode's list, what will be saved, and "AZPR is set up".](docs/assets/setup-dialogs.gif)](docs/QUICKSTART.md#3-set-azpr-up-opencodes-terminal-ui)
 
-*AZPR's dialogs in OpenCode 2.3.0's terminal UI, recorded with AZPR 0.4.4, a
-test organization and token and a stand-in for Azure DevOps; waiting time is
-shortened. A first setup asks the same questions in 0.5.0; its summary now
-says that the model gets two passes of `/pr-review` and one of `/pr-quick`.*
+*AZPR's dialogs in OpenCode 2.4.2's terminal UI, recorded with the AZPR 0.5.7
+release candidate, a test organization and token and a stand-in for Azure
+DevOps; waiting time is shortened.*
 
 - **First setup.** Your organization (its name, or the URL of a pull request);
   a proxy, only if your network needs one (Enter skips it; after a proxy, the
@@ -917,9 +914,8 @@ says that the model gets two passes of `/pr-review` and one of `/pr-quick`.*
 
 *The list goes on below what is shown: the settings of reviews, of the terminal
 UI and of diagnostics, and the settings file. Recorded like the picture above,
-with test values and AZPR 0.4.4, whose model rows read Review model, Quick
-model and Deep model. Since 0.5.0 they read Review models, Quick models and
-Deep models, and each shows its passes.*
+with test values; `large ×2` is a model of the recording's configuration for
+two reviewers.*
 
 The dialogs only ask. The plugin's server part checks every answer, writes
 the two files, and is the only part that contacts Azure DevOps. Other OpenCode

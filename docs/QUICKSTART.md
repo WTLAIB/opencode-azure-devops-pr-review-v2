@@ -66,13 +66,11 @@ and reopen OpenCode. Dialogs then ask for what a review cannot run without:
 
 ![The dialogs of a first setup in OpenCode's terminal UI, one after another: the organization, a proxy that Enter skips, the token in a field that shows only bullets and a count, a model from OpenCode's list, what will be saved, and "AZPR is set up".](assets/setup-dialogs.gif)
 
-*AZPR's dialogs in OpenCode 2.3.0's terminal UI, recorded with AZPR 0.4.4, a
-test organization and token and a stand-in for Azure DevOps; waiting time is
-shortened, and the model list is the one of the OpenCode that was recorded.
-The questions are the same in 0.5.0; its summary now says that the model gets
-two passes of `/pr-review` and one of `/pr-quick`.
-The command palette (`ctrl+p`) opens the same dialogs with "AZPR: settings",
-which is how this recording starts.*
+*AZPR's dialogs in OpenCode 2.4.2's terminal UI, recorded with the AZPR 0.5.7
+release candidate, a test organization and token and a stand-in for Azure
+DevOps; waiting time is shortened, and the model list is the one of the
+OpenCode that was recorded. The command palette (`ctrl+p`) opens the same
+dialogs with "AZPR: settings", which is how this recording starts.*
 
 1. **Organization.** The name from `https://dev.azure.com/<organization>`, or
    paste the URL of your PR.
@@ -110,9 +108,8 @@ each one.
 
 *The list goes on below what is shown: the settings of reviews, of the terminal
 UI and of diagnostics, and the settings file. Recorded like the picture above,
-with test values and AZPR 0.4.4, whose model rows read Review model, Quick
-model and Deep model. Since 0.5.0 they read Review models, Quick models and
-Deep models, and each shows its passes (`MODEL ×2` after a first setup).*
+with test values: after a first setup, `/pr-review` has the model for two
+reviewers (`large ×2`) and `/pr-quick` for one.*
 
 ## 4. Check access without a model request (OpenCode)
 
