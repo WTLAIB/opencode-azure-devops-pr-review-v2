@@ -3,7 +3,9 @@ name: Publish
 # A pushed release tag publishes the npm package through npm's trusted
 # publishing (OpenID Connect): no npm token is stored anywhere. npmjs.com
 # trusts this workflow file of this repository in the AZPR environment, and
-# that environment accepts only v* tags. docs/RELEASING.md describes the step.
+# that environment accepts only v* tags. The package is published only once CI
+# (which runs the host fixtures) has passed on the tagged commit.
+# docs/RELEASING.md describes the step and what to do when it fails.
 on:
   push:
     tags:
@@ -12,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# One run per tag at a time; runs of different tags do not replace each other.
 concurrency:
-  group: publish
+  group: publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -21,8 +24,9 @@ jobs:
     name: Publish to npm
     runs-on: ubuntu-22.04
     environment: AZPR
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
+      checks: read
       contents: read
       id-token: write
     steps:
@@ -46,6 +50,23 @@ jobs:
             echo "::error::The tagged commit $GITHUB_SHA is not on main."
             exit 1
           fi
+      - name: Wait until CI has passed on the tagged commit (it runs the host fixtures, which this job does not)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK: Ubuntu 22.04 / Node 22
+        run: |
+          for attempt in $(seq 1 90); do
+            runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name="$CHECK" -f filter=all --jq '[.check_runs[] | "\(.status)/\(.conclusion)"] | join(" ")')
+            echo "CI on $GITHUB_SHA: ${runs:-not started yet}"
+            case " $runs " in *" completed/success "*) exit 0 ;; esac
+            if [ -n "$runs" ] && ! printf '%s\n' $runs | grep -qv '^completed/'; then
+              echo "::error::CI did not pass on $GITHUB_SHA: $runs"
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "::error::CI did not finish on $GITHUB_SHA within 30 minutes."
+          exit 1
       - name: Run the checks and tests of the tagged tree, as CI does
         run: |
           npm ci --no-audit --no-fund

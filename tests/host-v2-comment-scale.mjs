@@ -236,7 +236,7 @@ try {
     const left = [];
     for (const id of created) if (await sessions.exists(id)) left.push(id);
     assert.equal(created.length, 15, 'The receipt names the session of every stage: 7 and 5 reviewers, a duplicate check and 2 ratings.');
-    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[[12] of 2\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in a session of the last stage, the rating.');
+    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[batch [12] of 2\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in a session of the last stage, the rating.');
     assert.deepEqual(left, [report], 'After the review only the session holding the report exists on the host.');
     assert.equal(Number(/\nSession notice: (\d+) reviewer session\(s\) of this run were deleted/.exec(receipt)?.[1]), created.length - 1, 'The receipt counts the deleted sessions.');
     assert.match((await rawApi(`/api/session/${report}/inbox`)).data.at(-1).payload.text, new RegExp(`^# AZPR ${reviewId} — COMPLETE\n`), 'The session that is left holds the report.');
@@ -278,7 +278,7 @@ try {
     }
     assert.deepEqual(stages('dedupe').map(stage => [stage.label, stage.status, stage.model]), [['', 'COMPLETE', 'fixture/first']], 'One file holds findings of two reviewer sessions.');
     // The settings name no rater, so the first reviewer model rates: 30 findings in two sessions.
-    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.model]).sort(), [['1 of 2', 'COMPLETE', 'fixture/first'], ['2 of 2', 'COMPLETE', 'fixture/first']], 'The first reviewer model rates in two sessions.');
+    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.model]).sort(), [['batch 1 of 2', 'COMPLETE', 'fixture/first'], ['batch 2 of 2', 'COMPLETE', 'fixture/first']], 'The first reviewer model rates in two sessions.');
     assert.equal(result.stages.length, 15, 'Seven and five reviewer sessions, one duplicate check and two ratings.');
     const report = await readFile(join(debug, 'report.md'), 'utf8');
     assert.match(report, /^\*\*Coverage:\*\* complete — 120\/120 changed file\(s\) reviewed, 120\/120 in all 2 passes$/m);

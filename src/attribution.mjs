@@ -144,12 +144,12 @@ export function stagesInOrder(stages) {
 
 /**
  * A stage as a person reads it, in its session's title and in progress notices: the stage, then in parentheses
- * which of its sessions this is (the reviewer and the part of the files, the page, the number) and its attempt.
- * Plain words on purpose: "pass" read like a test that passed, and "shard" said nothing to people.
+ * which of its sessions this is (the reviewer and the part of the files, the page, the batch), then its attempt.
+ * Plain words on purpose: "pass" read like a test that passed, and "shard" said nothing to people. The attempt
+ * follows the parentheses, so that a name sorts before the names of its later attempts.
  */
 export function stageName(name, label = '', attempt = 1) {
-  const details = [label, attempt > 1 ? `attempt ${attempt}` : ''].filter(Boolean).join(', ');
-  return details ? `${name} (${details})` : name;
+  return `${name}${label ? ` (${label})` : ''}${attempt > 1 ? `, attempt ${attempt}` : ''}`;
 }
 
 /** Models per role, aggregated over shards and retries: the passes in their order, then the duplicate check and the rating. */

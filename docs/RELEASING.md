@@ -54,18 +54,29 @@ checksum manifest. Keep raw terminal captures private: they can contain account
 or local path information. Public media must be inspected before uploading.
 GitHub also supplies source archives for the tag.
 
-Pushing the tag publishes the npm package, so push it only after CI passed for
-that commit on `main`: the publishing workflow does not run the host fixtures.
-The `Publish` workflow (`.github/workflows/publish.yml`) runs in the
-repository's `AZPR` environment, which accepts only `v*` tags. It checks that
-the tag names the version in `package.json` and a commit on `main`, runs
-`npm run check` and `npm test`, exports the tag with `git archive` into a clean
-directory, prints `npm pack --dry-run --json` for it and publishes that
-directory through npm's trusted publishing: npmjs.com trusts this workflow
-file in this environment and gives it a short-lived credential, and the version
-carries provenance that names the commit and the workflow run. Check the
-printed file list as in step 3 and record its `integrity` value. No npm token
-is involved; never commit one or store one in the repository settings.
+Pushing the tag publishes the npm package. The `Publish` workflow
+(`.github/workflows/publish.yml`) runs in the repository's `AZPR` environment,
+which accepts only `v*` tags. It checks that the tag names the version in
+`package.json` and a commit on `main`, and waits up to 30 minutes until CI has
+passed on that commit (CI runs the host fixtures, the workflow does not). It
+then runs `npm run check` and `npm test`, exports the tag with `git archive`
+into a clean directory, prints `npm pack --dry-run --json` for it and publishes
+that directory through npm's trusted publishing: npmjs.com trusts this
+workflow file in this environment and gives it a short-lived credential, and
+the version carries provenance that names the commit and the workflow run.
+Check the printed file list as in step 3 and record its `integrity` value. No
+npm token is involved; never commit one or store one in the repository
+settings. Whoever can push a `v*` tag of a commit on `main` can publish it.
+
+When the run fails before its last step, nothing was published: fix the cause
+and run it again (a re-run uses the same commit and the tag's workflow), or
+release a new version. When it is unclear whether the publication went through
+(a run cancelled during the upload, say), read the version back first with
+`npm view opencode-azure-devops-pr-review@VERSION dist.integrity`: a version
+that is on the registry cannot be published again, and a re-run then fails
+without changing anything. A trusted publisher that npmjs.com has not seen
+publish within two days of its creation expires; delete it there and create it
+again before the next tag.
 
 Where the workflow cannot publish, a maintainer publishes the same export by
 hand from an npm account with two-factor authentication:

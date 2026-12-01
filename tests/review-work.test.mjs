@@ -130,7 +130,7 @@ test('several passes: every pass reviews every shard in a session of its own, wi
   assert.deepEqual(final.coverage, { 'azpr-review-reviewer': { assigned: 5, covered: 5, failedFiles: [], gaps: [] }, 'azpr-review-reviewerb': { assigned: 5, covered: 5, failedFiles: [], gaps: [] } });
   assert.deepEqual(final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 5, passes: 2, reviewedOnce: 5, reviewedByAll: 5, failedSessions: 0 });
   // Three files hold findings of two sessions each: one duplicate check per file, by the first reviewer's model.
-  assert.deepEqual(f.of('dedupe').map(call => [call.role, call.label, call.payload.assignment.file]), [['azpr-review-dedupe', '1 of 3', '/a/1.ts'], ['azpr-review-dedupe', '2 of 3', '/b/1.ts'], ['azpr-review-dedupe', '3 of 3', '/c.ts']]);
+  assert.deepEqual(f.of('dedupe').map(call => [call.role, call.label, call.payload.assignment.file]), [['azpr-review-dedupe', 'file 1 of 3', '/a/1.ts'], ['azpr-review-dedupe', 'file 2 of 3', '/b/1.ts'], ['azpr-review-dedupe', 'file 3 of 3', '/c.ts']]);
   assert.deepEqual(final.shards, { initial: 3, passes: 2, duplicateChecks: 3, ratings: 1 });
   assert.deepEqual(final.method, { kind: 'reviewers', version: 1, requested: ['p/a', 'q/b#high'],
     passes: [{ pass: 1, model: 'p/a', sessions: 3, failed: 0 }, { pass: 2, model: 'q/b#high', sessions: 3, failed: 0 }],
@@ -772,7 +772,7 @@ test('severity rating: more than 25 findings are rated in several sessions, each
     behave: reviewer(() => Array.from({ length: count }, (_, i) => finding(`F-${i + 1}`, `head:/src/a.ts:${i + 1}`, `Defect ${i + 1}`))),
     rate: async ({ payload }) => ratings(payload, payload.assignment.findingIds.length === 25 ? 'high' : 'low') });
   const final = await runReview(f.ctx, f.run, f.request);
-  assert.deepEqual(f.of('rating').map(call => [call.label, call.payload.assignment.findingIds.length]), [['1 of 2', 25], ['2 of 2', 5]]);
+  assert.deepEqual(f.of('rating').map(call => [call.label, call.payload.assignment.findingIds.length]), [['batch 1 of 2', 25], ['batch 2 of 2', 5]]);
   assert.deepEqual(final.dispositions.map(d => d.finding.severity), [...Array(25).fill('high'), ...Array(5).fill('low')]);
   assert.equal(final.shards.ratings, 2);
   assert.deepEqual(final.method.rating, { state: 'first', model: 'p/a', sessions: 2, failed: 0, rated: 30, kept: 0 });

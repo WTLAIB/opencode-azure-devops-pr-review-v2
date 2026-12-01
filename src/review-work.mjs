@@ -383,7 +383,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
           return { result, issues, usable: result.structured && result.ratings.length > 0,
             repairPrompt: issues.length ? ratingRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
         },
-      }, { label: task.count > 1 ? `${task.index + 1} of ${task.count}` : '' });
+      }, { label: task.count > 1 ? `batch ${task.index + 1} of ${task.count}` : '' });
       return { ...task, result };
     } catch (error) {
       if (!run.active) throw error;
@@ -567,7 +567,7 @@ export async function runReview(ctx, run, request) {
             return { result, issues, usable: result.structured && result.decided === true,
               repairPrompt: issues.length ? duplicateRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
           },
-        }, { label: task.count > 1 ? `${task.index + 1} of ${task.count}` : '' });
+        }, { label: task.count > 1 ? `file ${task.index + 1} of ${task.count}` : '' });
         return { ...task, result };
       } catch (error) {
         if (!run.active) throw error;

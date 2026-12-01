@@ -1331,8 +1331,9 @@ and the conversation side by side.
   works, `finished` once it has answered, and the stage's result (`complete`,
   `failed`, or `interrupted` where OpenCode ended before the run did) when the
   run's receipt names it. Then what the session does, such as
-  `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (1 of 3)`,
-  `Severity rating` or `Comment plan (page 1 of 2)`.
+  `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (file 1 of 3)`,
+  `Severity rating` or `Comment plan (page 1 of 2)`; a session that runs a
+  stage again says `, attempt 2` after it.
   Click a row to open that session; OpenCode opens it in a tab, and the
   panel is there again when you return to the conversation. After the review
   the rows are the sessions that still exist (see

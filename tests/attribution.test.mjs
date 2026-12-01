@@ -723,14 +723,20 @@ test('the receipt names the stages the inactivity watchdog stopped in the pipeli
   assert.equal(notice([second, first]), notice([first, second]), 'Whichever session the host created first.');
 });
 
-test('a stage is named in plain words: the stage, then which of its sessions and which attempt, in parentheses', () => {
+test('a stage is named in plain words: the stage, which of its sessions in parentheses, then its attempt', () => {
   // "pass 1/2 shard 3/7" read like a review that had passed, and "shard" said nothing: titles and progress name the
   // reviewer and the part of the changed files instead.
   assert.equal(stageName('Review', 'reviewer 1 of 2, part 3 of 7'), 'Review (reviewer 1 of 2, part 3 of 7)');
-  assert.equal(stageName('Review', 'reviewer 1 of 2, part 3a of 7', 2), 'Review (reviewer 1 of 2, part 3a of 7, attempt 2)');
+  assert.equal(stageName('Review', 'reviewer 1 of 2, part 3a of 7', 2), 'Review (reviewer 1 of 2, part 3a of 7), attempt 2');
   assert.equal(stageName('Review'), 'Review', 'One pass over one part names the stage alone.');
-  assert.equal(stageName('Duplicate check', '', 2), 'Duplicate check (attempt 2)', 'The first attempt is not named, a later one is.');
+  assert.equal(stageName('Duplicate check', '', 2), 'Duplicate check, attempt 2', 'The first attempt is not named, a later one is.');
   assert.equal(stageName('Duplicate check', '', 1), 'Duplicate check');
+  assert.equal(stageName('Severity rating', 'batch 2 of 2'), 'Severity rating (batch 2 of 2)');
   assert.equal(stageName('Comment plan', 'page 2 of 3'), 'Comment plan (page 2 of 3)');
   assert.equal(stageName('Comment plan', 'grouping'), 'Comment plan (grouping)');
+  // The panel lists sessions by name: a stage's first attempt before its later ones, as before 0.5.7.
+  for (const [label, name] of [['reviewer 1 of 2, part 3 of 7', 'Review'], ['', 'Duplicate check'], ['page 1 of 2', 'Comment plan']]) {
+    const names = [3, 1, 2].map(attempt => stageName(name, label, attempt)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    assert.deepEqual(names, [1, 2, 3].map(attempt => stageName(name, label, attempt)), name);
+  }
 });

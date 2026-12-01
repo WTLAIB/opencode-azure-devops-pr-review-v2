@@ -83,7 +83,14 @@ test('a release tag publishes the npm package through trusted publishing, with n
   assert.doesNotMatch(workflow, /secrets\.|NODE_AUTH_TOKEN|_authToken/, 'It names no stored token.');
   assert.match(workflow, /"\$GITHUB_REF_NAME" != "v\$version"/, 'The tag names the package version.');
   assert.match(workflow, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, 'The tagged commit is on main.');
-  assert.match(workflow, /git archive "\$GITHUB_SHA" \| tar -x -C "\$package"\n[\s\S]*\n {10}npm publish --access public\n$/, 'It publishes a clean export of the tag.');
+  assert.match(workflow, /git archive "\$GITHUB_SHA" \| tar -x -C "\$package"\n {10}cd "\$package"\n(?: {10}npm (?!publish)[^\n]*\n)* {10}npm publish --access public\n$/, 'It publishes a clean export of the tag, from that export.');
+  // The tag is pushed after CI passed on its commit; the job waits for that result rather than trusting the order.
+  const job = /^  [a-z]+:\n    name: ([^\n]+)$/m.exec(read('.github/workflows/ci.yml'))?.[1];
+  assert.ok(job && workflow.includes(`          CHECK: ${job}\n`), `It waits for the check that ci.yml's job reports (${job}).`);
+  const gate = workflow.indexOf('check-runs'), publish = workflow.indexOf('npm publish');
+  assert.ok(gate > 0 && gate < publish && /case " \$runs " in \*" completed\/success "\*\) exit 0 ;; esac/.test(workflow), 'It publishes only after a successful CI run of the tagged commit.');
+  assert.match(workflow, /^      checks: read$/m, 'It may read the commit\'s check runs.');
+  assert.match(workflow, /^  group: publish-\$\{\{ github\.ref_name \}\}$/m, 'Runs of different tags do not replace each other.');
 });
 
 test('release notes and install instructions name the package version', () => {

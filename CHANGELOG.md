@@ -13,9 +13,9 @@ settings and the tested host (OpenCode 2.4.2) are those of 0.5.6.
   and dim. It is now `Review (reviewer 1 of 2, part 3 of 7)`: the first of two
   reviewers (a pass) on the third of seven parts of the changed files (a
   shard; a part that was split in two is `part 3a of 7` and `part 3b of 7`).
-  The other stages say the same in the same way: `Duplicate check (1 of 3)`,
-  `Severity rating (2 of 2)`, `Comment plan (page 1 of 2)`, and
-  `…, attempt 2)` for a retry. The names are those of the sessions' titles in
+  The other stages say the same in the same way: `Duplicate check (file 1 of
+  3)`, `Severity rating (batch 2 of 2)`, `Comment plan (page 1 of 2)`, and
+  `…, attempt 2` after the name for a retry. The names are those of the sessions' titles in
   OpenCode's session list, the receipt's rows, the progress notices, the
   review's warnings and the headings of the reviewers' notes in a report. In
   the terminal panel a session's row begins with its state (`running`,
@@ -26,8 +26,9 @@ settings and the tested host (OpenCode 2.4.2) are those of 0.5.6.
   pushed release tag starts `.github/workflows/publish.yml`, which runs in an
   environment that accepts only `v*` tags, checks that the tag names the
   package version and a commit on `main`, runs `npm run check` and `npm test`,
-  and publishes a clean export of the tag through npm's trusted publishing
-  (OpenID Connect) instead of a stored npm token. npmjs.com shows the commit
+  waits until CI has passed on the tagged commit, and publishes a clean export
+  of the tag through npm's trusted publishing (OpenID Connect) instead of a
+  stored npm token. npmjs.com shows the commit
   and the workflow run each version was built from. `docs/RELEASING.md`
   describes the step, and how a maintainer publishes by hand where the
   workflow cannot.
