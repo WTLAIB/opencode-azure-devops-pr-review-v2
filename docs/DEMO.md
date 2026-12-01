@@ -1,10 +1,10 @@
 # See a review before installing
 
-The Azure DevOps captures, the terminal panel and the adjustment of findings on
-this page were recorded with the 0.5.7 release candidate on 2026-12-02. The
-earlier recording further down was made with AZPR 0.1.0 and the illustrative
-example with 0.4.6; each section names its version. A review is made
-differently since 0.5.0:
+The Azure DevOps captures, the terminal panel, the adjustment of findings and
+the setup dialogs on this page were recorded with the 0.5.7 release candidate
+on 2026-12-02. The earlier recording further down was made with AZPR 0.1.0
+and the illustrative example with 0.4.6; each section names its version. A
+review is made differently since 0.5.0:
 
 | | In the earlier recording (0.1.0) | Since 0.5.0 |
 | --- | --- | --- |
@@ -214,6 +214,22 @@ the session shown in the attached TUI, so they appear as AZPR's notices and
 segment captions rather than as typed input; the clicks and the keys in the
 panel were sent to the terminal itself. The original private cast is
 unchanged.
+
+## The setup dialogs
+
+The [quickstart](QUICKSTART.md#3-set-azpr-up-opencodes-terminal-ui) shows a
+first setup in OpenCode's terminal UI ([`setup-dialogs.gif`](assets/setup-dialogs.gif))
+and the list of settings afterwards ([`setup-settings.png`](assets/setup-settings.png)).
+Both were recorded on **2026-12-02** in a disposable OpenCode 2.4.2 profile on
+Ubuntu 22.04 under WSL2, with the 0.5.7 release candidate installed by its
+source installer (a working tree of `9bd03c3` or `a1f7ab8`; neither changed
+setup), and rendered from one terminal capture with shortened waiting time.
+Unlike the recordings above, they are not made against Azure DevOps: the
+organization (`contoso`) and the token are test values, a stand-in on the same
+machine answered the one request that checks the token, and the models listed
+are entries of the recording's configuration; no model ran. The line above the
+terminal and the line below it say so, and the terminal's status bar, which
+names the recording's directory, is cropped.
 
 ## Earlier recording: review, preview and publication
 

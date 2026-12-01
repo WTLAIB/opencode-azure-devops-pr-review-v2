@@ -201,7 +201,7 @@ try {
     assert.ok(stage.requestObservations.kinds.compaction >= 1 && stage.requestObservations.rejected >= 1, 'The host asked for a background summary and AZPR refused it.');
     assert.equal(stage.requestObservations.authorizedPrimary, 3, 'The turn went on after the refused summary.');
     assert.deepEqual([stage.status, stage.failureClass, stage.execution?.provider?.status, stage.execution?.compaction], ['FAILED', 'permanent', 401, undefined]);
-    assert.ok(!result.stages.some(other => /shard \d+\/\d+[ab]$/.test(other.label ?? '')), 'No split shard was started.');
+    assert.ok(!result.stages.some(other => /\bpart \d+[a-z]+ of \d+$/.test(other.label ?? '')), 'No half of a split part was started.');
     // The second pass's reviewer met the same refusal (before its third request, and again once it had answered,
     // when the host asks anew), went on and answered: a refused summary ends nothing.
     const [completed] = result.stages.filter(other => other.role === 'azpr-review-reviewerb');

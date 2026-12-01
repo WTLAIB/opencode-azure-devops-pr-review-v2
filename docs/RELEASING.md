@@ -84,13 +84,19 @@ publish within two days of its creation expires; delete it there and create it
 again before the next tag.
 
 Where the workflow cannot publish, a maintainer publishes the same export by
-hand from an npm account with two-factor authentication. Export and pack in a
-new directory, and publish only after the pack succeeded and its file list and
-`integrity` were checked; such a version carries no provenance:
+hand from an npm account with two-factor authentication; such a version
+carries no provenance. First export and pack the tag in a new directory:
 
 ```sh
 dir=$(mktemp -d) && git archive --format=tar --output="$dir/source.tar" vVERSION &&
   tar -x -C "$dir" -f "$dir/source.tar" && cd "$dir" && npm pack --json
+```
+
+Check the file list and the `integrity` that the pack printed, as in step 3.
+Only when the pack succeeded and both are right, publish that file from the
+same shell:
+
+```sh
 npm publish "$dir/opencode-azure-devops-pr-review-VERSION.tgz" --access public
 ```
 

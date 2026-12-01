@@ -453,6 +453,19 @@ test('the duplicate checks of the two sides of one file are told apart in the pr
   assert.deepEqual(final.method.duplicateCheck, { groups: 2, failed: 2, merged: 0, refused: 0 });
   assert.deepEqual(final.reviewWarnings, ['The duplicate check of base:/src/a.ts failed (dedupe crashed); its 2 findings stay reported and may include duplicates.',
     'The duplicate check of /src/a.ts failed (dedupe crashed); its 2 findings stay reported and may include duplicates.']);
+  // A check that completes names its side too: its notes in the report, and what it warns of.
+  const g = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] },
+    dedupe: async ({ payload }) => payload.assignment.side === 'base'
+      ? JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-99', mergedInto: payload.assignment.findingIds[0], reason: 'Not one of the findings.' }], report: 'The removed guard is reported twice.' })
+      : JSON.stringify({ status: 'COMPLETE', merged: [], report: 'Nothing repeats in HEAD.' }),
+    behave: async ({ payload, pass, read }) => {
+      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
+      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
+    } });
+  const checked = await runReview(g.ctx, g.run, g.request);
+  assert.match(checked.report, /### Duplicate check: base:\/src\/a\.ts\n\nThe removed guard is reported twice\./);
+  assert.match(checked.report, /### Duplicate check: \/src\/a\.ts\n\nNothing repeats in HEAD\./);
+  assert.deepEqual(checked.reviewWarnings, ['Duplicate check of base:/src/a.ts: Some duplicate-check merges were invalid and were not applied; those findings stay reported.']);
 });
 
 test('a failed duplicate check keeps every finding; findings of one session alone are not checked', async t => {

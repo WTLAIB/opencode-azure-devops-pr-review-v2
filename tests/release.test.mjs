@@ -97,9 +97,9 @@ function stepScript(workflow, name) {
  */
 const ownGit = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 
-/** git in a fixture's own repository. */
+/** git in a fixture's own repository, without the hooks a person's own configuration may name. */
 const gitIn = repo => (...args) => {
-  const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: ownGit() });
+  const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'init.defaultBranch=main', ...args], { encoding: 'utf8', env: ownGit() });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
 };
@@ -130,6 +130,9 @@ test('a release tag publishes the npm package through trusted publishing, with n
   const order = ['The tag names the package version', 'Wait until CI has passed', 'Run the checks and tests', 'Publish a clean export of the tag'].map(name => workflow.indexOf(`      - name: ${name}`));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), `The steps keep their order: ${order}`);
   assert.match(stepScript(workflow, 'Wait until CI has passed'), /repos\/\$GITHUB_REPOSITORY\/actions\/workflows\/ci\.yml\/runs" -f head_sha="\$GITHUB_SHA" -f event=push /, 'It reads the runs of ci.yml that a push of the tagged commit started.');
+  // What the steps' scripts take for given, which their own tests supply: the history of main, and gh's credential.
+  assert.match(workflow, /^      - uses: actions\/checkout@[0-9a-f]{40} # v\S+\n        with:\n          fetch-depth: 0\n/m, 'The checkout fetches the history, so that origin/main is there for the guard.');
+  assert.match(workflow, /^      - name: Wait until CI has passed[^\n]*\n        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n/m, 'gh reads the runs with the job\'s token.');
   assert.match(stepScript(workflow, 'Publish a clean export of the tag'), /\ncd "\$package"\n(?:npm (?!publish)[^\n]*\n)*npm publish --access public\n?$/, 'It publishes from the export, and nothing after that in its step.');
   // Nothing runs after the publication, in this job or another: a failure after it would leave a version that is
   // already on the registry under a failed run (docs/RELEASING.md says what to do then).
@@ -141,13 +144,12 @@ test('a release tag publishes the npm package through trusted publishing, with n
 test('the publication waits until CI has passed on the tagged commit, and stops where it did not', () => {
   const script = stepScript(read('.github/workflows/publish.yml'), 'Wait until CI has passed');
   const sha = 'a'.repeat(40);
-  // gh answers the request the step must make, a GET of the runs of ci.yml that a push of the tagged commit started,
-  // with the API's JSON, one answer per call (FAIL: the request fails); any other request fails. The step's own
-  // projection of that JSON runs.
+  // gh answers only the request the step must make, word for word: a GET of the runs of ci.yml that a push of the
+  // tagged commit started, a hundred to a page. It answers with the API's JSON, one answer per call (FAIL: the
+  // request fails); any other request fails. The step's own projection of that JSON runs.
   const gh = [
-    'for part in "api" "-X GET" "repos/owner/repository/actions/workflows/ci.yml/runs" "-f head_sha=$GITHUB_SHA" "-f event=push"; do',
-    '  case " $* " in *" $part "*) ;; *) echo "not the request for the runs: $*" >&2; exit 2 ;; esac',
-    'done',
+    'request="api -X GET repos/owner/repository/actions/workflows/ci.yml/runs -f head_sha=$GITHUB_SHA -f event=push -f per_page=100"',
+    'if [ "$*" != "$request" ]; then echo "not the request for the runs: $*" >&2; exit 2; fi',
     'n=$(cat "$ANSWERS.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$ANSWERS.n"',
     'line=$(sed -n "${n}p" "$ANSWERS"); if [ "$line" = FAIL ]; then exit 1; fi; printf "%s\\n" "$line"'].join('\n');
   const json = runs => JSON.stringify({ total_count: runs.length, workflow_runs: runs.map((run, index) => {
