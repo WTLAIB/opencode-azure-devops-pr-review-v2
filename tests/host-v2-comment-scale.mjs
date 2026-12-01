@@ -236,7 +236,7 @@ try {
     const left = [];
     for (const id of created) if (await sessions.exists(id)) left.push(id);
     assert.equal(created.length, 15, 'The receipt names the session of every stage: 7 and 5 reviewers, a duplicate check and 2 ratings.');
-    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[[12]/2\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in a session of the last stage, the rating.');
+    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[[12] of 2\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in a session of the last stage, the rating.');
     assert.deepEqual(left, [report], 'After the review only the session holding the report exists on the host.');
     assert.equal(Number(/\nSession notice: (\d+) reviewer session\(s\) of this run were deleted/.exec(receipt)?.[1]), created.length - 1, 'The receipt counts the deleted sessions.');
     assert.match((await rawApi(`/api/session/${report}/inbox`)).data.at(-1).payload.text, new RegExp(`^# AZPR ${reviewId} — COMPLETE\n`), 'The session that is left holds the report.');
