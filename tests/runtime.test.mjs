@@ -811,6 +811,9 @@ test('a transient provider failure is retried once in a new session', async t =>
   assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=transient/);
   assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE.*attempt=2/);
   assert.ok(f.notices.some(n => /PROGRESS — Review \(reviewer 2 of 2\) failed \([^\n]*\); retrying in a new session\./.test(n.text)));
+  // The session of the second attempt says so in its title, where OpenCode's session list shows it.
+  assert.deepEqual(f.calls.filter(call => call.kind === 'create' && call.agent === 'azpr-review-reviewerb').map(call => call.title.replace(/^\[AZPR [a-f0-9]{8}\] /, '')),
+    ['Review (reviewer 2 of 2)', 'Review (reviewer 2 of 2, attempt 2)']);
 });
 
 test('a used-up quota is not retried in a new session although its status is 429, and the receipt says why', async t => {
