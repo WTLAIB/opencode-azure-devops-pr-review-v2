@@ -1008,7 +1008,12 @@ settings, backups and failure records. Never upload `.local/`.
   a press on either is stopped as a step's is: OpenTUI sends the release of
   a drag to what was pressed and then, unmarked, to what lies under the
   pointer, and without the rule a drag from a step to `close` closes the
-  panel and one from a row to another opens both sessions. A press is one gesture's: end it with every other press or release
+  panel and one from a row to another opens both sessions. A press counts
+  only where the pointer is on what it presses (`inside`), and a row's only
+  where the scroll area shows that row (`shown`): OpenTUI 0.8 (OpenCode
+  2.3.x) sends every press made while a drag is held, also one whose release
+  was lost long ago, to the element the drag began on, wherever the pointer
+  is, and the wheel can move a row out of sight while the button is held. A press is one gesture's: end it with every other press or release
   the panel sees (`forget`), so that a gesture that was given up never makes
   a later release a click. The scroll bar's press and release are among
   them: OpenTUI handles them in the scroll box and stops them there, so the
@@ -1050,10 +1055,14 @@ settings, backups and failure records. Never upload `.local/`.
 - The scroll area has OpenTUI's own vertical bar, shown only while the
   content is taller than the view and drawn over the content's right margin
   (`position: "absolute"`; the margin is the content's, not the column's), so
-  that no text moves when it appears. Its track is the ground the host draws
+  that no text moves when it appears; a session's row is cut at its width
+  (`overflow: "hidden"`), since what a row cannot fit would otherwise run
+  into that margin. Its track is the ground the host draws
   the panel on, chosen as `panel-host.tsx` chooses it and followed when the
   presentation changes, and its thumb has the colour of `close`; where a
-  theme lacks those tokens OpenTUI's own colours stand. No arrows: OpenTUI
+  theme lacks those tokens OpenTUI's own colours stand, and over a ground
+  that is partly transparent (none of OpenCode's own themes has one) the
+  track, painted with that colour once more, is a shade off it. No arrows: OpenTUI
   repeats an arrow until a release reaches it. A notch of the wheel moves
   three rows, OpenCode's own default for its views: a person's speed in the
   TUI's configuration is not the panel's to read. A press on the bar keeps
@@ -1067,10 +1076,23 @@ settings, backups and failure records. Never upload `.local/`.
   release was lost without a movement stays armed until the panel sees
   another press or release, so a release that reaches the thing pressed with
   nothing seen in between (the next press lost, or on the host's own parts
-  outside the panel) is taken for that held click; and a release the host
+  outside the panel) is taken for that held click; a release the host
   made up at a press of the bar soon after the last movement is a click as
-  anywhere else (`hold`). The tested host's real terminal UI holds all of
-  this (`tests/host-v2-tui-panel.mjs`, which reads the cells' colours).
+  anywhere else (`hold`); and a drag that begins in the panel and is let go
+  over the conversation is a release there. OpenCode covers the
+  conversation only while the panel has the keyboard, which a press on a
+  step, a session's row, `close` or the bar leaves with the prompt, and its
+  answers to a permission request take a release alone: such a drag let go
+  on one gives that answer, as a drag from OpenCode's own sidebar does. The
+  tested host's real terminal UI holds the bar's place, visibility and
+  colours (in both presentations and after a resize), the wheel's three rows
+  over the text and the bar, the keyboard after each gesture, a drag of the
+  thumb onto a step, onto a step whose press was lost before the pointer
+  moved, and onto `close`, and drags that end on or begin at `close` or a
+  row (`tests/host-v2-tui-panel.mjs`, which reads the cells' colours). The
+  other limits above, and how a press reaches an element on OpenTUI 0.8,
+  were read from the sources or seen in the prototype; the unit tests hold
+  what the view does with such events.
 - A row of a session says `running` while the host says so, then what the
   run's receipt says of its stage, and `finished` until a receipt names it:
   never the host's word for a session at rest, which reads like a fault for

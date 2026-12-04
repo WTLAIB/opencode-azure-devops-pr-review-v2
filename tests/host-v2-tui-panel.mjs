@@ -363,11 +363,14 @@ function barDrawn(shot, where) {
   const { rows, header } = shot;
   assert.equal(cellText(rows[header].slice(-7)), 'close  ', `${where}: "close" is not two columns from the panel's edge.\n${shot.dump}`);
   assert.ok(shot.thumb.length > 0, `${where}: no thumb is drawn in the panel's last column.\n${shot.dump}`);
+  // The colours compared are read from the capture: where it carried none, every comparison would hold.
   const muted = rows[header].at(-7).fg;
+  assert.ok(muted !== undefined, `${where}: no colour of "close" was read from the screen.`);
   for (const index of shot.area) {
     const [bar, beside] = [rows[index].at(-1), rows[index].at(-2)];
     assert.ok(THUMB.has(bar.ch) || bar.ch === ' ', `${where}: row ${index + 1} has "${bar.ch}" where the bar is drawn.\n${shot.dump}`);
     assert.equal(beside.ch, ' ', `${where}: the column before the bar is not blank on row ${index + 1}.\n${shot.dump}`);
+    assert.ok(beside.bg !== undefined, `${where}: no ground of the panel was read from the screen on row ${index + 1}.`);
     assert.equal(bar.bg, beside.bg, `${where}: the track is not on the panel's ground on row ${index + 1}.`);
     if (THUMB.has(bar.ch)) assert.equal(bar.fg, muted, `${where}: the thumb is not drawn in the colour of "close".`);
   }
@@ -706,18 +709,23 @@ try {
   await promptKeeps('bottom-rolled', 'A drag of the thumb past the track gave the panel the keyboard.');
   const [overText, overRow] = [W - Math.floor(top.width / 2), Math.floor((top.first + top.foot) / 2) + 1];
   mouse(65, overText, overRow);
-  await handled('wheel-held');
+  await promptKeeps('wheel-held', 'A notch of the wheel at the end of the preview gave the panel the keyboard.');
   assert.deepEqual(scrolled(panelShot()), scrolled(end), 'At the end of the preview a notch of the wheel moved the text.');
-  // A notch of the wheel moves the text three rows, over the text and over the bar.
+  // A notch of the wheel moves the text three rows, over the text and over the bar, up and down, where the text
+  // could go farther: from the end, up over the text, up over the bar, and down over the bar.
   mouse(64, overText, overRow);
   const up = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(end).join('\n'), 'A notch of the wheel up did not move the text.');
   assert.equal(shiftOf(end, up), -3, 'A notch of the wheel up did not move the text three rows.');
+  mouse(64, W, overRow);
+  const higher = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(up).join('\n'), 'A notch of the wheel up over the bar did not move the text.');
+  assert.equal(shiftOf(up, higher), -3, 'A notch of the wheel up over the bar did not move the text three rows.');
   mouse(65, W, overRow);
-  const down = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(up).join('\n'), 'A notch of the wheel down over the bar did not move the text.');
-  assert.equal(shiftOf(up, down), 3, 'A notch of the wheel down over the bar did not move the text three rows.');
+  const down = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(higher).join('\n'), 'A notch of the wheel down over the bar did not move the text.');
+  assert.equal(shiftOf(higher, down), 3, 'A notch of the wheel down over the bar did not move the text three rows.');
+  assert.deepEqual(scrolled(down), scrolled(up), 'Three rows down over the bar are not where three rows up had been.');
   await promptKeeps('wheel-rolled', 'The wheel gave the panel the keyboard.');
-  // A press on the first row of the track, from the end: the top of the preview.
-  assert.ok(!down.thumb.includes(down.first), 'At the end of the preview the thumb covers the first row of the track.');
+  // A press on the first row of the track, from near the end: the top of the preview.
+  assert.ok(!down.thumb.includes(down.first), 'Near the end of the preview the thumb covers the first row of the track.');
   mouse(0, W, down.first + 1); mouse(0, W, down.first + 1, 'm');
   const back = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
   assert.deepEqual(scrolled(back), scrolled(top), 'A press on the first row of the track did not show the top of the preview.');

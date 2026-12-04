@@ -406,7 +406,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     const drawn = hidden.filter(node => typeof node.props?.children === 'function' && Array.isArray(node.props.each)).map(node => node.props.children(id)).find(created => created?.props && 'row' in created.props);
     return drawn?.component(drawn.props);
   };
-  return { context, log, stop, command, rows, sessionRow, arrive, screen, all: [...all, ...sections], undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  return { context, log, stop, command, rows, sessionRow, arrive, screen, root, all: [...all, ...sections], undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
 }
 
 test('what a preview offers is one row at the panel\'s foot: each sends /pr-comment for the review shown, to the session on screen, after asking', async t => {
@@ -470,7 +470,11 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   // release to the element that was pressed).
   const given = panelTui([previewNotice], []);
   t.after(given.stop);
-  const reset = given.rows[2].element, panel = given.all.find(node => typeof node.props?.onMouseDown === 'function' && typeof node.props?.onMouseUp === 'function' && node.props.flexGrow === 1);
+  // The panel itself, as the slot draws it: a press or a release on it outside the scroll area (beside the header,
+  // the blank row under it, the line above the steps) reaches its own handlers, not the scroll box's.
+  const reset = given.rows[2].element, panel = given.root;
+  assert.equal(panel.tag, 'box');
+  assert.notEqual(panel, given.all.find(node => node.tag === 'scrollbox'));
   const place = { x: 40, y: 20, width: 17, height: 1 };
   const endings = {
     'the release of a selection': () => reset.props.onMouseUp({ ...event(), isDragging: true }),
@@ -478,6 +482,9 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
     'a press elsewhere in the panel': () => panel.props.onMouseDown(event()),
     'a release elsewhere in the panel': () => panel.props.onMouseUp(event()),
     'the pointer left the step': () => reset.props.onMouseUp({ ...event(), x: 70, y: 12, currentTarget: place }),
+    // OpenTUI 0.8 (OpenCode 2.3.x) hands a press made while a drag is held to the element the drag began on,
+    // wherever the pointer is: that press, on the bar say, is not one of the step's.
+    'a press handed to the step from elsewhere': () => reset.props.onMouseDown({ ...event(), x: 70, y: 12, currentTarget: place }),
   };
   for (const [name, end] of Object.entries(endings)) {
     reset.props.onMouseDown(event());
@@ -905,6 +912,12 @@ test('the scroll bar is OpenTUI\'s own, shown while the content is taller than t
   assert.ok(column && !Object.hasOwn(column.props, 'paddingRight'), 'The column that holds the header and the content keeps no right margin.');
   const header = beside.all.find(node => node.tag === 'box' && node.props.flexDirection === 'row' && node.children.some(child => child.children?.some(text => text?.text === 'close')));
   assert.equal(header.props.paddingRight, 2, 'The header keeps its margin: `close` stays where it was.');
+  // So does the line that says how far a run under way has come, under the header: it wraps where it did.
+  const running = panelTui([startedNotice, { text: `[AZPR ${STARTED_RUN}] PROGRESS — Planning comments, page 1/1` }], [], { theme });
+  t.after(running.stop);
+  const line = running.all.find(node => node.tag === 'text' && node.children.some(child => typeof child.shows === 'function' && child.shows() === 'Planning comments, page 1/1'));
+  assert.ok(line, 'A run under way shows how far it has come.');
+  assert.equal(line.props.paddingRight, 2, 'The progress line keeps its margin.');
   // Full screen the host draws the panel on its base background, and the track is that.
   const full = panelTui([previewNotice], [], { theme, presentation: 'fullscreen' });
   t.after(full.stop);
@@ -950,7 +963,7 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     const ui = panelTui([previewNotice], [options => options.options[1].value]);
     t.after(ui.stop);
     return { ui, row: ui.sessionRow('ses_one'), other: ui.sessionRow('ses_two'), close: ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close')),
-      step: ui.rows[1].element, scroll: ui.all.find(node => node.tag === 'scrollbox') };
+      step: ui.rows[1].element, scroll: ui.all.find(node => node.tag === 'scrollbox'), root: ui.root };
   };
   const outcome = ui => ({ opened: [...ui.log.opened], closed: ui.log.closed, sent: ui.log.sent.length, shown: ui.log.shown.length });
   const nothing = { opened: [], closed: 0, sent: 0, shown: 0 };
@@ -972,6 +985,17 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     'a row pressed with another button': p => { p.row.props.onMouseDown({ ...event(), button: 2 }); p.row.props.onMouseUp(on(rowPlace)); },
     '`close` pressed with another button': p => { p.close.props.onMouseDown({ ...event(), button: 2 }); p.close.props.onMouseUp(on(closePlace)); },
     'a row pressed, then a press elsewhere in the panel': p => { p.row.props.onMouseDown(event()); p.scroll.props.onMouseDown(event()); p.row.props.onMouseUp(on(rowPlace)); },
+    'a row pressed, then a press on the panel beside the scroll area': p => { p.row.props.onMouseDown(event()); p.root.props.onMouseDown(event()); p.row.props.onMouseUp(on(rowPlace)); },
+    'a row pressed, then a release on the panel beside the scroll area': p => { p.row.props.onMouseDown(event()); p.root.props.onMouseUp(event()); p.row.props.onMouseUp(on(rowPlace)); },
+    '`close` pressed, then a press on the panel beside the scroll area': p => { p.close.props.onMouseDown(event()); p.root.props.onMouseDown(event()); p.close.props.onMouseUp(on(closePlace)); },
+    // OpenTUI 0.8 (OpenCode 2.3.x) sends a press made while a drag is held, whose release was lost, to the element
+    // the drag began on, wherever the pointer is: a press that is not on the row or on `close` is none of theirs.
+    'a press handed to a row from elsewhere, then let go on it': p => { p.row.props.onMouseDown(off(rowPlace)); p.row.props.onMouseUp(on(rowPlace)); },
+    'a row pressed, then a press handed to it from elsewhere': p => { p.row.props.onMouseDown(event()); p.row.props.onMouseDown(off(rowPlace)); p.row.props.onMouseUp(on(rowPlace)); },
+    'a press handed to `close` from elsewhere, then let go on it': p => { p.close.props.onMouseDown(off(closePlace)); p.close.props.onMouseUp(on(closePlace)); },
+    // The wheel moves the row while the button is held: let go over the header, where the row went out of sight,
+    // the pointer is not on it.
+    'a row moved out of the scroll area while held, let go where it went': p => { p.scroll.viewport = { x: 2, y: 5, width: 60, height: 20 }; p.row.props.onMouseDown(event()); p.row.props.onMouseUp(on(rowPlace)); },
     '`close` pressed, then the release of a selection on it': p => { p.close.props.onMouseDown(event()); p.close.props.onMouseUp({ ...on(closePlace), isDragging: true }); p.close.props.onMouseUp(on(closePlace)); },
   };
   for (const [name, gesture] of Object.entries(gestures)) {
@@ -1006,12 +1030,17 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     assert.equal(stopped, 0, `Another button on ${which} goes on to the panel.`);
     drawn[which].props.onMouseDown({ button: 0, stopPropagation() { stopped++; } });
     assert.equal(stopped, 1, `The left press on ${which} keeps the keyboard where it was.`);
+    drawn[which].props.onMouseDown({ ...off(which === 'row' ? rowPlace : closePlace), stopPropagation() { stopped++; } });
+    assert.equal(stopped, 1, `A press handed to ${which} from elsewhere goes on to the panel.`);
   }
+  // What does not fit in a row's width is cut there: the right margin, which the scroll bar covers, stays blank.
+  assert.equal(draw().row.props.overflow, 'hidden');
   // Pressed and let go on it: a row opens its session, `close` closes the panel; also where the host does not say
   // where the pointer is.
   for (const [name, click, expected] of [
     ['a click on a row', p => { p.row.props.onMouseDown(event()); p.row.props.onMouseUp(on(rowPlace)); }, { ...nothing, opened: ['ses_one'] }],
     ['a click on the other row', p => { p.other.props.onMouseDown(event()); p.other.props.onMouseUp(event()); }, { ...nothing, opened: ['ses_two'] }],
+    ['a click on a row where the scroll area shows it', p => { p.scroll.viewport = { x: 2, y: 3, width: 60, height: 20 }; p.row.props.onMouseDown(on(rowPlace)); p.row.props.onMouseUp(on(rowPlace)); }, { ...nothing, opened: ['ses_one'] }],
     ['a click on `close`', p => { p.close.props.onMouseDown(event()); p.close.props.onMouseUp(on(closePlace)); }, { ...nothing, closed: 1 }],
     ['a click on `close` with no place given', p => { p.close.props.onMouseDown(event()); p.close.props.onMouseUp(event()); }, { ...nothing, closed: 1 }],
   ]) {

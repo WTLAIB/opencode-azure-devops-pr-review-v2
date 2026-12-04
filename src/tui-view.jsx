@@ -92,16 +92,20 @@ function markdownStyle(context) {
  * release to whatever lies under the pointer, marked as dragging: it picks nothing.
  */
 const clicked = (event) => event.button === MouseButton.LEFT && !event.isDragging
-/**
- * Whether the pointer of a mouse event is over the element whose handler runs. OpenTUI sends the release of a
- * button that was dragged away to the element it was pressed on, wherever the pointer is by then: a step that
- * was pressed and then left is not picked. True where the host does not say where either of them is.
- */
-const inside = (event) => {
-  const at = event.currentTarget
+/** Whether the pointer of a mouse event is within a rectangle of the screen; true where the host does not say. */
+const within = (at, event) => {
   if (!at || ![event.x, event.y, at.x, at.y, at.width, at.height].every(Number.isFinite)) return true
   return event.x >= at.x && event.x < at.x + at.width && event.y >= at.y && event.y < at.y + at.height
 }
+/**
+ * Whether the pointer of a mouse event is over the element whose handler runs. OpenTUI sends the release of a
+ * button that was dragged away to the element it was pressed on, wherever the pointer is by then: a step that
+ * was pressed and then left is not picked. A press is asked the same: OpenTUI 0.8 (OpenCode 2.3.x) sends every
+ * press made while a drag is held, also one whose release was lost long ago, to the element the drag began on,
+ * wherever the pointer is, and a press that is not on the element is none of it. True where the host does not say
+ * where either of them is.
+ */
+const inside = (event) => within(event.currentTarget, event)
 /**
  * What one clickable thing keeps to tell a release the host made up from a real one. OpenTUI 0.9 (OpenCode 2.4.0
  * and later) ends a drag whose release it never saw, as when the window lost the pointer with the button down,
@@ -146,11 +150,15 @@ const STATE_WIDTH = 8
 /**
  * A session's row, which opens that session when it is clicked. It is clicked like a step (see `Button`): pressed
  * and let go on this row in one gesture, with the pointer still on it, so that a drag that ends here from another
- * row, a step or the scroll bar opens nothing, and nor does one that starts here and ends elsewhere.
+ * row, a step or the scroll bar opens nothing, and nor does one that starts here and ends elsewhere. The row is in
+ * the scroll area, which shows a part of it only (`shown`): the wheel can move it out of sight while the button is
+ * held, and the pointer over the header where it went is not on it. What does not fit in the row's width is cut
+ * there, so that the right margin, which the scroll bar covers, stays blank.
  */
 function Row(props) {
   const [hover, setHover] = createSignal(false)
   const held = hold()
+  const over = (event) => inside(event) && props.shown(event)
   // One solid dot for every state. The state comes first, in the dot's colour, and then what the session is:
   // a name such as "Review (reviewer 1 of 2, part 3 of 7)" was read as a result when the state came last, dim.
   const mark = () => props.colors[toneOf(props.row.state)]
@@ -158,11 +166,12 @@ function Row(props) {
     <box
       flexDirection="row"
       gap={1}
+      overflow="hidden"
       backgroundColor={hover() ? props.colors.hover : undefined}
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
       onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT) return props.forget()
+        if (event.button !== MouseButton.LEFT || !over(event)) return props.forget()
         event.stopPropagation()
         held.down()
         props.press()
@@ -171,7 +180,7 @@ function Row(props) {
       onMouseUp={(event) => {
         if (!clicked(event) || held.madeUp()) return props.forget()
         event.stopPropagation()
-        props.lift(inside(event))
+        props.lift(over(event))
       }}
     >
       <text fg={mark()} flexShrink={0} selectable={false}>
@@ -215,7 +224,7 @@ function Button(props) {
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
       onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT) return props.forget()
+        if (event.button !== MouseButton.LEFT || !inside(event)) return props.forget()
         event.stopPropagation()
         held.down()
         props.press(props.item.id)
@@ -288,10 +297,11 @@ function Panel(props) {
     const still = () => drawn && mine() && props.panel.sessionID === sessionID && model().next?.offer === next.offer
     void state.actions.run(id, next, sessionID, still)
   }
-  // A click is the left button pressed and let go on the same step of the same offer, with the pointer still on
-  // it. A preview can be planned again while the button is held, and the row then shows the steps of another
+  // A click is the left button pressed and let go on the same step of the same offer, with the pointer on it both
+  // times. A preview can be planned again while the button is held, and the row then shows the steps of another
   // notice: the release would act on what was not pressed, so it picks nothing. Nor does a release whose press
-  // was elsewhere, or one after the pointer left the step. A press is one gesture's: whatever the panel sees
+  // was elsewhere (also one OpenTUI 0.8 hands to the step that held a lost drag), or one after the pointer left
+  // the step. A press is one gesture's: whatever the panel sees
   // of another press or release (on a step, a session's row, `close`, the scroll bar or anywhere in it) ends
   // what was pressed, so that a gesture that was given up does not make a later release a click. A session's
   // row and `close` are clicked the same way, each pressed as a thing of its own (`row <session>`, `close`).
@@ -318,6 +328,8 @@ function Panel(props) {
   }
   // What tells a release the host made up for `close` from a real one (see `hold`).
   const closing = hold()
+  // Whether the pointer is where the scroll area shows its content: a session's row out of sight is not under it.
+  const shown = (event) => within(scroll?.viewport, event)
 
   // The host gives the keyboard to a panel that opens, and has no way to open one without it. AZPR is
   // driven by commands, so the panel hands the keyboard back to the prompt: the next command can be typed
@@ -428,7 +440,7 @@ function Panel(props) {
             flexShrink={0}
             selectable={false}
             onMouseDown={(event) => {
-              if (event.button !== MouseButton.LEFT) return forget()
+              if (event.button !== MouseButton.LEFT || !inside(event)) return forget()
               event.stopPropagation()
               closing.down()
               press("close")
@@ -481,6 +493,7 @@ function Panel(props) {
                     row={row(id)}
                     colors={palette()}
                     wide={props.panel.width >= 64}
+                    shown={shown}
                     press={() => press(`row ${id}`)}
                     lift={(over) => lifted(`row ${id}`, over) && open(id)}
                     forget={forget}
