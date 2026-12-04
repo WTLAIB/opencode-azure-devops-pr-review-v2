@@ -170,8 +170,9 @@ are faithful rendered terminal frames, not captures of a desktop browser. Its
 rows are taller than the font's line, so it draws block elements and box
 drawing to the edges of their cells, as a terminal does: with the font's
 glyphs alone, a scroll bar or a border shows a gap at every row. The
-project's pictures and videos that show such characters were rendered again
-with this from their original casts for 0.5.8; those of the recording of
+terminal panel's teaser and pictures were recorded again for 0.5.8; the
+project's other pictures and videos that show such characters were rendered
+again with this from their original casts, those of the recording of
 2026-10-22 with the renderer of that day (commit `c54c9c6`) and only this
 change.
 

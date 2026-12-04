@@ -1,7 +1,7 @@
 # See a review before installing
 
 The terminal panel on this page was recorded with the 0.5.8 release candidate
-on 2026-12-04; the Azure DevOps captures, the adjustment of findings and the
+on 2026-12-05; the Azure DevOps captures, the adjustment of findings and the
 setup dialogs with the 0.5.7 release candidate on 2026-12-02. The earlier recording further down was made with AZPR 0.1.0
 and the illustrative example with 0.4.6; each section names its version. A
 review is made differently since 0.5.0:
@@ -109,7 +109,7 @@ Reviewed source commit: `f23fd81310c0`
 
 ## The terminal panel
 
-![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation; each session's row says first that it is running, and a step at the panel's foot stops the run; two reviewers on each of two parts of the changed files, one of whose sessions runs again in a new one, and the severity rating finish; the panel shows the report rendered while the comment preview is planned, then the preview with a scroll bar at its edge and the next steps at its foot; the preview is scrolled with the wheel, by dragging the bar's thumb and by a click on its track, and the findings are shown as a list.](assets/terminal-panel-teaser.gif)
+![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation; each session's row says first that it is running, and a step at the panel's foot stops the run; two reviewers on each of two parts of the changed files and the severity rating finish; the panel shows the report rendered while the comment preview is planned, then the preview with a scroll bar at its edge and the next steps at its foot; the preview is scrolled with the wheel, by dragging the bar's thumb and by a click on its track, and the findings are shown as a list.](assets/terminal-panel-teaser.gif)
 
 The 19-second teaser uses a **real OpenCode 2.4.2 session and real configured
 model calls**; nothing was posted to Azure DevOps. The PR is a dedicated test
@@ -118,10 +118,10 @@ next 20 upstream commits as the source, and two deliberately seeded
 regressions. It demonstrates the workflow; it is not a benchmark of review
 accuracy or a promise about the time or cost of another PR.
 
-Recorded on **2026-12-04**, on Ubuntu 22.04 under WSL2, using
+Recorded on **2026-12-05**, on Ubuntu 22.04 under WSL2, using
 `openai/gpt-6-luna` for both reviewers, the severity rating and comment
 planning. OpenCode's plugin manager had installed the plugin from public Git
-commit [`89d6d5c`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/89d6d5c1fc2f5b25624071455fbf9364ec3b612a)
+commit [`4960fc2`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/4960fc2335ac1e6ad57ea2033707745d8edc2f71)
 of the 0.5.8 release candidate; the settings were `afterReview: preview`,
 `returnReport: receipt`, `outputLanguage: en` and no debug records. Model IDs
 identify the configured selection, not an independently attested provider
@@ -138,20 +138,18 @@ from the panel, which the first picture below shows.
    step asks first, with "No, let it run" first; "Yes, stop it" ends the run:
    within a second the panel shows `CANCELLED` and says that the four sessions
    were deleted and that the run ended with no report or preview to show.
-2. The second review completes in 71 seconds. While it runs, the foot offers
+2. The second review completes in 48 seconds. While it runs, the foot offers
    to stop it, and a row changes from `running` to `finished` once its session
-   has answered. One reviewer session failed for a transient reason (the
-   model's answer ended with an error) and ran again in a new session, listed
-   as `attempt 2`, as the receipt says; the severity rating follows. The
-   review reports one of the seeded regressions (medium, in
-   `json_schema.py`).
+   has answered; the severity rating follows. The review reports one of the
+   seeded regressions (medium, in `json_schema.py`) and a low finding about a
+   test.
 3. The automatic preview is planned in a run of its own, which can be stopped
    as well. Meanwhile the panel shows the report rendered, names the session
-   that holds it and says that five sessions were deleted when their run
+   that holds it and says that four sessions were deleted when their run
    ended. The report is longer than the panel, so a scroll bar shows at the
    panel's edge. With `returnReport: receipt` the conversation shows the
    receipt, not the report.
-4. The preview arrives 7 seconds later, with a summary and one inline comment,
+4. The preview arrives 9 seconds later, with a summary and one inline comment,
    and takes the report's place. The foot now offers **Post 2 comments…** and
    **Adjust findings…**. Nothing is posted.
 5. The preview is longer than the panel too. Four notches of the wheel over
