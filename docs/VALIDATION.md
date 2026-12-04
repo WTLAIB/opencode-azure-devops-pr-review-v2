@@ -71,7 +71,11 @@ acceptance runs, including the MCP-based runs, are preserved in
   the 0.5.7 candidate, a gpt-6-luna review of the 35-file PR stopped from the
   terminal panel and a second one to its preview, and a review of the 1-file
   PR whose preview was adjusted in the panel and posted
-  ([0.5.7 acceptance](#057-release-candidate-acceptance-2026-12-02)).
+  ([0.5.7 acceptance](#057-release-candidate-acceptance-2026-12-02)). With
+  the 0.5.8 candidate, a gpt-6-luna review of the 35-file PR stopped from the
+  panel and a second one to its preview, which was scrolled with the panel's
+  new scroll bar
+  ([0.5.8 acceptance](#058-release-candidate-acceptance-2026-12-05)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -104,6 +108,278 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.8 after publication (2026-12-05)
+
+- **The tag and the release.** The annotated tag `v0.5.8` points at the merge
+  commit `6f7802e`, whose tree is the candidate `25afc8f` that passed the
+  review. The GitHub Release carries the release notes, the source archive,
+  the walkthrough video of the demo page's earlier recording and `SHA256SUMS`;
+  the downloaded archive and video match their checksums, the archive is
+  byte-identical to the archive GitHub makes of the tag, and it installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited ten minutes until a run of `ci.yml`
+  that a push of that commit started had passed (the tag's own, which finished
+  first; the one of `main` passed too), ran `npm run check` and the 915 tests,
+  and published a clean export of the tag with npm 11.21.3 through trusted
+  publishing: no npm token was stored or used. The registry's integrity is the
+  one the workflow's own pack of that export printed, and a pack of the tag's
+  export on the maintainer's machine gave the same; the tarball downloaded
+  from the registry has it too, its 35 files are those of the tag's export
+  (the files of 0.5.7), and `latest` names 0.5.8. Its provenance statement,
+  also in the public transparency log, names this repository,
+  `.github/workflows/publish.yml` at `refs/tags/v0.5.8`, the tag's commit, the
+  workflow run and the package's SHA-512.
+- **Installed from the registry and from the tag.** The package passed the
+  native smoke (129 model requests, 221 Azure DevOps calls), the panel (47,
+  73), the setup (0, 16) and the confirmed update of settings of 0.4.x (0, 7);
+  installed from the Git tag, the same four with the same counts. Before the
+  tag, the candidate's commit installed from GitHub passed the same four, its
+  source archive installed with the installer (the runtime, the prompts and
+  the license as in the archive, the settings kept byte for byte by
+  `--replace`), and a clean export of it passed `npm ci`, `npm run check` and
+  the 915 tests.
+- **On one real machine.** After the release the maintainer's machine got back
+  its OpenCode configuration and its AZPR settings, byte for byte, from the
+  copies made before the recording, which brought back
+  `opencode-azure-devops-pr-review@0.5.7` in place of the candidate installed
+  from GitHub, and then went to `@0.5.8` with the two plugin commands, its
+  installed files those of the tag, without a restart of its OpenCode service.
+  One `/pr-check` there, against Azure DevOps Services, was READY with every
+  row `ok`, among them "OpenCode 2.4.2, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.5.8". No model ran and nothing was written
+  to Azure DevOps.
+
+## 0.5.8 release candidate acceptance (2026-12-05)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services, and the maintainer's OpenCode 2.4.2 service, Azure
+DevOps Services and `openai/gpt-6-luna` for the recording. 0.5.8 is one pull
+request on `b5583ab` (0.5.7 and one pull request that changed only
+documents).
+
+0.5.8 gives the terminal panel OpenTUI's own vertical scroll bar, shown while
+the text is longer than the view and drawn over the content's right margin,
+with its track on the panel's own ground and its thumb in the colour of
+`close`; a notch of the wheel moves three rows. `close` and a session's row
+are clicked as the steps are (pressed and released on that one thing, with
+the pointer still on it, within a moment of the last movement), and a press
+on the scroll box ends what was pressed elsewhere. A table wider than the
+panel keeps a column that is narrower than an even share of the width at its
+width, and only the wider ones are narrowed (OpenTUI's balanced column
+fitter). No prompt changed (the hash test holds them), no setting is new, the
+server part and the notices are those of 0.5.7, and the package has the files
+of 0.5.7. The recording at the
+top of the README and the panel's pictures on the demo page were made again.
+
+### Before the change
+
+Read from the source of 0.5.7 and tried in its real terminal UI: the panel's
+scroll box had no bar, so a long report or preview gave no sign of its
+length or of where the view stood, and a notch of the wheel moved one row.
+`close` closed the panel on any release of the left button over it, and a
+session's row opened its session on any release over it: a drag from a step
+to `close` closed the panel, and one from a row to another opened both
+sessions. A prototype measured before the change compared the bar's colours
+in both presentations of the panel (beside the conversation and full screen)
+with the host's own frame; its V2e colours (the thumb in `text.muted`, the
+track on the panel's ground) are those of the change. A table wider than the
+panel had every column narrowed in proportion, OpenTUI's default: beside the
+conversation at 132 columns the report's summary table broke `Severity` and
+`🟡 medium` over two rows, as the first take of the recording showed.
+
+### Offline
+
+- `npm run check` passes, and `npm test` on the final candidate runs 915
+  tests (911 for 0.5.7), all passing. New: the bar's options as the view
+  hands them to OpenTUI (OpenTUI's own bar, `position: "absolute"`, the
+  content's right margin and none on the column, the track's colour in each
+  presentation, the thumb's, the wheel's three rows); a press on the scroll
+  bar, and its release, ending what was pressed elsewhere, so that a step
+  whose release was lost is not picked by the release of a drag of the bar;
+  and a session's row and `close` clicked like a step (pressed and released
+  on that one thing, with the pointer still on it, a release the host made up
+  after a moment without movement refused, a press of another button
+  forgetting, the press stopped so that the host does not give the panel the
+  keyboard); and the table options the view hands to its `<markdown>` (the
+  grid, a cell padding of one, the balanced fitter).
+- Targeted mutations: 56 of the view's rules, each made as written and in
+  other plausible ways (29 with the first candidate, 24 more with the
+  corrections of the reviews, 3 of the table options: the default fitter, the
+  fitter left out, no cell padding), made a unit test fail and passed again
+  when restored. One of the first (another button's press on a row that does not
+  end what was pressed) was missed at first and got a stronger test; three
+  of the last (a selection released on a row that is still pressed) were
+  missed until the full review's test was added. In the real
+  terminal UI, 22 mutations of the view (the bar's position, its presence,
+  the margins, the track's and the thumb's colours, the wheel, the scroll
+  box's `forget`, the click rule of `close` and of the rows as before,
+  without the pointer check, for any button and without stopping the press,
+  and the table's fitter set to the default or left out) each made the panel
+  fixture fail with a message naming what it saw; the two of the table failed
+  where the report's table showed `Severit` over `y`.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2, on `7d32610`
+  and again on `ff26914`, whose runtime is that of the released candidate,
+  with the counts of 0.5.7 (fresh installation 123 model requests and 212
+  Azure DevOps calls, replacement 102 and 182, native 129 and 228; the panel
+  runs 47 and 73). The six runs of the terminal UI (the panel and the setup,
+  each from source and installed, and the confirmed update of settings of
+  0.4.x both ways) passed again on `68a02f0`, whose terminal part is the
+  released one, with the same counts. The panel fixture
+  now also reads the cells of the real terminal UI with their colours
+  (`tmux capture-pane -e`): the bar is drawn only while the text is longer
+  than the panel, in the column of the content's right margin, with its thumb
+  at the top, in the middle and at the end as the text scrolls and in the
+  colour of `close`, its track on the panel's ground beside the conversation
+  and full screen and after the panel was widened and narrowed, and no line
+  of the text wrapped anew; a notch of the wheel moves three rows, over the
+  text and over the bar; a press on the track, a drag of the thumb and the
+  wheel leave the keyboard with the prompt; a drag of the thumb that ends on
+  a step, on `close` or on a step whose press lost its release picks
+  nothing; a drag that ends on `close`, or begins there, does not close the
+  panel, and a click on it does; a drag from one session's row to another
+  opens neither, and a click on a row opens exactly that session. Beside the
+  conversation at 132 columns, the report's summary table keeps its header
+  `│ Severity │ Summary │ Location │` on one row, with a finding whose
+  summary is long enough to make the table wider than the panel.
+
+### Live, on Azure DevOps Services
+
+- **The terminal panel.** The candidate `4960fc2`, installed through the
+  plugin manager from GitHub on the maintainer's OpenCode 2.4.2 service,
+  `gpt-6-luna` for every stage, on the 35-file test PR, preview only: a first
+  review stopped from the panel showed `CANCELLED` half a second after the
+  answer to the panel's question; a second one completed in 48 seconds from
+  the command to the receipt (two reviewers on each of two parts, then the
+  rating; 35 of 35 files in every pass; no stage ran again), and its preview
+  followed 9 seconds later. Beside the conversation the report's table kept
+  `Severity` and `🟡 medium` on one row each. In the preview the scroll bar
+  showed, the wheel moved twelve rows in four notches, a drag of the thumb
+  took the text to its end and a press on the track back to the top, and the
+  prompt kept the keyboard throughout. The recording and the pictures were
+  made of that run, with the renderer that draws block and box-drawing
+  characters to the edges of their cells (`a9a04a9`: its rows are taller
+  than the font's line, so with the font's glyphs the bar and every border
+  had shown a gap at each row, which read like a fault of the bar). Every
+  screen state of it (111) was read for the organization's name, the PR's
+  address and local paths, and held none. A first take, of `89d6d5c` on
+  2026-12-04 (71 seconds; one reviewer session failed with a transient error
+  of the provider and ran again as `attempt 2`), was rendered again with
+  that renderer (only cells of those characters changed: 133 in the preview,
+  113 in the report, 66 in the stop picture) and then replaced, since its
+  table broke `Severity` and `🟡 medium` over two rows.
+- **The other pictures and the video.** The recording of adjusting findings
+  and the setup pictures of 0.5.7, and the recording of 2026-10-22 with its
+  walkthrough video, were rendered again from their original casts
+  (`02b823c`): the first two with the current renderer, the last with the
+  renderer of that day (`c54c9c6`) and only that change. Each was first
+  rendered without the change and matched the published file byte for byte
+  (the video too, with the FFmpeg 7.0.2 of that day's environment); with it,
+  only cells of block and box-drawing characters changed (85 in the adjusted
+  preview, 101 in the publication receipt, 104 in the list of settings, 143
+  in the earlier review and in its preview), and the GIFs kept their frames,
+  timing and loop. The video's read-back clip, which holds no such
+  characters, is kept as published. The video is attached to the 0.5.8
+  release, and the one attached to v0.2.0 is the earlier rendering.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and what it relies on,
+with the source of OpenCode 2.4.2 (the parts of its terminal UI and plugin
+API that matter), of OpenTUI 0.9.9 (core, Solid and the native scene that
+paints the bar) and of OpenTUI 0.8.4, which OpenCode 2.3.x pins, the
+prototype and the candidate's fixture runs with the mutations; not the
+results of the other checks above.
+
+The design review reported about 13 points; 7 changed the acceptance
+criteria and the stated limits before code, within the settled scope, and
+none the mechanism: the fixture reads where the thumb is as the text
+scrolls, the colours in both presentations and after a resize, the keyboard
+after each gesture, and the pick of a step whose press lost its release; the
+rows are clicked in a run with two live rows and tabs; and the limits name a
+lost release after a movement, a lost press without one, and OpenTUI's own
+press on the bar that persists until a release reaches the scroll box.
+
+Round 1, two independent reviews of the whole pull request at `89d6d5c`:
+21 points, 13 once per cause; the reviewer named 8 must-fix and I judged 6,
+all fixed in `31bb0bc`. OpenTUI 0.8 (OpenCode 2.3.x) can hand a step a press
+made elsewhere while a drag is held, which armed the step: a press now
+counts only where the pointer is on what it presses, and a row's only where
+the scroll area shows that row. A long session label ran into the margin the
+bar is drawn over: a row is now cut at its width. A drag released over the
+conversation can act there, also on OpenCode's answer to a permission
+request: the documents now say to finish a drag inside the panel. The advice
+on letting go of a press was wrong, and two tests did not hold their rules.
+Six more points were fixed in passing; one waits (the fixture reads a wide
+glyph as one cell, a false failure only).
+
+Round 2, the corrections and the commit that made the recording again: 6
+points; the reviewer named 4 must-fix and I judged 3, fixed in `ff26914`.
+The press handed from elsewhere, which the first correction no longer let
+arm a step, still gave the panel the keyboard: it is now stopped as well.
+The press side of a row's viewport check had no test of its own, and the
+demo page attributed the recording of adjusting findings, which posts on a
+pull request, to the 0.5.8 candidate. Three wordings were fixed in passing.
+Five of the six points came from the corrections of round 1.
+
+Round 3, one fresh review of the whole pull request at `ff26914`: 4 points,
+all named must-fix by the reviewer; I judged one, a test (a selection
+released on a row that is still pressed), fixed in `f6cf646`. The other
+three wait: on OpenCode 2.3.x, after the release of a press on the bar is
+lost, a press elsewhere can go to the bar and give the panel the keyboard
+(stated among the known limitations; 2.3.x is not the tested host and its
+source was read, not run); a release that follows a notch of the wheel
+within one frame is judged on the layout after it (it can only open the
+session that was pressed); and about ten nested quotes at the panel's
+24-column minimum are drawn into the margin. Its must-fix was a test, with
+`src/` unchanged, so the review passed at `f6cf646` without another round.
+Round 4, the commits after it: the renderer fix and the pictures rendered
+again (`a9a04a9`, `02b823c`, which change only `docs/`) and the table fitter
+(`4960fc2`): 6 points; the reviewer named 3 must-fix and I judged 1. The
+documents promised that a table keeps its narrow columns whole and that a
+level stays on one row, which holds only where the panel is at least 41
+columns wide (OpenCode lets a person narrow the docked panel to 24), and the
+fitter applies to every table: they now say both (`25afc8f`). The reviewer
+also showed that the balanced fitter wraps the stage names of the table of
+models at a pane of 75 columns, and cuts `REPORTED` in the table of
+decisions at 36, where the default did not. Both fitters, ported from
+OpenTUI's code (the same in 0.8.4 and 0.9.9), were computed for the report's
+tables at every pane width: from 61 to 120 columns (beside the conversation
+of a terminal of 122 to 240) the default cuts or wraps the summary table's
+level at 61 to 74 and the balanced one never does, while the balanced one
+wraps a column of the table of models at a space at six widths (74 to 76, 78
+to 80) where the default does not. The balanced fitter stays, the trade-off
+is documented, and a fitter per table waits. The renderer paints a run's
+background from truncated coordinates and a block from rounded ones, which
+can leave a pixel of background between two blocks; no screen state of the
+four recordings behind the published pictures has that case, so it waits
+for the next rendering with three smaller points of the renderer (text
+written right to left beside a block, a font without a full block, diagonal
+strokes), none of which occurs in them. With `src/` unchanged, the review
+passed at `25afc8f`. The new take of the recording (`68a02f0`) changes only
+the media and the demo page's account of it.
+
+### Not verified
+
+- Only OpenCode 2.4.2 ran. OpenCode 2.3.x pins OpenTUI 0.8.4, whose bar
+  options the source shows the same; it was read, not run.
+- Only tmux drew the terminal UI; another terminal emulator may report the
+  mouse otherwise.
+- The fitting of tables other than the summary table, and of the summary
+  table at widths other than 132 columns, was computed from OpenTUI's code,
+  not seen in the real terminal UI.
+- The bar's thumb is drawn in half cells; the fixture reads its rows in whole
+  cells.
 
 ## 0.5.7 after publication (2026-12-02)
 
