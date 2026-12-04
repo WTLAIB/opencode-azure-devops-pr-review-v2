@@ -179,9 +179,10 @@ was not scrolled, since its scope section names the Azure DevOps organization;
 the preview, which does not, was scrolled to its end and back. No session row
 was opened, since a reviewer session names the organization too. The original private cast is unchanged.
 The renderer draws block and box-drawing characters to the edges of their
-cells, as a terminal does, so the scroll bar and the borders are unbroken;
-the pictures below were rendered before it did and show such lines in
-segments.
+cells, as a terminal does, so the scroll bar and the borders are unbroken.
+Every other picture and video below that shows such characters was rendered
+again with that change from its original cast for 0.5.8: only cells of those
+characters changed.
 
 ## Adjust findings before publishing
 
@@ -244,7 +245,7 @@ names the recording's directory, is cropped.
 
 ## Earlier recording: review, preview and publication
 
-[Watch the 73-second walkthrough (MP4)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/download/v0.2.0/azpr-live-demo.mp4)
+[Watch the 73-second walkthrough (MP4)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/download/v0.5.8/azpr-live-demo.mp4)
 
 ![Real OpenCode terminal recording: inspect an independently verified finding, preview its comment, and repeat publication without duplicate comments.](assets/live-review-teaser.gif)
 
@@ -300,7 +301,12 @@ omitted, while the comment wording stays unchanged. The TUI frames preserve
 the displayed review text; only the bottom status/path row and its blank margin
 are cropped to avoid exposing the local workspace path. The original private
 cast is unchanged. Captions and the editing disclosure are outside the terminal
-content.
+content. The teaser, the review and preview pictures and the video were
+rendered again for 0.5.8 with the renderer they were made with and only the
+change that draws block and box-drawing characters to the edges of their
+cells; the read-back clip at the video's end and its picture hold no such
+characters and are unchanged. The video attached to the v0.2.0 release is the
+earlier rendering.
 
 No credential, provider configuration, or private reasoning is included in the
 published media. Raw recordings and connection files remain private. See the

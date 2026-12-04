@@ -39,9 +39,12 @@ the prompt files, the settings, the notices and the tested host (OpenCode
   recording of adjusting findings, which posts comments on a test PR, still
   shows 0.5.7; `docs/DEMO.md` says which version each was made with. The
   renderer of the recordings now draws block and box-drawing characters to
-  the edges of their cells, as a terminal does, so the scroll bar and the
-  borders in these pictures are unbroken; pictures rendered before still
-  show such a line in segments.
+  the edges of their cells, as a terminal does: with the font's glyphs
+  alone, the scroll bar and every border showed a gap at each row. Every
+  picture and video of a terminal recording that shows such characters was
+  rendered again from its recording, so none shows such a line in segments;
+  nothing else in them changed. The earlier recording's walkthrough video,
+  rendered again, is attached to this release.
 
 ## 0.5.7 — 2026-12-02
 

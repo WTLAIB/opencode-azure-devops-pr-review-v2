@@ -169,8 +169,11 @@ OpenCode, contact a model or Azure DevOps, or alter the recording. Screenshots
 are faithful rendered terminal frames, not captures of a desktop browser. Its
 rows are taller than the font's line, so it draws block elements and box
 drawing to the edges of their cells, as a terminal does: with the font's
-glyphs alone, a scroll bar or a border shows a gap at every row, as the
-pictures rendered before 0.5.8 do.
+glyphs alone, a scroll bar or a border shows a gap at every row. The
+project's pictures and videos that show such characters were rendered again
+with this from their original casts for 0.5.8; those of the recording of
+2026-10-22 with the renderer of that day (commit `c54c9c6`) and only this
+change.
 
 Before distribution, verify the finished video, GIF, and screenshots, and scan
 them and their extracted text for secrets and unrelated private content. Keep
