@@ -1619,7 +1619,12 @@ decided several things in it:
   was pressed and then left is not picked either, although OpenTUI sends the
   release to the element that was pressed; and a press ends with any other
   press or release the panel sees, so that a gesture that was given up does
-  not make a later release a click. The steps are drawn from their names, so
+  not make a later release a click. A session's row and `close` are clicked
+  the same way, each pressed as a thing of its own, and a press on a row is
+  stopped like a step's, so it leaves the keyboard where it was: OpenTUI
+  sends the release of a drag to what was pressed and then, unmarked, to
+  what lies under the pointer, so until 0.5.7 a drag from a step to `close`
+  closed the panel and one from a row to another opened both sessions. The steps are drawn from their names, so
   each keeps its element while the panel's content is worked out again, which
   every notice and every answer of the server causes: OpenTUI finds what lies
   under the pointer in the frame it drew last, and a step that was made anew
@@ -1630,6 +1635,25 @@ decided several things in it:
   the panel alone, and while a dialog is open. Nor does it open by itself
   while another plugin's panel is open in that session, since the host shows
   one panel at a time.
+- **The scroll bar.** The text scrolls in OpenTUI's own scroll box, whose
+  vertical bar is shown only while the content is taller than the view. It
+  is drawn over the content's right margin (`position: "absolute"`; the margin
+  is the content's, not the panel's column), in the panel's last column, so
+  no text moves when it appears. Its track has the ground the host draws the
+  panel on, chosen as the host chooses it (`background.raised.base` beside
+  the conversation, `background.base` full screen, and followed when that
+  changes), so only the thumb shows, in the colour of `close`; where a theme
+  lacks those tokens, OpenTUI's own colours stand. It has no arrows: OpenTUI
+  repeats an arrow until a release reaches it, and a lost release would
+  leave it running. A notch of the wheel moves three rows, OpenCode's own
+  default for its views (a person's speed in the TUI's configuration is not
+  the panel's to read). OpenTUI handles a press on the bar in the scroll box
+  and stops it there, before the host would give the panel the keyboard, so
+  the bar keeps the keyboard where it is; the scroll box's own handlers run
+  first (OpenCode 2.3.0 to the tested version), and they end what was pressed,
+  so that the release of a drag of the bar picks no step it ends on, also one
+  whose earlier press lost its release. A press on the track jumps there and
+  goes on as a drag of the thumb; it does not page.
 - **Other sessions' data.** The host keeps the messages and the inbox of the
   session on screen and of open tabs, and drops those of other sessions again.
   The panel therefore reads the inbox of the report session from the server

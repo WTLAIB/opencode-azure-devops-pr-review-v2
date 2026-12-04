@@ -7821,6 +7821,19 @@ transient failure, and its error names the last activity.
   step opens, and the foot of the list of adjustments, are the host's own
   lists, which act on a release alone. Whether and how often real terminals
   lose a release was not measured: every gesture here was injected in tmux.
+- **The panel's scroll bar.** It answers the left button and the vertical
+  wheel where they reach the panel; a dialog open over the panel takes them.
+  A press on the track jumps there rather than paging, the thumb is drawn in
+  half cells while the pointer moves in whole ones, and with the mouse turned
+  off in OpenCode's TUI configuration (`mouse: false`) the bar only shows
+  where the text is. Where a terminal loses the release of a press on the
+  bar, OpenTUI keeps that press, and a later drag or release in the panel's
+  text can move the text until a release reaches it. A press on a step, a
+  session's row or `close` whose release was lost before the pointer moved
+  stays pressed until the panel sees another press or release, so a release
+  over it with nothing the panel sees in between is taken for a click. The
+  bar ran on OpenCode 2.4.2 only; for 2.3.x, which draws it with OpenTUI 0.8,
+  only that version's source was read.
 - **Setup in the terminal UI.** The dialogs of `/pr-setup` exist in
   OpenCode's terminal UI only; the desktop app and other clients get the
   instructions and the options. They were exercised on OpenCode 2.3.0, 2.3.2

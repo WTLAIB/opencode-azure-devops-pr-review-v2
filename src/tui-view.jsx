@@ -53,9 +53,13 @@ const colors = (theme) => {
     link: token(theme, "markdown.link") ?? base,
     text: token(theme, "markdown.text") ?? base,
     surface: token(theme, "background.raised.base"),
+    ground: token(theme, "background.base"),
     hover: token(theme, "background.raised.high"),
   }
 }
+// OpenCode's own views scroll three rows a notch of the wheel unless a person set another speed in the TUI's
+// configuration, which a plugin cannot read; OpenTUI's default for a scroll box is one.
+const WHEEL = { tick: () => 3, reset: () => {} }
 
 /** Markdown colors from the theme's own tokens, for the renderer of this TUI. */
 function markdownStyle(context) {
@@ -139,6 +143,11 @@ const hold = () => {
 // The width of the state word that begins a session's row, so that what the sessions are starts in one column.
 const STATE_WIDTH = 8
 
+/**
+ * A session's row, which opens that session when it is clicked. It is clicked like a step (see `Button`): pressed
+ * and let go on this row in one gesture, with the pointer still on it, so that a drag that ends here from another
+ * row, a step or the scroll bar opens nothing, and nor does one that starts here and ends elsewhere.
+ */
 function Row(props) {
   const [hover, setHover] = createSignal(false)
   const held = hold()
@@ -152,12 +161,17 @@ function Row(props) {
       backgroundColor={hover() ? props.colors.hover : undefined}
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
-      onMouseDown={(event) => event.button === MouseButton.LEFT && held.down()}
+      onMouseDown={(event) => {
+        if (event.button !== MouseButton.LEFT) return props.forget()
+        event.stopPropagation()
+        held.down()
+        props.press()
+      }}
       onMouseDrag={held.drag}
       onMouseUp={(event) => {
-        if (!clicked(event) || held.madeUp()) return
+        if (!clicked(event) || held.madeUp()) return props.forget()
         event.stopPropagation()
-        props.open(props.row.id)
+        props.lift(inside(event))
       }}
     >
       <text fg={mark()} flexShrink={0} selectable={false}>
@@ -278,8 +292,12 @@ function Panel(props) {
   // it. A preview can be planned again while the button is held, and the row then shows the steps of another
   // notice: the release would act on what was not pressed, so it picks nothing. Nor does a release whose press
   // was elsewhere, or one after the pointer left the step. A press is one gesture's: whatever the panel sees
-  // of another press or release (on a step, a session's row, `close` or anywhere in it) ends what was pressed,
-  // so that a gesture that was given up does not make a later release a click.
+  // of another press or release (on a step, a session's row, `close`, the scroll bar or anywhere in it) ends
+  // what was pressed, so that a gesture that was given up does not make a later release a click. A session's
+  // row and `close` are clicked the same way, each pressed as a thing of its own (`row <session>`, `close`).
+  // OpenTUI sends the release of a drag to what was pressed and then to what lies under the pointer, unmarked:
+  // without this rule a drag that ends on `close` would close the panel, and one from a row to another would
+  // open both sessions.
   let pressed
   const press = (id) => {
     pressed = { id, offer: model().next?.offer }
@@ -287,12 +305,18 @@ function Panel(props) {
   const forget = () => {
     pressed = undefined
   }
-  const lift = (id, over) => {
+  // Whether a release ends a click on `id`: pressed in this gesture and let go with the pointer still on it. The
+  // release ends the press either way.
+  const lifted = (id, over) => {
     const was = pressed
     pressed = undefined
-    if (over && was && was.id === id && was.offer !== undefined && was.offer === model().next?.offer) act(id)
+    return over && was?.id === id ? was : undefined
   }
-  // `close` is clicked like a session's row.
+  const lift = (id, over) => {
+    const was = lifted(id, over)
+    if (was && was.offer !== undefined && was.offer === model().next?.offer) act(id)
+  }
+  // What tells a release the host made up for `close` from a real one (see `hold`).
   const closing = hold()
 
   // The host gives the keyboard to a panel that opens, and has no way to open one without it. AZPR is
@@ -385,8 +409,10 @@ function Panel(props) {
 
   return (
     <box flexDirection="column" flexGrow={1} minHeight={0} onMouseDown={forget} onMouseUp={forget}>
-      <box flexDirection="column" flexGrow={1} minHeight={0} paddingLeft={2} paddingRight={2} paddingTop={1}>
-        <box flexDirection="row" flexShrink={0}>
+      {/* The right margin is the header's, the progress line's and the content's own, not this column's: the scroll
+          bar is drawn over the content's margin, in the panel's last column. */}
+      <box flexDirection="column" flexGrow={1} minHeight={0} paddingLeft={2} paddingTop={1}>
+        <box flexDirection="row" flexShrink={0} paddingRight={2}>
           <text fg={palette().base} flexShrink={0}>
             <b>AZPR</b>
             <Show when={model().run}>
@@ -401,25 +427,47 @@ function Panel(props) {
             fg={palette().muted}
             flexShrink={0}
             selectable={false}
-            onMouseDown={(event) => event.button === MouseButton.LEFT && closing.down()}
+            onMouseDown={(event) => {
+              if (event.button !== MouseButton.LEFT) return forget()
+              event.stopPropagation()
+              closing.down()
+              press("close")
+            }}
             onMouseDrag={closing.drag}
             onMouseUp={(event) => {
-              if (!clicked(event) || closing.madeUp()) return
+              if (!clicked(event) || closing.madeUp()) return forget()
               event.stopPropagation()
-              close()
+              if (lifted("close", inside(event))) close()
             }}
           >
             close
           </text>
         </box>
         <Show when={model().progress}>
-          <text fg={palette().muted} flexShrink={0}>
+          <text fg={palette().muted} flexShrink={0} paddingRight={2}>
             {model().progress}
           </text>
         </Show>
         {/* One empty row stays under the header: the text that scrolls below never touches it. */}
         <box height={1} flexShrink={0} />
-        <scrollbox ref={(element) => (scroll = element)} flexGrow={1} minHeight={0} verticalScrollbarOptions={{ visible: false }} contentOptions={{ minHeight: 0 }}>
+        {/* OpenTUI's own scroll bar, shown while the content is taller than the view: one column over the content's
+            right margin, so no text moves when it appears, on the ground the host draws the panel on (raised beside
+            the conversation, the base background full screen), so that only its thumb shows. A press on the bar is
+            stopped by OpenTUI before it reaches the panel, which keeps the keyboard where it was; the bar's own
+            press and release still end what was pressed, since these handlers run before OpenTUI's. */}
+        <scrollbox
+          ref={(element) => (scroll = element)}
+          flexGrow={1}
+          minHeight={0}
+          scrollAcceleration={WHEEL}
+          onMouseDown={forget}
+          onMouseUp={forget}
+          verticalScrollbarOptions={{
+            position: "absolute",
+            trackOptions: { foregroundColor: palette().muted, backgroundColor: props.panel.presentation === "panel" ? palette().surface : palette().ground },
+          }}
+          contentOptions={{ minHeight: 0, paddingRight: 2 }}
+        >
           <Show when={ids().length > 0 || model().deleted > 0}>
             <box flexDirection="column" flexShrink={0} paddingBottom={1}>
               <Show when={ids().length > 0}>
@@ -427,7 +475,18 @@ function Panel(props) {
                   Sessions (click one to open it)
                 </text>
               </Show>
-              <For each={ids()}>{(id) => <Row row={row(id)} colors={palette()} wide={props.panel.width >= 64} open={open} />}</For>
+              <For each={ids()}>
+                {(id) => (
+                  <Row
+                    row={row(id)}
+                    colors={palette()}
+                    wide={props.panel.width >= 64}
+                    press={() => press(`row ${id}`)}
+                    lift={(over) => lifted(`row ${id}`, over) && open(id)}
+                    forget={forget}
+                  />
+                )}
+              </For>
               <Show when={model().deleted > 0}>
                 <text fg={palette().muted}>{model().deleted} session(s) were deleted when their run ended.</text>
               </Show>

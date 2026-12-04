@@ -64,8 +64,15 @@ const colors = theme => {
     link: token(theme, "markdown.link") ?? base,
     text: token(theme, "markdown.text") ?? base,
     surface: token(theme, "background.raised.base"),
+    ground: token(theme, "background.base"),
     hover: token(theme, "background.raised.high")
   };
+};
+// OpenCode's own views scroll three rows a notch of the wheel unless a person set another speed in the TUI's
+// configuration, which a plugin cannot read; OpenTUI's default for a scroll box is one.
+const WHEEL = {
+  tick: () => 3,
+  reset: () => {}
 };
 
 /** Markdown colors from the theme's own tokens, for the renderer of this TUI. */
@@ -192,6 +199,12 @@ const hold = () => {
 
 // The width of the state word that begins a session's row, so that what the sessions are starts in one column.
 const STATE_WIDTH = 8;
+
+/**
+ * A session's row, which opens that session when it is clicked. It is clicked like a step (see `Button`): pressed
+ * and let go on this row in one gesture, with the pointer still on it, so that a drag that ends here from another
+ * row, a step or the scroll bar opens nothing, and nor does one that starts here and ends elsewhere.
+ */
 function Row(props) {
   const [hover, setHover] = createSignal(false);
   const held = hold();
@@ -210,11 +223,16 @@ function Row(props) {
     _$setProp(_el$, "gap", 1);
     _$setProp(_el$, "onMouseOver", () => setHover(true));
     _$setProp(_el$, "onMouseOut", () => setHover(false));
-    _$setProp(_el$, "onMouseDown", event => event.button === MouseButton.LEFT && held.down());
-    _$setProp(_el$, "onMouseUp", event => {
-      if (!clicked(event) || held.madeUp()) return;
+    _$setProp(_el$, "onMouseDown", event => {
+      if (event.button !== MouseButton.LEFT) return props.forget();
       event.stopPropagation();
-      props.open(props.row.id);
+      held.down();
+      props.press();
+    });
+    _$setProp(_el$, "onMouseUp", event => {
+      if (!clicked(event) || held.madeUp()) return props.forget();
+      event.stopPropagation();
+      props.lift(inside(event));
     });
     _$insertNode(_el$2, _$createTextNode(`●`));
     _$setProp(_el$2, "flexShrink", 0);
@@ -398,8 +416,12 @@ function Panel(props) {
   // it. A preview can be planned again while the button is held, and the row then shows the steps of another
   // notice: the release would act on what was not pressed, so it picks nothing. Nor does a release whose press
   // was elsewhere, or one after the pointer left the step. A press is one gesture's: whatever the panel sees
-  // of another press or release (on a step, a session's row, `close` or anywhere in it) ends what was pressed,
-  // so that a gesture that was given up does not make a later release a click.
+  // of another press or release (on a step, a session's row, `close`, the scroll bar or anywhere in it) ends
+  // what was pressed, so that a gesture that was given up does not make a later release a click. A session's
+  // row and `close` are clicked the same way, each pressed as a thing of its own (`row <session>`, `close`).
+  // OpenTUI sends the release of a drag to what was pressed and then to what lies under the pointer, unmarked:
+  // without this rule a drag that ends on `close` would close the panel, and one from a row to another would
+  // open both sessions.
   let pressed;
   const press = id => {
     pressed = {
@@ -410,12 +432,18 @@ function Panel(props) {
   const forget = () => {
     pressed = undefined;
   };
-  const lift = (id, over) => {
+  // Whether a release ends a click on `id`: pressed in this gesture and let go with the pointer still on it. The
+  // release ends the press either way.
+  const lifted = (id, over) => {
     const was = pressed;
     pressed = undefined;
-    if (over && was && was.id === id && was.offer !== undefined && was.offer === model().next?.offer) act(id);
+    return over && was?.id === id ? was : undefined;
   };
-  // `close` is clicked like a session's row.
+  const lift = (id, over) => {
+    const was = lifted(id, over);
+    if (was && was.offer !== undefined && was.offer === model().next?.offer) act(id);
+  };
+  // What tells a release the host made up for `close` from a real one (see `hold`).
   const closing = hold();
 
   // The host gives the keyboard to a panel that opens, and has no way to open one without it. AZPR is
@@ -603,13 +631,13 @@ function Panel(props) {
     _$setProp(_el$1, "flexGrow", 1);
     _$setProp(_el$1, "minHeight", 0);
     _$setProp(_el$1, "paddingLeft", 2);
-    _$setProp(_el$1, "paddingRight", 2);
     _$setProp(_el$1, "paddingTop", 1);
     _$insertNode(_el$10, _el$11);
     _$insertNode(_el$10, _el$18);
     _$insertNode(_el$10, _el$19);
     _$setProp(_el$10, "flexDirection", "row");
     _$setProp(_el$10, "flexShrink", 0);
+    _$setProp(_el$10, "paddingRight", 2);
     _$insertNode(_el$11, _el$12);
     _$setProp(_el$11, "flexShrink", 0);
     _$insertNode(_el$12, _$createTextNode(`AZPR`));
@@ -644,11 +672,16 @@ function Panel(props) {
     _$insertNode(_el$19, _$createTextNode(`close`));
     _$setProp(_el$19, "flexShrink", 0);
     _$setProp(_el$19, "selectable", false);
-    _$setProp(_el$19, "onMouseDown", event => event.button === MouseButton.LEFT && closing.down());
-    _$setProp(_el$19, "onMouseUp", event => {
-      if (!clicked(event) || closing.madeUp()) return;
+    _$setProp(_el$19, "onMouseDown", event => {
+      if (event.button !== MouseButton.LEFT) return forget();
       event.stopPropagation();
-      close();
+      closing.down();
+      press("close");
+    });
+    _$setProp(_el$19, "onMouseUp", event => {
+      if (!clicked(event) || closing.madeUp()) return forget();
+      event.stopPropagation();
+      if (lifted("close", inside(event))) close();
     });
     _$insert(_el$1, _$createComponent(Show, {
       get when() {
@@ -657,6 +690,7 @@ function Panel(props) {
       get children() {
         var _el$21 = _$createElement("text");
         _$setProp(_el$21, "flexShrink", 0);
+        _$setProp(_el$21, "paddingRight", 2);
         _$insert(_el$21, () => model().progress);
         _$effect(_$p => _$setProp(_el$21, "fg", palette().muted, _$p));
         return _el$21;
@@ -667,11 +701,12 @@ function Panel(props) {
     _$use(element => scroll = element, _el$23);
     _$setProp(_el$23, "flexGrow", 1);
     _$setProp(_el$23, "minHeight", 0);
-    _$setProp(_el$23, "verticalScrollbarOptions", {
-      visible: false
-    });
+    _$setProp(_el$23, "scrollAcceleration", WHEEL);
+    _$setProp(_el$23, "onMouseDown", forget);
+    _$setProp(_el$23, "onMouseUp", forget);
     _$setProp(_el$23, "contentOptions", {
-      minHeight: 0
+      minHeight: 0,
+      paddingRight: 2
     });
     _$insert(_el$23, _$createComponent(Show, {
       get when() {
@@ -708,7 +743,9 @@ function Panel(props) {
             get wide() {
               return props.panel.width >= 64;
             },
-            open: open
+            press: () => press(`row ${id}`),
+            lift: over => lifted(`row ${id}`, over) && open(id),
+            forget: forget
           })
         }), null);
         _$insert(_el$24, _$createComponent(Show, {
@@ -840,15 +877,24 @@ function Panel(props) {
     _$effect(_p$ => {
       var _v$15 = palette().base,
         _v$16 = palette().muted,
-        _v$17 = closing.drag;
+        _v$17 = closing.drag,
+        _v$18 = {
+          position: "absolute",
+          trackOptions: {
+            foregroundColor: palette().muted,
+            backgroundColor: props.panel.presentation === "panel" ? palette().surface : palette().ground
+          }
+        };
       _v$15 !== _p$.e && (_p$.e = _$setProp(_el$11, "fg", _v$15, _p$.e));
       _v$16 !== _p$.t && (_p$.t = _$setProp(_el$19, "fg", _v$16, _p$.t));
       _v$17 !== _p$.a && (_p$.a = _$setProp(_el$19, "onMouseDrag", _v$17, _p$.a));
+      _v$18 !== _p$.o && (_p$.o = _$setProp(_el$23, "verticalScrollbarOptions", _v$18, _p$.o));
       return _p$;
     }, {
       e: undefined,
       t: undefined,
-      a: undefined
+      a: undefined,
+      o: undefined
     });
     return _el$0;
   })();
@@ -1178,16 +1224,16 @@ function Secret(props) {
     })());
     _$insertNode(_el$43, _$createTextNode(`enter save · ctrl+u clear · esc leave`));
     _$effect(_p$ => {
-      var _v$18 = palette().base,
-        _v$19 = palette().muted,
-        _v$20 = palette().hover ?? palette().surface,
-        _v$21 = length() ? palette().base : palette().muted,
-        _v$22 = palette().muted;
-      _v$18 !== _p$.e && (_p$.e = _$setProp(_el$37, "fg", _v$18, _p$.e));
-      _v$19 !== _p$.t && (_p$.t = _$setProp(_el$40, "fg", _v$19, _p$.t));
-      _v$20 !== _p$.a && (_p$.a = _$setProp(_el$41, "backgroundColor", _v$20, _p$.a));
-      _v$21 !== _p$.o && (_p$.o = _$setProp(_el$42, "fg", _v$21, _p$.o));
-      _v$22 !== _p$.i && (_p$.i = _$setProp(_el$43, "fg", _v$22, _p$.i));
+      var _v$19 = palette().base,
+        _v$20 = palette().muted,
+        _v$21 = palette().hover ?? palette().surface,
+        _v$22 = length() ? palette().base : palette().muted,
+        _v$23 = palette().muted;
+      _v$19 !== _p$.e && (_p$.e = _$setProp(_el$37, "fg", _v$19, _p$.e));
+      _v$20 !== _p$.t && (_p$.t = _$setProp(_el$40, "fg", _v$20, _p$.t));
+      _v$21 !== _p$.a && (_p$.a = _$setProp(_el$41, "backgroundColor", _v$21, _p$.a));
+      _v$22 !== _p$.o && (_p$.o = _$setProp(_el$42, "fg", _v$22, _p$.o));
+      _v$23 !== _p$.i && (_p$.i = _$setProp(_el$43, "fg", _v$23, _p$.i));
       return _p$;
     }, {
       e: undefined,

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.5.8 — 2026-12-04
+
+The terminal panel has a scroll bar, and a drag that ends on `close` or on a
+session's row no longer acts there. How a review is made, the prompt files,
+the settings, the notices and the tested host (OpenCode 2.4.2) are those of
+0.5.7.
+
+- **The panel shows where you are in a long report or preview, and the mouse
+  takes you anywhere in it.** When the text is longer than the panel, a
+  scroll bar (OpenTUI's own) is drawn in the panel's last column: drag its
+  thumb, click its track to jump there, or turn the wheel, which now moves
+  three rows a notch as OpenCode's own views do (it moved one). None of them
+  takes the keyboard from the prompt, so you can read with the mouse and type
+  the next command. The bar is drawn over the text's right margin, so no line
+  is wrapped anew when it appears, and its track has the panel's own
+  background, beside the conversation and full screen: only the thumb shows,
+  in the colour of `close`. A panel whose text fits has no bar.
+- **A drag that ends on `close` or on a session's row picks nothing there.**
+  `close` closed the panel on any release of the button over it, and a
+  session's row opened its session on any release: a drag from a step to
+  `close` closed the panel, and one from a row to another opened both
+  sessions. Both are now clicked as the steps at the panel's foot are,
+  pressed and released on the same thing with the pointer still on it. A
+  click on a row opens its session as before, without giving the panel the
+  keyboard first. A press on the scroll bar ends what was pressed elsewhere,
+  so the release of a drag of the bar picks no step it ends on, also not a
+  step whose earlier press lost its release.
+- **The recording of the terminal panel shows this version.** The recording
+  at the top of the README and the panel's pictures on the demo page were
+  made again with the 0.5.8 release candidate on OpenCode 2.4.2. The
+  recording of adjusting findings, which posts comments on a test PR, still
+  shows 0.5.7; `docs/DEMO.md` says which version each was made with.
+
 ## 0.5.7 — 2026-12-02
 
 A review's sessions are named in plain words, in the terminal panel and in
