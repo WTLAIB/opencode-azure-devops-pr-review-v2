@@ -178,6 +178,10 @@ the directory the conversation was created in for the recording. The report
 was not scrolled, since its scope section names the Azure DevOps organization;
 the preview, which does not, was scrolled to its end and back. No session row
 was opened, since a reviewer session names the organization too. The original private cast is unchanged.
+The renderer draws block and box-drawing characters to the edges of their
+cells, as a terminal does, so the scroll bar and the borders are unbroken;
+the pictures below were rendered before it did and show such lines in
+segments.
 
 ## Adjust findings before publishing
 

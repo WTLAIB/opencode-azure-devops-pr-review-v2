@@ -166,7 +166,11 @@ out of Git. Copy only the inspected PNG frames and short GIF into `docs/assets/`
 The renderer consumes only recorded output in source order. Titles and the
 editing disclosure appear outside the terminal content. It does not start
 OpenCode, contact a model or Azure DevOps, or alter the recording. Screenshots
-are faithful rendered terminal frames, not captures of a desktop browser.
+are faithful rendered terminal frames, not captures of a desktop browser. Its
+rows are taller than the font's line, so it draws block elements and box
+drawing to the edges of their cells, as a terminal does: with the font's
+glyphs alone, a scroll bar or a border shows a gap at every row, as the
+pictures rendered before 0.5.8 do.
 
 Before distribution, verify the finished video, GIF, and screenshots, and scan
 them and their extracted text for secrets and unrelated private content. Keep
