@@ -1,8 +1,8 @@
 # See a review before installing
 
-The Azure DevOps captures, the terminal panel, the adjustment of findings and
-the setup dialogs on this page were recorded with the 0.5.7 release candidate
-on 2026-12-02. The earlier recording further down was made with AZPR 0.1.0
+The terminal panel on this page was recorded with the 0.5.8 release candidate
+on 2026-12-05; the Azure DevOps captures, the adjustment of findings and the
+setup dialogs with the 0.5.7 release candidate on 2026-12-02. The earlier recording further down was made with AZPR 0.1.0
 and the illustrative example with 0.4.6; each section names its version. A
 review is made differently since 0.5.0:
 
@@ -109,20 +109,20 @@ Reviewed source commit: `f23fd81310c0`
 
 ## The terminal panel
 
-![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation; each session's row says first that it is running, and a step at the panel's foot stops the run; two reviewers on each of two parts of the changed files and the severity rating finish; the panel shows the report rendered while the comment preview is planned, then the preview with the next step at its foot, and the findings as a list.](assets/terminal-panel-teaser.gif)
+![Real OpenCode terminal recording: a review starts and a panel opens beside the conversation; each session's row says first that it is running, and a step at the panel's foot stops the run; two reviewers on each of two parts of the changed files and the severity rating finish; the panel shows the report rendered while the comment preview is planned, then the preview with a scroll bar at its edge and the next steps at its foot; the preview is scrolled with the wheel, by dragging the bar's thumb and by a click on its track, and the findings are shown as a list.](assets/terminal-panel-teaser.gif)
 
-The 15-second teaser uses a **real OpenCode 2.4.2 session and real configured
+The 19-second teaser uses a **real OpenCode 2.4.2 session and real configured
 model calls**; nothing was posted to Azure DevOps. The PR is a dedicated test
 PR of 35 files: a snapshot of pydantic (MIT) as the base, the changes of the
 next 20 upstream commits as the source, and two deliberately seeded
 regressions. It demonstrates the workflow; it is not a benchmark of review
 accuracy or a promise about the time or cost of another PR.
 
-Recorded on **2026-12-02**, on Ubuntu 22.04 under WSL2, using
+Recorded on **2026-12-05**, on Ubuntu 22.04 under WSL2, using
 `openai/gpt-6-luna` for both reviewers, the severity rating and comment
 planning. OpenCode's plugin manager had installed the plugin from public Git
-commit [`9e2c511`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/9e2c51198552387c8b7464e6275618f5903b9fe6)
-of the 0.5.7 release candidate; the settings were `afterReview: preview`,
+commit [`4960fc2`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/4960fc2335ac1e6ad57ea2033707745d8edc2f71)
+of the 0.5.8 release candidate; the settings were `afterReview: preview`,
 `returnReport: receipt`, `outputLanguage: en` and no debug records. Model IDs
 identify the configured selection, not an independently attested provider
 backend.
@@ -138,7 +138,7 @@ from the panel, which the first picture below shows.
    step asks first, with "No, let it run" first; "Yes, stop it" ends the run:
    within a second the panel shows `CANCELLED` and says that the four sessions
    were deleted and that the run ended with no report or preview to show.
-2. The second review completes in 44 seconds. While it runs, the foot offers
+2. The second review completes in 48 seconds. While it runs, the foot offers
    to stop it, and a row changes from `running` to `finished` once its session
    has answered; the severity rating follows. The review reports one of the
    seeded regressions (medium, in `json_schema.py`) and a low finding about a
@@ -146,32 +146,41 @@ from the panel, which the first picture below shows.
 3. The automatic preview is planned in a run of its own, which can be stopped
    as well. Meanwhile the panel shows the report rendered, names the session
    that holds it and says that four sessions were deleted when their run
-   ended. With `returnReport: receipt` the conversation shows the receipt, not
-   the report.
-4. The preview arrives 6 seconds later, with a summary and one inline comment
-   (a low finding is listed in the summary only), and takes the report's
-   place. The foot now offers **Post 2 comments…** and **Adjust findings…**.
-   Nothing is posted.
-5. A click on **Adjust findings…** opens the findings as a list. It is left
+   ended. The report is longer than the panel, so a scroll bar shows at the
+   panel's edge. With `returnReport: receipt` the conversation shows the
+   receipt, not the report.
+4. The preview arrives 9 seconds later, with a summary and one inline comment,
+   and takes the report's place. The foot now offers **Post 2 comments…** and
+   **Adjust findings…**. Nothing is posted.
+5. The preview is longer than the panel too. Four notches of the wheel over
+   the text move it twelve rows, a drag of the bar's thumb to the end of its
+   track shows the end of the preview, and a click on the track's first row
+   jumps back to the top. The prompt keeps the keyboard throughout.
+6. A click on **Adjust findings…** opens the findings as a list. It is left
    with Escape, and nothing is changed.
 
 ![Actual question before a stop: "Stop this run?", with "No, let it run" and the run's ID and command selected first, and "Yes, stop it" below; behind it the panel with four reviewer sessions running, each row beginning with its state.](assets/terminal-panel-stop.png)
 
-![Actual review result in the panel: the comment run's status and sessions, the report with its summary table rendered, and the step that stops the run at the panel's foot, beside the receipt in the conversation.](assets/terminal-panel-report.png)
+![Actual review result in the panel: the comment run's status and sessions, the report with its summary table rendered and a scroll bar at the panel's edge, and the step that stops the run at the panel's foot, beside the receipt in the conversation.](assets/terminal-panel-report.png)
 
-![Actual comment preview in the panel: the disclosure line, the review notes and the summary table, with "Post 2 comments…" and "Adjust findings…" at the panel's foot, beside the preview's receipt in the conversation.](assets/terminal-panel-preview.png)
+![Actual comment preview in the panel: the disclosure line, the review notes and the summary table, with a scroll bar at the panel's edge and "Post 2 comments…" and "Adjust findings…" at the panel's foot, beside the preview's receipt in the conversation.](assets/terminal-panel-preview.png)
 
 These are faithful rendered frames from one terminal capture, **not Azure
 DevOps browser screenshots**, and they show the whole terminal: nothing is
 cropped. The commands were submitted through OpenCode's native command API to
 the session shown in the attached TUI, so they appear as AZPR's notices and a
-segment caption rather than as typed input; the clicks and the keys were sent
-to the terminal itself. The input box names the conversation's model, which
+segment caption rather than as typed input; the clicks, the wheel, the drag
+and the keys were sent to the terminal itself. The input box names the conversation's model, which
 was set to the model the review used and never ran, and the status bar names
-the directory the conversation was created in for the recording. The panel
-was not scrolled as far as the report's scope section, which names the Azure
-DevOps organization, and no session row was opened, since a reviewer session
-names it too. The original private cast is unchanged.
+the directory the conversation was created in for the recording. The report
+was not scrolled, since its scope section names the Azure DevOps organization;
+the preview, which does not, was scrolled to its end and back. No session row
+was opened, since a reviewer session names the organization too. The original private cast is unchanged.
+The renderer draws block and box-drawing characters to the edges of their
+cells, as a terminal does, so the scroll bar and the borders are unbroken.
+Every other picture and video below that shows such characters was rendered
+again with that change from its original cast for 0.5.8: only cells of those
+characters changed.
 
 ## Adjust findings before publishing
 
@@ -184,9 +193,10 @@ the [Azure DevOps captures](#actual-azure-devops-comments) above: one
 demonstrates the workflow; it is not a benchmark of review accuracy or a
 promise about the time or cost of another PR.
 
-Recorded on **2026-12-02**, right after the panel recording above, with the
-same plugin commit, models and settings. The recording follows one
-conversation:
+Recorded on **2026-12-02** with plugin commit
+[`9e2c511`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/9e2c51198552387c8b7464e6275618f5903b9fe6)
+of the 0.5.7 release candidate, and the models and settings of the panel
+recording above. The recording follows one conversation:
 
 1. `/pr-review <test-pr-url>` completes the review in 42 seconds: two
    reviewers, a duplicate check and the severity rating. It reports three
@@ -233,7 +243,7 @@ names the recording's directory, is cropped.
 
 ## Earlier recording: review, preview and publication
 
-[Watch the 73-second walkthrough (MP4)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/download/v0.2.0/azpr-live-demo.mp4)
+[Watch the 73-second walkthrough (MP4)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/download/v0.5.8/azpr-live-demo.mp4)
 
 ![Real OpenCode terminal recording: inspect an independently verified finding, preview its comment, and repeat publication without duplicate comments.](assets/live-review-teaser.gif)
 
@@ -289,7 +299,12 @@ omitted, while the comment wording stays unchanged. The TUI frames preserve
 the displayed review text; only the bottom status/path row and its blank margin
 are cropped to avoid exposing the local workspace path. The original private
 cast is unchanged. Captions and the editing disclosure are outside the terminal
-content.
+content. The teaser, the review and preview pictures and the video were
+rendered again for 0.5.8 with the renderer they were made with and only the
+change that draws block and box-drawing characters to the edges of their
+cells; the read-back clip at the video's end and its picture hold no such
+characters and are unchanged. The video attached to the v0.2.0 release is the
+earlier rendering.
 
 No credential, provider configuration, or private reasoning is included in the
 published media. Raw recordings and connection files remain private. See the

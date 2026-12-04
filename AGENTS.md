@@ -1003,9 +1003,25 @@ settings, backups and failure records. Never upload `.local/`.
   one offer, with the pointer still on that step: the row can come to show
   another notice's steps while the button is held, and OpenTUI sends the
   release of a button that was dragged away to the element it was pressed
-  on. A press is one gesture's: end it with every other press or release
+  on. A session's row and `close` are clicked the same way, each pressed as
+  a thing of its own (`row <session>`, `close`, with no offer to match), and
+  a press on either is stopped as a step's is: OpenTUI sends the release of
+  a drag to what was pressed and then, unmarked, to what lies under the
+  pointer, and without the rule a drag from a step to `close` closes the
+  panel and one from a row to another opens both sessions. A press counts
+  only where the pointer is on what it presses (`inside`), and a row's only
+  where the scroll area shows that row (`shown`): OpenTUI 0.8 (OpenCode
+  2.3.x) can send a press made while a drag is held, also one whose release
+  was lost long ago, to the element the drag began on, wherever the pointer
+  is, and the wheel can move a row out of sight while the button is held. A
+  left press that does not count is stopped like one that does: the host
+  would give the panel the keyboard for a press made on the bar or the
+  conversation. A press is one gesture's: end it with every other press or release
   the panel sees (`forget`), so that a gesture that was given up never makes
-  a later release a click. The host can also make a release up: OpenTUI 0.9
+  a later release a click. The scroll bar's press and release are among
+  them: OpenTUI handles them in the scroll box and stops them there, so the
+  scroll box ends what was pressed in its own handlers, which run first
+  (OpenCode 2.3.0 to the tested version). The host can also make a release up: OpenTUI 0.9
   (OpenCode 2.4.0 and later) ends a drag whose release it never saw at the
   next press of the button, anywhere and any time later, with a release at
   the place of the pointer's last movement, which the element that was
@@ -1039,6 +1055,50 @@ settings, backups and failure records. Never upload `.local/`.
   draws no such foot. The foot's action closes its dialog itself, since the
   host does not: let it act once, and only while that list is the dialog
   that is open.
+- The scroll area has OpenTUI's own vertical bar, shown only while the
+  content is taller than the view and drawn over the content's right margin
+  (`position: "absolute"`; the margin is the content's, not the column's), so
+  that no text moves when it appears; a session's row is cut at its width
+  (`overflow: "hidden"`), since what a row cannot fit would otherwise run
+  into that margin. Its track is the ground the host draws
+  the panel on, chosen as `panel-host.tsx` chooses it and followed when the
+  presentation changes, and its thumb has the colour of `close`; where a
+  theme lacks those tokens OpenTUI's own colours stand, and over a ground
+  that is partly transparent (none of OpenCode's own themes has one) the
+  track, painted with that colour once more, is a shade off it. No arrows: OpenTUI
+  repeats an arrow until a release reaches it. A notch of the wheel moves
+  three rows, OpenCode's own default for its views: a person's speed in the
+  TUI's configuration is not the panel's to read. A press on the bar keeps
+  the keyboard where it is. Say its limits with it: the rules hold for plain
+  left gestures and vertical wheel reports that reach the panel (a dialog
+  over it takes them); a press on the track jumps there and does not page;
+  the thumb is drawn in half cells and the pointer moves in whole ones; with
+  OpenCode's mouse off the bar only shows the position; OpenTUI keeps a press
+  on the bar whose release was lost, and a later drag or release that reaches
+  the scroll box can move the text until a release reaches it (on OpenTUI 0.8,
+  OpenCode 2.3.x, the next press made elsewhere can go to the bar too, where
+  it does nothing but give the panel the keyboard); a press whose
+  release was lost without a movement stays armed until the panel sees
+  another press or release, so a release that reaches the thing pressed with
+  nothing seen in between (the next press lost, or on the host's own parts
+  outside the panel) is taken for that held click; a release the host
+  made up at a press of the bar soon after the last movement is a click as
+  anywhere else (`hold`); and a drag that begins in the panel and is let go
+  over the conversation can be a release there. OpenCode covers the
+  conversation only while the panel has the keyboard, which a press on a
+  step, a session's row, `close` or the bar does not give it, and its
+  answers to a permission request take a release alone: such a drag let go
+  on one can give that answer, as a drag from OpenCode's own sidebar can. The
+  tested host's real terminal UI holds the bar's place, visibility and
+  colours (in both presentations and after a resize), the wheel's three rows
+  over the text and the bar, the keyboard after a drag of the thumb, a press
+  on the track and the wheel, a drag of the
+  thumb onto a step, onto a step whose press was lost before the pointer
+  moved, and onto `close`, and drags that end on or begin at `close` or a
+  row (`tests/host-v2-tui-panel.mjs`, which reads the cells' colours). The
+  other limits above, and how a press reaches an element on OpenTUI 0.8,
+  were read from the sources or seen in the prototype; the unit tests hold
+  what the view does with such events.
 - A row of a session says `running` while the host says so, then what the
   run's receipt says of its stage, and `finished` until a receipt names it:
   never the host's word for a session at rest, which reads like a fault for

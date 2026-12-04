@@ -46,6 +46,10 @@ emoji_font = ImageFont.truetype(str(args.emoji_font), 16) if args.emoji_font els
 label_font = ImageFont.truetype(str(args.font), 17)
 small_font = ImageFont.truetype(str(args.font), 12)
 cell_width, cell_height = font.getlength('M'), 21
+# A row is taller than the font's line: the lowest pixel row of a full block, counted from the top of its cell.
+probe = Image.new('L', (64, 64))
+ImageDraw.Draw(probe).text((0, 0), chr(0x2588), font=font, fill=255)
+line_bottom = probe.getbbox()[3] - 1
 padding, top, bottom = 24, 88, 45
 width = round(header['width'] * cell_width + padding * 2)
 height = visible_rows * cell_height + top + bottom
@@ -98,6 +102,71 @@ def glyph_width(char):
     return glyph_widths[char]
 
 
+# Box drawing (U+2500-U+257F) and block elements (U+2580-U+259F) reach the edges of their cells, as a terminal draws
+# them. The font's glyphs end at the bottom of its line, above a cell's lower edge, which left a gap at every row of a
+# scroll bar or a border.
+QUARTERS = {'A': (0, 0, .5, .5), 'B': (.5, 0, 1, .5), 'C': (0, .5, .5, 1), 'D': (.5, .5, 1, 1)}
+QUADRANTS = {0x2596: 'C', 0x2597: 'D', 0x2598: 'A', 0x2599: 'ACD', 0x259A: 'AD', 0x259B: 'ABC', 0x259C: 'ABD',
+             0x259D: 'B', 0x259E: 'BC', 0x259F: 'BCD'}  # A upper left, B upper right, C lower left, D lower right
+line_masks = {}
+
+
+def is_drawing(char):
+    return len(char) == 1 and 0x2500 <= ord(char) <= 0x259F
+
+
+def block_parts(code):
+    """What a block element fills of its cell, as fractions (x0, y0, x1, y1); a shade fills all of it."""
+    if code == 0x2580:
+        return [(0, 0, 1, .5)]
+    if 0x2581 <= code <= 0x2588:
+        return [(0, 1 - (code - 0x2580) / 8, 1, 1)]
+    if 0x2589 <= code <= 0x258F:
+        return [(0, 0, (0x2590 - code) / 8, 1)]
+    if code == 0x2590:
+        return [(.5, 0, 1, 1)]
+    if 0x2591 <= code <= 0x2593:
+        return [(0, 0, 1, 1)]
+    if code == 0x2594:
+        return [(0, 0, 1, 1 / 8)]
+    if code == 0x2595:
+        return [(7 / 8, 0, 1, 1)]
+    return [QUARTERS[quarter] for quarter in QUADRANTS[code]]
+
+
+def mix(fg, bg, share):
+    """The color of fg laid over bg at this share."""
+    a, b = (tuple(int(value[index:index + 2], 16) for index in (1, 3, 5)) for value in (fg, bg))
+    return '#%02x%02x%02x' % tuple(round(x * share + y * (1 - share)) for x, y in zip(a, b))
+
+
+def line_mask(char):
+    """The font's glyph, one pixel right and down, with a stroke that reaches the bottom of the font's line carried
+    down to the cell's lower edge."""
+    if char not in line_masks:
+        mask = Image.new('L', (int(cell_width) + 3, cell_height + 1))
+        ImageDraw.Draw(mask).text((1, 1), char, font=font, fill=255)
+        lowest = [mask.getpixel((x, line_bottom + 1)) for x in range(mask.width)]
+        if any(lowest):
+            for y in range(line_bottom + 2, cell_height + 1):
+                for x, value in enumerate(lowest):
+                    mask.putpixel((x, y), max(value, mask.getpixel((x, y))))
+        line_masks[char] = mask
+    return line_masks[char]
+
+
+def draw_drawing(result, draw, char, column, row, fg, bg):
+    left, top_edge, code = padding + column * cell_width, top + row * cell_height, ord(char)
+    if code < 0x2580:
+        result.paste(fg, (round(left) - 1, top_edge - 1), line_mask(char))
+        return
+    if 0x2591 <= code <= 0x2593:  # light, medium and dark shade
+        fg = mix(fg, bg, (code - 0x2590) / 4)
+    for x0, y0, x1, y1 in block_parts(code):
+        draw.rectangle((round(left + x0 * cell_width), top_edge + round(y0 * cell_height),
+                        round(left + x1 * cell_width) - 1, top_edge + round(y1 * cell_height) - 1), fill=fg)
+
+
 def render(moment, title):
     result = Image.new('RGB', (width, height), '#111722')
     draw = ImageDraw.Draw(result)
@@ -119,16 +188,19 @@ def render(moment, title):
             if bg != '#0c0f15':
                 draw.rectangle((padding + column * cell_width, top + row * cell_height,
                                 padding + end * cell_width - 1, top + (row + 1) * cell_height - 1), fill=bg)
-            # ASCII and box-drawing runs share the font's exact cell width.
-            # Place wide/combining glyphs individually to preserve columns.
-            text = ''.join(cells[index].data for index in range(column, end))
+            for index in range(column, end):
+                if is_drawing(cells[index].data):
+                    draw_drawing(result, draw, cells[index].data, index, row, fg, bg)
+            # ASCII runs share the font's exact cell width; box drawing and block elements are drawn above, and keep
+            # their places in the text as blanks. Place wide/combining glyphs individually to preserve columns.
+            text = ''.join(' ' if is_drawing(cells[index].data) else cells[index].data for index in range(column, end))
             if text.strip():
                 if all(len(cells[index].data) == 1 and abs(glyph_width(cells[index].data) - cell_width) < 0.1
                        for index in range(column, end)):
                     draw.text((padding + column * cell_width, top + row * cell_height), text, font=font, fill=fg)
                 else:
                     for index in range(column, end):
-                        if cells[index].data.strip():
+                        if cells[index].data.strip() and not is_drawing(cells[index].data):
                             value = cells[index].data
                             selected_font = emoji_font if any(ord(char) >= 0x1f000 for char in value) else font
                             draw.text((padding + index * cell_width, top + row * cell_height), value,

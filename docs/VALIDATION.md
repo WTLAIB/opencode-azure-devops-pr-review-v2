@@ -7821,6 +7821,30 @@ transient failure, and its error names the last activity.
   step opens, and the foot of the list of adjustments, are the host's own
   lists, which act on a release alone. Whether and how often real terminals
   lose a release was not measured: every gesture here was injected in tmux.
+- **The panel's scroll bar.** It answers the left button and the vertical
+  wheel where they reach the panel; a dialog open over the panel takes them.
+  A press on the track jumps there rather than paging, the thumb is drawn in
+  half cells while the pointer moves in whole ones, and with the mouse turned
+  off in OpenCode's TUI configuration (`mouse: false`) the bar only shows
+  where the text is. Where a terminal loses the release of a press on the
+  bar, OpenTUI keeps that press, and a later drag or release in the panel's
+  text can move the text until a release reaches it; on OpenCode 2.3.x the
+  next press made elsewhere can go to the bar as well, where it does nothing
+  but give the panel the keyboard (press again). A press on a step, a
+  session's row or `close` whose release was lost before the pointer moved
+  stays pressed until the panel sees another press or release, so a release
+  over it with nothing the panel sees in between is taken for a click. A
+  drag that begins in the panel and is released over the conversation can
+  be a release there: OpenCode covers the conversation only while the panel
+  has the keyboard, which a press on a step, a session's row, `close` or the
+  bar does not give it, and its answers to a permission request take a
+  release alone, so such a drag let go on one can give that answer (read
+  from OpenCode 2.4.2's source, where a drag from its own sidebar's scroll
+  bar can do the same; not tried). Finish a drag inside the panel. Over a theme
+  whose panel colour is partly transparent (none of OpenCode's own themes
+  has one) the track, painted with that colour once more, is a shade off
+  the panel. The bar ran on OpenCode 2.4.2 only; for 2.3.x, which draws it
+  with OpenTUI 0.8, only that version's source was read.
 - **Setup in the terminal UI.** The dialogs of `/pr-setup` exist in
   OpenCode's terminal UI only; the desktop app and other clients get the
   instructions and the options. They were exercised on OpenCode 2.3.0, 2.3.2

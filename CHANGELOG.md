@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.5.8 — 2026-12-05
+
+The terminal panel has a scroll bar and keeps a finding's level on one row
+in the summary table beside the conversation, and a drag from elsewhere that
+ends on `close` or on a session's row no longer acts there. How a review is
+made, the prompt files, the settings, the notices and the tested host
+(OpenCode 2.4.2) are those of 0.5.7.
+
+- **The panel shows where you are in a long report or preview, and the mouse
+  takes you anywhere in it.** When the text is longer than the panel, a
+  scroll bar (OpenTUI's own) is drawn in the panel's last column: drag its
+  thumb, click its track to jump there, or turn the wheel, which now moves
+  three rows a notch as OpenCode's own views do (it moved one). None of them
+  takes the keyboard from the prompt, so you can read with the mouse and type
+  the next command. The bar is drawn over the text's right margin, so no line
+  is wrapped anew when it appears, and its track has the panel's own
+  background, beside the conversation and full screen: only the thumb shows,
+  in the colour of `close`. A panel whose text fits has no bar.
+- **A drag from elsewhere that ends on `close` or on a session's row picks
+  nothing there.** `close` closed the panel on any release of the button
+  over it, and a session's row opened its session on any release: a drag
+  from a step to `close` closed the panel, and one from a row to another
+  opened both sessions. Both are now clicked as the steps at the panel's
+  foot are: pressed and released on the same thing with the pointer still on
+  it, so a drag that began elsewhere picks nothing where it ends (to let go
+  of what you pressed, release the button off it). A click on a row opens
+  its session as before, without giving the panel the keyboard first. A
+  press on the scroll bar ends what was pressed elsewhere, so the release of
+  a drag of the bar picks no step it ends on, also not a step whose earlier
+  press lost its release. Finish a drag inside the panel: OpenCode covers
+  the conversation only while the panel has the keyboard, which a press on a
+  step, a row, `close` or the bar does not give it, so a drag from one of
+  them released over the conversation can act there, and over OpenCode's
+  answer to a permission request it can give the answer it is released on.
+- **The summary table keeps a finding's level on one row.** Beside the
+  conversation the summary table of a report or preview broke `Severity` and
+  `🟡 medium` over two rows, because every column of a table wider than the
+  panel was narrowed in proportion (OpenTUI's default for a table). Tables
+  are now fitted with OpenTUI's balanced fitter: a column narrower than an
+  even share of the table's width keeps its width, and only the wider ones
+  are narrowed. So a level stays on one row with its icon wherever the panel
+  is about 40 columns wide or more, which it is beside the conversation
+  unless you make it narrower. Every table in the panel is fitted so, and a
+  column a little wider than an even share can now wrap where it did not: at
+  some widths a stage's name in the table of models at the end of a report
+  takes two rows.
+- **The recording of the terminal panel shows this version.** The recording
+  at the top of the README and the panel's pictures on the demo page were
+  made again with the 0.5.8 release candidate on OpenCode 2.4.2. The
+  recording of adjusting findings, which posts comments on a test PR, still
+  shows 0.5.7; `docs/DEMO.md` says which version each was made with. The
+  renderer of the recordings now draws block and box-drawing characters to
+  the edges of their cells, as a terminal does: with the font's glyphs
+  alone, the scroll bar and every border showed a gap at each row. Every
+  other picture and video of a terminal recording that shows such characters
+  was rendered again from its recording, so none shows such a line in
+  segments; nothing else in them changed. The earlier recording's walkthrough video,
+  rendered again, is attached to this release.
+
 ## 0.5.7 — 2026-12-02
 
 A review's sessions are named in plain words, in the terminal panel and in

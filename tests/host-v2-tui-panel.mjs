@@ -20,7 +20,13 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * status bar, and one that is picked asks first and then sends the command: findings are left out
  * (applied from the foot of their list, with a click and with its key) and the comments posted
  * without typing a command; a click there leaves the keyboard with the prompt, and a preview that
- * is planned again is shown from its beginning. The host is then
+ * is planned again is shown from its beginning. The scroll bar is read from the colours of the
+ * cells as well (tmux capture-pane -e): drawn only while the text is taller than the panel, in its
+ * last column over the content's margin, its track on the panel's ground beside the conversation
+ * and full screen (also when the open panel is widened and narrowed), its thumb in the colour of
+ * close and moving with the text; thumb, track and wheel (three rows a notch) scroll without taking
+ * the keyboard, and nothing a drag ends on is picked: a step (also one whose press lost its
+ * release), close, or a session's row. The host is then
  * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
  * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
  * them, and commands start all the same.
@@ -96,7 +102,10 @@ const provider = createServer(async (request, response) => {
         // in other words: the one thing two sessions report, which the duplicate check then has to merge.
         // The finding in refund.ts holds a "1" in its words, so that the host's own search, which finds the letters of
         // a query in their order anywhere in a title, would list it for "F-1" beside F-1 (see the adjustment below).
-        const findings = input.model === SECOND ? assigned.map((path, i) => finding(`F-${i + 1}`, path, 1, `\`${named(path)}\` drops the guard before it changes state${named(path) === 'refund' ? ' in 1 of 2 calls' : ''}`))
+        // The one in ledger.ts says more than a row of a narrow panel holds, with no digit: the report's table is
+        // then wider than the panel (see the report at 132 columns).
+        const more = { refund: ' in 1 of 2 calls', ledger: ', so a posting that runs at the same moment reads a balance without its own entry and books the difference twice' };
+        const findings = input.model === SECOND ? assigned.map((path, i) => finding(`F-${i + 1}`, path, 1, `\`${named(path)}\` drops the guard before it changes state${more[named(path)] ?? ''}`))
           : assigned.filter(path => path === LAST_FILE).map(path => finding('F-1', path, 2, `\`${named(path)}\` is written without the guard`));
         final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings, report: `Shard ${assignment.shard} reviewed.` };
       }
@@ -214,41 +223,198 @@ async function click(text) {
   const column = columns(lines[row].slice(0, lines[row].indexOf(text))) + Math.max(1, Math.floor(columns(text) / 2));
   for (const action of ['M', 'm']) tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<0;${column};${row + 1}${action}`);
 }
+/** The middle of the first place inside the panel that shows `text`, as a terminal reports a position: [column, row], from 1. */
+async function spot(text) {
+  const lines = (await see(shown => panelOpen(shown) && shown.includes(text) && shown, `"${text}" is not on the screen with the panel open.`)).split('\n');
+  const edge = lines.find(line => panelOpen(line)).search(/AZPR [a-f0-9]{8} · /);
+  const row = lines.findIndex(line => line.indexOf(text, edge) >= 0);
+  assert.ok(row >= 0, `"${text}" is not in the panel.\n--- screen ---\n${lines.join('\n')}`);
+  return [columns(lines[row].slice(0, lines[row].indexOf(text, edge))) + Math.max(1, Math.floor(columns(text) / 2)), row + 1];
+}
 /**
  * The left button pressed in the middle of `from` inside the panel, moved in a few steps to the middle of `to`
  * and let go there: a selection where it starts on text, a press that is given up where it starts on a step. Both are looked for from the panel's left edge on, since the
  * conversation beside it can show the same words.
  */
 async function dragInPanel(from, to) {
-  const lines = (await see(shown => panelOpen(shown) && shown, 'The panel is not open to select text in.')).split('\n');
-  const edge = lines.find(line => panelOpen(line)).search(/AZPR [a-f0-9]{8} · /);
-  const place = text => {
-    const row = lines.findIndex(line => line.indexOf(text, edge) >= 0);
-    assert.ok(row >= 0, `"${text}" is not in the panel.\n--- screen ---\n${lines.join('\n')}`);
-    return [columns(lines[row].slice(0, lines[row].indexOf(text, edge))) + Math.max(1, Math.floor(columns(text) / 2)), row + 1];
-  };
-  const [fromColumn, fromRow] = place(from), [toColumn, toRow] = place(to);
-  const send = (code, column, row, action) => tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<${code};${column};${row}${action}`);
-  send(0, fromColumn, fromRow, 'M');
+  await dragAt(await spot(from), await spot(to));
+}
+/** A mouse report as the terminal sends it (SGR): `code` 0 the left button, 32 a movement with it held, 64 and 65 a
+ * notch of the wheel up and down; `action` M a press or a movement, m a release. Columns and rows count from 1. */
+const mouse = (code, column, row, action = 'M') => tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<${code};${column};${row}${action}`);
+/** The left button pressed at one place, moved in a few steps to another and let go there. */
+async function dragAt([fromColumn, fromRow], [toColumn, toRow]) {
+  mouse(0, fromColumn, fromRow);
   for (let step = 1; step <= 4; step++) {
-    send(32, Math.round(fromColumn + (toColumn - fromColumn) * step / 4), Math.round(fromRow + (toRow - fromRow) * step / 4), 'M');
+    mouse(32, Math.round(fromColumn + (toColumn - fromColumn) * step / 4), Math.round(fromRow + (toRow - fromRow) * step / 4));
     await sleep(50);
   }
-  send(0, toColumn, toRow, 'm');
+  mouse(0, toColumn, toRow, 'm');
+}
+/**
+ * The screen with its colours: a list of rows, each the list of its cells `{ ch, fg, bg }`. The panel is at the right
+ * edge, so its cells are counted from there (`row.at(-1)` is the last column): a character that the conversation
+ * beside it draws two cells wide does not move them. tmux carries the colours it set last from one row to the next.
+ */
+function capture() {
+  const shown = tmux('capture-pane', '-p', '-e', '-N', '-t', 'azpr').stdout ?? '';
+  const rows = [[]];
+  let fg, bg;
+  for (let index = 0; index < shown.length;) {
+    if (shown[index] === '\x1b') {
+      const sgr = /^\x1b\[([0-9;:]*)m/.exec(shown.slice(index, index + 80));
+      if (sgr) {
+        const codes = sgr[1] === '' ? [0] : sgr[1].split(/[;:]/).map(Number);
+        for (let at = 0; at < codes.length; at++) {
+          const code = codes[at];
+          if (code === 0) fg = bg = undefined;
+          else if (code === 39) fg = undefined;
+          else if (code === 49) bg = undefined;
+          else if ([38, 48, 58].includes(code) && codes[at + 1] === 2) {
+            const hex = '#' + codes.slice(at + 2, at + 5).map(value => value.toString(16).padStart(2, '0')).join('');
+            if (code === 38) fg = hex; else if (code === 48) bg = hex;
+            at += 4;
+          } else if ([38, 48, 58].includes(code) && codes[at + 1] === 5) {
+            if (code === 38) fg = `@${codes[at + 2]}`; else if (code === 48) bg = `@${codes[at + 2]}`;
+            at += 2;
+          } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) fg = `@${code}`;
+          else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) bg = `@${code}`;
+        }
+        index += sgr[0].length;
+        continue;
+      }
+      // Any other sequence (a hyperlink's, say) draws nothing.
+      const other = /^\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[^[\]])/.exec(shown.slice(index, index + 4096));
+      index += other ? other[0].length : 1;
+      continue;
+    }
+    if (shown[index] === '\n') { rows.push([]); index++; continue; }
+    const ch = String.fromCodePoint(shown.codePointAt(index));
+    index += ch.length;
+    // A mark that joins the character before it is in that character's cell.
+    if (/^[\p{Mn}\p{Me}\p{Cf}]$/u.test(ch) && rows.at(-1).length) rows.at(-1).at(-1).ch += ch;
+    else rows.at(-1).push({ ch, fg, bg });
+  }
+  // tmux ends every row with a line break, the last one too.
+  while (rows.length && !rows.at(-1).length) rows.pop();
+  return rows;
+}
+const cellText = cells => cells.map(cell => cell.ch).join('');
+/** What the scroll bar is drawn with: the thumb in half cells. Its track is a cell of the bar's background. */
+const THUMB = new Set(['█', '▀', '▄']);
+/**
+ * The open panel on a captured screen. `header` is the row of its name and `close`; `width` the cells it takes
+ * from the right edge; `first` the first row of the scroll area (under the header, the progress line where there
+ * is one, and an empty row); `foot` the row of the line above its steps (or the screen's end), where the scroll
+ * area and the bar's track end. `area` lists the rows between the header and the foot, `thumb` those of them whose
+ * last cell is drawn with the thumb. Undefined while the panel is not open.
+ */
+function panelShot() {
+  const rows = capture();
+  const header = rows.findIndex(row => panelOpen(cellText(row)));
+  if (header < 0) return undefined;
+  // The panel's name is two cells from its left edge; the conversation beside it can name the run as well.
+  let name = rows[header].length - 1;
+  while (name >= 0 && !/^AZPR [a-f0-9]{8} · /.test(cellText(rows[header].slice(name, name + 16)))) name--;
+  const width = rows[header].length - name + 2;
+  let foot = rows.findIndex((row, index) => index > header && row.length >= 40 && row.slice(-40).every(cell => cell.ch === '─'));
+  if (foot < 0) foot = rows.length;
+  const blank = index => !cellText(rows[index].slice(-width)).trim();
+  const first = blank(header + 1) ? header + 2 : header + 3;
+  const area = [];
+  for (let index = header + 1; index < foot; index++) area.push(index);
+  return { rows, header, width, first, foot, area, thumb: area.filter(index => THUMB.has(rows[index].at(-1)?.ch)), dump: rows.map(cellText).join('\n') };
+}
+/**
+ * The text of the scroll area, row by row, without the bar's column. One cell more is taken on the left and the
+ * rows are trimmed: a character drawn two cells wide in the panel is one cell of the capture.
+ */
+const scrolled = shot => shot.area.filter(index => index >= shot.first).map(index => cellText(shot.rows[index].slice(-shot.width - 1, -1)).trim());
+/** How many rows the text moved up between two captures (negative: down); undefined where no shift fits. */
+function shiftOf(before, after) {
+  const [a, b] = [scrolled(before), scrolled(after)];
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8]) {
+    let compared = 0, equal = true;
+    for (let index = 0; index < b.length && equal; index++) {
+      const was = a[index + k];
+      if (was === undefined || !was || !b[index]) continue;
+      compared++;
+      equal = was === b[index];
+    }
+    if (equal && compared >= 5) return k;
+  }
+  return undefined;
+}
+/** Wait until the panel is drawn the same in two captures a moment apart, and that drawing passes `ready`. */
+async function steadyShot(ready, what) {
+  let last;
+  return see(() => {
+    const shot = panelShot();
+    const same = shot && last && shot.dump === last.dump;
+    last = shot;
+    return same && ready(shot) && shot;
+  }, what);
+}
+/** The size of the terminal, in cells: [columns, rows]. */
+const paneSize = () => ['pane_width', 'pane_height'].map(name => Number(tmux('display-message', '-p', '-t', 'azpr', `#{${name}}`).stdout.trim()));
+/**
+ * What the scroll bar of an open panel must look like: drawn in its last column, over the content's right margin,
+ * so that the column before it is blank and the text keeps its width; `close` two columns from the edge; the
+ * track on the ground the panel has around it (the cell beside it), and the thumb in the colour of `close`.
+ */
+function barDrawn(shot, where) {
+  const { rows, header } = shot;
+  assert.equal(cellText(rows[header].slice(-7)), 'close  ', `${where}: "close" is not two columns from the panel's edge.\n${shot.dump}`);
+  assert.ok(shot.thumb.length > 0, `${where}: no thumb is drawn in the panel's last column.\n${shot.dump}`);
+  // The colours compared are read from the capture: where it carried none, every comparison would hold.
+  const muted = rows[header].at(-7).fg;
+  assert.ok(muted !== undefined, `${where}: no colour of "close" was read from the screen.`);
+  for (const index of shot.area) {
+    const [bar, beside] = [rows[index].at(-1), rows[index].at(-2)];
+    assert.ok(THUMB.has(bar.ch) || bar.ch === ' ', `${where}: row ${index + 1} has "${bar.ch}" where the bar is drawn.\n${shot.dump}`);
+    assert.equal(beside.ch, ' ', `${where}: the column before the bar is not blank on row ${index + 1}.\n${shot.dump}`);
+    assert.ok(beside.bg !== undefined, `${where}: no ground of the panel was read from the screen on row ${index + 1}.`);
+    assert.equal(bar.bg, beside.bg, `${where}: the track is not on the panel's ground on row ${index + 1}.`);
+    if (THUMB.has(bar.ch)) assert.equal(bar.fg, muted, `${where}: the thumb is not drawn in the colour of "close".`);
+  }
+}
+/** The questions and the list a step opens. */
+const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Stop this run\?/;
+/**
+ * `handled`, for what must not have opened a step's question or list: the word typed would go there. Such a
+ * question can open a moment after the release that picked its step, so the screen is looked at again then.
+ */
+async function quiet(word, what) {
+  await sleep(1000);
+  key('C-x'); key('Left');
+  type(word);
+  const shown = await see(now => (DIALOGS.test(now) || new RegExp(`┃\\s+${word}`).test(now)) && now, `The prompt did not show "${word}": the terminal UI has not handled what was sent before it.`);
+  assert.doesNotMatch(shown, DIALOGS, what);
+  await sleep(1000);
+  assert.doesNotMatch(screen(), DIALOGS, what);
+  key('C-u');
+  await see(now => !now.includes(word), `The prompt kept "${word}".`);
+}
+/**
+ * A word typed now, without giving the prompt the keyboard first, lands in the prompt: nothing done since took
+ * the keyboard from it. The words hold none of the panel's keys, which would act where the panel has it.
+ */
+async function promptKeeps(word, what) {
+  assert.doesNotMatch(word, /[cpausqjk]/);
+  type(word);
+  await see(new RegExp(`┃\\s+${word}`), what);
+  key('C-u');
+  await see(now => !now.includes(word), `The prompt kept "${word}".`);
 }
 /**
  * The left button pressed in the middle of `text` inside the panel and moved one cell on it, with no release:
  * what a terminal reports when the pointer then leaves it with the button down.
  */
 async function pressAndHold(text) {
-  const lines = (await see(shown => panelOpen(shown) && shown, 'The panel is not open to press a step in.')).split('\n');
-  const edge = lines.find(line => panelOpen(line)).search(/AZPR [a-f0-9]{8} · /);
-  const row = lines.findIndex(line => line.indexOf(text, edge) >= 0);
-  assert.ok(row >= 0, `"${text}" is not in the panel.\n--- screen ---\n${lines.join('\n')}`);
-  const column = columns(lines[row].slice(0, lines[row].indexOf(text, edge))) + Math.max(1, Math.floor(columns(text) / 2));
-  tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<0;${column};${row + 1}M`);
+  const [column, row] = await spot(text);
+  mouse(0, column, row);
   await sleep(50);
-  tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<32;${column + 1};${row + 1}M`);
+  mouse(32, column + 1, row);
 }
 /**
  * Wait until the terminal UI has handled everything that was sent to it so far. It handles its input in the order
@@ -374,6 +540,18 @@ try {
   await see(reviewersRunning, 'The panel does not list the four reviewer sessions of the first review (two passes over two shards) as running.');
   await see(/\[s\] Stop this run…/, 'While a review is under way the panel does not offer to stop it.');
   assert.doesNotMatch(screen(), /\[c\] Preview comments|\[p\] Post \d+ comments?|\[a\] Adjust findings…/, 'A run under way offers only to be stopped.');
+  // What the panel holds fits in it: no scroll bar is drawn, and its last column is blank.
+  const fits = await steadyShot(shot => reviewersRunning(shot.dump) && /\[s\] Stop this run…/.test(shot.dump), 'The panel of the review under way did not settle.');
+  assert.deepEqual(fits.area.map(index => fits.rows[index].at(-1).ch).filter(ch => ch !== ' '), [], `A scroll bar is drawn while the panel's content fits.\n${fits.dump}`);
+  // A session's row is clicked like a step: a drag from one row to another opens neither session, and a drag from
+  // the step to a row opens nothing and asks nothing.
+  await dragInPanel('Review (reviewer 1 of 2, part 1 of 2)', 'Review (reviewer 2 of 2, part 2 of 2)');
+  await dragInPanel('Stop this run…', 'Review (reviewer 1 of 2, part 2 of 2)');
+  await sleep(1000);
+  assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
+  await quiet('rows-dragged', 'A drag from the step to a session\'s row asked to stop the run.');
+  assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
+  assert.ok(panelOpen(screen()) && reviewersRunning(screen()), 'A drag between the rows changed what the panel shows.');
   // The step is where the steps of a preview are: on the line of the host's status bar, under a line that crosses the panel.
   const during = screen().split('\n');
   const stopRow = during.findIndex(line => /\[s\] Stop this run…/.test(line));
@@ -484,6 +662,16 @@ try {
   assert.match(screen(), new RegExp(`● complete +Severity rating \\(report\\) ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
   result.report = 'rendered from the inbox of the session that holds it, the rating\'s; the five deleted sessions counted';
 
+  // 3a. In a terminal of 132 columns the panel beside the conversation is 66 wide, narrower than the report's
+  // table, whose summary in ledger.ts is long. The narrow column keeps its width, so "Severity" stays whole, and the
+  // wide ones are narrowed (OpenTUI's balanced fitter; its default broke the word over two rows here).
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '132', '-y', '46').status, 0);
+  await steadyShot(shot => shot.width < 70 && /ctrl\+p\s+commands/.test(shot.dump) && scrolled(shot).some(line => /^│ Severity +│ Summary +│ Location +│$/.test(line)),
+    'Beside the conversation at 132 columns the narrow column of the report\'s table did not keep its width.');
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '170', '-y', '46').status, 0);
+  await steadyShot(shot => shot.width > 80 && /ctrl\+p\s+commands/.test(shot.dump), 'Widened again, the panel did not go back beside the conversation.');
+  result.table = 'at 132 columns the report\'s table keeps "Severity" whole and narrows the wide columns';
+
   // 4. A comment preview: its run opens the panel as well, and the preview replaces the report.
   await click('close');
   await see(shown => !panelOpen(shown), 'The panel did not close.');
@@ -510,6 +698,82 @@ try {
   assert.match(foot[offered - 1], /▀\s+─{40,}/, 'No line separates the row from the preview, level with the lower edge of the prompt.');
   assert.equal(foot.slice(offered + 1).join('').trim(), '', 'Something is drawn under the row.');
   result.preview = 'opens the panel and replaces the report; its next steps are listed';
+
+  // 4b. The preview is longer than the panel, which shows a scroll bar: OpenTUI's own, in the panel's last column
+  // over the content's right margin (no text moves for it), its track on the panel's ground and its thumb in the
+  // colour of `close`, moving with the text. Thumb, track and wheel scroll the text and leave the keyboard with the
+  // prompt (a word typed after each lands there); nothing a drag of the bar ends on is picked, and a drag that ends
+  // on `close` or begins there leaves the panel open.
+  const notices = (await inbox()).length;
+  const [W, H] = paneSize();
+  const top = await steadyShot(shot => shot.thumb.length > 0 && /Sessions \(click one to open it\)/.test(shot.dump), 'The preview, longer than the panel, has no scroll bar.');
+  barDrawn(top, 'Beside the conversation');
+  assert.equal(top.thumb[0], top.first, 'At the top of the preview the thumb does not begin at the top of the track.');
+  // The thumb dragged half its way down: a part of the preview between its top and its end.
+  await dragAt([W, top.thumb[0] + 1], [W, top.thumb[0] + 1 + Math.floor((top.foot - top.first - top.thumb.length) / 2)]);
+  const middle = await steadyShot(shot => shot.thumb[0] > shot.first, 'The thumb dragged down did not move.');
+  assert.ok(middle.thumb.at(-1) < middle.foot - 1, 'The thumb dragged half its way went to the end of the track.');
+  assert.doesNotMatch(middle.dump, /Sessions \(click one to open it\)/, 'The text did not move with the thumb.');
+  await promptKeeps('middle-rolled', 'A drag of the thumb gave the panel the keyboard.');
+  // Dragged past the end of the track: the end of the preview, where the wheel moves nothing further.
+  await dragAt([W, middle.thumb[0] + 1], [W, Math.min(H, middle.foot + 3)]);
+  const end = await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged past the end of the track did not reach it.');
+  assert.notDeepEqual(scrolled(end), scrolled(middle), 'The text did not go on to the end with the thumb.');
+  await promptKeeps('bottom-rolled', 'A drag of the thumb past the track gave the panel the keyboard.');
+  const [overText, overRow] = [W - Math.floor(top.width / 2), Math.floor((top.first + top.foot) / 2) + 1];
+  mouse(65, overText, overRow);
+  await promptKeeps('wheel-held', 'A notch of the wheel at the end of the preview gave the panel the keyboard.');
+  assert.deepEqual(scrolled(panelShot()), scrolled(end), 'At the end of the preview a notch of the wheel moved the text.');
+  // A notch of the wheel moves the text three rows, over the text and over the bar, up and down, where the text
+  // could go farther: from the end, up over the text, up over the bar, and down over the bar.
+  mouse(64, overText, overRow);
+  const up = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(end).join('\n'), 'A notch of the wheel up did not move the text.');
+  assert.equal(shiftOf(end, up), -3, 'A notch of the wheel up did not move the text three rows.');
+  mouse(64, W, overRow);
+  const higher = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(up).join('\n'), 'A notch of the wheel up over the bar did not move the text.');
+  assert.equal(shiftOf(up, higher), -3, 'A notch of the wheel up over the bar did not move the text three rows.');
+  mouse(65, W, overRow);
+  const down = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(higher).join('\n'), 'A notch of the wheel down over the bar did not move the text.');
+  assert.equal(shiftOf(higher, down), 3, 'A notch of the wheel down over the bar did not move the text three rows.');
+  assert.deepEqual(scrolled(down), scrolled(up), 'Three rows down over the bar are not where three rows up had been.');
+  await promptKeeps('wheel-rolled', 'The wheel gave the panel the keyboard.');
+  // A press on the first row of the track, from near the end: the top of the preview.
+  assert.ok(!down.thumb.includes(down.first), 'Near the end of the preview the thumb covers the first row of the track.');
+  mouse(0, W, down.first + 1); mouse(0, W, down.first + 1, 'm');
+  const back = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
+  assert.deepEqual(scrolled(back), scrolled(top), 'A press on the first row of the track did not show the top of the preview.');
+  await promptKeeps('river-bend', 'A press on the track gave the panel the keyboard.');
+  // The thumb dragged from the top onto a step and let go there: the text scrolls, and the step is not picked.
+  const post = await spot('Post 5 comments…');
+  await dragAt([W, back.thumb[0] + 1], post);
+  await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
+  await quiet('thumb-on-a-step', 'The thumb let go on a step picked that step.');
+  // A press on that step whose release was lost before the pointer moved, which OpenTUI leaves in place (it makes a
+  // release up only for a gesture that moved), and then the thumb dragged from the top onto that step: the press
+  // on the bar ended the step's.
+  mouse(0, W, back.first + 1); mouse(0, W, back.first + 1, 'm');
+  const again = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top again.');
+  mouse(0, ...post);
+  await sleep(200);
+  await dragAt([W, again.thumb[0] + 1], post);
+  const atEnd = await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
+  await quiet('lost-then-thumb', 'The thumb let go on a step whose press was lost picked that step.');
+  // The thumb dragged from the end onto `close`, a step dragged onto `close`, and `close` pressed and dragged off:
+  // the text goes to the top with the thumb, and the panel stays open.
+  await dragAt([W, atEnd.thumb[0] + 1], [W - 4, atEnd.header + 1]);
+  await sleep(1000);
+  assert.ok(panelOpen(screen()), 'The thumb let go on "close" closed the panel.');
+  await steadyShot(shot => shot.thumb[0] === shot.first, 'The thumb dragged onto "close" did not scroll the text to the top.');
+  await dragInPanel('Adjust findings…', 'close');
+  await dragInPanel('close', 'Sessions (click one to open it)');
+  await quiet('close-dragged', 'A drag that ended on "close" opened a list or a question.');
+  assert.ok(panelOpen(screen()), 'A drag that ended on "close", or began there, closed the panel.');
+  // The text keeps its width: a line of the preview reaches the column before the right margin, where the bar is
+  // drawn over the margin's second column.
+  assert.ok([top, middle, end].some(shot => shot.area.some(index => shot.rows[index].at(-3).ch !== ' ')), 'No line of the preview reaches the column before the margin: the bar took a column from the text.');
+  assert.equal((await inbox()).length, notices, 'A gesture of the scroll bar, or between the panel\'s parts, sent a command.');
+  assert.equal(azure.state.threads.length, 0);
+  result.scrollBar = 'shown for the long preview and not while the content fits, in the last column over the margin, the track on the panel\'s ground and the thumb in the colour of close, moving with the text; thumb, track and wheel (three rows a notch, over the text and the bar) scroll without taking the keyboard; a drag of the bar picks no step it ends on (also one whose press was lost) and does not close the panel; drags between rows, from a step to a row or to close, and from close open and close nothing';
 
   // 5. Keyboard: the panel scrolls and closes with Escape once it has the keyboard.
   // A click inside the panel gives it the keyboard. Its header stays while the content scrolls.
@@ -561,6 +825,18 @@ try {
   assert.match(screen(), /ctrl\+p\s+commands/, 'The conversation is still on the screen.');
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(shown => panelOpen(shown) && !/ctrl\+p\s+commands/.test(shown), 'Asked for, the panel did not take the narrow screen.');
+  // Full screen the host draws the panel on its base background, and the track is drawn on that. The wheel scrolls
+  // the text there too, and the panel keeps its keys (Escape below).
+  const full = await steadyShot(shot => shot.thumb.length > 0, 'The preview shown full screen has no scroll bar.');
+  barDrawn(full, 'Full screen');
+  mouse(65, Math.floor(paneSize()[0] / 2), Math.floor((full.first + full.foot) / 2) + 1);
+  const wheeled = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(full).join('\n'), 'A notch of the wheel did not move the text full screen.');
+  assert.equal(shiftOf(full, wheeled), 3, 'A notch of the wheel did not move the text three rows full screen.');
+  // The same panel, widened and narrowed again: the track follows the ground the host draws it on.
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '170', '-y', '46').status, 0);
+  barDrawn(await steadyShot(shot => shot.thumb.length > 0 && /ctrl\+p\s+commands/.test(shot.dump), 'Widened, the panel did not go beside the conversation.'), 'Widened beside the conversation');
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '100', '-y', '40').status, 0);
+  barDrawn(await steadyShot(shot => shot.thumb.length > 0 && !/ctrl\+p\s+commands/.test(shot.dump), 'Narrowed again, the panel did not take the screen.'), 'Narrowed to full screen again');
   await escape();
   await see(/ctrl\+p\s+commands/, 'Escape did not give the narrow screen back.');
   result.narrow = 'announces itself instead of taking the screen; opens when asked';
@@ -691,6 +967,18 @@ try {
   await sleep(2000);
   assert.equal((await own()).length, toldBefore, 'A step that was pressed and then left was picked.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A step that was pressed and then left changed what the panel shows.');
+  // The thumb of the scroll bar dragged from the top onto that step, which acts at once: the text scrolls, and the
+  // step is not picked. A press on the first row of the track goes to the top, before and after.
+  const [barColumn] = paneSize();
+  const first = panelShot().first;
+  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
+  const atTop = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
+  await dragAt([barColumn, atTop.thumb[0] + 1], await spot('Reset adjustments'));
+  await sleep(2000);
+  assert.equal((await own()).length, toldBefore, 'The thumb let go on a step that acts at once picked that step.');
+  await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
+  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
+  await steadyShot(shot => shot.thumb[0] === shot.first && /Sessions \(click one to open it\)/.test(shot.dump), 'A press on the first row of the track did not go back to the top.');
   // The button is pressed on that step, moved on it and never let go: the pointer left the terminal there, and
   // the release was lost. OpenTUI 0.9 (OpenCode 2.4.0 and later) ends such a gesture at the next press of the
   // button, wherever that is, with a release it makes up for the step that was pressed, at the place of the
