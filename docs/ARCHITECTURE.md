@@ -1645,6 +1645,12 @@ decided several things in it:
   the panel alone, and while a dialog is open. Nor does it open by itself
   while another plugin's panel is open in that session, since the host shows
   one panel at a time.
+- **Tables.** A table wider than the panel is fitted with OpenTUI's balanced
+  column fitter (`tableOptions.columnFitter`): a column narrower than an even
+  share of the width keeps its width, and only the wider ones are narrowed.
+  OpenTUI's default narrows every column in proportion, which beside the
+  conversation broke the summary table's `Severity` and `🟡 medium` over two
+  rows.
 - **The scroll bar.** The text scrolls in OpenTUI's own scroll box, whose
   vertical bar is shown only while the content is taller than the view. It
   is drawn over the content's right margin (`position: "absolute"`; the margin

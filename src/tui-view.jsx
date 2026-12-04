@@ -530,7 +530,10 @@ function Panel(props) {
                 {model().documentHead}
               </text>
             </Show>
-            <markdown syntaxStyle={syntax()} content={model().markdown} conceal tableOptions={{ style: "grid", cellPaddingX: 1 }} fg={palette().text} bg={palette().surface} />
+            {/* A table wider than the panel keeps a column that is narrower than an even share at its width and
+                narrows the wide ones (OpenTUI's balanced fitter): the default narrows every column, which beside
+                the conversation broke "Severity" and "🟡 medium" over two rows. */}
+            <markdown syntaxStyle={syntax()} content={model().markdown} conceal tableOptions={{ style: "grid", cellPaddingX: 1, columnFitter: "balanced" }} fg={palette().text} bg={palette().surface} />
           </Show>
         </scrollbox>
       </box>

@@ -933,6 +933,25 @@ test('the scroll bar is OpenTUI\'s own, shown while the content is taller than t
   assert.equal(wheel.tick(Date.now()), 3);
 });
 
+test('a table wider than the panel keeps its narrow columns whole and narrows the wide ones: OpenTUI\'s balanced fitter', t => {
+  const shown = panelTui([previewNotice]);
+  t.after(shown.stop);
+  // The document is drawn under <Show>s, whose children are read here as the screen would read them.
+  const drawn = [];
+  (function walk(node) {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    drawn.push(node);
+    if (node.component && node.props?.when) walk(node.props.children);
+    for (const child of node.children ?? []) walk(child.shows ?? child);
+  })(shown.root);
+  const documents = drawn.filter(node => node.tag === 'markdown');
+  assert.equal(documents.length, 1, 'The preview is not drawn as one Markdown document.');
+  // OpenTUI's default narrows every column in proportion, which beside the conversation broke "Severity" and
+  // "🟡 medium" over two rows; the balanced fitter keeps a column narrower than an even share at its width.
+  assert.deepEqual(documents[0].props.tableOptions, { style: 'grid', cellPaddingX: 1, columnFitter: 'balanced' });
+});
+
 test('a press on the scroll bar ends what was pressed: a step whose release was lost is not picked by the release of a drag of the bar', async t => {
   const event = () => ({ button: 0, stopPropagation() {} });
   const place = { x: 40, y: 20, width: 17, height: 1 }, onStep = { ...event(), x: 45, y: 20, currentTarget: place };

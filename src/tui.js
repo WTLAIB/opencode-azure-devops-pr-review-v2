@@ -814,7 +814,8 @@ function Panel(props) {
           _$setProp(_el$30, "conceal", true);
           _$setProp(_el$30, "tableOptions", {
             style: "grid",
-            cellPaddingX: 1
+            cellPaddingX: 1,
+            columnFitter: "balanced"
           });
           _$effect(_p$ => {
             var _v$11 = syntax(),

@@ -102,7 +102,10 @@ const provider = createServer(async (request, response) => {
         // in other words: the one thing two sessions report, which the duplicate check then has to merge.
         // The finding in refund.ts holds a "1" in its words, so that the host's own search, which finds the letters of
         // a query in their order anywhere in a title, would list it for "F-1" beside F-1 (see the adjustment below).
-        const findings = input.model === SECOND ? assigned.map((path, i) => finding(`F-${i + 1}`, path, 1, `\`${named(path)}\` drops the guard before it changes state${named(path) === 'refund' ? ' in 1 of 2 calls' : ''}`))
+        // The one in ledger.ts says more than a row of a narrow panel holds, with no digit: the report's table is
+        // then wider than the panel (see the report at 132 columns).
+        const more = { refund: ' in 1 of 2 calls', ledger: ', so a posting that runs at the same moment reads a balance without its own entry and books the difference twice' };
+        const findings = input.model === SECOND ? assigned.map((path, i) => finding(`F-${i + 1}`, path, 1, `\`${named(path)}\` drops the guard before it changes state${more[named(path)] ?? ''}`))
           : assigned.filter(path => path === LAST_FILE).map(path => finding('F-1', path, 2, `\`${named(path)}\` is written without the guard`));
         final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings, report: `Shard ${assignment.shard} reviewed.` };
       }
@@ -658,6 +661,16 @@ try {
   assert.ok(receipt.includes(`\nReport delivery: report queued to session=${reportSession}.\n`), 'The report is not queued to the session of the rating.');
   assert.match(screen(), new RegExp(`● complete +Severity rating \\(report\\) ${reportSession.slice(0, 12)}`), 'The row of the report session does not name that session.');
   result.report = 'rendered from the inbox of the session that holds it, the rating\'s; the five deleted sessions counted';
+
+  // 3a. In a terminal of 132 columns the panel beside the conversation is 66 wide, narrower than the report's
+  // table, whose summary in ledger.ts is long. The narrow column keeps its width, so "Severity" stays whole, and the
+  // wide ones are narrowed (OpenTUI's balanced fitter; its default broke the word over two rows here).
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '132', '-y', '46').status, 0);
+  await steadyShot(shot => shot.width < 70 && /ctrl\+p\s+commands/.test(shot.dump) && scrolled(shot).some(line => /^│ Severity +│ Summary +│ Location +│$/.test(line)),
+    'Beside the conversation at 132 columns the narrow column of the report\'s table did not keep its width.');
+  assert.equal(tmux('resize-window', '-t', 'azpr', '-x', '170', '-y', '46').status, 0);
+  await steadyShot(shot => shot.width > 80 && /ctrl\+p\s+commands/.test(shot.dump), 'Widened again, the panel did not go back beside the conversation.');
+  result.table = 'at 132 columns the report\'s table keeps "Severity" whole and narrows the wide columns';
 
   // 4. A comment preview: its run opens the panel as well, and the preview replaces the report.
   await click('close');
