@@ -1005,6 +1005,9 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     // when the button is let go.
     'a row pressed where the scroll area does not show it, let go once it is shown': p => { p.scroll.viewport = { x: 2, y: 5, width: 60, height: 20 }; p.row.props.onMouseDown(on(rowPlace)); p.scroll.viewport = { x: 2, y: 3, width: 60, height: 20 }; p.row.props.onMouseUp(on(rowPlace)); },
     '`close` pressed, then the release of a selection on it': p => { p.close.props.onMouseDown(event()); p.close.props.onMouseUp({ ...on(closePlace), isDragging: true }); p.close.props.onMouseUp(on(closePlace)); },
+    // A selection begun elsewhere ends where the button is let go: on a row that is still pressed it opens nothing,
+    // and it ends that press, so the plain release after it opens nothing either.
+    'a row pressed, then the release of a selection on it': p => { p.row.props.onMouseDown(event()); p.row.props.onMouseUp({ ...on(rowPlace), isDragging: true }); p.row.props.onMouseUp(on(rowPlace)); },
   };
   for (const [name, gesture] of Object.entries(gestures)) {
     const drawn = draw();

@@ -7828,7 +7828,9 @@ transient failure, and its error names the last activity.
   off in OpenCode's TUI configuration (`mouse: false`) the bar only shows
   where the text is. Where a terminal loses the release of a press on the
   bar, OpenTUI keeps that press, and a later drag or release in the panel's
-  text can move the text until a release reaches it. A press on a step, a
+  text can move the text until a release reaches it; on OpenCode 2.3.x the
+  next press made elsewhere can go to the bar as well, where it does nothing
+  but give the panel the keyboard (press again). A press on a step, a
   session's row or `close` whose release was lost before the pointer moved
   stays pressed until the panel sees another press or release, so a release
   over it with nothing the panel sees in between is taken for a click. A

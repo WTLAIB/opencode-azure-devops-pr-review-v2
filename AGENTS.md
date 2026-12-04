@@ -1075,7 +1075,9 @@ settings, backups and failure records. Never upload `.local/`.
   the thumb is drawn in half cells and the pointer moves in whole ones; with
   OpenCode's mouse off the bar only shows the position; OpenTUI keeps a press
   on the bar whose release was lost, and a later drag or release that reaches
-  the scroll box can move the text until a release reaches it; a press whose
+  the scroll box can move the text until a release reaches it (on OpenTUI 0.8,
+  OpenCode 2.3.x, the next press made elsewhere can go to the bar too, where
+  it does nothing but give the panel the keyboard); a press whose
   release was lost without a movement stays armed until the panel sees
   another press or release, so a release that reaches the thing pressed with
   nothing seen in between (the next press lost, or on the host's own parts
