@@ -1650,7 +1650,18 @@ decided several things in it:
   share of the width keeps its width, and only the wider ones are narrowed.
   OpenTUI's default narrows every column in proportion, which beside the
   conversation broke the summary table's `Severity` and `🟡 medium` over two
-  rows.
+  rows. The option holds for every table of the document, and neither fitter
+  is the better one for every table at every width. The balanced one keeps
+  the level column whole wherever the panel is at least 41 columns wide (the
+  content's four columns of margin and a table's four borders leave an even
+  share of at least the column's eleven cells), and OpenCode lets a person
+  make the docked panel narrower than that. It narrows a column a little
+  wider than an even share where the default left it whole: beside the
+  conversation of a terminal about 150 columns wide, the stage names of the
+  table of models at the end of a report wrap. This was worked out from the
+  two fitters' code, which OpenTUI 0.8.4 and 0.9.9 share, over the panel's
+  widths; the real terminal UI checks the summary table at 132 columns (the
+  panel fixture).
 - **The scroll bar.** The text scrolls in OpenTUI's own scroll box, whose
   vertical bar is shown only while the content is taller than the view. It
   is drawn over the content's right margin (`position: "absolute"`; the margin

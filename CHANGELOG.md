@@ -2,11 +2,11 @@
 
 ## 0.5.8 — 2026-12-05
 
-The terminal panel has a scroll bar and keeps a table's narrow columns
-whole, and a drag from elsewhere that ends on `close` or on a session's row
-no longer acts there. How a review is made,
-the prompt files, the settings, the notices and the tested host (OpenCode
-2.4.2) are those of 0.5.7.
+The terminal panel has a scroll bar and keeps a finding's level on one row
+in the summary table beside the conversation, and a drag from elsewhere that
+ends on `close` or on a session's row no longer acts there. How a review is
+made, the prompt files, the settings, the notices and the tested host
+(OpenCode 2.4.2) are those of 0.5.7.
 
 - **The panel shows where you are in a long report or preview, and the mouse
   takes you anywhere in it.** When the text is longer than the panel, a
@@ -34,13 +34,18 @@ the prompt files, the settings, the notices and the tested host (OpenCode
   step, a row, `close` or the bar does not give it, so a drag from one of
   them released over the conversation can act there, and over OpenCode's
   answer to a permission request it can give the answer it is released on.
-- **A table wider than the panel keeps its narrow columns whole.** Beside
-  the conversation the summary table of a report or preview broke `Severity`
-  and `🟡 medium` over two rows, because every column was narrowed in
-  proportion (OpenTUI's default for a table). A column narrower than an even
-  share of the panel's width now keeps its width, and only the wider ones are
-  narrowed (OpenTUI's balanced fitter), so a level stays on one row with its
-  icon. Every table in the panel is drawn so.
+- **The summary table keeps a finding's level on one row.** Beside the
+  conversation the summary table of a report or preview broke `Severity` and
+  `🟡 medium` over two rows, because every column of a table wider than the
+  panel was narrowed in proportion (OpenTUI's default for a table). Tables
+  are now fitted with OpenTUI's balanced fitter: a column narrower than an
+  even share of the table's width keeps its width, and only the wider ones
+  are narrowed. So a level stays on one row with its icon wherever the panel
+  is about 40 columns wide or more, which it is beside the conversation
+  unless you make it narrower. Every table in the panel is fitted so, and a
+  column a little wider than an even share can now wrap where it did not: at
+  some widths a stage's name in the table of models at the end of a report
+  takes two rows.
 - **The recording of the terminal panel shows this version.** The recording
   at the top of the README and the panel's pictures on the demo page were
   made again with the 0.5.8 release candidate on OpenCode 2.4.2. The
