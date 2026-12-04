@@ -22,7 +22,7 @@ AZPR is an independent community project. It is not built by or affiliated with
 the OpenCode team.
 
 [Get started](#your-first-review) · [Benchmark](#benchmark-results) ·
-[15-second recording](#watch-the-workflow) · [Full demo](docs/DEMO.md) ·
+[19-second recording](#watch-the-workflow) · [Full demo](docs/DEMO.md) ·
 [Documentation](#documentation)
 
 ## See the review in Azure DevOps
@@ -53,12 +53,12 @@ is an actual capture excerpt with identifying UI removed and its text unchanged.
 
 ## Watch the workflow
 
-[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, each row beginning with its state, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with the next step at its foot, and the findings as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
+[![Real OpenCode run: a review starts and a panel beside the conversation lists its sessions, each row beginning with its state, with a step at its foot that stops the run; the panel then shows the report and the comment preview rendered, with a scroll bar at its edge and the next steps at its foot; the preview is scrolled with the wheel, the bar's thumb and its track, and the findings are shown as a list.](docs/assets/terminal-panel-teaser.gif)](docs/DEMO.md#the-terminal-panel)
 
-*A 15-second edit of a real OpenCode 2.4.2 session with the AZPR 0.5.7 release
+*A 19-second edit of a real OpenCode 2.4.2 session with the AZPR 0.5.8 release
 candidate on a dedicated test PR: two reviewers on each of two parts of the
-changed files, then the severity rating. Waiting time is shortened, so the
-length is not the review duration.
+changed files, then the severity rating, and the preview scrolled with the
+mouse. Waiting time is shortened, so the length is not the review duration.
 [Recording details and other walkthroughs](docs/DEMO.md), among them
 [adjusting findings before publishing](docs/DEMO.md#adjust-findings-before-publishing).*
 
