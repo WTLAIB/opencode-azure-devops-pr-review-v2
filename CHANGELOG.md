@@ -30,9 +30,9 @@ the prompt files, the settings, the notices and the tested host (OpenCode
   a drag of the bar picks no step it ends on, also not a step whose earlier
   press lost its release. Finish a drag inside the panel: OpenCode covers
   the conversation only while the panel has the keyboard, which a press on a
-  step, a row, `close` or the bar leaves with the prompt, so a drag from one
-  of them released over the conversation acts there, and over OpenCode's
-  answer to a permission request it gives the answer it is released on.
+  step, a row, `close` or the bar does not give it, so a drag from one of
+  them released over the conversation can act there, and over OpenCode's
+  answer to a permission request it can give the answer it is released on.
 - **The recording of the terminal panel shows this version.** The recording
   at the top of the README and the panel's pictures on the demo page were
   made again with the 0.5.8 release candidate on OpenCode 2.4.2. The

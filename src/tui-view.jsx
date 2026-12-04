@@ -100,10 +100,11 @@ const within = (at, event) => {
 /**
  * Whether the pointer of a mouse event is over the element whose handler runs. OpenTUI sends the release of a
  * button that was dragged away to the element it was pressed on, wherever the pointer is by then: a step that
- * was pressed and then left is not picked. A press is asked the same: OpenTUI 0.8 (OpenCode 2.3.x) sends every
+ * was pressed and then left is not picked. A press is asked the same: OpenTUI 0.8 (OpenCode 2.3.x) can send a
  * press made while a drag is held, also one whose release was lost long ago, to the element the drag began on,
- * wherever the pointer is, and a press that is not on the element is none of it. True where the host does not say
- * where either of them is.
+ * wherever the pointer is. Such a press is none of the element's, and it is stopped there all the same: the host
+ * would give the panel the keyboard for a press made on the bar or on the conversation. True where the host does
+ * not say where either of them is.
  */
 const inside = (event) => within(event.currentTarget, event)
 /**
@@ -171,8 +172,9 @@ function Row(props) {
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
       onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT || !over(event)) return props.forget()
+        if (event.button !== MouseButton.LEFT) return props.forget()
         event.stopPropagation()
+        if (!over(event)) return props.forget()
         held.down()
         props.press()
       }}
@@ -224,8 +226,9 @@ function Button(props) {
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
       onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT || !inside(event)) return props.forget()
+        if (event.button !== MouseButton.LEFT) return props.forget()
         event.stopPropagation()
+        if (!inside(event)) return props.forget()
         held.down()
         props.press(props.item.id)
       }}
@@ -440,8 +443,9 @@ function Panel(props) {
             flexShrink={0}
             selectable={false}
             onMouseDown={(event) => {
-              if (event.button !== MouseButton.LEFT || !inside(event)) return forget()
+              if (event.button !== MouseButton.LEFT) return forget()
               event.stopPropagation()
+              if (!inside(event)) return forget()
               closing.down()
               press("close")
             }}

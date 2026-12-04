@@ -190,9 +190,10 @@ the [Azure DevOps captures](#actual-azure-devops-comments) above: one
 demonstrates the workflow; it is not a benchmark of review accuracy or a
 promise about the time or cost of another PR.
 
-Recorded on **2026-12-02**, right after the panel recording above, with the
-same plugin commit, models and settings. The recording follows one
-conversation:
+Recorded on **2026-12-02** with plugin commit
+[`9e2c511`](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/commit/9e2c51198552387c8b7464e6275618f5903b9fe6)
+of the 0.5.7 release candidate, and the models and settings of the panel
+recording above. The recording follows one conversation:
 
 1. `/pr-review <test-pr-url>` completes the review in 42 seconds: two
    reviewers, a duplicate check and the severity rating. It reports three

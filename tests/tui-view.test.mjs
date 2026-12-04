@@ -439,8 +439,12 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   let kept = 0;
   publish.props.onMouseDown({ button: 2, stopPropagation() { kept++; } });
   assert.equal(kept, 0);
+  // OpenTUI 0.8 (OpenCode 2.3.x) can hand the step a press made elsewhere while a drag is held: it is none of the
+  // step's, and it is stopped all the same, since the host would give the panel the keyboard for it.
+  publish.props.onMouseDown({ button: 0, x: 70, y: 12, currentTarget: { x: 40, y: 20, width: 17, height: 1 }, stopPropagation() { kept++; } });
+  assert.equal(kept, 1, 'A press handed to the step from elsewhere leaves the keyboard where it was.');
   publish.props.onMouseDown({ button: 0, stopPropagation() { kept++; } });
-  assert.equal(kept, 1, 'The keyboard stays where it was.');
+  assert.equal(kept, 2, 'The keyboard stays where it was.');
   publish.props.onMouseUp({ button: 0, stopPropagation() {} });
   await settle();
   assert.deepEqual(ui.log.shown.map(dialog => [dialog.title, dialog.options[0].title]), [['Post these comments on the pull request?', 'No, post nothing']]);
@@ -993,9 +997,13 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     'a press handed to a row from elsewhere, then let go on it': p => { p.row.props.onMouseDown(off(rowPlace)); p.row.props.onMouseUp(on(rowPlace)); },
     'a row pressed, then a press handed to it from elsewhere': p => { p.row.props.onMouseDown(event()); p.row.props.onMouseDown(off(rowPlace)); p.row.props.onMouseUp(on(rowPlace)); },
     'a press handed to `close` from elsewhere, then let go on it': p => { p.close.props.onMouseDown(off(closePlace)); p.close.props.onMouseUp(on(closePlace)); },
+    '`close` pressed, then a press handed to it from elsewhere': p => { p.close.props.onMouseDown(event()); p.close.props.onMouseDown(off(closePlace)); p.close.props.onMouseUp(on(closePlace)); },
     // The wheel moves the row while the button is held: let go over the header, where the row went out of sight,
     // the pointer is not on it.
     'a row moved out of the scroll area while held, let go where it went': p => { p.scroll.viewport = { x: 2, y: 5, width: 60, height: 20 }; p.row.props.onMouseDown(event()); p.row.props.onMouseUp(on(rowPlace)); },
+    // A press where the scroll area does not show the row is not on it either, though the row is back in view
+    // when the button is let go.
+    'a row pressed where the scroll area does not show it, let go once it is shown': p => { p.scroll.viewport = { x: 2, y: 5, width: 60, height: 20 }; p.row.props.onMouseDown(on(rowPlace)); p.scroll.viewport = { x: 2, y: 3, width: 60, height: 20 }; p.row.props.onMouseUp(on(rowPlace)); },
     '`close` pressed, then the release of a selection on it': p => { p.close.props.onMouseDown(event()); p.close.props.onMouseUp({ ...on(closePlace), isDragging: true }); p.close.props.onMouseUp(on(closePlace)); },
   };
   for (const [name, gesture] of Object.entries(gestures)) {
@@ -1022,7 +1030,8 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     assert.deepEqual(outcome(drawn.ui), nothing, 'Another button pressed on a row ends the press of `close`.');
   }
   // A click is a button pressed: the left press on a row or on `close` is stopped, so the host does not give the
-  // panel the keyboard, and the panel's own `forget` does not end the press that was just made.
+  // panel the keyboard, and the panel's own `forget` does not end the press that was just made. So is a left press
+  // that OpenTUI 0.8 hands to either from elsewhere: it was made on the bar or on the conversation.
   for (const which of ['row', 'close']) {
     const drawn = draw();
     let stopped = 0;
@@ -1031,7 +1040,7 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     drawn[which].props.onMouseDown({ button: 0, stopPropagation() { stopped++; } });
     assert.equal(stopped, 1, `The left press on ${which} keeps the keyboard where it was.`);
     drawn[which].props.onMouseDown({ ...off(which === 'row' ? rowPlace : closePlace), stopPropagation() { stopped++; } });
-    assert.equal(stopped, 1, `A press handed to ${which} from elsewhere goes on to the panel.`);
+    assert.equal(stopped, 2, `A press handed to ${which} from elsewhere leaves the keyboard where it was.`);
   }
   // What does not fit in a row's width is cut there: the right margin, which the scroll bar covers, stays blank.
   assert.equal(draw().row.props.overflow, 'hidden');

@@ -7832,13 +7832,13 @@ transient failure, and its error names the last activity.
   session's row or `close` whose release was lost before the pointer moved
   stays pressed until the panel sees another press or release, so a release
   over it with nothing the panel sees in between is taken for a click. A
-  drag that begins in the panel and is released over the conversation is a
-  release there: OpenCode covers the conversation only while the panel has
-  the keyboard, which a press on a step, a session's row, `close` or the bar
-  leaves with the prompt, and its answers to a permission request take a
-  release alone, so such a drag let go on one gives that answer (read from
-  OpenCode 2.4.2's source, where a drag from its own sidebar's scroll bar
-  does the same; not tried). Finish a drag inside the panel. Over a theme
+  drag that begins in the panel and is released over the conversation can
+  be a release there: OpenCode covers the conversation only while the panel
+  has the keyboard, which a press on a step, a session's row, `close` or the
+  bar does not give it, and its answers to a permission request take a
+  release alone, so such a drag let go on one can give that answer (read
+  from OpenCode 2.4.2's source, where a drag from its own sidebar's scroll
+  bar can do the same; not tried). Finish a drag inside the panel. Over a theme
   whose panel colour is partly transparent (none of OpenCode's own themes
   has one) the track, painted with that colour once more, is a shade off
   the panel. The bar ran on OpenCode 2.4.2 only; for 2.3.x, which draws it

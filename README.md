@@ -1391,9 +1391,9 @@ and the conversation side by side.
   A step, a session's row and `close` act only when clicked, pressed and
   released on them: a drag that began elsewhere picks nothing where it
   ends, and to let go of something you pressed, release the button off it.
-  Finish a drag inside the panel: one released over the conversation acts
-  there, and over OpenCode's answer to a permission request it gives the
-  answer it is released on.
+  Finish a drag inside the panel: one released over the conversation can
+  act there, and over OpenCode's answer to a permission request it can give
+  the answer it is released on.
 - **A narrow terminal** (fewer than 108 columns) has no room for two panes,
   and OpenCode would show the panel in place of the conversation. There the
   panel does not open by itself; it says that something is ready, and

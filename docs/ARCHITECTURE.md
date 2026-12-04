@@ -1626,13 +1626,15 @@ decided several things in it:
   what lies under the pointer, so until 0.5.7 a drag from a step to `close`
   closed the panel and one from a row to another opened both sessions. A
   press counts only where the pointer is on what it presses, and a row's only
-  where the scroll area shows that row: OpenTUI 0.8 (OpenCode 2.3.x) sends a
-  press made while a drag is held, also one whose release was lost long ago,
-  to the element the drag began on, and the wheel can move a row out of sight
-  while the button is held. A drag that begins in the panel and is let go
-  over the conversation is a release there, which the panel cannot take
-  back: OpenCode covers the conversation only while the panel has the
-  keyboard, and its answers to a permission request take a release alone. The steps are drawn from their names, so
+  where the scroll area shows that row: OpenTUI 0.8 (OpenCode 2.3.x) can send
+  a press made while a drag is held, also one whose release was lost long
+  ago, to the element the drag began on, and the wheel can move a row out of
+  sight while the button is held. A left press that does not count is
+  stopped all the same, so that a press made on the bar or the conversation
+  does not give the panel the keyboard. A drag that begins in the panel and
+  is let go over the conversation can be a release there, which the panel
+  cannot take back: OpenCode covers the conversation only while the panel has
+  the keyboard, and its answers to a permission request take a release alone. The steps are drawn from their names, so
   each keeps its element while the panel's content is worked out again, which
   every notice and every answer of the server causes: OpenTUI finds what lies
   under the pointer in the frame it drew last, and a step that was made anew

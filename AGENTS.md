@@ -1011,9 +1011,12 @@ settings, backups and failure records. Never upload `.local/`.
   panel and one from a row to another opens both sessions. A press counts
   only where the pointer is on what it presses (`inside`), and a row's only
   where the scroll area shows that row (`shown`): OpenTUI 0.8 (OpenCode
-  2.3.x) sends every press made while a drag is held, also one whose release
+  2.3.x) can send a press made while a drag is held, also one whose release
   was lost long ago, to the element the drag began on, wherever the pointer
-  is, and the wheel can move a row out of sight while the button is held. A press is one gesture's: end it with every other press or release
+  is, and the wheel can move a row out of sight while the button is held. A
+  left press that does not count is stopped like one that does: the host
+  would give the panel the keyboard for a press made on the bar or the
+  conversation. A press is one gesture's: end it with every other press or release
   the panel sees (`forget`), so that a gesture that was given up never makes
   a later release a click. The scroll bar's press and release are among
   them: OpenTUI handles them in the scroll box and stops them there, so the
@@ -1079,14 +1082,15 @@ settings, backups and failure records. Never upload `.local/`.
   outside the panel) is taken for that held click; a release the host
   made up at a press of the bar soon after the last movement is a click as
   anywhere else (`hold`); and a drag that begins in the panel and is let go
-  over the conversation is a release there. OpenCode covers the
+  over the conversation can be a release there. OpenCode covers the
   conversation only while the panel has the keyboard, which a press on a
-  step, a session's row, `close` or the bar leaves with the prompt, and its
+  step, a session's row, `close` or the bar does not give it, and its
   answers to a permission request take a release alone: such a drag let go
-  on one gives that answer, as a drag from OpenCode's own sidebar does. The
+  on one can give that answer, as a drag from OpenCode's own sidebar can. The
   tested host's real terminal UI holds the bar's place, visibility and
   colours (in both presentations and after a resize), the wheel's three rows
-  over the text and the bar, the keyboard after each gesture, a drag of the
+  over the text and the bar, the keyboard after a drag of the thumb, a press
+  on the track and the wheel, a drag of the
   thumb onto a step, onto a step whose press was lost before the pointer
   moved, and onto `close`, and drags that end on or begin at `close` or a
   row (`tests/host-v2-tui-panel.mjs`, which reads the cells' colours). The
