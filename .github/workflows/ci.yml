@@ -7,30 +7,59 @@ on:
 permissions:
   contents: read
 
+# The checks, the unit tests and the host fixtures run as jobs side by side, each on a runner of its own. Every
+# fixture keeps its profile in a directory of its own, so none depends on another's run. The last job carries the
+# name of the check that main's ruleset requires, and passes only where every other job passed.
 jobs:
-  test:
-    name: Ubuntu 22.04 / Node 22
+  checks:
+    name: Checks and unit tests
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
       - name: Install the compiler of the terminal panel (development only; the package has no dependency)
         run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
-      - name: Install the tested host (the version TESTED_HOST_VERSION in src/host.mjs names) into a disposable prefix
+
+  fresh:
+    name: Host / fresh installation
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - &host
+        name: Install the tested host (the version TESTED_HOST_VERSION in src/host.mjs names) into a disposable prefix
         run: |
           version=$(node --input-type=module -e "import('./src/host.mjs').then(m => process.stdout.write(m.TESTED_HOST_VERSION))")
           test -n "$version"
           npm install --prefix "$RUNNER_TEMP/azpr-host" --no-audit --no-fund "@opencode/cli@$version"
       - name: Exercise fresh installed package and host lifecycle
         run: node tests/host-v2-smoke.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode"
-      - name: Exercise replacement package and host lifecycle
-        run: node tests/host-v2-smoke.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --replace
+
+  native:
+    name: Host / native packed package
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
       - name: Exercise native packed package, first-run setup and external configuration
         run: node tests/host-v2-smoke.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --native
+
+  lifecycle:
+    name: Host / replacement, failures and cleanup
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
+      - name: Exercise replacement package and host lifecycle
+        run: node tests/host-v2-smoke.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --replace
       - name: Exercise sharded review, overflow split and idempotent publication at scale
         run: node tests/host-v2-comment-scale.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode"
       - name: Exercise a refused background summary and a pass that fails permanently while the other completes
@@ -45,17 +74,73 @@ jobs:
         run: node tests/host-v2-comment-scale.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --cleanup
       - name: Exercise reviews with debug off, one saved and one unfinished, which keep only the session holding their report
         run: node tests/host-v2-background-compaction.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --cleanup
-      - name: Install tmux, in which the terminal fixtures run the real TUI
+
+  panel:
+    name: Terminal UI / panel, installed from source
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
+      - &tmux
+        name: Install tmux, in which the terminal fixtures run the real TUI
         run: command -v tmux >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq tmux; }
       - name: Exercise the terminal panel in the real TUI, installed from source
         run: node tests/host-v2-tui-panel.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode"
+
+  panel-native:
+    name: Terminal UI / panel, as the plugin manager installs it
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
+      - *tmux
       - name: Exercise the terminal panel as the plugin manager installs the package
         run: node tests/host-v2-tui-panel.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --native
+
+  setup:
+    name: Terminal UI / setup, installed from source
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
+      - *tmux
       - name: Exercise setup in the real TUI, installed from source
         run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode"
-      - name: Exercise setup in the real TUI as the plugin manager installs the package
-        run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --native
       - name: Exercise the confirmed update of settings of AZPR 0.4.x in the real TUI, installed from source
         run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --migrate
+
+  setup-native:
+    name: Terminal UI / setup, as the plugin manager installs it
+    runs-on: ubuntu-22.04
+    steps:
+      - *checkout
+      - *node
+      - *host
+      - *tmux
+      - name: Exercise setup in the real TUI as the plugin manager installs the package
+        run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --native
       - name: Exercise the confirmed update of settings of AZPR 0.4.x as the plugin manager installs the package
         run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --migrate --native
+
+  # main's ruleset requires a check of this name. A job that is skipped counts as passed there, so this one runs
+  # whatever became of the others, and passes only where every one of them passed.
+  all:
+    name: Ubuntu 22.04 / Node 22
+    if: always()
+    needs: [checks, fresh, native, lifecycle, panel, panel-native, setup, setup-native]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Every other job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "The other jobs: ${RESULTS:-no result}"
+          for result in ${RESULTS:-none}; do
+            if [ "$result" != success ]; then
+              echo "::error::Not every job passed: ${RESULTS:-no result}"
+              exit 1
+            fi
+          done

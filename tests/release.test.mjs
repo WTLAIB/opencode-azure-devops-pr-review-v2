@@ -77,11 +77,11 @@ test('the terminal part is shipped compiled and binds only what OpenCode provide
   assert.doesNotMatch(compiled, /\.storage\b/, 'The terminal part stores nothing.');
 });
 
-/** A step's script of publish.yml as the runner gets it: the lines under its `run: |`, without their indentation. */
+/** A step's script of a workflow as the runner gets it: the lines under its `run: |`, without their indentation. */
 function stepScript(workflow, name) {
   const lines = workflow.split('\n');
   const at = lines.findIndex(line => line.startsWith(`      - name: ${name}`));
-  assert.ok(at >= 0, `publish.yml has the step "${name}"`);
+  assert.ok(at >= 0, `the workflow has the step "${name}"`);
   const run = lines.findIndex((line, index) => index > at && line === '        run: |');
   const body = [];
   for (const line of lines.slice(run + 1)) {
@@ -115,6 +115,30 @@ function runStep(script, { cwd, env = {}, stubs = {} }) {
     return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd, encoding: 'utf8', env: { ...ownGit(), PATH: `${bin}:${process.env.PATH}`, ...env } });
   } finally { rmSync(bin, { recursive: true, force: true }); }
 }
+
+test('CI runs every host fixture, and the check that main requires passes only where every job passed', () => {
+  const workflow = read('.github/workflows/ci.yml');
+  // Each host fixture run that CONTRIBUTING lists, once, whichever job runs it: moving runs between jobs loses none.
+  const fixtures = text => [...text.matchAll(/^\s*(?:run: )?node (tests\/host-v2-[\w-]+\.mjs) "\$(?:AZPR_TEST_HOST|RUNNER_TEMP\/azpr-host\/node_modules\/\.bin\/opencode)"((?: --[\w-]+)*)$/gm)].map(match => match[1] + match[2]).sort();
+  const listed = fixtures(read('CONTRIBUTING.md'));
+  assert.ok(listed.length > 0 && new Set(listed).size === listed.length, 'CONTRIBUTING lists each fixture run once.');
+  assert.deepEqual(fixtures(workflow), listed, 'CI runs each fixture run that CONTRIBUTING lists, once.');
+  // The jobs run side by side. main's ruleset requires the check of one name, and a job that is skipped counts as
+  // passed there: the job of that name waits for every other job, runs whatever became of them, and fails unless
+  // every one of them passed. A job or step that may fail and pass would pass it a failure.
+  const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + 1).split(/^(?=  [\w-]+:$)/m).slice(1)
+    .map(block => ({ id: /^ {2}([\w-]+):$/m.exec(block)[1], name: /^ {4}name: (.+)$/m.exec(block)?.[1], block }));
+  const required = jobs.filter(job => job.name === 'Ubuntu 22.04 / Node 22');
+  assert.equal(required.length, 1, 'One job carries the name of the required check.');
+  const [all] = required;
+  assert.match(all.block, /^ {4}if: always\(\)$/m, 'It runs whatever became of the other jobs.');
+  assert.deepEqual(/^ {4}needs: \[([^\]]*)\]$/m.exec(all.block)?.[1].split(',').map(id => id.trim()).sort(), jobs.filter(job => job !== all).map(job => job.id).sort(), 'It waits for every other job.');
+  assert.match(all.block, /^ {10}RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}$/m, 'It reads the result of every job it waits for.');
+  assert.doesNotMatch(workflow, /continue-on-error/, 'No job or step passes where it failed.');
+  const passes = results => runStep(stepScript(workflow, 'Every other job passed'), { cwd: tmpdir(), env: { RESULTS: results } }).status === 0;
+  assert.equal(passes('success success success'), true);
+  for (const results of ['success failure success', 'success skipped', 'cancelled success', '']) assert.equal(passes(results), false, `results: "${results}"`);
+});
 
 test('a release tag publishes the npm package through trusted publishing, with no stored token', () => {
   // npmjs.com trusts this file in the AZPR environment; the repository lets only v* tags use that environment.
