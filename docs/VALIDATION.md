@@ -200,7 +200,7 @@ decline fixture at the forms of a declined step.
   started another execution for the notice, and AZPR's turn check refused its
   request before anything was sent; a notice that came after the run
   (`late`) woke the session, and its request was refused, no command being
-  under way. In `stop` the turn check refused, in this run as in each of 20
+  under way. In `stop` the turn check refused, in this run as in each of 23
   runs of that scenario on 2.4.5 while the change was made; the fixture also
   accepts a refusal by the authorization, which the host's order allows
   where AZPR's wait for the session ends first. With the turn check taken out
