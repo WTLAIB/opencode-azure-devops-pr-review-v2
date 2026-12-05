@@ -80,7 +80,11 @@ acceptance runs, including the MCP-based runs, are preserved in
   the 0.5.9 candidate, a gpt-6-luna review of the 1-file PR whose preview
   was posted: the Overview listed the summary first and the comments under
   it in the order of its index
-  ([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)).
+  ([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)). With
+  the 0.5.10 candidate, on an OpenCode service taken from 2.4.2 to 2.4.5 with
+  the release notes' commands, a gpt-6-luna review of the 1-file PR and its
+  preview, COMPLETE and nothing posted
+  ([0.5.10 acceptance](#0510-release-candidate-acceptance-2026-12-06)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
