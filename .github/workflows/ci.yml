@@ -8,8 +8,9 @@ permissions:
   contents: read
 
 # The checks, the unit tests and the host fixtures run as jobs side by side, each on a runner of its own. Every
-# fixture keeps its profile in a directory of its own, so none depends on another's run. The last job carries the
-# name of the check that main's ruleset requires, and passes only where every other job passed.
+# fixture keeps its profile in a directory of its own, so none depends on another's run. The last job passes only
+# where every other job passed; in a pull request's run it carries the name of the check that main's ruleset
+# requires.
 jobs:
   checks:
     name: Checks and unit tests
@@ -125,10 +126,13 @@ jobs:
       - name: Exercise the confirmed update of settings of AZPR 0.4.x as the plugin manager installs the package
         run: node tests/host-v2-tui-setup.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode" --migrate --native
 
-  # main's ruleset requires a check of this name. A job that is skipped counts as passed there, so this one runs
-  # whatever became of the others, and passes only where every one of them passed.
+  # main's ruleset requires the check "Ubuntu 22.04 / Node 22": this job, as a pull request's run names it. GitHub
+  # creates it only once the other jobs have ended, so the run that a push of the same commit starts names it apart:
+  # with two checks of that name, GitHub tries a merge once the first has passed, the ruleset refuses it where the
+  # second has just appeared and still runs, and GitHub then turns auto-merge off. A job that is skipped counts as
+  # passed there, so this one runs whatever became of the others, and passes only where every one of them passed.
   all:
-    name: Ubuntu 22.04 / Node 22
+    name: ${{ github.event_name == 'pull_request' && 'Ubuntu 22.04 / Node 22' || 'All jobs' }}
     if: always()
     needs: [checks, fresh, native, lifecycle, panel, panel-native, setup, setup-native]
     runs-on: ubuntu-22.04

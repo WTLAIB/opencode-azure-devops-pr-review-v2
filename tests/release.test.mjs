@@ -128,9 +128,15 @@ test('CI runs every host fixture, and the check that main requires passes only w
   // every one of them passed. A job or step that may fail and pass would pass it a failure.
   const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + 1).split(/^(?=  [\w-]+:$)/m).slice(1)
     .map(block => ({ id: /^ {2}([\w-]+):$/m.exec(block)[1], name: /^ {4}name: (.+)$/m.exec(block)?.[1], block }));
-  const required = jobs.filter(job => job.name === 'Ubuntu 22.04 / Node 22');
+  const required = jobs.filter(job => job.name?.includes('Ubuntu 22.04 / Node 22'));
   assert.equal(required.length, 1, 'One job carries the name of the required check.');
   const [all] = required;
+  // GitHub creates that job only once the others have ended. A pull request's run gives it the required name, and the
+  // run that a push of the same commit starts names it apart: a merge tried between two checks of that name, the
+  // second just created and still running, is refused, and GitHub then turns auto-merge off.
+  const names = /^\$\{\{ github\.event_name == 'pull_request' && '([^']+)' \|\| '([^']+)' \}\}$/.exec(all.name);
+  assert.equal(names?.[1], 'Ubuntu 22.04 / Node 22', 'A pull request\'s run gives it the name of the required check.');
+  assert.ok(!names[2].includes('Ubuntu 22.04 / Node 22'), 'A push\'s run names it apart.');
   assert.match(all.block, /^ {4}if: always\(\)$/m, 'It runs whatever became of the other jobs.');
   assert.deepEqual(/^ {4}needs: \[([^\]]*)\]$/m.exec(all.block)?.[1].split(',').map(id => id.trim()).sort(), jobs.filter(job => job !== all).map(job => job.id).sort(), 'It waits for every other job.');
   assert.match(all.block, /^ {10}RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}$/m, 'It reads the result of every job it waits for.');

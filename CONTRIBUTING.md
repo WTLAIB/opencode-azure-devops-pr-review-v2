@@ -125,8 +125,9 @@ run; name anything you could not verify. A short title such as
 format is required. Do not include generated private records or credentials.
 
 CI runs `npm run check`, `npm test` and each host fixture run above, in jobs
-side by side. The check that `main` requires, `Ubuntu 22.04 / Node 22`,
-passes only where every one of them passed.
+side by side. The check that `main` requires, `Ubuntu 22.04 / Node 22`, is
+the last job of a pull request's run, and passes only where every one of them
+passed.
 
 For host compatibility or live acceptance evidence, record exact versions,
 environment and limitations in [current validation](docs/VALIDATION.md), and
