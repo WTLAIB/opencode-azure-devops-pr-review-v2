@@ -401,27 +401,41 @@ function commentAttributionLine(line) {
     .some(wording => line.startsWith(wording) && line.slice(wording.length).split(', ').every(span => /^`[^`]+`$/.test(span) && isModelReference(span.slice(1, -1))));
 }
 
-/** A compact index of existing claims, not another model-authored assessment. */
-export function renderReviewSummary(findings, language, introduction = '', { verification = 'independent', groups = [] } = {}) {
-  const w = reportWords(language);
-  const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
-  const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
-  // Findings that one comment combined share a row (the first one's text), and the counts follow the rows.
+/**
+ * The rows of the summary's index, in the order it lists them: findings that one comment combined on the same lines
+ * share a row (the first one's text, `ids` all of them), and the rows are sorted high, medium, low, each level in the
+ * order of the findings. `groups` are such combinations only: one defect made at several places keeps a row for each
+ * place, so its findings are no group here. The summary's rendering and the order in which a publication sends its
+ * comments both take it from here.
+ */
+export function summaryRows(findings, groups = []) {
   const groupOf = new Map(groups.flatMap(ids => ids.map(id => [id, ids])));
+  // The first finding of each ID, which gives a shared row its text, looked up once.
+  const byId = new Map();
+  for (const finding of findings) if (!byId.has(finding.id)) byId.set(finding.id, finding);
   const entries = [], emitted = new Set();
   for (const finding of findings) {
     const ids = groupOf.get(finding.id);
     if (ids && emitted.has(ids)) continue;
     if (ids) emitted.add(ids);
-    entries.push({ ...(ids ? findings.find(other => other.id === ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
+    entries.push({ ...(ids ? byId.get(ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
   }
-  findings = entries;
+  return entries.sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
+}
+
+/** A compact index of existing claims, not another model-authored assessment. */
+export function renderReviewSummary(findings, language, introduction = '', { verification = 'independent', groups = [] } = {}) {
+  const w = reportWords(language);
+  const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
+  const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
+  // Findings that one comment combined share a row, and the counts follow the rows.
+  findings = summaryRows(findings, groups);
   const counts = ['high', 'medium', 'low'].map(level => `${level}: ${findings.filter(f => f.severity === level).length}`).join(' · ');
   // Only a verified review of 0.4.x speaks of confirmed defects: nothing else confirms anything.
   const empty = verification === 'none'
     ? pick(language, 'No defects reported; this does not establish that the code is bug-free.', '未回報缺陷；這不保證程式沒有問題。', '未报告缺陷；这不保证程序没有问题。')
     : pick(language, 'No confirmed defects found; this does not establish that the code is bug-free.', '未發現可確認缺陷；這不保證程式沒有問題。', '未发现可确认缺陷；这不保证程序没有问题。');
-  const rows = [...findings].sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity)).map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${f.ids.map(cell).join(', ')} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
+  const rows = findings.map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${f.ids.map(cell).join(', ')} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
   return `## PR Review Summary\n\n${introduction ? `${introduction}\n\n` : ''}${counts}\n\n${rows ? `| Severity | Summary | ${w.location} |\n| --- | --- | --- |\n${rows}` : empty}`;
 }
 
@@ -520,12 +534,24 @@ export function enclose(name, text) {
     (found, left, right) => (left === undefined ? `&lt;${tag}&gt;` : `&amp;${left}lt;${tag}&amp;${right}gt;`));
 }
 
-/** Publication ledger rows for receipts. */
+/**
+ * The publication ledger's entries in the order of the review's plan (its summary, then its comments), whatever order
+ * they were recorded in: a publication sends the summary last. Entries of markers that the plan does not hold (an
+ * earlier plan's) follow, in the order they were recorded.
+ */
+export function publicationEntries(review) {
+  const ledger = review?.publication instanceof Map ? review.publication : new Map();
+  const planned = [...new Set([review?.plan?.summary, ...(review?.plan?.comments ?? [])].map(item => item?.marker))].filter(marker => ledger.has(marker));
+  const listed = new Set(planned);
+  return [...planned.map(marker => ledger.get(marker)), ...[...ledger].filter(([marker]) => !listed.has(marker)).map(([, entry]) => entry)];
+}
+
+/** Publication ledger rows for receipts, in the plan's order. */
 export function renderPublication(review, result) {
   // An item sent on other lines than the plan's (the PR's source had moved) shows both: the reviewed commit's
   // lines, and those it was sent on at the commit the publication read.
   const at = entry => `${entry.path}:${entry.startLine}${entry.sentAt ? ` → ${entry.sentAt.startLine} at ${String(entry.sentAt.head).slice(0, 12)}` : ''}`;
-  const rows = [...(review.publication ?? new Map()).values()].map(entry =>
+  const rows = publicationEntries(review).map(entry =>
     `- ${entry.kind === 'summary' ? 'PR summary' : `${(entry.findingIds ?? [entry.findingId]).join(', ')} (${at(entry)})`}: ${entry.state}${entry.threadId ? `; thread=${entry.threadId}` : ''}${entry.reason ? `; ${entry.reason}` : ''}${entry.error ? `; error=${entry.error}` : ''}${entry.contentMismatch ? '; returned text differs' : ''}${entry.earlierText ? '; the PR keeps its earlier text' : ''}`).join('\n');
   const counts = result?.counts ? Object.entries(result.counts).map(([state, count]) => `${state}=${count}`).join(', ') : '';
   // A PR that is not active takes comments all the same; its status is named, so a wrong PR shows.

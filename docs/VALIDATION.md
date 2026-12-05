@@ -8170,6 +8170,23 @@ transient failure, and its error names the last activity.
   profiles with other databases or across PID namespaces is not told apart,
   and a run's record that the machine had not written to disk when it lost
   its power is not there.
+- **Where the summary stands on the Overview.** AZPR posts its summary last
+  because the Azure DevOps web UI lists a pull request's newest thread
+  first. Microsoft does not document that order: it rests on what the
+  Overview showed on the maintainer's pull requests, before 0.5.9 and after
+  a publication by its candidate on a test pull request, and on a
+  third-party report. After a publication of the whole preview the summary
+  stands on top, where each comment's create landed in the order it was
+  sent: one whose create Azure DevOps completed only after the summary's
+  (its sending timed out) stands above it. A comment that a later
+  publication posts (one that failed and is sent again, one that automatic
+  publication held for a person, one placed after the source moved) stands
+  above a summary that is already on the pull request. A publication that
+  stopped before its summary posts none; a later one that sends it sends it
+  after the comments that are left. A thread someone replies to or changes
+  may move, and the order in other clients was not looked at. Pull requests
+  commented on by an earlier version keep their order: AZPR changes no
+  comment it posted.
 - **Azure DevOps Services only.** Azure DevOps Server (on-premises) is not
   supported by the current URL handling.
 - **File encoding and size.** Files are read as UTF-8, so text in another

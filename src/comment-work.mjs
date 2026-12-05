@@ -1,5 +1,5 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
-import { commentFindings, adjustmentInput, publicationItems, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
+import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
@@ -566,6 +566,14 @@ function placeComments(run, review, azure, head) {
  *   records the others as `CHANGED` with the reason, sending nothing for them. The PR's status stops nothing: a
  *   completed or abandoned PR takes comments like an active one, and the
  *   result names such a status (`prStatus`) for the receipt.
+ * - Records first, in the plan's order, what needs no request: an item whose marker is on the PR, one an earlier
+ *   attempt created, and one whose earlier attempt has an outcome still unknown; and saves that before it reads or
+ *   sends anything else. Then sends the others one at a time,
+ *   each create awaited before the next: the inline comments in the reverse of the order of the summary index's rows
+ *   and the summary last (`sendingOrder`), since the Azure DevOps web UI lists newer threads first. Only the order of
+ *   the requests is new: each item is sent, skipped, placed and recorded as before, a halt or a stop leaves what was
+ *   recorded first as it is, and what the result lists (the items left unplaced) and the receipts list
+ *   (`renderPublication`) follow the plan's order.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
  * - Coordinates through `attempts` (per PR, shared by every review; not a
  *   lock between processes): an attempt is saved before its request and
@@ -609,27 +617,33 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const sentBefore = (earlier, threadId) => placement(earlier?.sentAt) && (threadId === undefined || earlier.threadId === threadId)
     ? { sentAt: { head: earlier.sentAt.head, startLine: earlier.sentAt.startLine, endLine: earlier.sentAt.endLine } } : {};
   // The items this publication sent: the count of those that went to other lines is taken from what became of them.
-  const sentNow = new Set();
-  let written = 0, halted = '';
-  for (const [index, item] of items.entries()) {
-    if (!run.active) throw new Error(run.reason || 'Publication stopped.');
+  // The items it did not place are listed in the plan's order, whatever order they were sent in.
+  const sentNow = new Set(), unplaced = new Map(), settled = new Set();
+  let written = 0, delivered = 0, halted = '';
+  // What needs no request is recorded first, in the plan's order: what the order of the requests does, a halt or a
+  // stop among them, never changes how such an item is recorded.
+  for (const item of items) {
+    const earlier = attempts.get(item.marker);
     if (present.has(item.marker)) {
       const threadId = present.get(item.marker);
-      record(item, { state: 'ALREADY_PRESENT', threadId, ...sentBefore(attempts.get(item.marker), threadId), ...(texts && texts.get(item.marker) !== item.content ? { earlierText: true } : {}) });
-      continue;
-    }
-    if (halted) { record(item, { state: 'FAILED', error: halted }); continue; }
-    const earlier = attempts.get(item.marker);
-    if (earlier?.state === 'CREATED') {
+      record(item, { state: 'ALREADY_PRESENT', threadId, ...sentBefore(earlier, threadId), ...(texts && texts.get(item.marker) !== item.content ? { earlierText: true } : {}) });
+    } else if (earlier?.state === 'CREATED') {
       // Azure DevOps returned a thread for it; a lagging thread list is no reason to send it again,
       // and a comment someone deleted on the PR stays deleted (read-back reports it).
       record(item, { state: 'POSTED', threadId: earlier.threadId, earlierAttempt: earlier.review ?? true, ...sentBefore(earlier) });
-      continue;
-    }
-    if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= settleMs)) {
+    } else if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= settleMs)) {
       record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.`, ...sentBefore(earlier) });
-      continue;
-    }
+    } else continue;
+    settled.add(item.marker);
+  }
+  // Saved before anything is read or sent, as every result is.
+  if (settled.size) await persist?.();
+  // The others are sent, the summary last and the comments before it in the reverse of the index's order: newer
+  // threads are listed first.
+  for (const item of sendingOrder(review, items)) {
+    if (settled.has(item.marker)) continue;
+    if (!run.active) throw new Error(run.reason || 'Publication stopped.');
+    if (halted) { record(item, { state: 'FAILED', error: halted }); continue; }
     // On a PR whose source moved, an inline item is placed before anything about it is recorded or sent.
     let sent = item, where = {};
     if (place && item.kind !== 'summary') {
@@ -642,7 +656,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       }
       if (placed.problem) {
         record(item, { state: 'CHANGED', reason: placed.why });
-        moved.changed.push({ findingIds: item.findingIds ?? [item.findingId], path: item.path, startLine: item.startLine, endLine: item.endLine, why: placed.why });
+        unplaced.set(item.marker, { findingIds: item.findingIds ?? [item.findingId], path: item.path, startLine: item.startLine, endLine: item.endLine, why: placed.why });
         continue;
       }
       sent = { ...item, startLine: placed.start, endLine: placed.end };
@@ -661,6 +675,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     try {
       const created = await azure.createThread(run, review.snapshot, sent);
       record(item, { state: 'POSTED', threadId: created.threadId, ...where, ...(created.contentMatches === false ? { contentMismatch: true } : {}) });
+      delivered++;
       try { await attempts.set(item.marker, { state: 'CREATED', threadId: created.threadId, at: at(), review: review.id, ...where }); }
       catch (error) { halted = `The created thread could not be recorded (${String(error?.message ?? error).slice(0, 200)}); publication stopped.`; }
     } catch (error) {
@@ -674,7 +689,9 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     }
     written++;
     await persist?.();
-    if (written % 10 === 0) progress?.(`Posted ${index + 1}/${items.length} comment item(s)`);
+    // Every ten requests, the number of items this publication posted so far, whatever the order: an item it did not
+    // send, or whose create failed or has an unknown outcome, is not counted.
+    if (written % 10 === 0) progress?.(`Posted ${delivered}/${items.length} comment item(s)`);
   }
   let readBack = 'complete';
   try {
@@ -700,6 +717,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     readBack = `unavailable: ${String(error?.message ?? error).slice(0, 300)}`;
   }
   await persist?.();
+  if (moved) moved.changed = items.filter(item => unplaced.has(item.marker)).map(item => unplaced.get(item.marker));
   // Placed on other lines and on the PR: a send that failed, or whose outcome is unknown, is not counted.
   if (moved) moved.shifted = [...sentNow].filter(marker => {
     const entry = ledger.get(marker);

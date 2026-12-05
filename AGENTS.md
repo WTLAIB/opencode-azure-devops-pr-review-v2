@@ -598,7 +598,7 @@ settings, backups and failure records. Never upload `.local/`.
 **Publication is idempotent.**
 - Read the PR's head once before writing; skip existing markers; save each
   result immediately; read markers back. Where the head is the reviewed
-  commit, every item is sent as planned, request for request as before.
+  commit, every item is sent as planned, each with the request it always made.
   Where it moved, a person's publication places each inline item that is to
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
@@ -628,6 +628,37 @@ settings, backups and failure records. Never upload `.local/`.
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.
+- A publication first records, in the plan's order, what needs no request:
+  an item whose marker is on the PR, one an earlier attempt created, and one
+  whose earlier attempt has an outcome still unknown; and it saves that
+  before it reads or sends anything else. So the order of the requests, and
+  a halt or a stop among them, changes how no such item is recorded. It
+  sends the others one at a time, each create answered before
+  the next, in an order of its own (`sendingOrder` in `comments.mjs`): the
+  inline comments in the reverse of the order of the rows of the plan's
+  summary index that their findings stand on, and the summary last, since the
+  Azure DevOps web Overview lists newer threads first. The rows are the ones
+  the summary was rendered with (`summaryRows` in `attribution.mjs`: the
+  findings as a person adjusted them, one row for findings combined on the
+  same lines), the whole index's also where only some items are sent; a
+  comment's row is that of the finding it stands at (`findingId`), also for
+  one defect at several places, whose other places keep rows of their own. A
+  comment with no row, and every comment of a plan without a summary, goes
+  first. The order is the sending's alone: the plan, its ordinals and
+  markers, the preview and each item's request stay as planned; a receipt
+  lists the ledger in the plan's order (`publicationEntries`), the rows of an
+  earlier plan after it, and so the list of comments a moved PR did not
+  place. Never derive the order from a comment's text or the summary's
+  Markdown. What the Overview shows is the host's, and AZPR controls only the
+  order of its requests: the Overview follows it for the threads one
+  publication creates where each create lands in the order it was sent (one
+  whose outcome was unknown, `UNCERTAIN`, may land after the summary). A
+  comment that a later publication adds (a retry, a held item, a comment
+  placed after a move) stands above a summary that is already on the PR; a
+  publication that stops or halts before its summary posts none, and a later
+  one that sends the summary sends it after what is left. A thread
+  someone replies to or changes may move, and AZPR writes nothing to move a
+  thread.
 - Automatic publication (`afterReview: publish` or `--publish` after the PR
   URL) follows only a COMPLETE review with findings to comment on that nothing
   stopped, and posts nothing, not even the summary, where the head it reads is
@@ -646,6 +677,12 @@ settings, backups and failure records. Never upload `.local/`.
 - Inline markers are stable (PR, path, normalized anchor, ordinal); do not put a
   review ID or model wording into them. A comment for several places has a
   marker of its own instead, which also takes its other places (see below).
+  A marker on the PR is the thread's whose opening comment holds it
+  (`markerPlaces` in `azure.mjs`: comment 1, or a comment without a parent
+  where the comments carry no number); a reply that quotes it decides only
+  where no opening comment does, whatever order Azure DevOps lists threads
+  in. Where two opening comments hold one marker (a thread someone opened
+  with a quote of AZPR's comment, say), the first one listed counts.
 - A person's adjustments (`/pr-comment [review-id] --exclude`, `--severity`,
   `--reset`) change only the findings handed to comment planning, never the
   review record or a prompt file; the planner input carries `adjustments` only

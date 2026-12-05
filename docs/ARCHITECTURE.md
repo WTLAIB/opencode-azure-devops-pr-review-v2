@@ -666,7 +666,21 @@ head (`placeComments`: unchanged lines only, else `CHANGED`; see
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
 the iteration context itself), records each result immediately, and reads all
-markers back (`VERIFIED`). Creation results are `POSTED`, `ALREADY_PRESENT`,
+markers back (`VERIFIED`). A marker belongs to the thread whose opening
+comment holds it; a reply that quotes it counts only where no opening comment
+does. A publication first records, in the plan's order, what needs no request
+(an item whose marker is on the PR, one an earlier attempt created, one whose
+earlier attempt is still settling) and saves it before anything is read or
+sent; then it sends the others one item at a time, each create answered
+before the next, in an order of its own (`sendingOrder` in `comments.mjs`):
+the inline items in the reverse of the order of the rows of the summary's
+index that their findings stand on, and the summary last, since the Azure
+DevOps web Overview lists newer threads first. The rows are those the summary
+was rendered with (`summaryRows` in `attribution.mjs`), the whole index's also
+where only some items are sent; an item with no row, and every item of a plan
+without a summary, goes first. The plan, its markers, the preview and each
+request stay as planned, and receipts list the ledger in the plan's order
+(`publicationEntries`). Creation results are `POSTED`, `ALREADY_PRESENT`,
 `FAILED`, `UNCERTAIN` (resolved by read-back), `UNVERIFIED` or `DELETED` (a
 recorded thread whose comment someone deleted on the PR; it is not posted
 again); an item left out on a moved PR is `CHANGED`, neither posted nor

@@ -361,7 +361,9 @@ The illustration was generated with the 0.4.6 source and shows a quick review
 of that version: the finding ID `Q-1` and the disclosure line `Review method:
 quick review, not independently verified`. In 0.5.0 the ID is `F-1` and the
 line reads `Review method: findings checked by their reviewer against the
-source, no separate verification`.
+source, no separate verification`. It puts the comment above the summary
+index; from 0.5.9 on the summary is posted last, so that a pull request's
+Overview in the Azure DevOps web UI lists it above the comments.
 
 The layout, colors and spacing are illustrative. The comment text and summary
 index come from the project's comment-plan validator and renderer, supplied
