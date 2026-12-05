@@ -277,7 +277,16 @@ decline fixture at the forms of a declined step.
   installed somewhere else, the upgrade made its backup and ended at the
   check after the install, still on 2.4.2 with the service stopped, and the
   go-back ended there with nothing moved (that of 1daeb34 reported a return
-  to 2.4.2 while the service it started ran 2.4.5). Without a database the
+  to 2.4.2 while the service it started ran 2.4.5). With colours forced
+  (`FORCE_COLOR=1`), `opencode --version` of either release styled its
+  answer also into a pipe, and the commands, which ask with `NO_COLOR=1`,
+  went up and back; those of the candidate before the third review (3d293cd)
+  ended at their check after each install, and going back so left 2.4.2
+  installed on the database of 2.4.5, where 2.4.2, started, answered 404 for
+  the file. A database kept inside the `blobs` directory went up and back
+  (2.4.5 left that file where it was); going back as 3d293cd did, copying
+  the database before the directory, failed at that copy with both put
+  aside. Without a database the
   upgrade made no backup and stopped and installed nothing (OpenCode, asked
   for its paths, made its empty directories and its log, as any of its
   commands does); without the backup, going back moved nothing and the
