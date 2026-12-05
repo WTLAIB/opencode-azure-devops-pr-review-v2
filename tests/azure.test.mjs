@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { rootCertificates } from 'node:tls';
 import {
-  API_VERSION, buildSnapshot, changeTypes, createAzureClient, deletedThreads, fetchTransport, isBinary, latestIteration, markersInThreads, pemCertificates, prStatus, prVersions,
+  API_VERSION, buildSnapshot, changeTypes, createAzureClient, deletedThreads, fetchTransport, isBinary, latestIteration, markersInThreads, markerTexts, pemCertificates, prStatus, prVersions,
   proxyLabel, restBaseUrl,
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
@@ -70,6 +70,26 @@ test('markers are found in live comments only', () => {
     { id: 3, comments: [{ content: marker('c'), isDeleted: true }, { content: `${marker('d')}` }] },
   ]);
   assert.deepEqual([...found.entries()], [[marker('a'), 1], [marker('d'), 3]]);
+});
+
+test('a marker is the thread\'s whose opening comment holds it, whatever order the threads are listed in', () => {
+  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
+  const threads = [
+    // A reply that quotes the comment of thread 8.
+    { id: 7, comments: [{ id: 1, parentCommentId: 0, content: `own ${marker('a')}` }, { id: 2, parentCommentId: 1, content: `As in ${marker('b')}` }] },
+    { id: 8, comments: [{ id: 1, parentCommentId: 0, content: `quoted ${marker('b')}` }] },
+    // Comment 1 is gone: a reply that holds its marker opens nothing, and is where that marker is found.
+    { id: 9, comments: [{ id: 1, isDeleted: true }, { id: 2, parentCommentId: 1, content: `kept ${marker('c')}` }] },
+    // Comments without numbers: the one without a parent opened the thread.
+    { id: 10, comments: [{ parentCommentId: 3, content: `reply ${marker('d')}` }, { content: `opener ${marker('e')}` }] },
+    { id: 11, comments: [{ content: `opener ${marker('d')}` }] },
+  ];
+  for (const listed of [threads, [...threads].reverse()]) {
+    const found = markersInThreads(listed), texts = markerTexts(listed);
+    assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(id => found.get(marker(id))), [7, 8, 9, 11, 10]);
+    assert.deepEqual(['b', 'd'].map(id => texts.get(marker(id))), [`quoted ${marker('b')}`, `opener ${marker('d')}`]);
+    assert.equal(found.size, 5);
+  }
 });
 
 test('threads whose first comment was deleted on the PR are recognized by ID', () => {

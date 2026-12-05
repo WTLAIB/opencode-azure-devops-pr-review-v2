@@ -592,7 +592,10 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    the comments like an active one, and the receipt names that status
    (`Publication (…); the PR is completed:`).
 2. List every thread (one request returns all of them) and collect AZPR markers
-   from live comments.
+   from live comments. A marker is the thread's whose opening comment holds
+   it: a reply elsewhere that quotes an AZPR comment, marker and all, counts
+   only where no opening comment holds that marker, whatever order the
+   threads are listed in.
 3. For each saved item, in the order described below: skip it when its
    marker exists (`ALREADY_PRESENT`), otherwise create it with the exact
    saved content and right-side coordinates (`POSTED`); Azure DevOps
@@ -626,18 +629,24 @@ Publication is deterministic runtime code using the Azure DevOps REST API
 
 Items are sent one at a time, each create answered before the next: the
 inline comments first, in the reverse of the order in which the summary's
-index lists their findings, and the summary last. The Azure DevOps web UI's
-Overview lists newer threads first, so after a publication that posts the
-whole preview it shows the summary at the top and the comments under it in
-the index's order (a comment for findings reported on the same lines takes
-their shared row, a comment for one defect at several places the row of the
-place it stands at). What a later publication adds stands above the summary:
-an item that failed and is sent again, one held for a person, or one placed
-after the source moved. Until a later publication, a publication that stopped
-or halted part way leaves the PR without the summary. A thread someone
-replies to or changes may move, and other clients may order threads
-otherwise; AZPR writes nothing to move a thread. Receipts list the items in
-the preview's order, the summary first.
+index lists their findings, and the summary last. What is already on the PR,
+was created by an earlier attempt or waits for an earlier attempt's unknown
+outcome is recorded before anything is sent, so the order changes no item's
+result. The Azure DevOps web UI's Overview lists newer threads first, so
+after a publication that posts the whole preview it shows the summary at the
+top and the comments under it in the index's order (a comment for findings
+reported on the same lines takes their shared row, a comment for one defect
+at several places the row of the place it stands at). That holds where each
+create landed in the order it was sent: one whose outcome was unknown
+(`UNCERTAIN`) can land after the summary and stand above it. A comment that a
+later publication adds (an item that failed and is sent again, one held for
+a person, or one placed after the source moved) stands above a summary that
+is already on the PR. A publication that stops or halts before its summary
+posts none; where the PR has none yet, the next one posts it after what is
+left, so those comments stand under it. A thread someone replies to or
+changes may move, and other clients may order threads otherwise; AZPR writes
+nothing to move a thread. Receipts list the items in the preview's order, the
+summary first.
 
 Before each create, the attempt is recorded under `attempts/` in the state
 directory, per PR and marker and shared by every review of that PR; an item

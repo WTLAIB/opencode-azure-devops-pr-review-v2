@@ -405,8 +405,9 @@ export function publicationItems(plan) {
 /**
  * The order in which a publication sends these items of the review's plan (all of them, or those it is to send): the
  * inline comments in the reverse of the order of the rows of the plan's summary index that their findings stand on,
- * and the summary last. The Azure DevOps web UI lists a newer thread above an older one, so a reader of the threads
- * one publication creates meets the summary first and the comments under it in the index's order. The rows are the
+ * and the summary last. The Azure DevOps web UI lists a newer thread above an older one, so where each create lands
+ * in the order it was sent, a reader of the threads one publication creates meets the summary first and the comments
+ * under it in the index's order. The rows are the
  * index's as the summary was rendered (`summaryRows`: the review's findings as a person adjusted them, and the plan's
  * comments for several findings on the same lines, which share a row); a comment's row is the row of the finding it
  * stands at (`findingId`), also for one defect at several places, whose other places keep rows of their own. A comment

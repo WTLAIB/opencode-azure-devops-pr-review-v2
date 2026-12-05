@@ -402,18 +402,23 @@ function commentAttributionLine(line) {
 }
 
 /**
- * The rows of the summary's index, in the order it lists them: findings that one comment combined share a row (the
- * first one's text, `ids` all of them), and the rows are sorted high, medium, low, each level in the order of the
- * findings. The summary's rendering and the order in which a publication sends its comments both take it from here.
+ * The rows of the summary's index, in the order it lists them: findings that one comment combined on the same lines
+ * share a row (the first one's text, `ids` all of them), and the rows are sorted high, medium, low, each level in the
+ * order of the findings. `groups` are such combinations only: one defect made at several places keeps a row for each
+ * place, so its findings are no group here. The summary's rendering and the order in which a publication sends its
+ * comments both take it from here.
  */
 export function summaryRows(findings, groups = []) {
   const groupOf = new Map(groups.flatMap(ids => ids.map(id => [id, ids])));
+  // The first finding of each ID, which gives a shared row its text, looked up once.
+  const byId = new Map();
+  for (const finding of findings) if (!byId.has(finding.id)) byId.set(finding.id, finding);
   const entries = [], emitted = new Set();
   for (const finding of findings) {
     const ids = groupOf.get(finding.id);
     if (ids && emitted.has(ids)) continue;
     if (ids) emitted.add(ids);
-    entries.push({ ...(ids ? findings.find(other => other.id === ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
+    entries.push({ ...(ids ? byId.get(ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
   }
   return entries.sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
 }

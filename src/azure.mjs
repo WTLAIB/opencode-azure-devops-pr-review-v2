@@ -229,20 +229,33 @@ export function buildSnapshot({ pr, iterations, changes, complete, commits }, ta
 
 export const snapshotLabel = snapshot => `${snapshot.organization}/${snapshot.project}/${snapshot.repository}`;
 
-/** Every existing AZPR marker on the PR, mapped to the thread that carries it. */
-export function markersInThreads(threads) {
-  const found = new Map();
+/**
+ * Each AZPR marker in the live comments of live threads, with what `value` takes of the thread and comment that carry
+ * it. AZPR opens a thread with the comment that carries its marker, so a thread whose opening comment holds a marker
+ * is that marker's, wherever the threads are listed: a reply elsewhere that quotes the comment, marker and all,
+ * decides only where no opening comment holds it. The opener is comment 1 of its thread, as `deletedThreads` takes
+ * it; where the comments carry no such number, a comment without a parent. Otherwise the first thread listed wins.
+ */
+function markerPlaces(threads, value) {
+  const opened = new Map(), quoted = new Map();
   for (const thread of threads) {
     if (thread?.isDeleted === true) continue;
-    for (const comment of Array.isArray(thread?.comments) ? thread.comments : []) {
+    const comments = Array.isArray(thread?.comments) ? thread.comments : [];
+    const numbered = comments.some(comment => comment?.id === 1);
+    for (const comment of comments) {
       if (comment?.isDeleted === true || typeof comment?.content !== 'string') continue;
+      const found = (numbered ? comment.id === 1 : !(comment.parentCommentId > 0)) ? opened : quoted;
       for (const match of comment.content.matchAll(MARKER_PATTERN)) {
-        if (!found.has(match[0])) found.set(match[0], thread.id);
+        if (!found.has(match[0])) found.set(match[0], value(thread, comment));
       }
     }
   }
-  return found;
+  for (const [marker, found] of quoted) if (!opened.has(marker)) opened.set(marker, found);
+  return opened;
 }
+
+/** Every existing AZPR marker on the PR, mapped to the thread that carries it (`markerPlaces`). */
+export const markersInThreads = threads => markerPlaces(threads, thread => thread.id);
 
 /** The AZPR markers each live thread holds in its live comments, by thread: AZPR's comments on the PR, thread by thread. */
 export function threadMarkers(threads) {
@@ -257,19 +270,7 @@ export function threadMarkers(threads) {
 }
 
 /** The text of the live comment that carries each marker, found as markersInThreads finds its thread. */
-export function markerTexts(threads) {
-  const found = new Map();
-  for (const thread of threads) {
-    if (thread?.isDeleted === true) continue;
-    for (const comment of Array.isArray(thread?.comments) ? thread.comments : []) {
-      if (comment?.isDeleted === true || typeof comment?.content !== 'string') continue;
-      for (const match of comment.content.matchAll(MARKER_PATTERN)) {
-        if (!found.has(match[0])) found.set(match[0], comment.content);
-      }
-    }
-  }
-  return found;
-}
+export const markerTexts = threads => markerPlaces(threads, (thread, comment) => comment.content);
 
 /**
  * IDs of threads whose first comment, the one AZPR posts when it creates a

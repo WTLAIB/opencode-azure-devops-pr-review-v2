@@ -533,8 +533,9 @@ function publisher(azure, attempts = memoryAttempts()) {
   const api = createAzureClient({ organization: 'org', pat: FAKE_PAT, queue: createToolQueue({ concurrency: 2, timeoutMs: 1000 }), fetch: azure.fetch, retryDelayMs: 1 });
   return { api, attempts, run: { id: 'run1', active: true, controller: new AbortController() } };
 }
-// Publication reads a review's saved plan, its snapshot and its ledger, never what kind of review it is. The first
-// test below posts the plan of each kind; the others, which are about writes, attempts and read-back, run on one.
+// Publication reads a review's saved plan, its snapshot and its ledger, and its findings only for the order of the
+// summary index's rows, which it takes as the summary was rendered. The first test below posts the plan of each kind;
+// the others, which are about writes, attempts and read-back, run on one.
 async function plannedReview(t, azure, kind = 'verified') {
   const ctx = await setup(t, [finding('F-1'), finding('F-2')], azure, { kind });
   const { invoke } = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
@@ -612,6 +613,7 @@ eachKind('a publication sends its comments in the reverse of the summary index\'
   // The summary's own index, top to bottom: the adjusted level, a shared row where F-2 stood, F-4's row of its own.
   const rows = [...planned.plan.summary.content.matchAll(/^\| \S+ (?:high|medium|low) \| (F-\d+)/gm)].map(match => match[1]);
   assert.deepEqual(rows, ['F-1', 'F-8', 'F-4', 'F-6', 'F-7', 'F-5', 'F-3']);
+  assert.match(planned.plan.summary.content, /^\| 🔴 high \| F-8, F-2 — Defect F-8 \| /m, 'A shared row has the text of its comment\'s first finding.');
   assert.deepEqual(publicationItems(planned.plan).map(item => item.findingId ?? 'summary'), ['summary', 'F-5', 'F-8', 'F-6', 'F-1', 'F-7'], 'The plan keeps its order.');
   // The preview as a later process reads it from disk, with two rows an earlier plan left (its publication failed before
   // a person adjusted the review and it was planned again).
@@ -636,8 +638,9 @@ eachKind('a publication sends its comments in the reverse of the summary index\'
   // The receipt lists the items in the plan's order, whatever order they were sent and recorded in; the rows of no item
   // of the plan follow, in the order they were recorded.
   assert.deepEqual(receiptRows(review, result), ['PR summary', 'F-5', 'F-8', 'F-6', 'F-1', 'F-7', 'F-10', 'F-9']);
-  // The same markers with other text: the PR keeps its earlier text, and the note that says so lists them in the plan's order too.
-  const changed = { ...review, publication: new Map(), plan: { ...review.plan, summary: { ...review.plan.summary, content: `${review.plan.summary.content}.` },
+  // The same markers with other text: the PR keeps its earlier text, and the note that says so lists them in the plan's
+  // order too, also where the review's records of them are in the order they were sent.
+  const changed = { ...review, publication: new Map(review.publication), plan: { ...review.plan, summary: { ...review.plan.summary, content: `${review.plan.summary.content}.` },
     comments: review.plan.comments.map(item => ({ ...item, content: `${item.content}.` })) } };
   assert.deepEqual((await publishPlan({ run, review: changed, azure: api, attempts, compare: true })).counts, { ALREADY_PRESENT: 6 });
   const kept = /this preview is not what the PR shows there: (.*)\. Edit them/.exec(describeEarlierText(changed))[1].split('; ').map(row => /^(the PR summary|F-\d+)/.exec(row)[1]);
@@ -662,8 +665,10 @@ test('a publication of some items sends them in that order too, the summary last
   const second = publisher(summaryHeld.azure);
   const comments = new Set(summaryHeld.review.plan.comments.map(item => item.marker));
   await publishPlan({ run: second.run, review: summaryHeld.review, azure: second.api, attempts: second.attempts, only: comments });
+  assert.deepEqual(sentIds(summaryHeld.azure), ['F-5', 'F-7', 'F-6', 'F-8', 'F-1'], 'The held summary is not sent.');
+  assert.equal(markersInThreads(summaryHeld.azure.state.threads).has(summaryHeld.review.plan.summary.marker), false);
   await publishPlan({ run: second.run, review: summaryHeld.review, azure: second.api, attempts: second.attempts });
-  assert.deepEqual(sentIds(summaryHeld.azure), ['F-5', 'F-7', 'F-6', 'F-8', 'F-1', 'summary']);
+  assert.deepEqual(sentIds(summaryHeld.azure), ['F-5', 'F-7', 'F-6', 'F-8', 'F-1', 'summary'], 'The person\'s publication sends the summary alone.');
 });
 
 test('a publication halted after a create sends no summary, and the next one sends what is left, the summary last', async t => {
@@ -679,6 +684,53 @@ test('a publication halted after a create sends no summary, and the next one sen
   const next = await publishPlan({ run, review, azure: api, attempts });
   assert.deepEqual([next.status, sentIds(azure)], ['POSTED', ['F-5', 'F-7', 'F-6', 'F-8', 'F-1', 'summary']]);
   assert.equal(next.counts.ALREADY_PRESENT, 1);
+});
+
+test('what needs no request is recorded before anything is sent, so a halt or a stop among the requests changes none of it', async t => {
+  // The summary's earlier create has an outcome still unknown, and no attempt can be saved now: the summary stays
+  // UNCERTAIN, so the review counts as posted (it may still land), and nothing is sent.
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await attempts.set(review.plan.summary.marker, { state: 'SENDING', at: new Date().toISOString(), review: review.id });
+  attempts.fail = true;
+  const halted = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual([halted.status, halted.counts, azure.callsTo('createThread').length], ['FAILED', { UNCERTAIN: 1, FAILED: 2 }, 0]);
+  assert.match(halted.reason, /^The publication attempt could not be saved/);
+  assert.equal(publicationStarted(review), true);
+  // A summary an earlier publication created and someone deleted on the PR since stays DELETED, whatever becomes of
+  // the comments sent before it.
+  const other = fakeAzure();
+  const { review: deleted } = await plannedReview(t, other);
+  const p = publisher(other);
+  await publishPlan({ run: p.run, review: deleted, azure: p.api, attempts: p.attempts, only: new Set([deleted.plan.summary.marker]) });
+  deleteOnPr(other.state.threads[0]);
+  p.attempts.fail = true;
+  const after = await publishPlan({ run: p.run, review: deleted, azure: p.api, attempts: p.attempts });
+  assert.deepEqual([after.counts, other.callsTo('createThread').length], [{ DELETED: 1, FAILED: 2 }, 1]);
+  // A stop while a comment is placed on a moved PR: the summary found there is in the ledger of the preview that found
+  // it, so that preview counts as posted.
+  const f = await movedReview(t, reviewedText);
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, only: new Set([f.review.plan.summary.marker]) });
+  const second = { ...f.review, publication: new Map() };
+  f.azure.state.fail.items = () => { f.run.active = false; return azureError(503, 'ServiceUnavailableException', 'Busy.'); };
+  await assert.rejects(publishPlan({ run: f.run, review: second, azure: f.api, attempts: f.attempts }));
+  assert.deepEqual([...second.publication.values()].map(entry => [entry.kind, entry.state]), [['summary', 'ALREADY_PRESENT']]);
+  assert.equal(publicationStarted(second), true);
+});
+
+test('a progress notice counts the items a publication sent, not those it found on the PR', async t => {
+  const ids = Array.from({ length: 12 }, (_, index) => `F-${index + 1}`), azure = fakeAzure();
+  const { review } = await setup(t, ids.map((id, index) => ({ ...finding(id), location: `head:/src/Main.java:${index + 1}` })), azure, { kind: 'reviewers' });
+  review.plan = assemblePlan(review, [{ summary: 'Note.', skipped: [], comments: ids.map((id, index) => ({ findingId: id, severity: 'high', path: '/src/Main.java', startLine: index + 1, endLine: index + 1, anchor: codeFor(id), body: `${id} at line ${index + 1}` })) }]);
+  const { api, run, attempts } = publisher(azure);
+  // The two comments sent first are on the PR already.
+  const first = sendingOrder(review, publicationItems(review.plan)).slice(0, 2);
+  await publishPlan({ run, review, azure: api, attempts, only: new Set(first.map(item => item.marker)) });
+  const notices = [];
+  const result = await publishPlan({ run, review, azure: api, attempts, progress: message => notices.push(message) });
+  assert.deepEqual([result.counts, azure.callsTo('createThread').length], [{ ALREADY_PRESENT: 2, VERIFIED: 11 }, 13]);
+  assert.deepEqual(notices, ['Posted 10/13 comment item(s)']);
 });
 
 test('the sending order puts a comment whose finding has no row of the index first, and keeps the reverse of the plan among such comments', async t => {
@@ -821,11 +873,39 @@ test('a comment found on the PR without a record of its own is remembered, so it
   // Posted before this record existed, or by another installation.
   for (const marker of Object.keys(attempts.entries)) delete attempts.entries[marker];
   assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { ALREADY_PRESENT: 3 });
-  assert.deepEqual(Object.values(attempts.entries).map(entry => [entry.state, entry.threadId]).sort(), azure.state.threads.map(thread => ['CREATED', thread.id]).sort());
+  // Each marker is recorded with the thread whose comment carries it.
+  assert.equal(Object.keys(attempts.entries).length, 3);
+  for (const item of publicationItems(review.plan)) {
+    const thread = azure.state.threads.find(each => each.comments[0].content === item.content);
+    assert.deepEqual([attempts.entries[item.marker].state, attempts.entries[item.marker].threadId], ['CREATED', thread.id], item.findingId ?? 'summary');
+  }
+  // One deleted comment is that comment's row.
+  const [one] = azure.state.threads, oneId = one.id;
+  deleteOnPr(one);
+  assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { ALREADY_PRESENT: 2, DELETED: 1 });
+  assert.deepEqual([...review.publication.values()].filter(entry => entry.state === 'DELETED').map(entry => entry.threadId), [oneId]);
   azure.state.threads.forEach(deleteOnPr);
   const writes = azure.callsTo('createThread').length;
   assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { DELETED: 3 });
   assert.equal(azure.callsTo('createThread').length, writes);
+});
+
+test('a reply that quotes the summary, marker and all, changes neither the summary\'s thread nor its text in the records', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  const own = azure.state.threads.find(thread => thread.comments[0].content === review.plan.summary.content);
+  // Someone replies under the first comment the publication created, which is listed before the summary's thread.
+  const [first] = azure.state.threads;
+  assert.notEqual(first.id, own.id);
+  first.comments.push({ id: 2, parentCommentId: 1, content: `> ${review.plan.summary.content}\n\nAgreed.`, commentType: 'text' });
+  const copy = { ...review, publication: new Map() };
+  const again = await publishPlan({ run, review: copy, azure: api, attempts, compare: true });
+  assert.deepEqual([again.counts, again.otherComments], [{ ALREADY_PRESENT: 3 }, 0]);
+  const summary = copy.publication.get(review.plan.summary.marker);
+  assert.deepEqual([summary.state, summary.threadId, summary.earlierText], ['ALREADY_PRESENT', own.id, undefined], 'The summary is unchanged on the PR.');
+  assert.equal(attempts.entries[review.plan.summary.marker].threadId, own.id);
 });
 
 test('a thread that is already deleted when it is read back is DELETED, not UNVERIFIED', async t => {
@@ -1594,7 +1674,11 @@ eachKind('publication knows a comment for several places by its own marker: it i
   const quoting = await placedSetup(t, findings, kind), q = publisher(quoting.azure);
   const twoItems = { ...quoting.review, publication: new Map(), plan: { summary: null, skipped: [], comments: separate.comments.slice(0, 2) } };
   await publishPlan({ run: q.run, review: twoItems, azure: q.api, attempts: q.attempts });
-  quoting.azure.state.threads[0].comments.push({ id: 2, parentCommentId: 1, content: `As in ${separate.comments[1].marker}`, commentType: 'text' });
+  // The reply stands in the first comment's thread and quotes the second one's marker: one marker in two threads.
+  const opening = thread => thread.comments.find(comment => comment.id === 1).content;
+  const destination = quoting.azure.state.threads.find(thread => opening(thread).includes(separate.comments[0].marker));
+  assert.ok(destination && !opening(destination).includes(separate.comments[1].marker));
+  destination.comments.push({ id: 2, parentCommentId: 1, content: `As in ${separate.comments[1].marker}`, commentType: 'text' });
   for (const reversed of [false, true]) {
     if (reversed) quoting.azure.state.threads.reverse();
     const ownOnly = await publishPlan({ run: q.run, review: { ...twoItems, publication: new Map() }, azure: q.api, attempts: q.attempts, compare: true });
