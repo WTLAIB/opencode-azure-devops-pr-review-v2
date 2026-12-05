@@ -189,9 +189,10 @@ settings, backups and failure records. Never upload `.local/`.
   on and, where something woke the session meanwhile, starts another
   execution at once. From 2.4.5 such a decline ends the execution as a
   person's stop does, with its marker, and withdraws the wakes the session
-  had then. What follows the first such end after the prompt is no part of
-  the turn, and a marker after an interrupted step may be a later
-  execution's and says nothing of the turn. The
+  had then, unless the step's response had failed first: the execution then
+  ends as that failure and withdraws none. What follows the first such end
+  after the prompt is no part of the turn, and a marker after an interrupted
+  step may be a later execution's and says nothing of the turn. The
   session's own outcome is the one its latest marker recorded, which can be
   a later execution's. Never skip an end: one before any answer is the
   turn's own end, not an earlier execution's. What follows it is no part of

@@ -118,10 +118,8 @@ Findings still vary between models and runs; see
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.4.5 and 2.4.2 in disposable prefixes, with isolated
-OpenCode profiles and the fake model and Azure DevOps services, and the
-maintainer's OpenCode service, Azure DevOps Services and `openai/gpt-6-luna`
-for the one run with a real model. 0.5.10 is one pull request on `88512cd`
-(0.5.9).
+OpenCode profiles and the fake model and Azure DevOps services. 0.5.10 is
+one pull request on `88512cd` (0.5.9).
 
 0.5.10 moves the tested host to OpenCode 2.4.5 after the
 [comparison with 2.4.2](#opencode-245-compared-with-242-2026-12-06). Its
@@ -155,20 +153,27 @@ decline fixture at the forms of a declined step.
   AZPR refused the retry the host proposed, where the host retried without
   asking the hook, where the retry was allowed in an earlier turn of the
   session (a correction turn), for a second errored step where one retry was
-  allowed, or beside a retry before any output that left no errored step; a
-  mark that holds no whole number of attempts is no mark; a host that keeps
-  the mark (before 2.4.5) needs no record; and a turn that a message the
-  host found unfinished ends fails as interrupted.
-- Mutations: 13 changes to the new rule, each run against the unit tests.
-  11 failed a test (the record ignored; any record or as many records as
-  steps taken for the step; a failure known by its message alone; evidence
-  without a mark; the host's mark no longer enough; a record without the
-  caller's consent; a record without an allowed retry, after a refused one,
-  or with a retry not used up; the record not passed on). Two cannot change
-  a result: the latest message of the whole session instead of the turn's
-  (an allowed retry needs a request of the turn before it, so the latest
-  message is the turn's), and retries of the turn before kept into the next
-  one (a turn's first request has no message of the turn to record).
+  allowed, or beside a retry before any output that left no errored step
+  (the host keeps that step's message unfinished, and the attempt after it
+  answers under the message's ID), whether the other step was retried
+  without asking the hook or not at all; such a retry alone records nothing,
+  and its answer stands without a new session; a mark that holds no whole
+  number of attempts is no mark; a host that keeps the mark (before 2.4.5)
+  needs no record, and a host of the earlier protocol (2.2.x) records none,
+  also where it asked the retry hook; and a turn that a message the host
+  found unfinished ends fails as interrupted.
+- Mutations: 15 changes to the new rule, each run against the unit tests. 13
+  failed a test (the record ignored; any record or as many records as steps
+  taken for the step; a failure known by its message alone; evidence without
+  a mark; the host's mark no longer enough; a record without the caller's
+  consent; a record without an allowed retry, after a refused one, or with a
+  retry not used up; a retry used up only by a request that recorded a
+  failure; a record on a host of the earlier protocol; the record not passed
+  on). Two cannot change a result: the latest message of the whole session
+  instead of the turn's (an allowed retry needs a request of the turn before
+  it, so the latest message is the turn's), and retries of the turn before
+  kept into the next one (a turn's first request has no message of the turn
+  to record).
 
 ### On real hosts
 
@@ -200,7 +205,7 @@ decline fixture at the forms of a declined step.
   started another execution for the notice, and AZPR's turn check refused its
   request before anything was sent; a notice that came after the run
   (`late`) woke the session, and its request was refused, no command being
-  under way. In `stop` the turn check refused, in this run as in each of 23
+  under way. In `stop` the turn check refused, in this run as in each of 25
   runs of that scenario on 2.4.5 while the change was made; the fixture also
   accepts a refusal by the authorization, which the host's order allows
   where AZPR's wait for the session ends first. With the turn check taken out
@@ -243,20 +248,22 @@ decline fixture at the forms of a declined step.
   moved the database of the time since the upgrade into a directory of its
   own (mode 700), and 2.4.2 started with its session and served the file
   again. Without the lines for `blobs`, 2.4.2 answered 404 for that file; a
-  profile without that directory went up and back. Without a database the
-  upgrade made and installed nothing; without the backup, going back changed
-  nothing and the service still answered. A failed install, and a copy that
-  failed (before the install), left the service stopped, and
-  `opencode service start` brought 2.4.2 back with its sessions. No process
-  of the sandbox was left.
-
-### Reviews by a second model
-
-TODO-0510
-
-### With a real model
-
-TODO-0510
+  profile without that directory went up and back. Where `blobs` was a link
+  to a directory elsewhere, the backup held that directory, 2.4.5 renamed
+  the file there, and going back moved the link aside and put the backup's
+  directory in its place, from which 2.4.2 served the file; a backup made
+  with `cp -pR` (no `-H`) held the link alone, and 2.4.2 answered 404 after
+  going back. With `OPENCODE_DB` naming a database in another directory,
+  the backup held that database (by its own name), the service that the
+  commands started used it on 2.4.5, going back restored it, and a database
+  at the default place kept its bytes throughout. Without a database the
+  upgrade made no backup and stopped and installed nothing (OpenCode, asked
+  for its paths, made its empty directories and its log, as any of its
+  commands does); without the backup, going back moved nothing and the
+  service still answered. A failed install, and a copy that failed (before
+  the install), left the service stopped, and `opencode service start`
+  brought 2.4.2 back with its sessions. No process of the sandbox was
+  left.
 
 ### Not verified
 
@@ -295,23 +302,23 @@ in [its acceptance](#0510-release-candidate-acceptance-2026-12-06).
 | Check | Observed |
 | --- | --- |
 | The fixtures of 0.5.9 | 16 of 16 on 2.4.2, with the counts of 0.5.9. On 2.4.5, 10 of 16: the three smokes stopped at their step for a broken stream that OpenCode retried, the comment-scale fixture (in both runs) at its control that the native read cuts a line of 2,001 characters, and the decline fixture at the forms of a declined step (the next rows). The other ten passed with the counts they have on 2.4.2. |
-| A step that OpenCode retried | OpenCode 2.3.0 and later retry a step whose stream broke in the same execution and mark the errored message with `retry`; AZPR accepts an errored step of a turn only as such a retry. Through 2.4.4 the mark stays on that message (source: the code that sets and keeps it is the same in 2.4.2, 2.4.3 and 2.4.4). From 2.4.5 the host clears it when the retried step starts under a new message ID, and again at the execution's idle marker (upstream PR 68113; source). Measured on 2.4.5 with 0.5.9: the errored message had no mark when AZPR read the turn, the turn was refused, and the pass was tried again in a new session (`failure=transient`). AZPR's `context` hook runs while the host prepares the retried step's request, before that step starts (source), and the candidate's first form found the mark there in the three smokes on 2.4.5. |
+| A step that OpenCode retried | OpenCode 2.3.0 and later retry a step whose stream broke in the same execution and mark the errored message with `retry`; AZPR accepts an errored step of a turn only as such a retry. Through 2.4.4 the mark stays on that message (source: the code that sets and keeps it is the same in 2.4.2, 2.4.3 and 2.4.4). From 2.4.5 the host clears it when the retried step starts under a new message ID, and again at the execution's idle marker (upstream PR 68113; source). Measured on 2.4.5 with 0.5.9: the errored message had no mark when AZPR read the turn, the turn was refused, and the pass was tried again in a new session (`failure=transient`). AZPR's `context` hook runs while the host prepares the retried step's request, before that step starts (source), and the candidate found the mark there: in the three smokes on 2.4.5 the request of the retried attempt saw that very message marked, and OpenCode had cleared the mark by the time the fixture read the session (see the acceptance). |
 | Whole lines from the native read | Through 2.4.2 the native read cuts a line at 2,000 characters and says so only inside the line. From 2.4.3 it returns a line whole where the line fits a page of 50 KiB (counted in bytes); a page that starts on a longer line carries an excerpt of it (upstream PR 66927; source). Measured on 2.4.5: lines of 2,000 and 2,001 characters came back whole. AZPR's rows stay within 2,000 characters, which every host returns whole. |
-| A declined shell request | Through 2.4.4 a step that a person ended by declining one of its tool calls without a message is recorded as a shutdown: it leaves no idle marker, and where something woke the session meanwhile (the notice of a background command) the host starts another execution at once, whose request AZPR refuses. From 2.4.5 the decline ends the execution as a person's stop does (upstream PR 68079; source): the step keeps its form (the error of type `aborted`, or another that came first in that step, and the decline text on the call), the marker of a person's stop follows it, and the wakes the session had then are withdrawn, so a notice that waited stays in the session's inbox and starts nothing. Measured with a research copy of the decline fixture: the earlier forms on 2.4.2 and 2.4.4, the new ones on 2.4.5, and on all three the outcome of 0.5.9 (the pass FAILED as interrupted, `failure=permanent`, and no request reached the model after the decline). A decline with a message is unchanged: the model receives the message, and the pass is COMPLETE. |
+| A declined shell request | Through 2.4.4 a step that a person ended by declining one of its tool calls without a message is recorded as a shutdown: it leaves no idle marker, and where something woke the session meanwhile (the notice of a background command) the host starts another execution at once, whose request AZPR refuses. From 2.4.5 the decline ends the execution as a person's stop does (upstream PR 68079; source): the step keeps its form (the error of type `aborted`, or another that came first in that step, and the decline text on the call), the marker of a person's stop follows it, and the wakes the session had then are withdrawn, so a notice that waited stays in the session's inbox and starts nothing. Where the step's response had failed first, the execution ends as that failure (the step's message keeps that error, the declined call its decline) and nothing is withdrawn (source; not run). Measured with a research copy of the decline fixture: the earlier forms on 2.4.2 and 2.4.4, the new ones on 2.4.5, and on all three the outcome of 0.5.9 (the pass FAILED as interrupted, `failure=permanent`, and no request reached the model after the decline). A decline with a message is unchanged: the model receives the message, and the pass is COMPLETE. |
 | A person's stop while a notice waits | The route that 2.4.5's terminal UI calls on Esc (`interrupt` with `resume`) ends the step and then wakes the session for what waits in its inbox. Measured with the same copy, after the reviewer's background command had ended: the host started an execution for the command's notice before AZPR's wait for the session ended, and AZPR's turn check refused its request (`refusedOutsideTurn` 1), in 1 run each on 2.4.2 and 2.4.4 and in 20 of 20 on 2.4.5 (5 alone, 15 three at a time). Where the wait ends before the host wakes the session, AZPR's authorization refuses that request instead (source). No request reached the model after the stop. Since a decline no longer reaches the turn check on 2.4.5, this is now the decline fixture's route to it; see the acceptance. |
 | Unfinished assistant messages | From 2.4.5 the host settles an assistant message that it finds unfinished: at the start of every execution (one that a process left when it ended), with the error of type `aborted` that it gives an interrupted step, and at every idle marker the current one, with the execution's error where the execution failed and with that `aborted` error otherwise (source). Through 2.4.4 the start of an execution settled only the tool calls of such a message, and the marker settled nothing. AZPR takes such a message for the end of its execution, so a turn that it ends fails as interrupted (a unit test holds it). The restart fixture, which kills the host while a reviewer's execution is under way, recorded the same messages on 2.4.2 and 2.4.5. |
 | Model requests | The bodies of every request of the three smokes (123, 102 and 129 on each host) were compared request by request and whole, with the tool and the normalisation of the [comparison of 2.4.2 with 2.4.1](#opencode-242-compared-with-241-2026-11-27), restored from that study. The 121, 100 and 127 requests of private sessions are identical on both. The ordinary conversation's two requests differ only in a line of OpenCode's Code Mode catalog ("automation (5 tools, 1 shown)" is "none shown" on 2.4.5, upstream PR 68086). On changed copies of a recorded run of 2.4.5, the tool reported a difference of the right group for each of a tool offer dropped from a request or moved to another, tool results or first answers exchanged between requests, a result's call field renamed, two results that answer each other's call, and lines put right before the run's path; a copy that only orders keys otherwise compared equal, and one in which a result names a placeholder as its call was refused. |
 | The controls of 0.5.1 | Each of the 9 controls takes one rule out of a copy of the candidate's first form and runs the fixture step it is for. On 2.4.5 each failed at that step: with the system parts left as they were, or the host's form no longer recognised, the step for the configured instruction file; with what the host wrote left in the requests, the nested file; without the refusal of one of AZPR's commands sent as a prompt, that prompt, also before a first setup; without the limit's type, the usage limit (the provider was asked again); without the reading of the session's messages, the step for the session's own word; with a made-up release taken for a click again, the panel's step; and with rows of 2,900 characters, the check that 0.5.10 adds that every row handed out is within 2,000 characters (it found one of 2,870), since 2.4.5 no longer cuts the line. |
 | The probes of 0.5.1 | `n1`, `ca`, `upd`, `shell` and `turn-end` on 2.4.2 and 2.4.5, and `a5`, `goback` and `shell ask` on 2.4.5 against the records of the 2.4.2 study: the same stage results, and the same requests accepted and refused. Three differences, none of which changes what AZPR does: the result and the notice of a shell command without output say "(no output, exit code 0)" where 2.4.2 says "(no output)"; the Code Mode part of the ordinary conversation is shorter (above) and still exactly its sources joined; and where the `turn-end` probe lets a background command end 3 ms before the model's last answer (`edge:-3`), the command's notice came before the idle marker on 2.4.2 and after it on 2.4.5, in one run each, with the stage COMPLETE on both. |
 | The terminal UI's commands | Through 2.4.2 the full-screen terminal UI ignores the announcement of commands that changed after a plugin was loaded, which comes without a location, so AZPR's terminal part reads the commands again on the RPC event `loaded`. From 2.4.3 the client reads its catalogs again on such an announcement, for every location it holds (upstream PR 66813; source). Measured with the setup fixture in a copy whose terminal part does not read the commands again: it passed on 2.4.3 and 2.4.5 and failed on 2.4.2 ("The TUI did not suggest /pr-check."). AZPR keeps the event for 2.3.0 to 2.4.2. |
-| Instruction files | From 2.4.4 the host loads an instruction file beside a file a native read read only where the instruction file is at most 512 KiB; a read outside the location's directory on its own machine still loads none, and a read on a paired machine loads the files between the read file and that machine's home directory (through 2.4.3 none) (source). The message it leaves, and what AZPR takes out of a request, are unchanged (`n1` probe, `hide` control). A new instruction source exists only with the `codemode_agents` experiment (2.4.3); it is none of the sources AZPR keeps, so it stays out of private requests (source). |
+| Instruction files | From 2.4.4 the host loads an instruction file beside a file a native read read only where the instruction file is at most 512 KiB, and also after a read on a paired machine (through 2.4.3 never): there from the directories above the read file up to that machine's home directory where the file is in it, and otherwise up to the root (source). On its own machine a read anywhere in the project's worktree loads them, from the directories between the read file and one that holds the location's directory (source). The message it leaves, and what AZPR takes out of a request, are unchanged (`n1` probe, `hide` control). A new instruction source exists only with the `codemode_agents` experiment (2.4.3); it is none of the sources AZPR keeps, so it stays out of private requests (source). |
 | Requests the host repeats | From 2.4.4 a response that a provider's content filter ended passes the retry hooks like a failure (upstream PR 67757; source), so the host can retry it under AZPR's grant. From 2.4.5 a request that an Anthropic-compatible endpoint refused for a missing thinking signature is prepared once more under the same message, without the retry hook and without an errored step (upstream PR 68182; source): AZPR's `context` hook sees it as another request of the turn. Neither was run; the fake model produces neither. |
-| Managed policies | A managed `tool.use` deny refuses a call before a plugin's permission hook is asked. From 2.4.4 a managed `experimental.tool.auto` deny turns a call that the hook did not refuse into a question for a person, after the hook (upstream PR 67687; source). A private session's question waits for someone to answer it in that session, or for the stage's inactivity watchdog. Not run. |
+| Managed policies | A managed `tool.use` deny decides on permission requests, which OpenCode's own tools make and AZPR's tools do not: from 2.4.4 it refuses such a request before a plugin's permission hook is asked, and through 2.4.3 it is a permission hook of its own (source). From 2.4.4 a managed `experimental.tool.auto` deny turns a request that the hooks did not refuse into a question for a person, after the hooks (upstream PR 67687; source). A private session's question waits for someone to answer it in that session, or for the stage's inactivity watchdog. Not run. |
 | Phone notifications | From 2.4.3 the notice of a run that ended carries the last 500 characters (Unicode code points) of the session's last answer, sealed for the phone, and leaves it out where the notice would be too large (upstream PR 66451; source). 2.4.4 adds a hook through which a server plugin sees each notice before it is sent and can skip it (`experimental.push`), and relays that a program embedding OpenCode names; from 2.4.5 a phone can be registered with any `https` relay whose address holds no credentials. A level set for one session, on the phone or on the server, decides before the phone's default, and a pause of the server stops every notice (source, 2.4.5). AZPR's private sessions are top-level sessions, so a notice can carry a reviewer's or a planner's answer; AZPR uses no part of this interface. Not run. |
-| The default model | From 2.4.5 a session without a model of its own gets its agent's, then the model its own last answer used, then the configured default, and where no default is configured the model of the most recently updated top-level session that is not archived and has one, in any project (upstream PR 68099; source). AZPR creates each of its sessions with the model of its stage, so during a review, and afterwards through the session that keeps its report, that can be a private session's. Not run. |
+| The default model | From 2.4.5 a session without a model of its own gets its agent's, then the model its own last answer used, then the configured default where that model is enabled, and otherwise the model of the most recently updated top-level session that is not archived and has one, in any project, where that model is enabled (upstream PR 68099; source). AZPR creates each of its sessions with the model of its stage, so during a review, and afterwards through the session that keeps its report, that can be a private session's. Not run. |
 | Plugin interface | The hooks, events, session methods and message types AZPR uses are unchanged; the plugin package gained a `push` hook and a response that a `session.http.request` hook can give (2.4.4) and a `form` session domain (2.4.5), and from 2.4.3 the host carries out a plugin's `session.update` with `archived`, which 2.4.2 ignored (source). From 2.4.3 a tool can call another tool through `context.tool.call`; AZPR's tools check the grant, the role and the turn themselves. A new native tool, `cancel` (2.4.5), is not among the private roles' tools (source; the request comparison). |
 | Experimental flags | From 2.4.3 the `codemode_agents` experiment lets Code Mode's `agent()` start any agent that is not a primary one (source); AZPR's admission refuses a session that runs one of its private agents without a command's grant (not run). From 2.4.4 `home_memory` reads the recent top-level sessions of every directory (through 2.4.3 only those of the home directory), AZPR's private sessions among them (source; not run). |
-| Token counts | From 2.4.4, where a provider reports the size of a request's context, the host records the prompt's counts sized to that context; output and reasoning stay as billed, and the cost is computed from the billed counts (upstream PR 67833; source). AZPR's stage records take the counts the host records. |
+| Token counts | From 2.4.4, where a provider reports the size of a request's context, the host records the prompt's counts sized to that context; output and reasoning stay as billed, and the cost is the one the provider reports with the response where it reports one, and is otherwise computed from the billed counts (upstream PR 67833; source). AZPR's stage records take the counts the host records. |
 | Startup prompt and command palette | From 2.4.5 `-p` is the short form of `--prompt` (upstream PR 68021; source); AZPR refuses one of its commands that arrives as a prompt whichever flag sent it (`early` and `stray` controls). From 2.4.4 the terminal UI's command palette opens a session by its ID (upstream PR 67779; source). |
 | Terminal UI | OpenTUI's JavaScript for the mouse, the scroll box and its bar, selection and the keyboard is byte for byte the same from 0.9.9 to 0.9.13; 0.9.12 changes the console overlay and how a Markdown block shows its descendants again, and 0.9.13 only native code (source of the npm packages; the native part was not read). The panel and setup fixtures passed on 2.4.5 with the counts of 0.5.9, among the ten above, and the `click` control failed at its step. |
 | Database | Six migrations are added: one in 2.4.3, four in 2.4.4 and one in 2.4.5 (64 on 2.4.2, 70 on 2.4.5; source). 2.4.4's move the files of OpenCode's blob store to names by their hash and delete the old names, which 2.4.2 reads. Going back from 2.4.5 to 2.4.2 therefore needs the database and the blob store as they were before the upgrade; the release notes copy both first (run in a sandbox, see the acceptance). |
@@ -8426,14 +8433,15 @@ transient failure, and its error names the last activity.
   stops every notice. Not measured: through 2.4.4 OpenCode accepts only its
   own relays as a phone's address (2.4.4 also those a program embedding it
   names), and a relay of one's own, which 2.4.5 accepts, was not tried.
-- **OpenCode's default model, from OpenCode 2.4.5.** Where `opencode.json`
-  sets no `model`, OpenCode 2.4.5 gives a new session that names no model
-  (`opencode run` without `-m`, an ACP or API client) the model of the most
-  recently updated top-level session that has one, in any project. AZPR
+- **OpenCode's default model, from OpenCode 2.4.5.** A new session that
+  names no model (`opencode run` without `-m`, an ACP or API client), and
+  whose agent names none, gets the `model` of `opencode.json` where that
+  model is enabled, and otherwise can get the model of the most recently
+  updated top-level session that is not archived, in any project. AZPR
   creates each of its sessions with the model of its stage, so during a
   review, and afterwards through the session that keeps its report, that
-  can be the model of one of AZPR's stages; the README says to set `model`.
-  Read from OpenCode's source; not run.
+  can be the model of one of AZPR's stages; the README says to set `model`
+  to a model that is enabled. Read from OpenCode's source; not run.
 - **Managed policies can hold a review, from OpenCode 2.4.4.** Where an
   organization manages OpenCode's policies, a managed
   `experimental.tool.auto` deny turns a call of a private session that

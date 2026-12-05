@@ -1134,10 +1134,11 @@ is missing, the parts and the option both stay and the request is counted.
 An option of that name on another provider's request decides nothing.
 
 The host also writes into a running session. After a native `read` of a file
-of the project it leaves the instruction files between that file and the
-conversation's directory there, as a message of its own; and when a source
-changes while a session runs, it leaves an update. Neither is shown to a
-private session's model: the `context` hook takes them out of every request,
+it leaves instruction files of the directories above that file there (those
+the conversation's own instructions do not cover), as a message of its own;
+and when a source changes while a session runs, it leaves an update. Neither
+is shown to a private session's model: the `context` hook takes them out of
+every request,
 whether or not the parts could be told apart, and an update whatever source
 it is of, the date and the environment among them: a session that runs past
 midnight is not told the new date by such a message (a session of the same
@@ -1277,8 +1278,10 @@ command that ended, say), it starts another execution at once. From 2.4.5
 such a decline ends the execution as a person's stop does, with the marker
 of an interrupt, and withdraws the wakes the session had then: a notice that
 waited stays in the session's inbox, and starts no execution until something
-else wakes the session. Either way the interrupted step is the turn's end:
-a request the host prepares afterwards is refused, the grant closes, and
+else wakes the session. Where the step's response had failed first (a stream
+that broke off, say), the execution ends as that failure instead, and such a
+notice can start another one. Either way the interrupted step is the turn's
+end: a request the host prepares afterwards is refused, the grant closes, and
 that execution gets nothing. The turn fails as interrupted
 (`failure=permanent`) and is not tried in a new session, since a person
 declined what it asked for: a reviewer's first turn fails its pass, and

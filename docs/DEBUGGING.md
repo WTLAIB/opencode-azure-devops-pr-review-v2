@@ -266,9 +266,10 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    that a cancellation interrupted have no `tokens`. From OpenCode 2.4.4,
    where a provider reports the size of a request's context, OpenCode records
    the prompt's counts (`input`, `cacheRead`, `cacheWrite`) sized to that
-   context, while output and reasoning stay as billed and the cost OpenCode
-   shows comes from the billed counts; so these numbers, and
-   `cachedInputShare`, can differ from the provider's bill.
+   context, while output and reasoning stay as billed; the cost OpenCode
+   shows is the one the provider reports with the response where it reports
+   one, and is otherwise computed from the billed counts. So these numbers,
+   and `cachedInputShare`, can differ from the provider's bill.
 4. For comments: `comment-plan.json` and the publication ledger in the receipt.
    `FAILED` and `UNVERIFIED` items are safe to publish again; existing items are
    skipped by their markers, and an `UNVERIFIED` item is never sent twice.

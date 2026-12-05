@@ -1620,13 +1620,15 @@ your conversation: OpenCode 2.3.0 and later hand every answer of a child
 session to its parent and let the parent's model respond to it. OpenCode therefore lists them
 next to your conversations, titled `[AZPR <id>] …`, and does not delete
 sessions by itself, so AZPR removes them (`deletePrivateSessions`, on by
-default). From OpenCode 2.4.5, where `opencode.json` sets no `model`, a new
-session that is given no model (`opencode run` without `-m`, an ACP or API
-client) takes the model of the most recently updated top-level session that
-has one, in any project. AZPR gives each of its sessions the model of its
-stage, so during a review, and afterwards through the session that keeps its
-report, that can be the model of one of AZPR's stages. Set `model` in
-`opencode.json` to keep that default your own. When a review ends, only the session that holds its report or draft
+default). From OpenCode 2.4.5 a new session that is given no model
+(`opencode run` without `-m`, an ACP or API client), and whose agent names
+none, takes the `model` of `opencode.json` where that model is enabled, and
+otherwise can take the model of the most recently updated top-level session
+that is not archived, in any project. AZPR gives each of its sessions the
+model of its stage, so during a review, and afterwards through the session
+that keeps its report, that can be the model of one of AZPR's stages. Set
+`model` in `opencode.json` to a model that is enabled to keep that default
+your own. When a review ends, only the session that holds its report or draft
 stays, which is the one the receipt names, and the other sessions are deleted
 at once; a comment run keeps none, since its receipt carries the preview or
 the publication result. That one session goes when its review is evicted (a

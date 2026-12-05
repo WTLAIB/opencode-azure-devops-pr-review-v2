@@ -29,17 +29,21 @@ they are.
   is not tried again. On 2.4.5 the decline ends the execution as a person's
   stop does, with the marker of an interrupt, and withdraws what woke the
   session until then: the notice of a background command that waited starts
-  no execution. Through 2.4.4 OpenCode recorded that end as a shutdown,
-  without a marker, and could start another execution at once, whose request
-  AZPR refused. The host fixture holds the forms of 2.4.5, and now also a
+  no execution. Where the model's response in that step had already failed
+  (a stream that broke off, say), the execution ends as that failure, and
+  such a notice can start another one, whose request AZPR refuses. Through
+  2.4.4 OpenCode recorded that end as a shutdown, without a marker, and could
+  start another execution at once, whose request AZPR refused. The host fixture holds the forms of 2.4.5, and now also a
   turn whose last request the provider refused while such a notice waited:
   OpenCode starts the next execution before AZPR's wait for the session
   ends, and AZPR's check of the turn refuses its request.
 - **A message that OpenCode 2.4.5 left unfinished ends its turn there.** From
-  2.4.5 OpenCode gives an assistant message that it finds unfinished when an
-  execution starts or ends the error of an interrupt. AZPR takes such a
-  message for the end of the execution, as it takes a step that OpenCode
-  interrupted: the turn fails as interrupted and nothing of it is taken.
+  2.4.5 OpenCode settles an assistant message that it finds unfinished when an
+  execution starts or ends: with the error of an interrupt, or, where the
+  execution failed, with that execution's error. AZPR takes a message with
+  the error of an interrupt for the end of the execution, as it takes a step
+  that OpenCode interrupted: the turn fails as interrupted and nothing of it
+  is taken. A turn whose execution failed fails by that failure, as before.
 - **Rows of AZPR's private data stay within 2,000 characters.** From OpenCode
   2.4.3 the native read returns a line whole where it fits a page of 50 KiB;
   through 2.4.2 it cut a line after 2,000 characters. AZPR keeps writing rows
@@ -47,11 +51,13 @@ they are.
   both: rows of at most 2,000 characters, and a line of 2,001 that 2.4.5
   returns whole.
 - **What OpenCode 2.4.3 to 2.4.5 change around a review, now documented.**
-  With no `model` in `opencode.json`, OpenCode 2.4.5 gives a new session that
-  names no model (`opencode run` without `-m`, an ACP or API client) the
-  model of the most recently updated top-level session that has one, which
-  during a review, and afterwards through the session that keeps its report,
-  can be one of AZPR's: set `model` to keep that default your own. A phone
+  A new session that names no model (`opencode run` without `-m`, an ACP or
+  API client), and whose agent names none, gets from OpenCode 2.4.5 the
+  `model` of `opencode.json` where that model is enabled, and otherwise can
+  get the model of the most recently updated top-level session that is not
+  archived, which during a review, and afterwards through the session that
+  keeps its report, can be one of AZPR's: set `model` to a model that is
+  enabled to keep that default your own. A phone
   notification of a run that ended carries the last 500 characters of the
   session's last answer (2.4.3), here a reviewer's or a planner's, and a
   level set for one session, on the phone or on the server, decides before

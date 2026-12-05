@@ -1101,8 +1101,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const before = { admitted: g.admitted, calls: g.calls };
     // The failures of steps the host retried in this turn with AZPR's consent, as the `context` hook saw them
     // marked (OpenCode 2.4.5 clears the mark once the retried step starts); retries allowed before this turn
-    // are no consent of it.
-    g.retriedFailures = new Set();
+    // are no consent of it. Only a host that retries the step keeps such a record: one of the earlier protocol
+    // (before OpenCode 2.3.0) recovers a stream by a continuation message, and keeps its mark.
+    g.retriedFailures = capabilities.stepRetries ? new Set() : null;
     g.retriesSeen = g.retryEvents.length;
     touch(g, 'the prompt was sent');
     g.watch.waiting = true;

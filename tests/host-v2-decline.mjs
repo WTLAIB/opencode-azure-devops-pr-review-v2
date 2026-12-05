@@ -79,9 +79,6 @@ const files = ['/src/app.ts'];
 const SCENARIOS = ['plain', 'background', 'mixed', 'message', 'stop', 'failed', 'late'];
 // The scenarios whose reviewer starts a background command first.
 const DELAYED = ['background', 'mixed', 'stop', 'failed', 'late'];
-// A notice is admitted to the inbox before it rings for the session: where the notice must have rung before what the
-// fixture does next, it waits this long after the notice appears.
-const RUNG_MS = 500;
 const DECLINE = 'The user declined this tool call';
 const MESSAGE = 'Not this command; review without it.';
 const marker = join(dirs.work, 'background-done.txt'), gate = join(dirs.work, 'gate.txt');
@@ -179,9 +176,12 @@ try {
     await writeFile(gate, '');
     const until = Date.now() + 60000;
     const waiting = async () => JSON.stringify((await rawApi(`/api/session/${sessionID}/inbox`)).data ?? []).includes('background-result');
-    while (Date.now() < until && !(existsSync(marker) && await waiting())) await sleep(50);
-    assert.ok(existsSync(marker) && await waiting(), 'The background command ended and its notice waits in the inbox.');
-    await sleep(RUNG_MS);
+    // OpenCode admits the notice to the inbox, then rings for the session, and only then takes the command off its
+    // list of background jobs: a notice that waits for a command no longer listed has rung.
+    const rung = async () => ((await rawApi(`/api/experimental/job?sessionID=${sessionID}&kind=shell`)).data ?? []).length === 0;
+    const ready = async () => existsSync(marker) && await waiting() && await rung();
+    while (Date.now() < until && !await ready()) await sleep(50);
+    assert.ok(await ready(), 'The background command ended, and its notice waits in the inbox and has rung for the session.');
   };
   // A person answers each shell request of the review under way, as its scenario says.
   const answered = new Set();

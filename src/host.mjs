@@ -392,10 +392,11 @@ export const claudeInstructions = sources => sources.map(source => source.text).
 
 /**
  * The form of the message in which OpenCode leaves instruction files in a session by itself, after the session's
- * native read tool read a file of the project: the files between that file and the conversation's directory
- * (AGENTS.md; from OpenCode 2.3.1 also CLAUDE.md; from 2.4.4 only a file of at most 512 KiB, and for a read on a
- * paired machine the files between that file and that machine's home directory), as a synthetic message whose
- * `metadata.instruction.paths` names the files it holds (the form of OpenCode 2.3.0 to the tested version). That
+ * native read tool read a file: instruction files of the directories above that file that the conversation's own
+ * instructions do not cover (AGENTS.md; from OpenCode 2.3.1 also CLAUDE.md; from 2.4.4 only a file of at most
+ * 512 KiB, and also after a read on a paired machine; which directories they come from is the host's), as a
+ * synthetic message whose `metadata.instruction.paths` names the files it holds (the form of OpenCode 2.3.0 to the
+ * tested version). That
  * metadata is what the host itself goes by: it is its only record of which files a session was given. Nothing else
  * has this form: not a message without an ID, and not a person's message or an assistant message that carries such
  * metadata. The text is not looked at: whoever writes the metadata writes the text too, so it would prove nothing
@@ -640,7 +641,8 @@ export function turnState(messages, prompt) {
  * interrupt that nobody asked for as a shutdown, and they run on: where something woke the session meanwhile, they
  * start another execution at once. From 2.4.5 a decline ends the execution as a person's stop does, with its marker,
  * and withdraws the wakes the session had then: a notice that waited starts no execution until something else wakes
- * the session. A marker after such a step may be a later execution's.
+ * the session. Where the step's response had failed first, the execution ends as that failure instead and withdraws
+ * no wake. A marker after such a step may be a later execution's.
  */
 export function endsExecution(message) {
   if (message?.type === 'idle') return true;
