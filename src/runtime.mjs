@@ -2646,7 +2646,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // for other paths is not trusted (OpenCode 2.0.22 asked; 2.0.31 to the tested version allow).
       // Private reviewers run unattended: a request that would wait for
       // approval is refused at once. Only shell keeps host approvals, and only
-      // when the user allowed it (shell: "ask" or "inherit").
+      // when the user allowed it (shell: "ask" or "inherit"). The host can
+      // still ask after this hook: from OpenCode 2.4.4 a managed
+      // `experimental.tool.auto` deny turns a request it did not refuse into a
+      // question (docs/ENTERPRISE.md).
       registrations.push(await context.permission.hook('evaluate', event => {
         if (!privateAgent(event.agent)) return;
         if (event.action === 'shell') {

@@ -642,7 +642,7 @@ export function turnState(messages, prompt) {
  * start another execution at once. From 2.4.5 a decline ends the execution as a person's stop does, with its marker,
  * and withdraws the wakes the session had then: a notice that waited starts no execution until something else wakes
  * the session. Where the step's response had failed first, the execution ends as that failure instead and withdraws
- * no wake. A marker after such a step may be a later execution's.
+ * no wake (OpenCode 2.4.2 to the tested version). A marker after such a step may be a later execution's.
  */
 export function endsExecution(message) {
   if (message?.type === 'idle') return true;

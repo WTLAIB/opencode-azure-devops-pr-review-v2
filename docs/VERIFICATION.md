@@ -23,10 +23,13 @@ The default protects you from prompt injection: reviewers read untrusted PR
 content, and an injected instruction must not be able to run commands on your
 machine.
 
-Private reviewers run unattended, so no other request may wait for an approval:
-anything the host would ask about (for example a native read, glob or grep
-outside the local project, which is what a PR repository path like
+Private reviewers run unattended, so AZPR lets no other request wait for an
+approval: anything the host would ask about (for example a native read, glob
+or grep outside the local project, which is what a PR repository path like
 `/src/app.ts` looks like to OpenCode) is refused at once with an explanation.
+Where your organization manages OpenCode's policies, the host can still ask
+after AZPR has decided (from OpenCode 2.4.4; see the
+[team guide](ENTERPRISE.md#what-the-selected-model-receives)).
 Reviewers read the PR repository only through AZPR's tools.
 
 When shell is allowed, reviewers may run focused checks — existing tests, a

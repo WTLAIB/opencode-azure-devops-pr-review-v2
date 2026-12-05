@@ -240,7 +240,11 @@ try {
       // The execution OpenCode starts for the notice ends with a marker of its own, also where it began after AZPR's
       // wait for the session (the run's receipt can come first). In `late` the run has ended before the background
       // command may end: now it may, and its notice wakes the session.
-      if (scenario === 'late') await writeFile(gate, '');
+      if (scenario === 'late') {
+        // Without the gate the command ends after about a minute: it must not have ended before the receipt.
+        assert.ok(!existsSync(marker), 'The background command still waited for the gate when the run\'s receipt arrived.');
+        await writeFile(gate, '');
+      }
       const done = () => messages.at(-1)?.type === 'idle' && messages.slice(0, -1).findLast(message => message.type !== 'idle')?.type === 'synthetic';
       const until = Date.now() + 90000;
       while (Date.now() < until && !done()) {

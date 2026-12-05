@@ -610,9 +610,11 @@ test('a request loses what the host wrote of instructions where it is as the hos
 test('an execution ends at the idle marker it leaves or at a step the host ended by an interrupt, and at nothing else', () => {
   // OpenCode 2.3.0 to the tested version give a step they interrupted the error "Step interrupted" (type aborted),
   // and that step ends its execution; through 2.4.4 no other error of an assistant message is of that type, and from
-  // 2.4.5 an assistant message they found unfinished when an execution started or ended carries it too, which ends an
-  // execution as well. A tool call that a person declined without a message carries their decline, and its step ends
-  // its execution too, also where the step's message carries an error that came first.
+  // 2.4.5 an assistant message they found unfinished when an execution started, or when one ended other than by a
+  // failure, carries it too, which ends an execution as well. One they find unfinished at the marker of a failed
+  // execution carries that execution's error instead, and ends nothing of its own: the marker ends the execution. A
+  // tool call that a person declined without a message carries their decline, and its step ends its execution too, also
+  // where the step's message carries an error that came first.
   const tool = error => ({ type: 'tool', id: 'call_1', name: 'shell', state: { status: 'error', error } });
   const declined = tool({ type: 'aborted', message: 'The user declined this tool call' });
   assert.equal(endsExecution({ id: 'msg_idle', type: 'idle', outcome: 'failed' }), true);
@@ -621,6 +623,8 @@ test('an execution ends at the idle marker it leaves or at a step the host ended
   assert.equal(endsExecution({ id: 'msg_step', type: 'assistant', finish: 'tool-calls', content: [{ type: 'text', text: 'x' }, declined] }), true);
   for (const message of [undefined, null, 'idle', { type: 'assistant' }, { type: 'assistant', finish: 'error', error: { type: 'provider.transport', message: 'cut' }, retry: { attempt: 2 } },
     { type: 'assistant', error: 'aborted' }, { type: 'synthetic', error: { type: 'aborted' } }, { type: 'user', text: 'aborted' }, { type: 'compaction', status: 'failed' },
+    // A message the host settled at the marker of a failed execution, with that execution's error.
+    { type: 'assistant', finish: 'error', error: { type: 'unknown', message: 'The request failed.' } },
     // A call the host stopped because its step failed or is tried again, a refusal with feedback, and other forms.
     { type: 'assistant', finish: 'error', error: { type: 'provider.transport', message: 'cut' }, retry: { attempt: 2 }, content: [tool({ type: 'aborted', message: 'Tool execution interrupted' })] },
     { type: 'assistant', finish: 'tool-calls', content: [tool({ type: 'permission.rejected', message: 'Not this command.' })] },

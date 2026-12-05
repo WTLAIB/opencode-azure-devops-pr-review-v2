@@ -1046,8 +1046,13 @@ Hooks enforce the grant:
   (`context`, then `model.request`), so it passes the primary-request check.
 - `permission` `evaluate`: enforces the `shell` setting for private roles,
   allows reads of AZPR's own private data directory and refuses at once any
-  other request that would wait for an approval (private sessions run
-  unattended); only shell under `shell: "ask"` or `"inherit"` may wait. A
+  other request that would wait for an approval (nobody watches a private
+  session to answer one); of what this hook decides, only shell under
+  `shell: "ask"` or `"inherit"` may wait. The host decides after the hook
+  where an organization manages its policies: from OpenCode 2.4.4 a managed
+  `experimental.tool.auto` deny turns a request the hook did not refuse into
+  a question, which waits as such a shell request does
+  ([team guide](ENTERPRISE.md#what-the-selected-model-receives)). A
   native read, glob or grep on a repository path is refused with a pointer to
   the azpr tools.
 - `tool.execute.before`: refuses any tool outside the allowlist and delegation,
@@ -1279,8 +1284,9 @@ such a decline ends the execution as a person's stop does, with the marker
 of an interrupt, and withdraws the wakes the session had then: a notice that
 waited stays in the session's inbox, and starts no execution until something
 else wakes the session. Where the step's response had failed first (a stream
-that broke off, say), the execution ends as that failure instead, and such a
-notice can start another one. Either way the interrupted step is the turn's
+that broke off, say), the execution ends as that failure instead (OpenCode
+2.4.2 to the tested version), and such a notice can start another one.
+Either way the interrupted step is the turn's
 end: a request the host prepares afterwards is refused, the grant closes, and
 that execution gets nothing. The turn fails as interrupted
 (`failure=permanent`) and is not tried in a new session, since a person

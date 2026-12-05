@@ -26,14 +26,15 @@ they are.
 - **A declined shell request on OpenCode 2.4.5.** With `shell: "ask"` or
   `"inherit"`, a shell request of one of AZPR's sessions that a person
   declines without a reason still ends that session's turn, which fails and
-  is not tried again. On 2.4.5 the decline ends the execution as a person's
-  stop does, with the marker of an interrupt, and withdraws what woke the
-  session until then: the notice of a background command that waited starts
-  no execution. Where the model's response in that step had already failed
-  (a stream that broke off, say), the execution ends as that failure, and
-  such a notice can start another one, whose request AZPR refuses. Through
-  2.4.4 OpenCode recorded that end as a shutdown, without a marker, and could
-  start another execution at once, whose request AZPR refused. The host fixture holds the forms of 2.4.5, and now also a
+  is not tried again. Through 2.4.4 OpenCode recorded that end as a
+  shutdown, without a marker, and could start another execution at once,
+  whose request AZPR refused. On 2.4.5 the decline ends the execution as a
+  person's stop does, with the marker of an interrupt, and withdraws what
+  woke the session until then: the notice of a background command that
+  waited starts no execution. Where the model's response in that step had
+  already failed (a stream that broke off, say), the execution ends as that
+  failure, on 2.4.2 to 2.4.4 as on 2.4.5, and such a notice can start
+  another one, whose request AZPR refuses. The host fixture holds the forms of 2.4.5, and now also a
   turn whose last request the provider refused while such a notice waited:
   OpenCode starts the next execution before AZPR's wait for the session
   ends, and AZPR's check of the turn refuses its request.

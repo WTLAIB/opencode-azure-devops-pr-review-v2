@@ -1046,7 +1046,8 @@ try {
   assert.deepEqual(cutStages.map(stage => stage.role), ['azpr-quick-reviewer', 'azpr-quick-rating']);
   const [cutStage] = cutStages;
   assert.equal(cutStage.hostStepRetries, 1);
-  assert.deepEqual(cutStage.requestObservations.retries.map(({ proposed, allowed, usedUp }) => ({ proposed, allowed, usedUp })), [{ proposed: true, allowed: true, usedUp: undefined }],
+  // OpenCode counts a call's attempts from 1, so its first retry is attempt 2.
+  assert.deepEqual(cutStage.requestObservations.retries.map(({ attempt, proposed, allowed, usedUp }) => ({ attempt, proposed, allowed, usedUp })), [{ attempt: 2, proposed: true, allowed: true, usedUp: undefined }],
     'AZPR allowed the host\'s one retry of the step: ' + JSON.stringify(cutStage.requestObservations.retries));
   // The request of the retried attempt saw the failure it retries marked, before the retried step started; OpenCode
   // cleared that mark once the step started (2.4.5), and the step counts by what AZPR saw.

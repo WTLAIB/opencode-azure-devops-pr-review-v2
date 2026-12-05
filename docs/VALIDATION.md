@@ -241,22 +241,43 @@ decline fixture at the forms of a declined step.
   home directory of its own (every XDG directory under it, so the managed
   service's registration and configuration too), the managed service on a
   port of its own, the real OpenCode 2.4.2 and 2.4.5, and an `npm` that only
-  switched which of them `opencode` ran. A 2.4.2 profile with a session and a
-  stored file went up: the backup (a directory of mode 700) held the
-  database and the `blobs` directory, and 2.4.5 kept the session, gave the
-  file a name made of its content and removed the earlier name. Going back
-  moved the database of the time since the upgrade into a directory of its
-  own (mode 700), and 2.4.2 started with its session and served the file
-  again. Without the lines for `blobs`, 2.4.2 answered 404 for that file; a
-  profile without that directory went up and back. Where `blobs` was a link
-  to a directory elsewhere, the backup held that directory, 2.4.5 renamed
-  the file there, and going back moved the link aside and put the backup's
-  directory in its place, from which 2.4.2 served the file; a backup made
-  with `cp -pR` (no `-H`) held the link alone, and 2.4.2 answered 404 after
-  going back. With `OPENCODE_DB` naming a database in another directory,
-  the backup held that database (by its own name), the service that the
-  commands started used it on 2.4.5, going back restored it, and a database
-  at the default place kept its bytes throughout. Without a database the
+  switched which of them `opencode` ran (or, to stand for an npm that
+  installs into another place, switched nothing). A 2.4.2 profile with a
+  session and a stored file went up: the backup (a directory of mode 700)
+  held the database (in its `db` directory, mode 700) and the `blobs`
+  directory, and 2.4.5 kept the session, gave the file a name made of its
+  content and removed the earlier name. `opencode --version` of either
+  release, which the commands run after each install, left the database
+  byte for byte as it was. Going back moved the database of the time since
+  the upgrade into a directory of its own (mode 700), and 2.4.2 started with
+  its session and served the file again. Without the lines for `blobs`,
+  2.4.2 answered 404 for that file; a profile without that directory went up
+  and back. Where `blobs` was a link to a directory elsewhere, the backup
+  held that directory, 2.4.5 renamed the file there, and going back put
+  aside a link to that place and put the backup's directory in its place,
+  from which 2.4.2 served the file; a backup made with `cp -pR` (no `-H`)
+  held the link alone, and 2.4.2 answered 404 after going back. A link of a
+  relative target was put aside as a link to the same place, through which
+  the renamed file was found; moved as it was, as the commands of the
+  candidate before the second review (1daeb34) did, it named nothing. With
+  `OPENCODE_DB` naming a database in another directory, the backup held that
+  database (by its own name), the service that the commands started used it
+  on 2.4.5, going back restored it, and a database at the default place kept
+  its bytes throughout. With `OPENCODE_DB` in the service's own settings and
+  the same value set in the shell, the same held for the service's database;
+  without it in the shell, the backup held the database at the default place
+  while the service ran 2.4.5 on its own. A database named `blobs` was kept
+  apart from that directory (the commands of 1daeb34 failed to copy the
+  directory beside it, before the install). With `OPENCODE_DB` a link,
+  SQLite kept its two files beside the file the link names and none beside
+  the link; with those files left as a process that did not close them
+  leaves them (a session in the WAL alone), the backup held all three, going
+  back restored that session, and the link stayed a link (the commands of
+  1daeb34 lost the session and put a file in the link's place). Where npm
+  installed somewhere else, the upgrade made its backup and ended at the
+  check after the install, still on 2.4.2 with the service stopped, and the
+  go-back ended there with nothing moved (that of 1daeb34 reported a return
+  to 2.4.2 while the service it started ran 2.4.5). Without a database the
   upgrade made no backup and stopped and installed nothing (OpenCode, asked
   for its paths, made its empty directories and its log, as any of its
   commands does); without the backup, going back moved nothing and the
@@ -304,9 +325,9 @@ in [its acceptance](#0510-release-candidate-acceptance-2026-12-06).
 | The fixtures of 0.5.9 | 16 of 16 on 2.4.2, with the counts of 0.5.9. On 2.4.5, 10 of 16: the three smokes stopped at their step for a broken stream that OpenCode retried, the comment-scale fixture (in both runs) at its control that the native read cuts a line of 2,001 characters, and the decline fixture at the forms of a declined step (the next rows). The other ten passed with the counts they have on 2.4.2. |
 | A step that OpenCode retried | OpenCode 2.3.0 and later retry a step whose stream broke in the same execution and mark the errored message with `retry`; AZPR accepts an errored step of a turn only as such a retry. Through 2.4.4 the mark stays on that message (source: the code that sets and keeps it is the same in 2.4.2, 2.4.3 and 2.4.4). From 2.4.5 the host clears it when the retried step starts under a new message ID, and again at the execution's idle marker (upstream PR 68113; source). Measured on 2.4.5 with 0.5.9: the errored message had no mark when AZPR read the turn, the turn was refused, and the pass was tried again in a new session (`failure=transient`). AZPR's `context` hook runs while the host prepares the retried step's request, before that step starts (source), and the candidate found the mark there: in the three smokes on 2.4.5 the request of the retried attempt saw that very message marked, and OpenCode had cleared the mark by the time the fixture read the session (see the acceptance). |
 | Whole lines from the native read | Through 2.4.2 the native read cuts a line at 2,000 characters and says so only inside the line. From 2.4.3 it returns a line whole where the line fits a page of 50 KiB (counted in bytes); a page that starts on a longer line carries an excerpt of it (upstream PR 66927; source). Measured on 2.4.5: lines of 2,000 and 2,001 characters came back whole. AZPR's rows stay within 2,000 characters, which every host returns whole. |
-| A declined shell request | Through 2.4.4 a step that a person ended by declining one of its tool calls without a message is recorded as a shutdown: it leaves no idle marker, and where something woke the session meanwhile (the notice of a background command) the host starts another execution at once, whose request AZPR refuses. From 2.4.5 the decline ends the execution as a person's stop does (upstream PR 68079; source): the step keeps its form (the error of type `aborted`, or another that came first in that step, and the decline text on the call), the marker of a person's stop follows it, and the wakes the session had then are withdrawn, so a notice that waited stays in the session's inbox and starts nothing. Where the step's response had failed first, the execution ends as that failure (the step's message keeps that error, the declined call its decline) and nothing is withdrawn (source; not run). Measured with a research copy of the decline fixture: the earlier forms on 2.4.2 and 2.4.4, the new ones on 2.4.5, and on all three the outcome of 0.5.9 (the pass FAILED as interrupted, `failure=permanent`, and no request reached the model after the decline). A decline with a message is unchanged: the model receives the message, and the pass is COMPLETE. |
+| A declined shell request | Through 2.4.4 a step that a person ended by declining one of its tool calls without a message is recorded as a shutdown: it leaves no idle marker, and where something woke the session meanwhile (the notice of a background command) the host starts another execution at once, whose request AZPR refuses. From 2.4.5 the decline ends the execution as a person's stop does (upstream PR 68079; source): the step keeps its form (the error of type `aborted`, or another that came first in that step, and the decline text on the call), the marker of a person's stop follows it, and the wakes the session had then are withdrawn, so a notice that waited stays in the session's inbox and starts nothing. Where the step's response had failed first, the execution ends as that failure instead (the step's message keeps that error, the declined call its decline) and nothing is withdrawn, on 2.4.2 to 2.4.4 as on 2.4.5: their step runner returns a failed stream before it looks at a decline (source; not run). Measured with a research copy of the decline fixture: the earlier forms on 2.4.2 and 2.4.4, the new ones on 2.4.5, and on all three the outcome of 0.5.9 (the pass FAILED as interrupted, `failure=permanent`, and no request reached the model after the decline). A decline with a message is unchanged: the model receives the message, and the pass is COMPLETE. |
 | A person's stop while a notice waits | The route that 2.4.5's terminal UI calls on Esc (`interrupt` with `resume`) ends the step and then wakes the session for what waits in its inbox. Measured with the same copy, after the reviewer's background command had ended: the host started an execution for the command's notice before AZPR's wait for the session ended, and AZPR's turn check refused its request (`refusedOutsideTurn` 1), in 1 run each on 2.4.2 and 2.4.4 and in 20 of 20 on 2.4.5 (5 alone, 15 three at a time). Where the wait ends before the host wakes the session, AZPR's authorization refuses that request instead (source). No request reached the model after the stop. Since a decline no longer reaches the turn check on 2.4.5, this is now the decline fixture's route to it; see the acceptance. |
-| Unfinished assistant messages | From 2.4.5 the host settles an assistant message that it finds unfinished: at the start of every execution (one that a process left when it ended), with the error of type `aborted` that it gives an interrupted step, and at every idle marker the current one, with the execution's error where the execution failed and with that `aborted` error otherwise (source). Through 2.4.4 the start of an execution settled only the tool calls of such a message, and the marker settled nothing. AZPR takes such a message for the end of its execution, so a turn that it ends fails as interrupted (a unit test holds it). The restart fixture, which kills the host while a reviewer's execution is under way, recorded the same messages on 2.4.2 and 2.4.5. |
+| Unfinished assistant messages | From 2.4.5 the host settles an assistant message that it finds unfinished: at the start of every execution (one that a process left when it ended), with the error of type `aborted` that it gives an interrupted step, and at every idle marker the current one, with the execution's error where the execution failed and with that `aborted` error otherwise (source). Through 2.4.4 the start of an execution settled only the tool calls of such a message, and the marker settled nothing. AZPR takes such a message that carries the `aborted` error for the end of its execution, as it takes a step the host interrupted, so a turn that it ends fails as interrupted (a unit test holds it); one that carries a failed execution's error ends nothing of its own, and the failed marker after it ends the execution and decides the turn's outcome, as before (a unit test holds that too). The restart fixture, which kills the host while a reviewer's execution is under way, recorded the same messages on 2.4.2 and 2.4.5. |
 | Model requests | The bodies of every request of the three smokes (123, 102 and 129 on each host) were compared request by request and whole, with the tool and the normalisation of the [comparison of 2.4.2 with 2.4.1](#opencode-242-compared-with-241-2026-11-27), restored from that study. The 121, 100 and 127 requests of private sessions are identical on both. The ordinary conversation's two requests differ only in a line of OpenCode's Code Mode catalog ("automation (5 tools, 1 shown)" is "none shown" on 2.4.5, upstream PR 68086). On changed copies of a recorded run of 2.4.5, the tool reported a difference of the right group for each of a tool offer dropped from a request or moved to another, tool results or first answers exchanged between requests, a result's call field renamed, two results that answer each other's call, and lines put right before the run's path; a copy that only orders keys otherwise compared equal, and one in which a result names a placeholder as its call was refused. |
 | The controls of 0.5.1 | Each of the 9 controls takes one rule out of a copy of the candidate's first form and runs the fixture step it is for. On 2.4.5 each failed at that step: with the system parts left as they were, or the host's form no longer recognised, the step for the configured instruction file; with what the host wrote left in the requests, the nested file; without the refusal of one of AZPR's commands sent as a prompt, that prompt, also before a first setup; without the limit's type, the usage limit (the provider was asked again); without the reading of the session's messages, the step for the session's own word; with a made-up release taken for a click again, the panel's step; and with rows of 2,900 characters, the check that 0.5.10 adds that every row handed out is within 2,000 characters (it found one of 2,870), since 2.4.5 no longer cuts the line. |
 | The probes of 0.5.1 | `n1`, `ca`, `upd`, `shell` and `turn-end` on 2.4.2 and 2.4.5, and `a5`, `goback` and `shell ask` on 2.4.5 against the records of the 2.4.2 study: the same stage results, and the same requests accepted and refused. Three differences, none of which changes what AZPR does: the result and the notice of a shell command without output say "(no output, exit code 0)" where 2.4.2 says "(no output)"; the Code Mode part of the ordinary conversation is shorter (above) and still exactly its sources joined; and where the `turn-end` probe lets a background command end 3 ms before the model's last answer (`edge:-3`), the command's notice came before the idle marker on 2.4.2 and after it on 2.4.5, in one run each, with the stage COMPLETE on both. |
@@ -8446,10 +8467,11 @@ transient failure, and its error names the last activity.
   organization manages OpenCode's policies, a managed
   `experimental.tool.auto` deny turns a call of a private session that
   AZPR's permission hook did not refuse into a question for a person, after
-  the hook. Nobody is asked in a private session, so the review waits until
-  someone answers it in that session or the stage's inactivity watchdog
-  (`workflow.stageIdleSeconds`) stops the stage, and the new session it is
-  tried in meets the same policy. Read from OpenCode's source; not run.
+  the hook. That question is asked, but nobody watches a private session to
+  answer it, so the review waits until someone answers it in that session or
+  the stage's inactivity watchdog (`workflow.stageIdleSeconds`) stops the
+  stage, and the new session it is tried in meets the same policy. Read from
+  OpenCode's source; not run.
 - **0.5.1 with real models.** No review with a real model ran on the 0.5.1
   candidate. Its review prompts are those of 0.5.0, but its private sessions
   no longer get the local instructions OpenCode collects, and what a real
