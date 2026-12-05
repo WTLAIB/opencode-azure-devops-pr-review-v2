@@ -712,17 +712,28 @@ test('what needs no request is recorded before anything is sent, so a halt or a 
   // it, so that preview counts as posted.
   const f = await movedReview(t, reviewedText);
   await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, only: new Set([f.review.plan.summary.marker]) });
-  const second = { ...f.review, publication: new Map() };
-  f.azure.state.fail.items = () => { f.run.active = false; return azureError(503, 'ServiceUnavailableException', 'Busy.'); };
-  await assert.rejects(publishPlan({ run: f.run, review: second, azure: f.api, attempts: f.attempts }));
+  const second = { ...f.review, publication: new Map() }, saved = [];
+  let savedBeforeRead;
+  f.azure.state.fail.items = () => {
+    savedBeforeRead ??= saved.some(states => states.includes('ALREADY_PRESENT'));
+    f.run.active = false;
+    return azureError(503, 'ServiceUnavailableException', 'Busy.');
+  };
+  const persist = async () => { saved.push([...second.publication.values()].map(entry => entry.state)); };
+  await assert.rejects(publishPlan({ run: f.run, review: second, azure: f.api, attempts: f.attempts, persist }));
   assert.deepEqual([...second.publication.values()].map(entry => [entry.kind, entry.state]), [['summary', 'ALREADY_PRESENT']]);
   assert.equal(publicationStarted(second), true);
+  assert.equal(savedBeforeRead, true, 'What needs no request is saved before the first file is read, so a process that ends there keeps it.');
 });
 
-test('a progress notice counts the items a publication sent, not those it found on the PR', async t => {
-  const ids = Array.from({ length: 12 }, (_, index) => `F-${index + 1}`), azure = fakeAzure();
-  const { review } = await setup(t, ids.map((id, index) => ({ ...finding(id), location: `head:/src/Main.java:${index + 1}` })), azure, { kind: 'reviewers' });
-  review.plan = assemblePlan(review, [{ summary: 'Note.', skipped: [], comments: ids.map((id, index) => ({ findingId: id, severity: 'high', path: '/src/Main.java', startLine: index + 1, endLine: index + 1, anchor: codeFor(id), body: `${id} at line ${index + 1}` })) }]);
+test('a progress notice counts the items a publication posted, not those it found on the PR or failed to create', async t => {
+  const ids = Array.from({ length: 12 }, (_, index) => `F-${index + 1}`);
+  const twelve = async azure => {
+    const { review } = await setup(t, ids.map((id, index) => ({ ...finding(id), location: `head:/src/Main.java:${index + 1}` })), azure, { kind: 'reviewers' });
+    review.plan = assemblePlan(review, [{ summary: 'Note.', skipped: [], comments: ids.map((id, index) => ({ findingId: id, severity: 'high', path: '/src/Main.java', startLine: index + 1, endLine: index + 1, anchor: codeFor(id), body: `${id} at line ${index + 1}` })) }]);
+    return review;
+  };
+  const azure = fakeAzure(), review = await twelve(azure);
   const { api, run, attempts } = publisher(azure);
   // The two comments sent first are on the PR already.
   const first = sendingOrder(review, publicationItems(review.plan)).slice(0, 2);
@@ -731,6 +742,11 @@ test('a progress notice counts the items a publication sent, not those it found 
   const result = await publishPlan({ run, review, azure: api, attempts, progress: message => notices.push(message) });
   assert.deepEqual([result.counts, azure.callsTo('createThread').length], [{ ALREADY_PRESENT: 2, VERIFIED: 11 }, 13]);
   assert.deepEqual(notices, ['Posted 10/13 comment item(s)']);
+  // Creates that Azure DevOps refuses were sent, not posted.
+  const refusing = fakeAzure(), refused = await twelve(refusing), p = publisher(refusing), seen = [];
+  refusing.state.fail.createThread = () => azureError(400, 'InvalidArgumentValueException', 'No.');
+  const failed = await publishPlan({ run: p.run, review: refused, azure: p.api, attempts: p.attempts, progress: message => seen.push(message) });
+  assert.deepEqual([failed.counts, refusing.callsTo('createThread').length, seen], [{ FAILED: 13 }, 13, ['Posted 0/13 comment item(s)']]);
 });
 
 test('the sending order puts a comment whose finding has no row of the index first, and keeps the reverse of the plan among such comments', async t => {
@@ -881,9 +897,10 @@ test('a comment found on the PR without a record of its own is remembered, so it
   }
   // One deleted comment is that comment's row.
   const [one] = azure.state.threads, oneId = one.id;
+  const oneMarker = publicationItems(review.plan).find(item => item.content === one.comments[0].content).marker;
   deleteOnPr(one);
   assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { ALREADY_PRESENT: 2, DELETED: 1 });
-  assert.deepEqual([...review.publication.values()].filter(entry => entry.state === 'DELETED').map(entry => entry.threadId), [oneId]);
+  assert.deepEqual([review.publication.get(oneMarker).state, review.publication.get(oneMarker).threadId], ['DELETED', oneId]);
   azure.state.threads.forEach(deleteOnPr);
   const writes = azure.callsTo('createThread').length;
   assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { DELETED: 3 });
@@ -1679,6 +1696,10 @@ eachKind('publication knows a comment for several places by its own marker: it i
   const destination = quoting.azure.state.threads.find(thread => opening(thread).includes(separate.comments[0].marker));
   assert.ok(destination && !opening(destination).includes(separate.comments[1].marker));
   destination.comments.push({ id: 2, parentCommentId: 1, content: `As in ${separate.comments[1].marker}`, commentType: 'text' });
+  // A thread someone opened, whose only AZPR marker is in a reply that quotes a comment of the preview, is no other
+  // comment of AZPR's: a thread counts by the markers it holds, not by which thread each marker's comment opened.
+  quoting.azure.state.threads.push({ id: 900, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: 'A question about this change.', commentType: 'text' },
+    { id: 2, parentCommentId: 1, content: `> ${separate.comments[0].content}`, commentType: 'text' }] });
   for (const reversed of [false, true]) {
     if (reversed) quoting.azure.state.threads.reverse();
     const ownOnly = await publishPlan({ run: q.run, review: { ...twoItems, publication: new Map() }, azure: q.api, attempts: q.attempts, compare: true });

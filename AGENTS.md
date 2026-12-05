@@ -630,9 +630,10 @@ settings, backups and failure records. Never upload `.local/`.
   one, and the check and the publication receipt name that status.
 - A publication first records, in the plan's order, what needs no request:
   an item whose marker is on the PR, one an earlier attempt created, and one
-  whose earlier attempt has an outcome still unknown. So the order of the
-  requests, and a halt or a stop among them, changes how no such item is
-  recorded. It sends the others one at a time, each create answered before
+  whose earlier attempt has an outcome still unknown; and it saves that
+  before it reads or sends anything else. So the order of the requests, and
+  a halt or a stop among them, changes how no such item is recorded. It
+  sends the others one at a time, each create answered before
   the next, in an order of its own (`sendingOrder` in `comments.mjs`): the
   inline comments in the reverse of the order of the rows of the plan's
   summary index that their findings stand on, and the summary last, since the
@@ -654,8 +655,8 @@ settings, backups and failure records. Never upload `.local/`.
   whose outcome was unknown, `UNCERTAIN`, may land after the summary). A
   comment that a later publication adds (a retry, a held item, a comment
   placed after a move) stands above a summary that is already on the PR; a
-  publication that stops or halts before its summary posts none, and where
-  the PR has none yet the next one posts it after what is left. A thread
+  publication that stops or halts before its summary posts none, and a later
+  one that sends the summary sends it after what is left. A thread
   someone replies to or changes may move, and AZPR writes nothing to move a
   thread.
 - Automatic publication (`afterReview: publish` or `--publish` after the PR

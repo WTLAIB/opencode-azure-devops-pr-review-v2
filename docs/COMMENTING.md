@@ -631,8 +631,8 @@ Items are sent one at a time, each create answered before the next: the
 inline comments first, in the reverse of the order in which the summary's
 index lists their findings, and the summary last. What is already on the PR,
 was created by an earlier attempt or waits for an earlier attempt's unknown
-outcome is recorded before anything is sent, so the order changes no item's
-result. The Azure DevOps web UI's Overview lists newer threads first, so
+outcome is recorded and saved before anything is sent, so the order of the
+requests changes the record of none of these. The Azure DevOps web UI's Overview lists newer threads first, so
 after a publication that posts the whole preview it shows the summary at the
 top and the comments under it in the index's order (a comment for findings
 reported on the same lines takes their shared row, a comment for one defect
@@ -642,7 +642,7 @@ create landed in the order it was sent: one whose outcome was unknown
 later publication adds (an item that failed and is sent again, one held for
 a person, or one placed after the source moved) stands above a summary that
 is already on the PR. A publication that stops or halts before its summary
-posts none; where the PR has none yet, the next one posts it after what is
+posts none; a later publication that sends the summary sends it after what is
 left, so those comments stand under it. A thread someone replies to or
 changes may move, and other clients may order threads otherwise; AZPR writes
 nothing to move a thread. Receipts list the items in the preview's order, the

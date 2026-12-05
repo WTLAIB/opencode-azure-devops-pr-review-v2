@@ -233,18 +233,19 @@ export const snapshotLabel = snapshot => `${snapshot.organization}/${snapshot.pr
  * Each AZPR marker in the live comments of live threads, with what `value` takes of the thread and comment that carry
  * it. AZPR opens a thread with the comment that carries its marker, so a thread whose opening comment holds a marker
  * is that marker's, wherever the threads are listed: a reply elsewhere that quotes the comment, marker and all,
- * decides only where no opening comment holds it. The opener is comment 1 of its thread, as `deletedThreads` takes
- * it; where the comments carry no such number, a comment without a parent. Otherwise the first thread listed wins.
+ * decides only where no opening comment holds it. A thread has one opener: comment 1, as `deletedThreads` takes it
+ * (none where it is gone); where the comments carry no such number, the first live comment without a parent, as
+ * `discussionDigest` takes it. Otherwise the first thread listed wins.
  */
 function markerPlaces(threads, value) {
   const opened = new Map(), quoted = new Map();
   for (const thread of threads) {
     if (thread?.isDeleted === true) continue;
     const comments = Array.isArray(thread?.comments) ? thread.comments : [];
-    const numbered = comments.some(comment => comment?.id === 1);
-    for (const comment of comments) {
-      if (comment?.isDeleted === true || typeof comment?.content !== 'string') continue;
-      const found = (numbered ? comment.id === 1 : !(comment.parentCommentId > 0)) ? opened : quoted;
+    const live = comments.filter(comment => comment?.isDeleted !== true && typeof comment?.content === 'string');
+    const opener = comments.some(comment => comment?.id === 1) ? live.find(comment => comment.id === 1) : live.find(comment => !(comment.parentCommentId > 0));
+    for (const comment of live) {
+      const found = comment === opener ? opened : quoted;
       for (const match of comment.content.matchAll(MARKER_PATTERN)) {
         if (!found.has(match[0])) found.set(match[0], value(thread, comment));
       }
