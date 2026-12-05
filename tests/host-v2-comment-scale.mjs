@@ -296,6 +296,14 @@ try {
     const inline = state.threads.filter(thread => thread.threadContext), summary = state.threads.find(thread => !thread.threadContext).comments[0].content;
     assert.ok(inline.length === THREADS - 1 && inline.every(thread => thread.comments[0].content.includes(`\n\n---\n${DISCLOSURE}\n\n<!-- azpr-comment:`)), 'Every inline comment discloses the review method and the models.');
     assert.ok(summary.startsWith(`🤖 ${DISCLOSURE}\n\n## PR Review Summary\n`), 'The summary begins with the same disclosure; with complete coverage it names no gap.');
+    // A PR's Overview lists newer threads first: the summary is created last, after the inline comments in the reverse
+    // of the order in which its index lists their findings. The receipt keeps the plan's order, the summary first.
+    assert.equal(state.threads.at(-1).threadContext, null, 'The summary is the last thread created.');
+    const commented = new Map([...posted.matchAll(/^- (F-\d+)[^\n]*: VERIFIED; thread=(\d+)$/gm)].map(match => [Number(match[2]), match[1]]));
+    const indexRows = [...summary.matchAll(/^\| \S+ (?:high|medium|low) \| (F-\d+)/gm)].map(match => match[1]);
+    assert.equal(indexRows.length, 30, 'Every finding has a row of the index.');
+    assert.deepEqual(inline.map(thread => commented.get(thread.id)), indexRows.filter(id => [...commented.values()].includes(id)).reverse(), 'The inline comments were created in the reverse of the index\'s order.');
+    assert.match(posted, /\nPublication \([^)]*\):\n- PR summary: VERIFIED; thread=\d+\n/, 'The receipt lists the summary first.');
     const stagesOfPlan = JSON.parse(await readFile(join(/Private debug directory: ([^\n]+)/.exec(posted)[1], 'result.json'), 'utf8')).stages;
     assert.ok(stagesOfPlan.length && stagesOfPlan.every(stage => stage.role === 'azpr-review-comment-plan' && stage.model === 'fixture/first'), 'The first reviewer model plans the comments of a review of this pipeline.');
     const passes = stagesOfPlan.filter(s => s.commentWork.kind === 'group'), planner = stagesOfPlan.filter(s => s.commentWork.kind === 'plan');

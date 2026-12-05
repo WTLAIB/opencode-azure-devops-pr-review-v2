@@ -593,9 +593,10 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    (`Publication (…); the PR is completed:`).
 2. List every thread (one request returns all of them) and collect AZPR markers
    from live comments.
-3. For each saved item: skip it when its marker exists (`ALREADY_PRESENT`),
-   otherwise create it with the exact saved content and right-side coordinates
-   (`POSTED`); Azure DevOps attaches the iteration context itself. Where the
+3. For each saved item, in the order described below: skip it when its
+   marker exists (`ALREADY_PRESENT`), otherwise create it with the exact
+   saved content and right-side coordinates (`POSTED`); Azure DevOps
+   attaches the iteration context itself. Where the
    PR's source moved after the reviewed commit, an inline item is first placed
    on the commit step 1 read: its file is read at both commits under its saved
    path and compared line by line. It is sent on the lines its quoted lines
@@ -622,6 +623,21 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    because Azure DevOps may still finish the request. A created item whose
    recorded thread is listed with its comment deleted is `DELETED`; one whose
    marker is simply not found is `UNVERIFIED`.
+
+Items are sent one at a time, each create answered before the next: the
+inline comments first, in the reverse of the order in which the summary's
+index lists their findings, and the summary last. The Azure DevOps web UI's
+Overview lists newer threads first, so after a publication that posts the
+whole preview it shows the summary at the top and the comments under it in
+the index's order (a comment for findings reported on the same lines takes
+their shared row, a comment for one defect at several places the row of the
+place it stands at). What a later publication adds stands above the summary:
+an item that failed and is sent again, one held for a person, or one placed
+after the source moved. Until a later publication, a publication that stopped
+or halted part way leaves the PR without the summary. A thread someone
+replies to or changes may move, and other clients may order threads
+otherwise; AZPR writes nothing to move a thread. Receipts list the items in
+the preview's order, the summary first.
 
 Before each create, the attempt is recorded under `attempts/` in the state
 directory, per PR and marker and shared by every review of that PR; an item

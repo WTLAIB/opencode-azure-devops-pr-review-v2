@@ -1,6 +1,6 @@
 // Comment plans: per-item validation, stable markers and saved publication text.
 import { createHash } from 'node:crypto';
-import { renderReviewSummary, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview } from './attribution.mjs';
+import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview } from './attribution.mjs';
 import { targetKey } from './azure.mjs';
 import { parseModelJSON, canonicalKey, parseRepairPrompt } from './output.mjs';
 
@@ -403,6 +403,28 @@ export function publicationItems(plan) {
 }
 
 /**
+ * The order in which a publication sends these items of the review's plan (all of them, or those it is to send): the
+ * inline comments in the reverse of the order of the rows of the plan's summary index that their findings stand on,
+ * and the summary last. The Azure DevOps web UI lists a newer thread above an older one, so a reader of the threads
+ * one publication creates meets the summary first and the comments under it in the index's order. The rows are the
+ * index's as the summary was rendered (`summaryRows`: the review's findings as a person adjusted them, and the plan's
+ * comments for several findings on the same lines, which share a row); a comment's row is the row of the finding it
+ * stands at (`findingId`), also for one defect at several places, whose other places keep rows of their own. A comment
+ * whose finding has no row, and every comment of a plan without a summary, is sent first, so that it is listed last;
+ * such comments keep the reverse of their plan order among themselves. Only the order changes: the items are the ones
+ * given.
+ */
+export function sendingOrder(review, items) {
+  const groups = (review?.plan?.comments ?? []).filter(c => c.findingIds?.length > 1 && !c.otherPlaces).map(c => c.findingIds);
+  const rows = review?.plan?.summary ? summaryRows(commentFindings(review), groups) : [], rowOf = new Map();
+  rows.forEach((row, index) => { for (const id of row.ids) if (!rowOf.has(id)) rowOf.set(id, index); });
+  const rank = item => rowOf.get(item.findingId) ?? rows.length;
+  // The reverse of the plan's order first: the sort is stable, so comments of one rank keep it.
+  const inline = items.filter(item => item.kind !== 'summary').reverse().sort((a, b) => rank(b) - rank(a));
+  return [...inline, ...items.filter(item => item.kind === 'summary')];
+}
+
+/**
  * Whether publication of the review's saved plan began: an item was sent, may
  * have landed or was found on the PR. Items that only failed with a definite
  * error, so that nothing was created, leave the plan open to adjustments.
@@ -422,7 +444,7 @@ export function publicationStarted(review) {
  */
 export function describeEarlierText(review, otherComments = 0) {
   const { excluded, severity, active } = adjustmentsOf(review);
-  const kept = review?.publication instanceof Map ? [...review.publication.values()].filter(entry => entry?.earlierText) : [];
+  const kept = publicationEntries(review).filter(entry => entry?.earlierText);
   const rows = kept.map(entry => {
     if (entry.kind === 'summary') return `the PR summary${active ? ' (it may still list findings you excluded or show earlier severities)' : ''}`;
     const ids = entry.findingIds ?? [entry.findingId];

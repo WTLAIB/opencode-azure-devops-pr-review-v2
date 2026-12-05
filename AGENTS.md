@@ -598,7 +598,7 @@ settings, backups and failure records. Never upload `.local/`.
 **Publication is idempotent.**
 - Read the PR's head once before writing; skip existing markers; save each
   result immediately; read markers back. Where the head is the reviewed
-  commit, every item is sent as planned, request for request as before.
+  commit, every item is sent as planned, each with the request it always made.
   Where it moved, a person's publication places each inline item that is to
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
@@ -628,6 +628,27 @@ settings, backups and failure records. Never upload `.local/`.
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.
+- A publication sends its items one at a time, each create answered before
+  the next, in an order of its own (`sendingOrder` in `comments.mjs`): the
+  inline comments in the reverse of the order of the rows of the plan's
+  summary index that their findings stand on, and the summary last, since the
+  Azure DevOps web Overview lists newer threads first. The rows are the ones
+  the summary was rendered with (`summaryRows` in `attribution.mjs`: the
+  findings as a person adjusted them, one row for findings combined on the
+  same lines), the whole index's also where only some items are sent; a
+  comment's row is that of the finding it stands at (`findingId`), also for
+  one defect at several places, whose other places keep rows of their own. A
+  comment with no row, and every comment of a plan without a summary, goes
+  first. The order is the sending's alone: the plan, its ordinals and
+  markers, the preview and each item's request stay as planned; a receipt
+  lists the ledger in the plan's order (`publicationEntries`), the rows of an
+  earlier plan after it, and so the list of comments a moved PR did not
+  place. Never derive the order from a comment's text or the summary's
+  Markdown. What the Overview shows is the host's: the order holds for the
+  threads one publication creates; what a later publication adds (a retry, a
+  held item, a comment placed after a move) stands above the summary, a thread
+  someone replies to or changes may move, and AZPR writes nothing to move a
+  thread.
 - Automatic publication (`afterReview: publish` or `--publish` after the PR
   URL) follows only a COMPLETE review with findings to comment on that nothing
   stopped, and posts nothing, not even the summary, where the head it reads is

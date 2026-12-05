@@ -1,5 +1,5 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
-import { commentFindings, adjustmentInput, publicationItems, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
+import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod, reviewVerification } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
@@ -566,6 +566,10 @@ function placeComments(run, review, azure, head) {
  *   records the others as `CHANGED` with the reason, sending nothing for them. The PR's status stops nothing: a
  *   completed or abandoned PR takes comments like an active one, and the
  *   result names such a status (`prStatus`) for the receipt.
+ * - Sends one item at a time, each create awaited before the next: the inline comments in the reverse of the order of
+ *   the summary index's rows and the summary last (`sendingOrder`), since the Azure DevOps web UI lists newer threads
+ *   first. Only the order is new: each item is sent, skipped, placed and recorded as before, and what the result lists
+ *   (the items left unplaced) and the receipts list (`renderPublication`) follow the plan's order.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
  * - Coordinates through `attempts` (per PR, shared by every review; not a
  *   lock between processes): an attempt is saved before its request and
@@ -609,9 +613,11 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const sentBefore = (earlier, threadId) => placement(earlier?.sentAt) && (threadId === undefined || earlier.threadId === threadId)
     ? { sentAt: { head: earlier.sentAt.head, startLine: earlier.sentAt.startLine, endLine: earlier.sentAt.endLine } } : {};
   // The items this publication sent: the count of those that went to other lines is taken from what became of them.
-  const sentNow = new Set();
+  // The items it did not place are listed in the plan's order, whatever order they were sent in.
+  const sentNow = new Set(), unplaced = new Map();
   let written = 0, halted = '';
-  for (const [index, item] of items.entries()) {
+  // The summary goes last and the comments before it in the reverse of the index's order: newer threads are listed first.
+  for (const [index, item] of sendingOrder(review, items).entries()) {
     if (!run.active) throw new Error(run.reason || 'Publication stopped.');
     if (present.has(item.marker)) {
       const threadId = present.get(item.marker);
@@ -642,7 +648,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       }
       if (placed.problem) {
         record(item, { state: 'CHANGED', reason: placed.why });
-        moved.changed.push({ findingIds: item.findingIds ?? [item.findingId], path: item.path, startLine: item.startLine, endLine: item.endLine, why: placed.why });
+        unplaced.set(item.marker, { findingIds: item.findingIds ?? [item.findingId], path: item.path, startLine: item.startLine, endLine: item.endLine, why: placed.why });
         continue;
       }
       sent = { ...item, startLine: placed.start, endLine: placed.end };
@@ -700,6 +706,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
     readBack = `unavailable: ${String(error?.message ?? error).slice(0, 300)}`;
   }
   await persist?.();
+  if (moved) moved.changed = items.filter(item => unplaced.has(item.marker)).map(item => unplaced.get(item.marker));
   // Placed on other lines and on the PR: a send that failed, or whose outcome is unknown, is not counted.
   if (moved) moved.shifted = [...sentNow].filter(marker => {
     const entry = ledger.get(marker);
