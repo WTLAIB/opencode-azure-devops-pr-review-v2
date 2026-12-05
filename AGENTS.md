@@ -1407,6 +1407,12 @@ path, also `node tests/host-v2-tui-setup.mjs <opencode binary>` and the same
 with `--native`, and both again with `--migrate` (the confirmed update of
 settings of AZPR 0.4.x). They drive the real terminal UI in `tmux`, which they
 need.
+CI runs the checks, the unit tests and every fixture run that CONTRIBUTING
+lists, in jobs side by side; the one check that `main` requires
+(`Ubuntu 22.04 / Node 22`) is a job that waits for all the others and passes
+only where each of them passed. Put a new fixture run into CONTRIBUTING and a
+job, and a new job into that job's `needs` (`tests/release.test.mjs` holds
+both).
 Installer tests must preserve unrelated files and private settings, reject
 conflicts and test rollback and archival uninstall. Keep the README manual-copy
 list exact.
