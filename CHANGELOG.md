@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.5.10 — 2026-12-06
+
+AZPR is tested with OpenCode 2.4.5 instead of 2.4.2. OpenCode 2.4.5 was
+compared with 2.4.2, the last version studied, through 2.4.3 and 2.4.4: in
+the three smoke runs of the host fixtures, private sessions were sent on 2.4.5
+what they were sent on 2.4.2, request by request, once what differs between
+any two runs (paths, IDs, times) is set aside. Two behaviours of the host that
+AZPR relies on changed, and this release follows them. The prompt files are
+those of 0.5.9, no setting is new, and settings and saved reviews are used as
+they are.
+
+- **A step that OpenCode 2.4.5 retried no longer fails its pass.** Where a
+  model's response broke off and OpenCode retried the step by itself, AZPR
+  took the turn's answer only where the failed step carried OpenCode's mark
+  that it was retried. OpenCode 2.4.5 clears that mark once the retried step
+  starts, so with AZPR 0.5.9 a turn that OpenCode had recovered failed as
+  transient, the pass was tried again in a new session, and a second break
+  failed it. AZPR now also counts a failed step that it saw marked while it
+  prepared the turn's next request, after a retry that it allowed in that
+  turn: each allowed retry stands for the one failed step that the request
+  after it follows, so no other error is taken for a retried step. On
+  OpenCode 2.3.0 through 2.4.4, which keep the mark, nothing changes. The
+  stage record lists the steps seen so (`retriedMarks`).
+- **A declined shell request on OpenCode 2.4.5.** With `shell: "ask"` or
+  `"inherit"`, a shell request of one of AZPR's sessions that a person
+  declines without a reason still ends that session's turn, which fails and
+  is not tried again. On 2.4.5 the decline ends the execution as a person's
+  stop does, with the marker of an interrupt, and withdraws what woke the
+  session until then: the notice of a background command that waited starts
+  no execution. Through 2.4.4 OpenCode recorded that end as a shutdown,
+  without a marker, and could start another execution at once, whose request
+  AZPR refused. The host fixture holds the forms of 2.4.5, and now also a
+  turn whose last request the provider refused while such a notice waited:
+  OpenCode starts the next execution before AZPR's wait for the session
+  ends, and AZPR's check of the turn refuses its request.
+- **A message that OpenCode 2.4.5 left unfinished ends its turn there.** From
+  2.4.5 OpenCode gives an assistant message that it finds unfinished when an
+  execution starts or ends the error of an interrupt. AZPR takes such a
+  message for the end of the execution, as it takes a step that OpenCode
+  interrupted: the turn fails as interrupted and nothing of it is taken.
+- **Rows of AZPR's private data stay within 2,000 characters.** From OpenCode
+  2.4.3 the native read returns a line whole where it fits a page of 50 KiB;
+  through 2.4.2 it cut a line after 2,000 characters. AZPR keeps writing rows
+  that every supported host returns whole, and the host fixture now holds
+  both: rows of at most 2,000 characters, and a line of 2,001 that 2.4.5
+  returns whole.
+- **What OpenCode 2.4.3 to 2.4.5 change around a review, now documented.**
+  With no `model` in `opencode.json`, OpenCode 2.4.5 gives a new session that
+  names no model (`opencode run` without `-m`, an ACP or API client) the
+  model of the most recently updated top-level session that has one, which
+  during a review, and afterwards through the session that keeps its report,
+  can be one of AZPR's: set `model` to keep that default your own. A phone
+  notification of a run that ended carries the last 500 characters of the
+  session's last answer (2.4.3), here a reviewer's or a planner's, and a
+  level set for one session, on the phone or on the server, decides before
+  the phone's default. A session ID from a receipt, pasted into the terminal
+  UI's command palette, opens that session (2.4.4). `-p` is the short form of
+  `--prompt` (2.4.5), which should not send AZPR's commands either. Token
+  counts that a provider reports with the size of the context are recorded
+  sized to it (2.4.4), so a stage's `tokens` can differ from the bill. The
+  [team guide](docs/ENTERPRISE.md) adds the experiment `codemode_agents`
+  (2.4.3), `home_memory` reading the sessions of every directory (2.4.4) and
+  managed `experimental.tool.auto` policies, which can make a reviewer wait
+  for a person (2.4.4).
+- Tested with OpenCode 2.4.5 (was 2.4.2).
+
+OpenCode 2.4.3 to 2.4.5 add six database migrations, and 2.4.4 moves the
+files it keeps beside the database (`blobs`) to names of their own and
+deletes the old ones, so going back to 2.4.2 needs a backup made before the
+upgrade. The [release notes](docs/releases/v0.5.10.md#upgrading-opencode)
+give the commands, tried in a sandbox with both releases. AZPR 0.5.10 runs on
+OpenCode 2.4.2 as well: upgrade AZPR first.
+
 ## 0.5.9 — 2026-12-05
 
 The summary of a review is posted last, so that a pull request's Overview in

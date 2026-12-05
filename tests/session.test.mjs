@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, restartIndex } from '../src/session.mjs';
+import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, restartIndex, retryEvidence } from '../src/session.mjs';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';
@@ -257,17 +257,24 @@ test('a turn ends at a step the host interrupted or a person declined, whatever 
   const later = assistant({ id: 'msg_later', content: [{ type: 'text', text: '{"answer":"of another execution"}' }] });
   const notice = { id: 'msg_notice', type: 'synthetic', text: '<background-result kind="shell" id="sh_1" state="completed">done</background-result>' };
   const tools = assistant({ id: 'msg_tools', finish: 'tool-calls', content: [{ type: 'tool', id: 'call_0', name: 'shell', state: { status: 'completed' } }] });
+  // From OpenCode 2.4.5: an assistant message that the host found unfinished at an execution's marker, settled with
+  // that error. The text it holds is no answer.
+  const unfinished = assistant({ id: 'msg_step', finish: 'error', error: { type: 'aborted', message: 'Step interrupted' }, content: [{ type: 'text', text: '{"answer":"unfinished"}' }] });
   for (const [name, messages] of [
-    // The host records the end of that execution as a shutdown and leaves no marker.
+    // Through OpenCode 2.4.4 the host records the end of that execution as a shutdown and leaves no marker.
     ['no marker', [prompt, step]], ['no marker after another error', [prompt, mixed]],
-    // Something woke the session meanwhile, and the host started another execution at once: what it wrote is not
-    // the turn's, also where it answered and succeeded, and so is the marker of one that had nothing to do.
+    // Something woke the session meanwhile, and the host started another execution at once (through 2.4.4): what it
+    // wrote is not the turn's, also where it answered and succeeded, and so is the marker of one that had nothing to do.
     ['another execution', [prompt, tools, step, notice, later, { ...idle(), id: 'msg_idle_later' }]],
     ['another execution after another error', [prompt, tools, mixed, notice, { ...idle(), id: 'msg_idle_later', outcome: 'failed' }]],
     ['an empty execution after it', [prompt, step, { ...idle(), id: 'msg_idle_later' }]],
-    // A marker right after the step, of a person's stop or a failure, does not change how the turn ended.
+    // A marker right after the step, of a person's stop (a decline from 2.4.5 leaves that too) or a failure, does
+    // not change how the turn ended.
     ['a stop', [prompt, step, { ...idle(), id: 'msg_end', outcome: 'interrupted' }]],
     ['a failure', [prompt, step, { ...idle(), id: 'msg_end', outcome: 'failed' }, later, idle()]],
+    // A message the host settled as unfinished ends the turn there, also where the marker says that the execution
+    // succeeded.
+    ['an unfinished message', [prompt, tools, unfinished, { ...idle(), id: 'msg_end' }]],
   ]) {
     const { context } = host({ context: async () => messages, get: async () => ({ id: sessionID, agent: 'azpr-review-functional', model, outcome: messages.at(-1).type === 'idle' ? messages.at(-1).outcome : undefined }) });
     await assert.rejects(requestReview(context, { sessionID, text: input }), error => {
@@ -590,6 +597,47 @@ test('a retried step cannot excuse a missing retry mark, a failed final answer, 
     const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...turn] });
     await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: true }), undefined, mutate.toString());
   }
+});
+// OpenCode 2.4.5 clears the retry mark of the errored message once the retried step starts: the caller's record of
+// that very failure, seen marked while a request of the turn was prepared (`retryEvidence`), stands for the mark.
+test('a retried step without the host\'s mark counts only for the failure the caller saw marked', async () => {
+  const unmarked = () => { const turn = retriedTurn(); delete turn[0].retry; return turn; };
+  const seen = (...messages) => new Set(messages.map(retryEvidence));
+  const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...unmarked()] });
+  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) });
+  assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
+  assert.equal(answer.retriedSteps, 1);
+  // No record; an empty one; that message failing at another time (a step the host started again under its ID); another
+  // message's failure; the record as a list.
+  const later = { ...retriedTurn()[0], time: { created: 2, completed: 9 } };
+  for (const retriedFailures of [undefined, new Set(), seen(later), seen({ ...retriedTurn()[0], id: 'msg_other' }), [...seen(retriedTurn()[0])]]) {
+    await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures }), /no complete, successful final assistant response/, JSON.stringify([...(retriedFailures ?? [])]));
+  }
+  // Without the caller's consent to retried steps nothing is excused, whatever was seen.
+  await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures: seen(retriedTurn()[0]) }), /no complete, successful final assistant response/);
+  // Each step needs its own failure seen.
+  const turn = unmarked();
+  const second = assistant({ id: 'msg_cut2', finish: 'error', error: turn[0].error, content: [{ type: 'text', text: '{"sta' }] });
+  const { context: twice } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, turn[0], second, turn[1], turn[2]] });
+  await assert.rejects(requestReview(twice, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) }), /no complete, successful final assistant response/);
+  const both = seen(retriedTurn()[0], { ...second, retry: { attempt: 3, at: 5 } });
+  assert.equal((await requestReview(twice, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: both })).retriedSteps, 2);
+  // The rest of the rule stays: a failed final answer, an unfinished step or foreign input is not excused.
+  for (const mutate of [turn => turn[1].finish = 'error', turn => delete turn[0].time.completed, turn => turn.splice(1, 0, { type: 'user', text: 'foreign input' }), turn => turn[2].outcome = 'failed']) {
+    const changed = unmarked(); mutate(changed);
+    const { context: other } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...changed] });
+    await assert.rejects(requestReview(other, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) }), undefined, mutate.toString());
+  }
+});
+test('retryEvidence names a marked errored step by its message and the time it failed, and nothing else', () => {
+  const [cut, answer] = retriedTurn();
+  assert.equal(retryEvidence(cut), 'msg_cut\u00003');
+  for (const mutate of [m => delete m.retry, m => m.retry.attempt = 0, m => m.retry.attempt = 1.5, m => m.retry = null, m => m.finish = 'length', m => delete m.error,
+    m => delete m.time.completed, m => m.time.completed = Infinity, m => delete m.id, m => m.id = '', m => m.id = 7, m => m.type = 'user']) {
+    const changed = structuredClone(cut); mutate(changed);
+    assert.equal(retryEvidence(changed), null, mutate.toString());
+  }
+  for (const other of [answer, idle(), undefined, null, 'msg_cut']) assert.equal(retryEvidence(other), null, String(other));
 });
 test('a retried step and a host continuation in one turn are each handled by their own rule', async () => {
   // The continued fragment's own retry breaks once more and the host retries that step.

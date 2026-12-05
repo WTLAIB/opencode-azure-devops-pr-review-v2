@@ -609,9 +609,10 @@ test('a request loses what the host wrote of instructions where it is as the hos
 
 test('an execution ends at the idle marker it leaves or at a step the host ended by an interrupt, and at nothing else', () => {
   // OpenCode 2.3.0 to the tested version give a step they interrupted the error "Step interrupted" (type aborted),
-  // and that step ends its execution; no other error of an assistant message is of that type. A tool call that a
-  // person declined without a message carries their decline, and its step ends its execution too, also where the
-  // step's message carries an error that came first.
+  // and that step ends its execution; through 2.4.4 no other error of an assistant message is of that type, and from
+  // 2.4.5 an assistant message they found unfinished when an execution started or ended carries it too, which ends an
+  // execution as well. A tool call that a person declined without a message carries their decline, and its step ends
+  // its execution too, also where the step's message carries an error that came first.
   const tool = error => ({ type: 'tool', id: 'call_1', name: 'shell', state: { status: 'error', error } });
   const declined = tool({ type: 'aborted', message: 'The user declined this tool call' });
   assert.equal(endsExecution({ id: 'msg_idle', type: 'idle', outcome: 'failed' }), true);

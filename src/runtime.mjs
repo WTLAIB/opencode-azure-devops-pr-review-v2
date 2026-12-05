@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, X509Certificate } from 'node:crypto';
-import { createReviewSession, requestReview, interruptSession, appendReport, classifyFailure } from './session.mjs';
+import { createReviewSession, requestReview, interruptSession, appendReport, classifyFailure, retryEvidence } from './session.mjs';
 import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem } from './config.mjs';
 import { parseUniqueJSON, parseReviewRequest, parseCommentRequest, visibleText } from './output.mjs';
 import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations } from './diagnostics.mjs';
@@ -1099,6 +1099,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     g.pending = g.turn = { text, nonce };
     g.primaryPrepared = false;
     const before = { admitted: g.admitted, calls: g.calls };
+    // The failures of steps the host retried in this turn with AZPR's consent, as the `context` hook saw them
+    // marked (OpenCode 2.4.5 clears the mark once the retried step starts); retries allowed before this turn
+    // are no consent of it.
+    g.retriedFailures = new Set();
+    g.retriesSeen = g.retryEvents.length;
     touch(g, 'the prompt was sent');
     g.watch.waiting = true;
     let answer;
@@ -1108,6 +1113,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // An interrupted stream that the host recovered: by a retried step, and by a continuation message only
         // on a host that writes one (before OpenCode 2.3.0), since that message is known by its text alone.
         signal, allowHostContinuations: capabilities.stepRetries ? 'steps' : true, settled: () => close(g), since: g.validated,
+        retriedFailures: g.retriedFailures,
       }), signal);
       // An answer counts only where the host ran the hooks that a turn needs; nothing of one that did not is kept.
       if (g.admitted <= before.admitted || g.calls <= before.calls) throw new Error('Required V2 prompt/context hooks were not observed; the answer cannot be accepted.');
@@ -1118,7 +1124,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // messages. A call that belongs to none of them (the host ran it after the turn's end, or nothing says
       // which message asked for it) showed this answer nothing.
       for (const id of answer.assistants ?? []) for (const read of g.readsBy.get(id) ?? []) g.reads.add(read);
-    } finally { g.watch.waiting = false; close(g); g.pending = g.turn = null; }
+    } finally { g.watch.waiting = false; close(g); g.pending = g.turn = null; g.retriedFailures = null; }
     return answer;
   }
 
@@ -1168,6 +1174,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       open: false, turn: null, checked: null, validated: undefined, turnChecks: 0, refusedOutsideTurn: 0, turnUnreadable: 0, toolsLeftListed: 0, notesNotAdded: 0, toolless: false,
       referenceSnapshot: run.snapshot ?? run.review?.snapshot,
       requestKinds: { primary: 0, compaction: 0, generate: 0, title: 0, unknown: 0 }, rejectedRequests: 0, retryEvents: [],
+      // The retries of the turn under way that a request of it has followed (`retriesSeen`, an index into
+      // `retryEvents`), the failures that request saw marked (`retriedFailures`, the turn's), and their messages.
+      retriesSeen: 0, retriedFailures: null, retriedMarks: [],
       // What the context hook kept from this session's model: the instruction sources of the conversation's place
       // (and in how many requests the host's parts could not be told apart, or a loaded instruction file was not
       // as the host builds it, so that they went out as they were), and what the host wrote of instructions into
@@ -1332,6 +1341,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // turn), and how many requests were refused because they were not a turn's.
         ...(g.turnChecks ? { turnChecks: g.turnChecks } : {}), ...(g.refusedOutsideTurn ? { refusedOutsideTurn: g.refusedOutsideTurn } : {}),
         ...(g.turnUnreadable ? { turnUnreadable: g.turnUnreadable } : {}),
+        // The messages of the steps the host retried with AZPR's consent, as a request of their turn saw them marked.
+        ...(g.retriedMarks.length ? { retriedMarks: g.retriedMarks } : {}),
         // Requests whose list of tools still held one this role may not call: the list could not be changed.
         ...(g.toolsLeftListed ? { toolsLeftListed: g.toolsLeftListed } : {}),
         // Requests of a planning session that was told to finish without tools, where that note could not be added.
@@ -2476,6 +2487,17 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         }
         g.refusedOutsideTurn++;
         throw new Error('[AZPR] No reviewer turn is open in this session; a request the host starts by itself is not authorized.');
+      }
+      // A step the host retries: where AZPR allowed a retry of this turn since the turn's last request, this
+      // request is the retried attempt's, prepared before that attempt's step starts, so the turn's latest
+      // assistant message still carries the mark the host gave the failure it retries (OpenCode 2.4.5 clears it
+      // once that step starts). The failure is kept for the turn, and the retries are used up by this request.
+      const retriedNow = g.retryEvents.slice(g.retriesSeen).some(event => event.allowed);
+      g.retriesSeen = g.retryEvents.length;
+      if (retriedNow && g.retriedFailures) {
+        const latest = stored.slice(stored.indexOf(prompt) + 1).findLast(message => message?.type === 'assistant');
+        const failure = retryEvidence(latest);
+        if (failure) { g.retriedFailures.add(failure); g.retriedMarks.push(latest.id); }
       }
       // What the request holds in the places this hook looks at, each taken once (`requestSlots`), and whether a
       // place can be given another value. Every change below is made only where it can be made whole: a place

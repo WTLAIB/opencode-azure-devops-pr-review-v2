@@ -184,27 +184,31 @@ try {
   const origin = (await api('/api/session', { title: 'Scale fixture', location: { directory: dirs.work } })).data;
   const notices = async () => (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '');
   const latest = async () => { receipts.push((await notices()).at(-1)); return receipts.at(-1); };
-  // What a model gets when it reads rows of AZPR's private data with the host's native read tool. The host returns a
-  // line of at most 2,000 characters whole and cuts a longer one (OpenCode 2.3.0 to the tested version), so AZPR writes rows
-  // that fit: each row the page read is whole JSON, and their texts are the value itself, from its start.
+  // What a model gets when it reads rows of AZPR's private data with the host's native read tool. OpenCode 2.3.0 through
+  // 2.4.2 return a line of at most 2,000 characters whole and cut a longer one; from 2.4.3 they return a line whole where
+  // it fits a page of 50 KiB. AZPR writes rows that fit the shorter limit, for every host it supports: each row the page
+  // read is whole JSON and no longer than that, and their texts are the value itself, from its start.
   const rowsWhole = async () => {
     assert.ok(rowsRead, 'The first planning page read two rows of the changed-file list with the native read tool.');
     const numbered = rowsRead.result.split('\n').filter(line => /^\d+: /.test(line));
     assert.doesNotMatch(rowsRead.result, /line truncated to/, `The host cut a row of AZPR's private data (longest line ${Math.max(...numbered.map(line => line.length))} characters): a model that reads it gets part of the value.`);
     assert.equal(numbered.length, 2, `The read returned rows 1 and 2: ${rowsRead.result.slice(0, 300)}`);
+    assert.ok(numbered.every(line => line.replace(/^\d+: /, '').length <= HOST_READ_LINE_CHARACTERS),
+      `A row is longer than the line OpenCode 2.4.2 and earlier return whole (${HOST_READ_LINE_CHARACTERS} characters): ${Math.max(...numbered.map(line => line.replace(/^\d+: /, '').length))}`);
     const rows = numbered.map(line => { try { return JSON.parse(line.replace(/^\d+: /, '')); } catch { return null; } });
     assert.ok(rows.every(row => row && Number.isInteger(row.start) && Number.isInteger(row.end) && typeof row.text === 'string'), `A row is not whole JSON: ${numbered.map(line => line.slice(-80)).join(' | ')}`);
     const value = await readFile(rowsRead.reference.file, 'utf8');
     assert.deepEqual(JSON.parse(value), files, 'The private value is the list of the PR\'s changed files.');
     assert.deepEqual([rows[0].start, rows[1].start, rows[1].end < value.length], [0, rows[0].end, true], 'The two rows follow each other from the start of the value, which goes on after them.');
     assert.equal(rows[0].text + rows[1].text, value.slice(0, rows[1].end), 'The rows hold the value\'s own text, nothing lost.');
-    // The length that a row of AZPR's pages is kept under (`ROW_CHARACTERS` is a hundred less): the host returns a
-    // line of exactly that many characters whole, and cuts one that is a character longer, saying so in the line.
-    const [whole, cut] = rowsRead.limit.split('\n').filter(line => /^\d+: /.test(line)).map(line => line.replace(/^\d+: /, ''));
+    // The length that a row of AZPR's pages is kept under (`ROW_CHARACTERS` is a hundred less): the tested host returns
+    // a line of exactly that many characters whole, and one that is a character longer whole too (OpenCode 2.4.2 and
+    // earlier cut it there, saying so in the line).
+    const [whole, longer] = rowsRead.limit.split('\n').filter(line => /^\d+: /.test(line)).map(line => line.replace(/^\d+: /, ''));
     assert.equal(whole, 'a'.repeat(HOST_READ_LINE_CHARACTERS), `The host's read no longer returns a line of ${HOST_READ_LINE_CHARACTERS} characters whole (it returned ${whole?.length}): ${rowsRead.limit.slice(0, 200)}`);
-    assert.ok(cut?.startsWith('b'.repeat(HOST_READ_LINE_CHARACTERS)) && !cut.startsWith('b'.repeat(HOST_READ_LINE_CHARACTERS + 1)) && /truncated/.test(cut),
-      `The host's read no longer cuts a line of ${HOST_READ_LINE_CHARACTERS + 1} characters after ${HOST_READ_LINE_CHARACTERS}: ${String(cut).slice(-120)}`);
-    return `${numbered.length} rows of ${Math.max(...numbered.map(line => line.length))} characters at most, whole; a line of ${HOST_READ_LINE_CHARACTERS} characters is returned whole and one of ${HOST_READ_LINE_CHARACTERS + 1} is cut`;
+    assert.equal(longer, 'b'.repeat(HOST_READ_LINE_CHARACTERS + 1),
+      `The host's read no longer returns a line of ${HOST_READ_LINE_CHARACTERS + 1} characters whole: ${String(longer).slice(-120)}`);
+    return `${numbered.length} rows of ${Math.max(...numbered.map(line => line.length))} characters at most, whole; lines of ${HOST_READ_LINE_CHARACTERS} and ${HOST_READ_LINE_CHARACTERS + 1} characters are returned whole`;
   };
   await api(`/api/session/${origin.id}/command`, { name: 'pr-review', text: 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/321', delivery: 'steer' });
   const receipt = await latest(), reviewId = /^\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1];

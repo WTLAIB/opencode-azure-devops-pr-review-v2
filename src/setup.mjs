@@ -1263,7 +1263,8 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
         use.blocked = false;
         use.problem = use.loadProblem = '';
         // OpenCode 2.3.0 to the tested version announce commands that change after a plugin was loaded without their location,
-        // and the full-screen terminal UI then keeps the list it has: the terminal part reads the commands again on this event.
+        // and the full-screen terminal UI of 2.3.0 through 2.4.2 then keeps the list it has (from 2.4.3 it reads them again
+        // itself): the terminal part reads the commands again on this event.
         try { await rpc?.events?.emit?.('loaded', {}); } catch { /* The commands work either way. */ }
         return true;
       } catch (error) {

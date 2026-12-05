@@ -1046,6 +1046,14 @@ try {
   assert.deepEqual(cutStages.map(stage => stage.role), ['azpr-quick-reviewer', 'azpr-quick-rating']);
   const [cutStage] = cutStages;
   assert.equal(cutStage.hostStepRetries, 1);
+  assert.deepEqual(cutStage.requestObservations.retries.map(({ proposed, allowed, usedUp }) => ({ proposed, allowed, usedUp })), [{ proposed: true, allowed: true, usedUp: undefined }],
+    'AZPR allowed the host\'s one retry of the step: ' + JSON.stringify(cutStage.requestObservations.retries));
+  // The request of the retried attempt saw the failure it retries marked, before the retried step started; OpenCode
+  // cleared that mark once the step started (2.4.5), and the step counts by what AZPR saw.
+  const cutMessages = (await rawApi(`/api/session/${cutStage.sessionID}/context`)).data ?? [];
+  const cutSteps = cutMessages.filter((message, index) => message.type === 'assistant' && message.finish === 'error' && cutMessages[index + 1]?.type === 'assistant');
+  assert.deepEqual(cutStage.requestObservations.retriedMarks, cutSteps.map(message => message.id), 'AZPR saw the very message of the step OpenCode retried marked.');
+  assert.ok(cutSteps.every(message => message.retry === undefined), 'OpenCode cleared its mark on the retried step: ' + JSON.stringify(cutSteps.map(message => message.retry)));
   assert.equal(cutStage.result.findings.length, 1, 'The answer is the retried one, whole.');
   results.streamCut = `a quick answer cut mid-stream was retried by OpenCode in the same session (${cutRequests.length} requests, step-retries=1); COMPLETE without a new session`;
 

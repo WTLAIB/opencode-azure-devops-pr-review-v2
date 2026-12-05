@@ -16,7 +16,7 @@ import { types } from 'node:util';
  */
 // The one OpenCode release AZPR is tested with. CI, the installer and CONTRIBUTING read it from here, and the
 // README shows it (tests/release.test.mjs holds the two together).
-export const TESTED_HOST_VERSION = '2.4.2';
+export const TESTED_HOST_VERSION = '2.4.5';
 
 // Text OpenCode 2.0.32 through 2.2.7 queue after resuming an interrupted text stream. OpenCode 2.3.0 retries the
 // interrupted step instead and queues nothing (see `retriedSteps` in session.mjs).
@@ -182,6 +182,9 @@ export const fetchTransportSupported = () => typeof process.versions?.bun === 's
  * OpenCode reports `tokens: { input, output, reasoning, cache: { read, write } }`
  * on each assistant message; `input` excludes cached input, so the prompt of a
  * request is input + cache.read + cache.write. Missing or invalid counts are 0.
+ * Through OpenCode 2.4.3 these are the counts the provider billed; from 2.4.4,
+ * where the provider reports the size of the request's context, the prompt's
+ * three counts are sized to that context (output and reasoning stay as billed).
  */
 export function tokenUsage(messages) {
   const count = value => Number.isFinite(value) && value >= 0 ? value : 0;
@@ -219,9 +222,11 @@ export const USED_UP_LIMITS = Object.freeze({
 });
 
 /**
- * The longest line OpenCode's native `read` returns whole: it cuts a longer one there and appends
- * "... (line truncated to 2000 chars)" (OpenCode 2.3.0 to the tested version). A model reads AZPR's private data pages
- * with that tool, one row per line, so a row must not be longer.
+ * The longest line OpenCode's native `read` returns whole on every host AZPR supports. OpenCode 2.3.0 through 2.4.2
+ * cut a longer line there and append "... (line truncated to 2000 chars)"; from 2.4.3 the read cuts no line there:
+ * it returns a line whole where the line fits a page (50 KiB, counted in bytes), and a longer one never whole. A
+ * model reads AZPR's private data pages with that tool, one row per line, so a row that AZPR hands to a model must
+ * not be longer, as it is written.
  */
 export const HOST_READ_LINE_CHARACTERS = 2000;
 
@@ -328,7 +333,7 @@ export function withPart(system, part) {
  * model. That provider does not send a request's system parts. Its own `context` hook, which runs before any
  * plugin's and before the built-in hooks that add parts of their own, leaves there what it made of the
  * instructions part: the texts of its sources but the date and the environment, which Claude Code writes itself,
- * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1 and 2.4.2).
+ * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1, 2.4.2 and 2.4.5).
  */
 export const CLAUDE_PROVIDER = 'claude-agent';
 export const CLAUDE_INSTRUCTIONS_OPTION = 'claudeCodeInstructions';
@@ -388,11 +393,13 @@ export const claudeInstructions = sources => sources.map(source => source.text).
 /**
  * The form of the message in which OpenCode leaves instruction files in a session by itself, after the session's
  * native read tool read a file of the project: the files between that file and the conversation's directory
- * (AGENTS.md; from OpenCode 2.3.1 also CLAUDE.md), as a synthetic message whose `metadata.instruction.paths`
- * names the files it holds (OpenCode 2.3.0 to the tested version). That metadata is what the host itself goes by: it is
- * its only record of which files a session was given. Nothing else has this form: not a message without an ID,
- * and not a person's message or an assistant message that carries such metadata. The text is not looked at:
- * whoever writes the metadata writes the text too, so it would prove nothing more.
+ * (AGENTS.md; from OpenCode 2.3.1 also CLAUDE.md; from 2.4.4 only a file of at most 512 KiB, and for a read on a
+ * paired machine the files between that file and that machine's home directory), as a synthetic message whose
+ * `metadata.instruction.paths` names the files it holds (the form of OpenCode 2.3.0 to the tested version). That
+ * metadata is what the host itself goes by: it is its only record of which files a session was given. Nothing else
+ * has this form: not a message without an ID, and not a person's message or an assistant message that carries such
+ * metadata. The text is not looked at: whoever writes the metadata writes the text too, so it would prove nothing
+ * more.
  */
 export function isInstructionLoad(message) {
   const paths = message?.metadata?.instruction?.paths;
@@ -624,12 +631,16 @@ export function turnState(messages, prompt) {
 /**
  * Whether a message of a session ends the execution it belongs to. An execution ends at the idle marker it leaves,
  * or at a step that OpenCode 2.3.0 to the tested version end by an interrupt: a step whose message carries their
- * error of type `aborted` ("Step interrupted"; they give no other assistant message that type), and a step in which a
- * person declined one of its tool calls without a message, whose message may carry an error that came first in that
- * step (that call carries their decline, `HOST_DECLINE_TEXT`). After such a step a person's stop and a failure leave
- * their marker; a decline leaves none, since they record an interrupt that nobody asked for as a shutdown, and they
- * run on: where something woke the session meanwhile, they start another execution at once. A marker after such a
- * step may be that later execution's.
+ * error of type `aborted`, and a step in which a person declined one of its tool calls without a message, whose
+ * message may carry an error that came first in that step (that call carries their decline, `HOST_DECLINE_TEXT`).
+ * Through 2.4.4 they give that type to such a step alone ("Step interrupted"). From 2.4.5 an assistant message they
+ * find unfinished when an execution starts (one that a process left when it ended) or ends (at its marker) can carry
+ * it too: such a message ends an execution all the same, and a turn that it ends fails as interrupted. After such a
+ * step a person's stop and a failure leave their marker. Through 2.4.4 a decline leaves none, since they record an
+ * interrupt that nobody asked for as a shutdown, and they run on: where something woke the session meanwhile, they
+ * start another execution at once. From 2.4.5 a decline ends the execution as a person's stop does, with its marker,
+ * and withdraws the wakes the session had then: a notice that waited starts no execution until something else wakes
+ * the session. A marker after such a step may be a later execution's.
  */
 export function endsExecution(message) {
   if (message?.type === 'idle') return true;
