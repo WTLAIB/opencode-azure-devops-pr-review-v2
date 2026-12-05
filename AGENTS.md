@@ -1409,10 +1409,12 @@ settings of AZPR 0.4.x). They drive the real terminal UI in `tmux`, which they
 need.
 CI runs the checks, the unit tests and every fixture run that CONTRIBUTING
 lists, in jobs side by side; the one check that `main` requires
-(`Ubuntu 22.04 / Node 22`) is a job that waits for all the others and passes
-only where each of them passed. Put a new fixture run into CONTRIBUTING and a
-job, and a new job into that job's `needs` (`tests/release.test.mjs` holds
-both).
+(`Ubuntu 22.04 / Node 22`) is the job of a pull request's run that waits for
+all the others and passes only where each of them passed. A push's run names
+that job apart: GitHub creates it last, and a merge tried between two checks
+of that name is refused and turns auto-merge off. Put a new fixture run into
+CONTRIBUTING and a job, and a new job into that job's `needs`
+(`tests/release.test.mjs` holds both).
 Installer tests must preserve unrelated files and private settings, reject
 conflicts and test rollback and archival uninstall. Keep the README manual-copy
 list exact.
