@@ -80,7 +80,11 @@ acceptance runs, including the MCP-based runs, are preserved in
   the 0.5.9 candidate, a gpt-6-luna review of the 1-file PR whose preview
   was posted: the Overview listed the summary first and the comments under
   it in the order of its index
-  ([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)).
+  ([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)). With
+  the 0.5.10 candidate, on an OpenCode service taken from 2.4.2 to 2.4.5 with
+  the release notes' commands, a gpt-6-luna review of the 1-file PR and its
+  preview, COMPLETE and nothing posted
+  ([0.5.10 acceptance](#0510-release-candidate-acceptance-2026-12-06)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -113,6 +117,49 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.10 after publication (2026-12-06)
+
+- **The tag and the release.** The annotated tag `v0.5.10` points at the
+  merge commit `9df4360`, whose tree is the candidate `8867361` that passed
+  the review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited two minutes until a run of `ci.yml`
+  that a push of that commit started had passed (those of `main` and of the
+  tag passed within a few seconds of each other), ran `npm run check` and the
+  930 tests, and published a clean export of the tag with npm 11.21.3
+  through trusted publishing: no npm token was stored or used. The
+  registry's integrity is the one the workflow's own pack of that export
+  printed, and a pack of the tag's export on the maintainer's machine gave
+  the same; the tarball downloaded from the registry has it too, its 35
+  files are those of the tag's export (the files of 0.5.9), and `latest`
+  names 0.5.10. Its provenance statement, also in the public transparency
+  log, names this repository, `.github/workflows/publish.yml` at
+  `refs/tags/v0.5.10`, the tag's commit, the workflow run and the package's
+  SHA-512.
+- **Installed from the registry and from the tag.** On OpenCode 2.4.5 the
+  package passed the native smoke (129 model requests, 221 Azure DevOps
+  calls), the panel (47, 73), the setup (0, 16) and the confirmed update of
+  settings of 0.4.x (0, 7); installed from the Git tag, the same four with
+  the same counts. Before the tag, the candidate's commit installed from
+  GitHub passed the same four, its source archive installed with the
+  installer (the runtime, the prompts and the license as in the archive, the
+  settings kept byte for byte by `--replace`), and a clean export of it
+  passed `npm ci`, `npm run check` and the 930 tests.
+- **On one real machine.** The maintainer's machine, which had gone to
+  OpenCode 2.4.5 with the release notes' commands for the candidate's live
+  run, went from the candidate's commit to
+  `opencode-azure-devops-pr-review@0.5.10` with the two plugin commands, its
+  installed files those of the tag, without a restart of its OpenCode
+  service. One `/pr-check` there, against Azure DevOps Services, was READY
+  with every row `ok`, among them "OpenCode 2.4.5, the tested version" and
+  "Running opencode-azure-devops-pr-review@0.5.10". No model ran and nothing
+  was written to Azure DevOps.
 
 ## 0.5.10 release candidate acceptance (2026-12-06)
 
@@ -295,6 +342,96 @@ decline fixture at the forms of a declined step.
   brought 2.4.2 back with its sessions. No process of the sandbox was
   left.
 
+### Live, on Azure DevOps Services
+
+- **A review and its preview on OpenCode 2.4.5.** The maintainer's OpenCode
+  service went from 2.4.2 to 2.4.5 with the release notes' upgrade commands
+  as written there (with `sudo` before `npm`): they backed up its database
+  (171 MB; the profile has no `blobs` directory), installed 2.4.5, checked
+  it and started the service on it. The candidate `8867361`, installed
+  through the plugin manager from GitHub (its files those of the
+  candidate), ran there with `gpt-6-luna` for every stage on the 1-file test
+  PR: `/pr-check` was READY, a review with two reviewers COMPLETE in 50
+  seconds (three findings, all medium after the rating; the file reviewed in
+  every pass), and its automatic preview a summary whose index lists F-1,
+  F-3 and F-5, with inline comments for F-3 and F-5 (F-1 skipped as already
+  discussed on the PR). Nothing was posted. The stages' records show every
+  model request as its turn's (12, none refused), the instructions part told
+  apart, and no step retried.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its materials were the sources of OpenCode 2.4.2 and 2.4.5 (with the
+`core`, `cli` and `tui` packages of 2.4.3 and 2.4.4 for the dates of
+changes), the OpenTUI packages those tags pin, and the candidate's measured
+runs: the host fixtures on 2.4.5 and on a copy pinned to 2.4.2, the
+comparison of the private requests, the mutations and the sandbox of the
+release notes' commands.
+
+The design review named 3 points to fix and 4 to add, all of which held and
+changed the design summary before code. The record of allowed retries
+counted the errored steps that a turn's allowed retries could explain, so a
+retry before any output, which leaves no errored step, could stand for
+another step's error: it now names the failure that the next request still
+sees marked, and each allowed retry is used up by the request that follows
+it. The decline fixture's stop scenario takes either of the two orders in
+which the host can end a stop and start a wake, and a new scenario
+(`failed`) holds the refusal of a request outside the turn where the host's
+order is fixed. The comparison of the private requests went back to the
+whole-request comparison of 0.5.2, with the mutations it must catch. The
+others: the wording of the rows' guarantee, the conditions of the host
+features the documents name, three controls of the sandbox, and facts of
+2.4.5 that a unit test or a dated statement now holds.
+
+Round 1, two independent reviews of the whole pull request at `a917860`: 16
+points once per cause, all of which held, fixed in `1daeb34`: two of the
+release notes' backup commands (a database that `OPENCODE_DB` or the
+service's environment moves; a `blobs` directory that is a link), the
+record of allowed retries on hosts of the continuation protocol (a
+diagnostic field only), two waits of the fixtures, and statements that said
+too much: that 2.4.5 always gives an unfinished message the interrupt's
+error, that a decline always withdraws the session's wakes, that Code
+Mode's agents can run AZPR's private ones, that only shell may wait for an
+approval, the default model's order, the reach of instruction files, where
+a managed `tool.use` deny applies, and the cost a request records.
+
+Round 2, one full review of the whole pull request at `1daeb34`: 11 points,
+all of which held; the reviewer named 7 must-fix and I judged the same 7,
+fixed in `3d293cd`. Five were in the release notes' commands: a database
+that is a link (SQLite keeps its two files beside the file the link names),
+an npm that installs into another prefix than the one `opencode` comes from
+(each install is now checked with `opencode --version` before anything is
+moved), a service with a database of its own, a `blobs` link of a relative
+target, and a database named `blobs`. The other two were statements: what
+a managed `experimental.tool.auto` deny makes wait in a private session,
+and which unfinished message ends an execution. Three smaller points were
+fixed in passing (the decline fixture's late notice is proved still held
+back when the receipt arrives, a decline after a failed stream is dated
+apart, the smoke compares the retry's attempt number); one waits: AZPR's
+cleanup could interrupt the decline fixture's stop scenario, which 25 runs
+never showed.
+
+Round 3, the corrections: the reviewer found them sound and reported 6
+points, all in the release notes' commands and their text, all of which
+held; it named 5 must-fix and I judged 3, fixed in `8867361`. The paragraph
+on a service with an environment of its own came after the first command
+block and said to set the values, where an assignment alone does not reach
+`opencode`: it now comes first and says to export them. With `FORCE_COLOR`
+set, `opencode --version` styles its answer also into a pipe, so the check
+refused the right version, and going back then left 2.4.2 on the database
+of 2.4.5: the check now asks with `NO_COLOR=1`. And what a failed step
+leaves is now said for the steps before the service starts: a start that
+fails may leave a database that 2.4.5 has begun to change, so the commands
+are not run again. Two more were cheap and fixed too: the commands are run
+only where that npm installed the `opencode` the shell runs, and going back
+restores `blobs` before the database, for a database kept inside that
+directory. One is left as it is: a `blobs` link whose target's last name
+ends in a line break. With `src/` unchanged and only documents to fix, the
+review passed at `8867361` without another round.
+
 ### Not verified
 
 - A real Claude Code program, a provider's content filter and a refused
@@ -302,6 +439,9 @@ decline fixture at the forms of a declined step.
   experiments (`codemode_agents`, `home_memory`, `machines`, `mcp_skills`,
   `compaction_jobs`), the desktop app and its links to a session, macOS and
   Windows.
+- On a real machine, the upgrade commands with a `blobs` directory, a link
+  or a database of the service's own, and the commands that go back: those
+  ran in the sandbox only.
 
 ## OpenCode 2.4.5 compared with 2.4.2 (2026-12-06)
 
