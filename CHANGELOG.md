@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.5.9 — 2026-12-05
+
+The summary of a review is posted last, so that a pull request's Overview in
+the Azure DevOps web UI shows it first. How a review is made, the prompt
+files, the settings, the preview, the text of the comments and the tested
+host (OpenCode 2.4.2) are those of 0.5.8.
+
+- **The summary is posted last, and the comments before it in the reverse of
+  its index.** The Azure DevOps web UI lists a pull request's newest thread
+  first, and AZPR posted its summary first, so the summary stood at the very
+  bottom of the Overview, under the last of its comments. A publication now
+  posts the inline comments first, in the reverse of the order in which the
+  summary's index lists their findings, and the summary last: after a
+  publication of the whole preview, the Overview shows the summary on top
+  and the comments under it in the order of its index. A comment for
+  findings reported on the same lines takes their shared row of the index,
+  and a comment for one defect at several places the row of the place it
+  stands at.
+- **What is posted stays as it was.** The preview, its comments' text and
+  markers, and what each request sends are those of 0.5.8, so a preview saved
+  by 0.5.8 is posted as it is, and comments already on a pull request are
+  found by their markers as before. Receipts list the items in the preview's
+  order, the summary first, as before.
+- **A reply that quotes a comment of AZPR's no longer stands for it.** Where
+  someone quoted one of AZPR's comments, its hidden marker included, in a
+  reply in another thread, a later publication could take that reply for the
+  comment: it recorded the reply's thread, and its receipt said that the pull
+  request kept an earlier text of a comment that had not changed. A marker
+  now belongs to the thread whose first comment holds it.
+- **The progress of a long publication counts what was posted.** Every ten
+  requests a publication says how far it is. It gave its place in its list,
+  refused and timed-out requests included, so ten refused comments read
+  "Posted 10/10" before a receipt that listed them as failed; it now gives
+  the number of items posted so far.
+- **What can still stand above the summary.** A comment that a later
+  publication posts (one sent again after it failed, one that automatic
+  publication held for you, one placed after the PR's source moved) stands
+  above a summary that is already on the pull request, and so can a comment
+  whose sending timed out, if Azure DevOps completes it after the summary. A
+  publication that stopped before its summary posts none; a later one that
+  sends it sends it after the comments that are left. A thread someone
+  replies to or changes may move, other clients may list threads otherwise,
+  and a pull request commented on by an earlier version keeps its order:
+  AZPR changes no comment it posted.
+
 ## 0.5.8 — 2026-12-05
 
 The terminal panel has a scroll bar and keeps a finding's level on one row
