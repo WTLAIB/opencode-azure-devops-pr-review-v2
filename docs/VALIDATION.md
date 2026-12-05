@@ -75,7 +75,11 @@ acceptance runs, including the MCP-based runs, are preserved in
   the 0.5.8 candidate, a gpt-6-luna review of the 35-file PR stopped from the
   panel and a second one to its preview, which was scrolled with the panel's
   new scroll bar
-  ([0.5.8 acceptance](#058-release-candidate-acceptance-2026-12-05)).
+  ([0.5.8 acceptance](#058-release-candidate-acceptance-2026-12-05)). With
+  the 0.5.9 candidate, a gpt-6-luna review of the 1-file PR whose preview
+  was posted: the Overview listed the summary first and the comments under
+  it in the order of its index
+  ([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -108,6 +112,216 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.9 after publication (2026-12-05)
+
+- **The tag and the release.** The annotated tag `v0.5.9` points at the merge
+  commit `ef37f5c`, whose tree is the candidate `18d67c7` that passed the
+  review. The GitHub Release carries the release notes, the source archive
+  and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited ten and a half minutes until a run
+  of `ci.yml` that a push of that commit started had passed (the tag's own,
+  which finished first; the one of `main` passed too), ran `npm run check`
+  and the 926 tests, and published a clean export of the tag with npm
+  11.21.3 through trusted publishing: no npm token was stored or used. The
+  registry's integrity is the one the workflow's own pack of that export
+  printed, and a pack of the tag's export on the maintainer's machine gave
+  the same; the tarball downloaded from the registry has it too, its 35
+  files are those of the tag's export (the files of 0.5.8), and `latest`
+  names 0.5.9. Its provenance statement, also in the public transparency
+  log, names this repository, `.github/workflows/publish.yml` at
+  `refs/tags/v0.5.9`, the tag's commit, the workflow run and the package's
+  SHA-512.
+- **Installed from the registry and from the tag.** The package passed the
+  native smoke (129 model requests, 221 Azure DevOps calls), the panel (47,
+  73), the setup (0, 16) and the confirmed update of settings of 0.4.x (0,
+  7); installed from the Git tag, the same four with the same counts. Before
+  the tag, the candidate's commit installed from GitHub passed the same
+  four, its source archive installed with the installer (the runtime, the
+  prompts and the license as in the archive, the settings kept byte for byte
+  by `--replace`), and a clean export of it passed `npm ci`, `npm run check`
+  and the 926 tests.
+- **On one real machine.** The maintainer's machine, back on
+  `opencode-azure-devops-pr-review@0.5.8` after the candidate's live
+  publication, went to `@0.5.9` with the two plugin commands, its installed
+  files those of the tag, without a restart of its OpenCode service. One
+  `/pr-check` there, against Azure DevOps Services, was READY with every row
+  `ok`, among them "OpenCode 2.4.2, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.5.9". No model ran and nothing was
+  written to Azure DevOps.
+
+## 0.5.9 release candidate acceptance (2026-12-05)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.2, with isolated OpenCode profiles and the fake model
+and Azure DevOps services, and the maintainer's OpenCode 2.4.2 service, Azure
+DevOps Services and `openai/gpt-6-luna` for the one live publication. 0.5.9
+is one pull request on `85d18ed` (0.5.8 and one pull request that changed
+only documents).
+
+0.5.9 changes only the order in which a publication sends its items: the
+inline comments first, in the reverse of the order in which the summary's
+index lists their findings, and the summary last, since the Azure DevOps web
+UI lists a pull request's newest thread first. The rows are those the summary
+was rendered with (`summaryRows`), the whole index's also where only some
+items are sent; a comment with no row, and every comment of a plan without a
+summary, goes first. What needs no request (an item whose marker is on the
+PR, one an earlier attempt created, one whose earlier attempt is still
+settling) is recorded in the plan's order and saved before anything is read
+or sent. A marker found on the PR is the thread's whose opening comment
+holds it; a reply that quotes it counts only where no opening comment does.
+The progress notice counts the items posted. The plan, its markers, the
+preview, each request's body and the receipts' order are those of 0.5.8; no
+prompt changed (the hash test holds them), no setting is new, and the package
+has the files of 0.5.8.
+
+### Before the change
+
+Read from the source of 0.5.8: `publishPlan` sent the plan's items in its
+order, the summary first. On the 1-file test PR, the two comments that 0.5.7
+posted on 2026-12-01 (the summary created first, the inline comment 0.25 s
+later) stood in the web Overview with the inline comment on top and the
+summary under it. A reply that quoted one of AZPR's comments, marker and all,
+in another thread was taken for that comment where its thread was listed
+first; with the summary created last, a reply in an earlier inline thread that
+quotes the summary would have been met first. The progress notice printed the
+position in the plan, refused creates included.
+
+### Offline
+
+- `npm run check` passes, and `npm test` on the final candidate runs 926
+  tests (915 for 0.5.8), all passing. New: for a review of this pipeline and
+  for a verified and a quick review of 0.4.x, the literal rows of the
+  rendered index, the shared row's text and the literal sequence of creates
+  for an index whose order is neither the findings' nor the plan's; the
+  preview read back from its saved form; request bodies compared by marker;
+  one create at a time; a publication of some items (a held summary not sent
+  by the first); a halt and a stop with items that need no request; the save
+  of the first pass before any read; a publication halted after a create; the
+  marker lookup in both list orders, with a quoting reply and with a thread
+  someone opened; the thread of each recovered marker; the progress count
+  with refused creates; the receipt and the note on earlier text in the
+  plan's order; and the list of comments a moved PR did not place.
+- The plans that 0.5.8 and the candidate make for one fixed input (a verified
+  and a quick review of 0.4.x, each with and without a person's adjustments,
+  a comment for two findings on the same lines and one for a defect at two
+  places) and three summaries rendered with groups are byte-identical, on
+  each commit of the pull request.
+- Targeted mutations: 34 of the new rules each made a unit test fail and
+  passed again when restored (19 with the first candidate, 10 more with the
+  corrections of round 1, 3 with those of round 2, 2 with those of round 3).
+  Six passed at first and got stronger tests: two that round 1 found (a
+  summary sent whatever the items given, and recovered threads stored under
+  each other's markers), the earlier-text order once the found items were
+  recorded in the plan's order, the count of other AZPR comments once the
+  opening comment decided a marker's thread, and two lookups of a thread's
+  opening comment that round 3 found (the first comment without a parent
+  where the comments are numbered, and that comment where comment 1 was
+  deleted). On the comment-scale host
+  fixture, 3 of 4 mutations failed it; the fourth (the plan's order reversed)
+  passes there because that fixture's plan follows its index, and the unit
+  tests hold it.
+
+### On the real host
+
+- **The host fixtures.** All 16 runs passed on OpenCode 2.4.2 on `087d412`,
+  on `97e88c7` and on `9a80b44` with the release preparation, with the counts
+  of 0.5.8 (fresh installation 123 model requests and 212 Azure DevOps calls,
+  replacement 102 and 182, native 129 and 228; the panel runs 47 and 73). The
+  comment-scale fixture now also checks that the summary is the last thread
+  created, that its 18 inline comments were created in the reverse of the
+  index's rows, and that the receipt lists the summary first. The commit that
+  passed the review, `18d67c7`, changed only documents and tests after
+  `9a80b44`; CI ran the 16 on it too.
+
+### Live, on Azure DevOps Services
+
+- **One publication.** The candidate `087d412` (round 1 changed what is
+  recorded, not the order of the requests), installed through the plugin
+  manager from GitHub on the maintainer's OpenCode 2.4.2 service,
+  `gpt-6-luna` for every stage, on the 1-file test PR: a review with two
+  reviewers COMPLETE in 45 seconds (three findings, one of them skipped as
+  already discussed), its automatic preview (a summary whose index lists
+  F-1, F-2 and F-4, and inline comments for F-2 and F-4), and one
+  `/pr-comment --publish`: POSTED, three items VERIFIED, the receipt in the
+  plan's order. The REST thread list then showed F-4, F-2 and the summary
+  created in that order within 0.4 seconds, and the reloaded Overview listed
+  the summary first, then F-2 and F-4, then the 0.5.7 comments and the
+  pushes. The three comments stay on the test PR.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after a review of the design summary before any
+code. Its instructions were the change, its purpose and what it relies on,
+with what is known of the Overview's order (each item with how it is known,
+the live publication among them from round 2 on), the text of a third-party
+report, the plan comparison, the mutations and the candidate's fixture runs.
+
+The design review reported 13 points; 6 changed the design summary before
+code, within the settled scope: the rows are the plan's whole index and a
+plan without a summary has none; the list of unplaced comments of a moved PR
+follows the plan's order (a defect of the draft); the guarantees name the
+order of the requests per call; a halt after a created thread and a summary
+that failed are in the failure model; the boundary of what is said of the
+host.
+
+Round 1, two independent reviews of the whole pull request at `087d412`: 11
+points once per cause; the reviewer named 8 must-fix and I judged the same 8,
+fixed in `97e88c7`. The send loop checked a halt and a stop before what needs
+no request, so in the new order a summary whose earlier create was settling,
+or created and then deleted, became `FAILED` after a comment sent before it
+halted, and a stop on a moved PR left a summary found there out of the
+ledger, which could reopen adjustments while the summary was on the PR: what
+needs no request is now recorded first. A reply in an inline thread that
+quotes the summary, now created last, was met before the summary's own
+thread: a marker is now the opening comment's. The progress count, the
+documents' promise of the Overview's order for every thread (a create that
+timed out can land after the summary) and of where later additions stand,
+and four tests that did not hold their rules were the others. Three smaller
+points were fixed in passing.
+
+Round 2, the corrections: 7 points; the reviewer named 5 must-fix and I
+judged 3, all from round 1's corrections, fixed in `9a80b44`: two document
+statements that said too much (that the order changes no item's result, and
+that the next publication posts a summary the PR lacks, which an earlier
+create still settling defers for 15 minutes) and a test the new lookup had
+made harmless. Four were fixed in passing: the first pass saves before
+anything is read or sent (0.5.8 too saved such rows only with the next send),
+the progress notice counts the items posted, a thread has one opening comment,
+and a test reads the deleted row by its marker.
+
+Round 3, one fresh review of the whole pull request at `9f1cf2c`, the release
+documents included: 8 points; the reviewer named 5 must-fix and I judged 2,
+both a document or a test, fixed in `18d67c7`. The release notes' headline
+said that a reply quoting a comment of AZPR's no longer stands for it, which
+is false where that comment was deleted (a quoting reply then counts, as
+`AGENTS.md` states): it now says that the comment is found in its own thread,
+also where a reply quotes it. The opener test did not hold the comment-1 rule
+(two mutations of it passed): a thread whose comment 1 is deleted now quotes
+a marker another thread opens with. Two smaller points were fixed in passing
+(the preview's wording in the release notes, and the comments of 0.4.x
+seeded summary first, as 0.4.x posted them). Two wait: a publication stopped
+before its read-back records a comment someone deleted as `POSTED` again
+until the next publication (no receipt shows it), and an older opening
+comment edited to paste a newer comment's hidden marker takes that marker.
+The Overview's filters are named among the known limitations. With `src/`
+unchanged, the review passed at `18d67c7`.
+
+### Not verified
+
+- The Overview's order was seen in one browser on one test PR, after one
+  publication of three threads with no other activity. Microsoft does not
+  document it; whether replies or edits move a thread was not tried, and
+  other clients (IDE extensions, e-mail, the REST list) were not looked at.
+- Publications that halt, stop, time out or are retried were exercised with
+  the fake Azure DevOps service only.
 
 ## 0.5.8 after publication (2026-12-05)
 
@@ -8184,7 +8398,9 @@ transient failure, and its error names the last activity.
   above a summary that is already on the pull request. A publication that
   stopped before its summary posts none; a later one that sends it sends it
   after the comments that are left. A thread someone replies to or changes
-  may move, and the order in other clients was not looked at. Pull requests
+  may move, and the order in other clients was not looked at. A filter of
+  the Overview (What's new, a comment status, a person) shows only the
+  threads it selects; only the default filter was looked at. Pull requests
   commented on by an earlier version keep their order: AZPR changes no
   comment it posted.
 - **Azure DevOps Services only.** Azure DevOps Server (on-premises) is not
