@@ -6,7 +6,8 @@ acceptance, Azure source validity or report quality.
 
 ## A startup slash command becomes an ordinary prompt
 
-On OpenCode 2.1.2 to the tested version, `opencode --prompt "/pr-review ..."` can
+On OpenCode 2.1.2 to the tested version, `opencode --prompt "/pr-review ..."` (from
+2.4.5 also its short form `-p`) can
 submit before the terminal UI has loaded the commands. The host then
 treats the text as an ordinary model prompt; AZPR has not received the command.
 This was observed in local native-package TUI acceptance failures on 2.1.2 and
@@ -39,7 +40,7 @@ prompt where OpenCode has not loaded the plugin (not yet, or because loading
 it failed, which OpenCode reports), and it stops none while it is switched
 off (`enabled: false`).
 
-Do not start AZPR's commands with `--prompt`. Start the TUI and wait for
+Do not start AZPR's commands with `--prompt` (or `-p`). Start the TUI and wait for
 `/pr-review` to appear in slash-command completion before submitting it; a
 script uses the command endpoint (`POST /api/session/<id>/command`), which
 waits for the plugins. A command admitted by AZPR emits its own
@@ -188,7 +189,10 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
      approval` nobody approved;
    - `cancelled` came from `/pr-stop`, a timeout or unload.
    `requestObservations.retries` lists OpenCode's own retries of a provider
-   request (attempt, whether AZPR allowed it, the announced delay).
+   request (attempt, whether AZPR allowed it, the announced delay), and
+   `retriedMarks` the messages of the steps a request of their turn saw marked
+   for such a retry (OpenCode 2.4.5 clears the mark once the retried step
+   starts, so a step counts by that record).
    Receipt counters show interrupted provider streams that OpenCode recovered
    in the same session: `step-retries` (OpenCode 2.3.0 and later retried the step),
    `stream-continuations` and `continuation-restarts` (earlier hosts asked the
@@ -259,7 +263,13 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    that stays near 0% points at the host's cache affinity rather than at AZPR,
    whose requests keep a stable prefix (OpenCode 2.0.22 with ChatGPT token
    sharing sent no session headers; see [validation](VALIDATION.md)). Stages
-   that a cancellation interrupted have no `tokens`.
+   that a cancellation interrupted have no `tokens`. From OpenCode 2.4.4,
+   where a provider reports the size of a request's context, OpenCode records
+   the prompt's counts (`input`, `cacheRead`, `cacheWrite`) sized to that
+   context, while output and reasoning stay as billed; the cost OpenCode
+   shows is the one the provider reports with the response where it reports
+   one, and is otherwise computed from the billed counts. So these numbers,
+   and `cachedInputShare`, can differ from the provider's bill.
 4. For comments: `comment-plan.json` and the publication ledger in the receipt.
    `FAILED` and `UNVERIFIED` items are safe to publish again; existing items are
    skipped by their markers, and an `UNVERIFIED` item is never sent twice.

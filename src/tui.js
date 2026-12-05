@@ -1305,7 +1305,8 @@ function setupPart(context) {
     }));
   };
   // The commands as the server has them now. OpenCode 2.3.0 to the tested version do not tell their clients where commands changed
-  // when a plugin changes them after it was loaded, so after a first setup the list is read again here.
+  // when a plugin changes them after it was loaded, and the terminal UI of 2.3.0 through 2.4.2 then keeps its list (from 2.4.3
+  // it reads them again itself), so after a first setup the list is read again here.
   const commandsChanged = () => {
     if (disposed) return;
     const at = place();

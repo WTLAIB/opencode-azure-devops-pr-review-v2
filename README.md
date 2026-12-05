@@ -3,7 +3,7 @@
 [![CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/opencode-azure-devops-pr-review)](https://www.npmjs.com/package/opencode-azure-devops-pr-review)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Tested with OpenCode 2.4.2](https://img.shields.io/badge/OpenCode-2.4.2%20tested-blue)](docs/VALIDATION.md)
+[![Tested with OpenCode 2.4.5](https://img.shields.io/badge/OpenCode-2.4.5%20tested-blue)](docs/VALIDATION.md)
 
 **Review Azure DevOps pull requests from a URL. No checkout required.**
 
@@ -69,7 +69,7 @@ mouse. Waiting time is shortened, so the length is not the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.5.9
+   opencode plugin add opencode-azure-devops-pr-review@0.5.10
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -437,7 +437,7 @@ models and runs.
 
 | Component | Tested target |
 | --- | --- |
-| OpenCode | **OpenCode CLI 2.4.2** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. On another OpenCode 2.x, `/pr-check` notes the tested release in its OpenCode row and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). OpenCode 1.x is not supported. |
+| OpenCode | **OpenCode CLI 2.4.5** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. On another OpenCode 2.x, `/pr-check` notes the tested release in its OpenCode row and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). OpenCode 1.x is not supported. |
 | Operating system | **Ubuntu 22.04** (validation environment: WSL2). Other operating systems are not yet validated. |
 | Azure | **Azure DevOps Services**, REST API **7.1**. Azure DevOps Server is not supported by the current URL handling. |
 | Installation | OpenCode's plugin manager with the npm package or the versioned Git package, or the source installer with POSIX `sh` and Python 3; no plugin build step or npm dependencies. |
@@ -586,14 +586,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.9
+opencode plugin add opencode-azure-devops-pr-review@0.5.10
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.9'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.10'
 ```
 
 Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
@@ -608,7 +608,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.5.9",
+    "package": "opencode-azure-devops-pr-review@0.5.10",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -649,7 +649,7 @@ For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.5.9 &&
+opencode plugin add opencode-azure-devops-pr-review@0.5.10 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -684,7 +684,8 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates (2.4.0 and later).
-See the [0.5.9 release notes](docs/releases/v0.5.9.md) for the summary posted last, the
+See the [0.5.10 release notes](docs/releases/v0.5.10.md) for the move to OpenCode 2.4.5, the
+[0.5.9 release notes](docs/releases/v0.5.9.md) for the summary posted last, the
 [0.5.8 release notes](docs/releases/v0.5.8.md) for the panel's scroll bar, the
 [0.5.7 release notes](docs/releases/v0.5.7.md) for how the npm package is published now, the
 [0.5.6 release notes](docs/releases/v0.5.6.md) for a review whose PR moved while it ran or before its comments were posted, the
@@ -771,8 +772,8 @@ says so, and `/pr-setup` then updates it as above.
 <details>
 <summary>Source installation and replacement</summary>
 
-Download the [v0.5.9 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.9.tar.gz)
-and extract it, or check out tag `v0.5.9`. The installer needs POSIX `sh` and
+Download the [v0.5.10 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.5.10.tar.gz)
+and extract it, or check out tag `v0.5.10`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -1290,7 +1291,10 @@ work is asked once, in the same session, to continue (receipt
 that fails or gives no usable answer keeps the answer it followed. In every
 stage, a correction turn that fails or gives no usable answer keeps the
 latest usable answer, with the items it would have repaired degraded
-(`repair=failed:<class>`).
+(`repair=failed:<class>`). Each line of a stage names its session
+(`session=ses_…`); with OpenCode 2.4.4 and later, paste that ID into the
+command palette of OpenCode's terminal UI to open the session, a failed
+pass's say, while it still exists (see [retention](#retention-and-privacy)).
 
 A failed final version recheck adds a warning; it does not by itself prevent
 COMPLETE in any review mode. Read the receipt warnings. Publication separately
@@ -1616,7 +1620,15 @@ your conversation: OpenCode 2.3.0 and later hand every answer of a child
 session to its parent and let the parent's model respond to it. OpenCode therefore lists them
 next to your conversations, titled `[AZPR <id>] …`, and does not delete
 sessions by itself, so AZPR removes them (`deletePrivateSessions`, on by
-default). When a review ends, only the session that holds its report or draft
+default). From OpenCode 2.4.5 a new session that is given no model
+(`opencode run` without `-m`, an ACP or API client), and whose agent names
+none, takes the `model` of `opencode.json` where that model is enabled, and
+otherwise can take the model of the most recently updated top-level session
+that is not archived, in any project. AZPR gives each of its sessions the
+model of its stage, so during a review, and afterwards through the session
+that keeps its report, that can be the model of one of AZPR's stages. Set
+`model` in `opencode.json` to a model that is enabled to keep that default
+your own. When a review ends, only the session that holds its report or draft
 stays, which is the one the receipt names, and the other sessions are deleted
 at once; a comment run keeps none, since its receipt carries the preview or
 the publication result. That one session goes when its review is evicted (a
@@ -1646,9 +1658,13 @@ publish again: comments posted before OpenCode ended stay on the PR, and
 publishing skips those it finds there. From OpenCode 2.4.2 on, OpenCode's mobile app
 can notify a paired phone when a top-level session's run ends, and these
 sessions are top-level ones, so one review can send several such notices (a
-phone newly registered without settings gets them all). AZPR leaves these settings
+phone newly registered without settings gets them all). From 2.4.3 such a
+notice also carries the last 500 characters of the session's last answer,
+here a reviewer's or a planner's, sealed for that phone. AZPR leaves these settings
 alone: set the phone to notify only when attention is needed, or mute the
-`[AZPR …]` sessions there. Your own conversations are never deleted.
+`[AZPR …]` sessions there. A level set for one session, on the phone or on
+the server, decides before the phone's default, and a pause of the server
+stops every notice. Your own conversations are never deleted.
 With a `claude-agent` model, Claude Code also keeps a transcript of every
 session under its own configuration directory (`~/.claude/projects/` by
 default), with what AZPR sent, source excerpts of the PR included. Deleting
@@ -1714,8 +1730,8 @@ dependency and is not built on your machine.
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.5.9` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.9'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.5.10` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.5.10'`;
 the external settings, PAT file and private review state remain available.
 
 [Architecture](docs/ARCHITECTURE.md), [commenting](docs/COMMENTING.md),
@@ -1728,7 +1744,7 @@ or personal model selections.
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.5.9](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.9)
+release scope, [v0.5.10](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.10)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.

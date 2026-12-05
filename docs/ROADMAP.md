@@ -62,6 +62,14 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   fails its pass where shell is allowed, a private session runs only while a
   turn of it is open, and one of AZPR's commands that reaches OpenCode as an
   ordinary prompt is stopped before a model gets it.
+- **OpenCode 2.4.5 as the tested host (0.5.10).** In the three smoke runs,
+  2.4.5 sends private sessions what 2.4.2 sent, request by request, once
+  paths, IDs and times are set aside. A step that OpenCode retried counts
+  where AZPR saw it marked after a retry it allowed, since 2.4.5 clears the
+  mark; a decline, which 2.4.5 ends as a person's stop, and a message the
+  host left unfinished end their turn; and the host fixture holds a request
+  of an execution that OpenCode starts by itself after a failed turn,
+  refused by AZPR's check of the turn.
 - **OpenCode 2.4.2 as the tested host (0.5.2).** No change to how a review
   runs: in the three smoke runs, 2.4.2 sends private sessions what 2.4.1
   sent, request by request, once paths, IDs and times are set aside.
@@ -374,6 +382,18 @@ that names its one purpose; setups that provision that file would have two
 places to look; and `/connect` continues into a model choice after it. The
 dialogs of `/pr-setup` give the same ease in the terminal UI and write the
 same file as before.
+
+### Questions as OpenCode forms
+
+OpenCode 2.4.5 lets a plugin put a form to a person in a session
+(`session.form`), which a client that supports forms shows and answers.
+AZPR asks its questions (whether to post a preview, the dialogs of
+`/pr-setup`) in dialogs of its terminal part, so another client has the
+commands and their options only. Forms could carry those questions to other
+clients, but each flow would be built again and would have to be tried in
+every client that answers it, and not every client answers a form: a
+non-interactive `opencode run` cancels it. It is not planned until a person
+needs those steps outside the terminal UI.
 
 ### Default whole-run timeout and per-stage step cap
 

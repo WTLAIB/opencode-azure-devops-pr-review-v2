@@ -161,16 +161,42 @@ folder, which are loaded first, nor before any other plugin's where AZPR's
 runtime starts late (after a first `/pr-setup` in a running OpenCode). So
 install only plugins you trust with what a review reads.
 
-**Experiments of OpenCode that reach these sessions.** Three opt-in
+**Experiments of OpenCode that reach these sessions.** Four opt-in
 experiments of OpenCode 2.4 concern AZPR's private sessions; all are off
 unless you turn them on. With `full_codemode`, the model of any ordinary
 conversation can interrupt another session, a running review's included (its
-stage ends as interrupted and is not retried). With `sqlite_fts`, sessions
-are indexed for search and ordinary conversations get tools that search and
-read them, among them the session that keeps a review's report (every session
-of a run while `debug.enabled` is on). With `home_memory`, a daily
-maintenance session reads the conversations under your home directory. This
-is read from OpenCode's source, not exercised.
+stage ends as interrupted and is not retried). With `codemode_agents`
+(OpenCode 2.4.3 and later) and Code Mode on, the model of an ordinary
+conversation can start a session with any agent that is not a primary one.
+AZPR's private agents are primary ones, which OpenCode refuses there, and
+AZPR would refuse such a session's requests and tool calls all the same,
+since no command of AZPR's granted them. With `sqlite_fts`, sessions are indexed for
+search and ordinary conversations get tools that search and read them, among
+them the session that keeps a review's report (every session of a run while
+`debug.enabled` is on). With `home_memory`, a daily maintenance session reads
+recent conversations: through OpenCode 2.4.3 those under your home
+directory, from 2.4.4 those of every directory, which can include what AZPR's
+private sessions hold (a review's prompts, its reviewers' answers, the
+session that keeps its report). This is read from OpenCode's source, not
+exercised.
+
+**Managed policies.** Where your organization manages OpenCode's policies,
+they decide on the permission requests of OpenCode's own tools (a reviewer's
+native read or search, say): a managed `tool.use` deny refuses such a
+request, from OpenCode 2.4.4 before AZPR's permission hook is asked (through
+2.4.3 the deny is a permission hook of its own, beside AZPR's). AZPR's own
+repository tools (`azpr_read_file` and the others) ask for no permission, so
+no managed policy stops them. From OpenCode 2.4.4 a managed
+`experimental.tool.auto` deny also turns a request that AZPR's hook did not
+refuse (a reviewer's read of the project, say) into a question for a person,
+after the hook. AZPR's reviewers run unattended and wait for an approval only
+there and for a shell request that the `shell` setting leaves to a person
+(`"ask"`, or `"inherit"` where OpenCode's own rules ask): such a question
+holds the review until someone answers it in the reviewer's session, or
+until the stage's inactivity watchdog (`workflow.stageIdleSeconds`) stops the
+stage as `idle`; the new session it is tried in once more meets the same
+question. What the managed policies do is read from OpenCode's source, not
+exercised.
 
 ## Preview, cost and publication
 
@@ -360,14 +386,22 @@ Set up the first before `opencode plugin add`:
   commands disappear until the package is available and the service restarts
   (see [upgrading](../README.md#upgrading)).
 - OpenCode 2.4.2 and later can notify a phone paired with OpenCode's mobile
-  app, through OpenCode's own relay. Only with a paired phone, the background
-  service sends each notice there, sealed for that phone: the session's
-  title and what the notice is about (a run that ended, a question, a
-  permission request), for a question its text (AZPR's private sessions ask
-  none), and for a permission request what it asks for, such as a
-  reviewer's shell command under `shell: "ask"`. AZPR's `azure.proxy`
-  and `azure.caFile` do not apply to it, and AZPR leaves the phone's settings
-  alone (see [phone notifications](VALIDATION.md#known-limitations)).
+  app, through OpenCode's own relay (2.4.4 also through relays that a program
+  embedding OpenCode names; from 2.4.5 through any `https` relay a phone is
+  registered with, with no credentials in its address).
+  Only with a paired phone, the background service sends each notice there,
+  sealed for that phone: the session's title and what the notice is about (a
+  run that ended, a question, a permission request), for a question its text
+  (AZPR's private sessions ask none), for a permission request what it asks
+  for, such as a reviewer's shell command under `shell: "ask"`, and from
+  OpenCode 2.4.3 for a run that ended the last 500 characters of the
+  session's last answer, which for AZPR's sessions is a reviewer's or a
+  planner's (the host leaves it out where the notice would be too large).
+  AZPR's `azure.proxy` and `azure.caFile` do not apply to it, and AZPR leaves
+  the phone's settings alone (see
+  [phone notifications](VALIDATION.md#known-limitations)): a level set for
+  one session, on the phone or on the server, decides before the phone's
+  default, and a pause of the server stops every notice.
 
 ### Azure DevOps requests
 

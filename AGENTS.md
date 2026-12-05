@@ -175,18 +175,25 @@ settings, backups and failure records. Never upload `.local/`.
   becomes a message of the session only in the execution that takes it, and
   the turn ends at the first of these after it (`endsExecution` in
   `host.mjs`): the idle marker of that execution, or a step the host ended
-  by an interrupt. Such a step's message carries the host's error of type `aborted` (OpenCode 2.3.0
-  to the tested version give no other assistant message that type), or,
-  where another error came first in that step, the call a person declined
-  carries the host's decline (`HOST_DECLINE_TEXT`). A person's stop and a
-  failure leave their marker after such a step; for an end the host records
-  as a shutdown it leaves none: its own, which ends the run with the
-  process, and that of a step that a person ended by declining one of its
-  tool calls without a message (shell `ask` or `inherit`), after which the
-  host runs on and, where something woke the session meanwhile, starts
-  another execution at once. What follows the first such end after the
-  prompt is no part of the turn, and a marker after an interrupted step may
-  be that later execution's and says nothing of the turn. The
+  by an interrupt. Such a step's message carries the host's error of type
+  `aborted`, or, where another error came first in that step, the call a
+  person declined carries the host's decline (`HOST_DECLINE_TEXT`). Through
+  2.4.4 the host gives that type to such a step alone; from 2.4.5 an
+  assistant message it finds unfinished when an execution starts or ends
+  can carry it too, which ends an execution all the same (a turn it ends
+  fails as interrupted). A person's stop and a failure leave their marker
+  after such a step; for an end the host records as a shutdown it leaves
+  none: its own, which ends the run with the process, and, through 2.4.4,
+  that of a step that a person ended by declining one of its tool calls
+  without a message (shell `ask` or `inherit`), after which the host runs
+  on and, where something woke the session meanwhile, starts another
+  execution at once. From 2.4.5 such a decline ends the execution as a
+  person's stop does, with its marker, and withdraws the wakes the session
+  had then. Where the step's response had failed first, the execution ends
+  as that failure instead and withdraws none (OpenCode 2.4.2 to the tested
+  version). What follows the first such end
+  after the prompt is no part of the turn, and a marker after an interrupted
+  step may be a later execution's and says nothing of the turn. The
   session's own outcome is the one its latest marker recorded, which can be
   a later execution's. Never skip an end: one before any answer is the
   turn's own end, not an earlier execution's. What follows it is no part of
@@ -382,7 +389,15 @@ settings, backups and failure records. Never upload `.local/`.
   a step it retried (OpenCode 2.3.0 and later) or a continuation it queued
   (earlier hosts). Accept an errored assistant message only with the host's retry mark
   and a complete, successful final answer on the granted agent and model; a
-  retried step's answer is the final message alone. The continuation message
+  retried step's answer is the final message alone. OpenCode 2.3.0 through
+  2.4.4 keep that mark; from 2.4.5 the host clears it once the retried step
+  starts, after it prepared that step's request: the mark counts where the
+  `context` hook saw that very failure marked (`retryEvidence`, its message
+  and the time it failed) while it prepared a request of the turn after a
+  retry that AZPR's `retry` hook allowed in that turn, each allowed retry used
+  up by the request that follows it. Never count a step by a number of
+  retries: one allowed retry before any output leaves no errored message,
+  and would stand for another step's error. The continuation message
   of the earlier hosts is known by its text alone, which anyone can post:
   accept it only on a host whose version names a release of that protocol
   (`retriesSteps` in `host.mjs`: 2.0.x to 2.2.x; a host that does not say
@@ -466,7 +481,8 @@ settings, backups and failure records. Never upload `.local/`.
   nothing, and a name that is not AZPR's own is never recorded. Say this
   limit where the naming is described; never write "never replaced".
 - One of AZPR's commands can reach an ordinary conversation as text: the
-  terminal UI submits a startup prompt (`opencode --prompt`) before it has
+  terminal UI submits a startup prompt (`opencode --prompt`, from 2.4.5 also
+  `-p`) before it has
   loaded the commands, with OpenCode 2.4.0 and 2.4.1 nearly always, and then
   often to the host's built-in free model. No command ran, and a model would
   be sent the PR URL and the person's context. The `prompt` hook refuses such
@@ -754,10 +770,12 @@ settings, backups and failure records. Never upload `.local/`.
 - Completed reviews, plans and ledgers persist under the private state directory
   (owner-only permissions, newest 20). Clean only stale, unreferenced data.
 - A model reads a large private value in pages, with the host's native read,
-  one row per line. A row must be one that read returns whole: OpenCode cuts a
-  longer line and says so only inside the line (`HOST_READ_LINE_CHARACTERS` in
-  `host.mjs`). Measure a row as it is written, after escaping (`pageRows` in
-  `comment-data.mjs`), and never rely on the prompt to work around a cut row.
+  one row per line. A row must be one that read returns whole on every host
+  AZPR supports: OpenCode through 2.4.2 cuts a longer line and says so only
+  inside the line (`HOST_READ_LINE_CHARACTERS` in `host.mjs`); from 2.4.3 it
+  returns a line whole where it fits a page of 50 KiB. Measure a row as it is
+  written, after escaping (`pageRows` in `comment-data.mjs`), and never rely
+  on the prompt to work around a cut row.
   A model reads the pages by itself, row by row, so the layout of a pages
   file must never change under it. This version's pages are therefore a
   file of their own name beside the value's object (`.rows.jsonl`), in one
@@ -1326,11 +1344,12 @@ settings, backups and failure records. Never upload `.local/`.
   again when the check cannot reach Azure DevOps.
 - A dangerous value is confirmed in a list whose first row keeps the current
   setting, never with the host's confirm dialog, whose default is to confirm.
-- OpenCode 2.3.0 announces commands that change after a plugin was loaded
-  without their location, and its full-screen terminal UI ignores that event
-  (`opencode mini` does not): when a first setup is loaded the server part
-  publishes the RPC event `loaded`, and the terminal part reads the commands
-  again.
+- OpenCode 2.3.0 to the tested version announce commands that change after
+  a plugin was loaded without their location, and the full-screen terminal
+  UI of 2.3.0 through 2.4.2 ignores that event (`opencode mini` does not;
+  from 2.4.3 the terminal UI reads its commands again too, measured on 2.4.3
+  and 2.4.5): when a first setup is loaded the server part publishes the RPC
+  event `loaded`, and the terminal part reads the commands again.
 
 **Compatibility.** Host response shapes and constants belong in `host.mjs`.
 Detect capabilities; do not assume them. The terminal part runs in the TUI's
@@ -1380,8 +1399,11 @@ turn runs), the assistant message that OpenCode names to a tool for a call,
 the error type of a used-up limit, a prompt that is one of AZPR's commands,
 and the line length the native read returns; the decline fixture holds the
 form of a step that a person ended by declining a shell request without a
-message (the host's error on its message, no idle marker after it, and the
-execution the host starts when something woke the session meanwhile); the
+message (the host's error on its message, the marker of a person's stop
+after it, and a notice that waited then and starts no execution), and the
+executions the host starts by itself after a turn for a notice that a
+person's stop or a failure of the turn left waiting, and for one that came
+after the run; the
 output-limit fixture holds the finish the host records on a step whose
 response reached the model's output limit, and the error it records on the
 marker of an execution it ended because its answers kept reaching the limit;

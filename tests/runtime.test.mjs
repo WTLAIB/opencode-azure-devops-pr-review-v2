@@ -245,19 +245,57 @@ async function fixture(t, opts = {}) {
               await opts.declined?.({ session, role, turn, emit, invoke, model, next: () => `late_${++seq}` });
               return;
             }
-            // Like OpenCode 2.3.0: a step whose stream broke stays as an errored message marked for retry, and the
-            // retried step answers in a new assistant message.
-            for (let cut = 0; cut < (result?.$retried ?? 0); cut++) {
-              session.history.push({ id: `cut_${++seq}`, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 },
-                error: { type: 'provider.transport', message: 'fixture connection lost' }, retry: { attempt: cut + 2, at: 3 }, content: [{ type: 'text', text: '{"status":"COM' }] });
+            // Like OpenCode 2.3.0 to 2.4.4: a step whose stream broke stays as an errored message marked for retry, and
+            // the retried step answers in a new assistant message. With `$unmarked`, like OpenCode 2.4.5: for each cut the
+            // host asks the `retry` hook first (`hook: false` leaves that out; `decision` is the host's own proposal and
+            // `retryError` the error it names), marks the errored message (`mark` is another mark, and `false` none: a step
+            // that erred and was followed by another without a retry), prepares the retried attempt's request with the
+            // mark in view, and clears the mark when the retried step starts. `sameId` is a retry before any output: the
+            // host keeps the step's message unfinished (no error, no end), marks it, and the attempt after it answers
+            // under that message's own ID (`carried`), so that no errored message stays. `$cuts` lists the cuts;
+            // `$retried` alone is that many cuts as above.
+            const cuts = result?.$cuts ?? Array.from({ length: result?.$retried ?? 0 }, () => ({}));
+            let carried = null;
+            const idOf = fresh => {
+              if (!carried) return fresh;
+              session.history.splice(session.history.indexOf(carried), 1);
+              const { id } = carried;
+              carried = null;
+              return id;
+            };
+            for (const [index, cut] of cuts.entries()) {
+              const error = { type: 'provider.transport', message: 'fixture connection lost' };
+              const id = idOf(`cut_${++seq}`);
+              const message = cut.sameId ? { id, type: 'assistant', agent: role, model, time: { created: 1 }, content: [] }
+                : { id, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 }, error, content: [{ type: 'text', text: '{"status":"COM' }] };
+              session.history.push(message);
+              if (!result.$unmarked) { message.retry = { attempt: index + 2, at: 3 }; continue; }
+              if (cut.hook !== false) {
+                await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: clone(cut.retryError ?? error), attempt: index + 2,
+                  decision: clone(cut.decision ?? { retry: true, delay: 0 }) });
+              }
+              if (cut.mark !== false) message.retry = clone(cut.mark ?? { attempt: index + 2, at: 3 });
+              await emit('session', 'context', { ...frame, messages: project(session.history) });
+              delete message.retry;
+              if (cut.sameId) carried = message;
+              await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
             }
-            if (result?.$retried) result = result.answer ?? defaultAnswer({ role, packet });
+            if (cuts.length) result = result.answer ?? defaultAnswer({ role, packet });
             // Like OpenCode 2.0.32 through 2.2.7: a text stream that broke stays as an errored message marked for
             // retry, the host queues a message that asks the model to continue, and the next message is the rest.
+            // With `$asked`, the host asks the `retry` hook first and prepares the continuation's request with the
+            // marked fragment in view.
             if (result?.$continued) {
-              session.history.push({ id: `cut_${++seq}`, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 },
-                error: { type: 'provider.transport', message: 'fixture connection lost' }, retry: { attempt: 2, at: 3 }, content: [{ type: 'text', text: result.$continued[0] }] },
-              { id: `continue_${++seq}`, type: 'synthetic', text: 'The previous response was interrupted. Continue from where you left off without repeating completed content.' });
+              const fragment = { id: `cut_${++seq}`, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 },
+                error: { type: 'provider.transport', message: 'fixture connection lost' }, retry: { attempt: 2, at: 3 }, content: [{ type: 'text', text: result.$continued[0] }] };
+              if (result.$asked) {
+                await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: clone(fragment.error), attempt: 2, decision: { retry: true, delay: 0 } });
+              }
+              session.history.push(fragment, { id: `continue_${++seq}`, type: 'synthetic', text: 'The previous response was interrupted. Continue from where you left off without repeating completed content.' });
+              if (result.$asked) {
+                await emit('session', 'context', { ...frame, messages: project(session.history) });
+                await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
+              }
               result = result.$continued[1];
             }
             // Like OpenCode 2.3.0 to the tested version: a response that reached the model's output limit ends its step
@@ -282,7 +320,7 @@ async function fixture(t, opts = {}) {
               session.outcome = 'failed';
               return;
             }
-            session.history.push({ id: `answer_${++seq}`, type: 'assistant', agent: role, model, finish: 'stop', time: { created: 1, completed: 2 },
+            session.history.push({ id: idOf(`answer_${++seq}`), type: 'assistant', agent: role, model, finish: 'stop', time: { created: 1, completed: 2 },
               ...(opts.tokens ? { tokens: opts.tokens({ role, turn }) } : {}),
               content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }] });
             // Like OpenCode 2.3.0 to the tested version: an execution goes on while input reaches the session, leaves its
@@ -2814,6 +2852,93 @@ test('a step OpenCode retried after an interrupted stream is counted on its stag
   const response = JSON.parse(await readFile(join(debug, (await readdir(debug)).find(name => /azpr-review-reviewerb\.response\.json$/.test(name))), 'utf8'));
   assert.equal(response.retriedSteps, 2);
   assert.doesNotMatch(response.text, /^\{"status":"COM\{/, 'The interrupted text is not part of the answer.');
+});
+
+// OpenCode 2.4.5 clears the retry mark of a step it retried once the retried step starts. Such a step counts where a
+// request of its turn, prepared after a retry that AZPR's `retry` hook allowed in that turn, saw that very failure
+// marked: the retried attempt's request is prepared before its step starts. Nothing else counts: no retry of an
+// earlier turn, no retry the hook refused or the host did not propose, and no retry that left no errored message.
+test('a step OpenCode retried without its mark counts only where its turn saw it marked after a retry AZPR allowed', async t => {
+  const unplacedAnswer = input => {
+    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
+    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+  };
+  // One retried step, and two in one turn: each was seen marked, and the answer stands in its own session.
+  for (const count of [1, 2]) {
+    const f = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' ? { $unmarked: true, $cuts: Array.from({ length: count }, () => ({})) } : undefined });
+    const receipt = await f.command('pr-quick');
+    assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, receipt);
+    assert.match(receipt, new RegExp(`\\n- azpr-quick-reviewer: COMPLETE; session=[^;\\n]+; model=fixture/quick-reviewer; step-retries=${count}\\n`), receipt);
+    assert.equal(f.sessionsFor('azpr-quick-reviewer').length, 1, 'No new session: the host already retried the step.');
+    const [stage] = await stageRecords(receipt);
+    assert.deepEqual(stage.requestObservations.retries, Array.from({ length: count }, (_, index) => ({ attempt: index + 2, proposed: true, allowed: true })));
+    assert.equal(stage.requestObservations.retriedMarks.length, count, 'Each retried step was seen marked by the request that followed its retry.');
+    assert.ok(stage.requestObservations.retriedMarks.every(id => /^cut_\d+$/.test(id)), JSON.stringify(stage.requestObservations.retriedMarks));
+    assert.equal(stage.hostStepRetries, count);
+  }
+
+  // Two turns: the first turn's retry does not stand for a step of the correction turn that its own turn did not see
+  // marked after a retry AZPR allowed (the host retried it without asking the hook).
+  const g = await fixture(t, { settings: quickSettings, answer(input) {
+    if (input.role !== 'azpr-quick-reviewer') return undefined;
+    return input.turn ? { $unmarked: true, $cuts: [{ hook: false }] } : { $unmarked: true, $cuts: [{}], answer: unplacedAnswer(input) };
+  } });
+  const corrected = await g.command('pr-quick');
+  assert.match(corrected, /\n- azpr-quick-reviewer: COMPLETE; session=[^;\n]+; model=fixture\/quick-reviewer; repair-turns=1;[^\n]*repair=failed:transient[^\n]*\n/, corrected);
+  assert.equal(g.sessionsFor('azpr-quick-reviewer').length, 1, 'The answer before the failed correction turn is the review.');
+  const [correctedStage] = await stageRecords(corrected);
+  assert.deepEqual([correctedStage.repairFailure.turn, correctedStage.repairFailure.failureClass], [1, 'transient']);
+  assert.match(correctedStage.repairFailure.error, /no complete, successful final assistant response/);
+  assert.equal(correctedStage.hostStepRetries, 1, 'Only the first turn\'s retried step was taken for the host\'s.');
+  assert.equal(correctedStage.requestObservations.retriedMarks.length, 1);
+  assert.deepEqual((await savedReview(g, reviewId(corrected))).final.dispositions.map(row => [row.id, row.status]), [['F-1', 'REPORTED'], ['F-2', 'NEEDS_INFO']]);
+
+  // A retry before any output leaves no errored message: the request after it finds nothing marked that failed,
+  // records nothing, and uses the retry up; the answer stands in its own session.
+  const p = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' ? { $unmarked: true, $cuts: [{ sameId: true }] } : undefined });
+  const preOutput = await p.command('pr-quick');
+  assert.match(preOutput, /\n- azpr-quick-reviewer: COMPLETE; session=[^;\n]+; model=fixture\/quick-reviewer\n/, preOutput);
+  assert.equal(p.sessionsFor('azpr-quick-reviewer').length, 1);
+  const [preStage] = await stageRecords(preOutput);
+  assert.deepEqual(preStage.requestObservations.retries, [{ attempt: 2, proposed: true, allowed: true }]);
+  assert.equal(preStage.requestObservations.retriedMarks, undefined, 'The retry before any output recorded no failure.');
+
+  // Nothing else stands for the mark, and the turn fails and its stage is tried in a new session, as before: the host
+  // proposed no retry; AZPR refused the one it proposed (a used-up limit fails every attempt alike); the host retried
+  // without asking the hook; the mark was not the host's (no attempt, or not a whole number); and one retry that AZPR
+  // allowed before any output, whose attempt answered under the step's own ID, beside another errored step that the
+  // host did not retry, or that it retried without asking the hook (the earlier retry was used up by its own
+  // request, though it recorded nothing).
+  for (const [label, cuts] of [
+    ['the host proposed no retry', [{ decision: { retry: false } }]],
+    ['AZPR refused the retry the host proposed', [{ retryError: { type: 'provider.quota', message: 'fixture quota' } }]],
+    ['the host did not ask the hook', [{ hook: false }]],
+    ['a mark without an attempt', [{ mark: { at: 3 } }]],
+    ['a mark whose attempt is no whole number', [{ mark: { attempt: 1.5, at: 3 } }]],
+    ['one of two retried steps without a retry of its own', [{}, { hook: false }]],
+    ['a retry before any output beside an errored step nobody retried', [{ sameId: true }, { hook: false, mark: false }]],
+    ['a retry before any output, then a step the host retried without asking the hook', [{ sameId: true }, { hook: false }]],
+  ]) {
+    let first = true;
+    const h = await fixture(t, { settings: quickSettings, answer(input) {
+      if (input.role !== 'azpr-quick-reviewer' || !first) return undefined;
+      first = false;
+      return { $unmarked: true, $cuts: cuts };
+    } });
+    const outcome = await h.command('pr-quick');
+    assert.match(outcome, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, `${label}: ${outcome}`);
+    assert.equal(h.sessionsFor('azpr-quick-reviewer').length, 2, `${label}: the stage was tried again in a new session.`);
+    const [failed] = await stageRecords(outcome);
+    assert.deepEqual([failed.status, failed.failureClass], ['FAILED', 'transient'], label);
+    assert.match(failed.error, /no complete, successful final assistant response/, label);
+  }
+
+  // A host that keeps the mark (OpenCode 2.3.0 to 2.4.4) needs no record of AZPR's: the mark itself counts, as before.
+  const k = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' ? { $retried: 1 } : undefined });
+  const kept = await k.command('pr-quick');
+  assert.match(kept, /\n- azpr-quick-reviewer: COMPLETE; session=[^;\n]+; model=fixture\/quick-reviewer; step-retries=1\n/, kept);
+  const [keptStage] = await stageRecords(kept);
+  assert.deepEqual([keptStage.requestObservations.retries, keptStage.requestObservations.retriedMarks], [[], undefined]);
 });
 
 test('a tool call the host stops ends at once: the request only it waits for is aborted, a read the run shares goes on', async t => {
@@ -6135,6 +6260,13 @@ test('a message that asks the model to continue an interrupted answer is the hos
   const joined = await earlier.command('pr-quick');
   assert.match(joined, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
   assert.equal((await stageRecords(joined)).find(record => record.role === 'azpr-quick-reviewer').hostContinuations, 1);
+  // Such a host keeps no record of a step it retried: where it asked the retry hook and prepared the continuation's
+  // request with the marked fragment in view, the fragment is still a continued answer's, and no retried step.
+  const asked = await fixture(t, { settings: quickSettings, version: '2.2.7', answer: input => { const value = answer(input); return value && { ...value, $asked: true }; } });
+  const askedReceipt = await asked.command('pr-quick');
+  assert.match(askedReceipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, askedReceipt);
+  const askedStage = (await stageRecords(askedReceipt)).find(record => record.role === 'azpr-quick-reviewer');
+  assert.deepEqual([askedStage.hostContinuations, askedStage.requestObservations.retries.length, askedStage.requestObservations.retriedMarks], [1, 1, undefined]);
   for (const version of ['2.3.0', '2.4.1', TESTED_HOST_VERSION, '0.0.0-dev', null]) {
     const current = await fixture(t, { settings: quickSettings, version, answer });
     assert.equal(current.context.app.version, version ?? undefined);

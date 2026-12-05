@@ -498,7 +498,17 @@ failed). The longest quiet stretch in 1,097 normal live stages was 151 s
 An interrupted model stream that OpenCode recovers by itself costs no new
 session, whatever the provider. OpenCode 2.3.0 and later retry the interrupted step:
 the errored assistant message stays, marked for retry, and the retried step
-answers in the next assistant message. The retry is sent with what the step
+answers in the next assistant message. OpenCode 2.3.0 through 2.4.4 keep the
+mark; from 2.4.5 the host clears it once the retried step starts. It prepares
+the retried step's request before that, so AZPR's `context` hook, which reads
+the session's messages for every request of a turn, sees the failure marked:
+where AZPR's `retry` hook allowed a retry of that turn since the turn's last
+request, the hook records the turn's latest assistant message if it carries
+the mark (by its ID and the time it failed), and the retry is used up. After
+the turn an errored message counts as a retried step where it carries the mark,
+or where its failure was recorded so. A retry before any output, which OpenCode
+makes under the errored message's own ID, leaves no errored message, and its
+record stands for no other one. The retry is sent with what the step
 had finished (its tool calls that ran and what came before them) and without
 the output the interruption cut off, so AZPR takes the final message alone
 as the answer and joins nothing of the errored one to it; the receipt counts
@@ -515,9 +525,9 @@ can post into a session, so it is taken for the host's only on a host whose
 version names a release of that protocol (2.0.x to 2.2.x): on OpenCode 2.3.0
 and later, and on a host that does not say its version or says what is no
 release, such a message is someone else's and fails the turn. Either way an
-errored message is excused only when the host marked it for retry and the
-turn still ends with a complete, successful final answer on the granted agent
-and model.
+errored message is excused only when the host marked it for retry (or, on
+2.4.5, AZPR saw it marked as above) and the turn still ends with a complete,
+successful final answer on the granted agent and model.
 
 Before asking for a correction, a narrow local repair escapes unescaped double
 quotes inside closed single-line `code` spans. Corrections for syntax errors ask
@@ -819,8 +829,9 @@ run, the review it acts on, so tools that list sessions can tell AZPR's
 sessions from conversations without reading titles. What ties a private
 session to its conversation is AZPR's own record: the run's stages while it
 runs, then the sessions the saved review keeps. OpenCode lists a session
-without a parent like a conversation, and its plugin API cannot archive one
-(`session.update` accepts `archived` and ignores it), so when a run ends AZPR
+without a parent like a conversation. Its plugin API cannot archive one
+through 2.4.2 (`session.update` accepts `archived` and ignores it), and can
+from 2.4.3, which AZPR does not use; so when a run ends AZPR
 deletes its sessions except the one that holds the report or draft; see
 [retention](../README.md#retention-and-privacy). The cleanup is ordered so that
 no session is forgotten and none is taken from a command that needs it:
@@ -1035,8 +1046,13 @@ Hooks enforce the grant:
   (`context`, then `model.request`), so it passes the primary-request check.
 - `permission` `evaluate`: enforces the `shell` setting for private roles,
   allows reads of AZPR's own private data directory and refuses at once any
-  other request that would wait for an approval (private sessions run
-  unattended); only shell under `shell: "ask"` or `"inherit"` may wait. A
+  other request that would wait for an approval (nobody watches a private
+  session to answer one); of what this hook decides, only shell under
+  `shell: "ask"` or `"inherit"` may wait. The host decides after the hook
+  where an organization manages its policies: from OpenCode 2.4.4 a managed
+  `experimental.tool.auto` deny turns a request the hook did not refuse into
+  a question, which waits as such a shell request does
+  ([team guide](ENTERPRISE.md#what-the-selected-model-receives)). A
   native read, glob or grep on a repository path is refused with a pointer to
   the azpr tools.
 - `tool.execute.before`: refuses any tool outside the allowlist and delegation,
@@ -1123,10 +1139,11 @@ is missing, the parts and the option both stay and the request is counted.
 An option of that name on another provider's request decides nothing.
 
 The host also writes into a running session. After a native `read` of a file
-of the project it leaves the instruction files between that file and the
-conversation's directory there, as a message of its own; and when a source
-changes while a session runs, it leaves an update. Neither is shown to a
-private session's model: the `context` hook takes them out of every request,
+it leaves instruction files of the directories above that file there (those
+the conversation's own instructions do not cover), as a message of its own;
+and when a source changes while a session runs, it leaves an update. Neither
+is shown to a private session's model: the `context` hook takes them out of
+every request,
 whether or not the parts could be told apart, and an update whatever source
 it is of, the date and the environment among them: a session that runs past
 midnight is not told the new date by such a message (a session of the same
@@ -1234,11 +1251,15 @@ only in the execution that takes it. An execution is one busy period: it goes
 on while input reaches the session, and the turn ends at the first of these
 after its prompt (`endsExecution` in `host.mjs`): the idle marker of that
 execution, or a step the host ended by an interrupt. Such a step's message
-carries the host's error of type `aborted` ("Step interrupted"; the host
-gives no other assistant message that type), or, where another error came
+carries the host's error of type `aborted`, or, where another error came
 first in that step (a finish reason the host does not know, say), the call a
-person declined carries the host's decline. So the first such end after the
-prompt ends the turn, also where the model never answered (the
+person declined carries the host's decline. Through 2.4.4 the host gives
+that type to such a step alone ("Step interrupted"). From 2.4.5 an assistant
+message it finds unfinished when an execution starts (one that a process
+left when it ended) or ends (at its marker) can carry it too; such a message
+ends an execution all the same, and a turn that it ends fails as
+interrupted: no answer the host left unfinished is taken. So the first such
+end after the prompt ends the turn, also where the model never answered (the
 turn was interrupted or failed), and what another execution wrote after it
 is not the turn's: a command that ended later woke the session, and neither
 what the host wrote then nor how that ended changes the answer. A marker
@@ -1251,16 +1272,23 @@ such a signal would leave the turn open until a later marker. The decline
 fixture holds these forms on the tested host.
 
 The host leaves no marker for an end it records as a shutdown. Its own
-shutdown ends the run with the process. The other is the end of a step that
-a person ended by declining one of its tool calls without a message (with
-`shell: "ask"`, and with `"inherit"` where OpenCode's own rules ask, a shell
-request can ask a person; OpenCode's full-screen terminal UI and its desktop
-app decline in AZPR's sessions without a message, `opencode mini` asks for
-one). The host interrupts that step and runs on: where something woke the
-session meanwhile (the notice of a background command that ended, say), it
-starts another execution at once. The interrupted step is the turn's end all
-the same: the first request the host prepares afterwards is refused, the
-grant closes, and that execution gets nothing. The turn fails as interrupted
+shutdown ends the run with the process. Through 2.4.4 the other is the end
+of a step that a person ended by declining one of its tool calls without a
+message (with `shell: "ask"`, and with `"inherit"` where OpenCode's own
+rules ask, a shell request can ask a person; OpenCode's full-screen terminal
+UI and its desktop app decline in AZPR's sessions without a message,
+`opencode mini` asks for one). The host interrupts that step and runs on:
+where something woke the session meanwhile (the notice of a background
+command that ended, say), it starts another execution at once. From 2.4.5
+such a decline ends the execution as a person's stop does, with the marker
+of an interrupt, and withdraws the wakes the session had then: a notice that
+waited stays in the session's inbox, and starts no execution until something
+else wakes the session. Where the step's response had failed first (a stream
+that broke off, say), the execution ends as that failure instead (OpenCode
+2.4.2 to the tested version), and such a notice can start another one.
+Either way the interrupted step is the turn's
+end: a request the host prepares afterwards is refused, the grant closes, and
+that execution gets nothing. The turn fails as interrupted
 (`failure=permanent`) and is not tried in a new session, since a person
 declined what it asked for: a reviewer's first turn fails its pass, and
 after a correction or follow-up turn the latest usable answer stands, where
@@ -1320,7 +1348,8 @@ on OpenCode 2.4.1 (see the
 [validation record](VALIDATION.md#051-release-candidate-acceptance-2026-11-26)).
 
 **A command that arrives as text.** OpenCode's terminal UI can submit a
-startup prompt before it has loaded the commands (`opencode --prompt`; with
+startup prompt before it has loaded the commands (`opencode --prompt`, from
+2.4.5 also `-p`; with
 2.4.0 and 2.4.1 nearly always, and then often to the built-in free model, see
 [debugging](DEBUGGING.md#a-startup-slash-command-becomes-an-ordinary-prompt)).
 `/pr-review <URL> …` is then an ordinary prompt: no command runs, and a model
@@ -1486,12 +1515,14 @@ Settings that are in use are read once as well: a later save leaves
 `state: restart`, the dialogs say so at the setting, and the runtime refuses
 new runs until the restart as for any changed file.
 
-OpenCode 2.3.0 to the tested version announce a change of commands that a plugin makes
-after it was loaded without the location, and the full-screen terminal UI ignores such an
-event (`opencode mini` reads its commands again), so it would keep suggesting the commands
-as they were. The server part
-therefore publishes an RPC event (`loaded`) when it has loaded a first setup,
-and the terminal part reads the commands again when it hears it.
+OpenCode 2.3.0 to the tested version announce a change of commands that a
+plugin makes after it was loaded without the location. The full-screen
+terminal UI of 2.3.0 through 2.4.2 ignores such an event (`opencode mini`
+reads its commands again), so it would keep suggesting the commands as they
+were; from 2.4.3 it reads them again as well (measured on 2.4.3 and 2.4.5
+with AZPR's own reading switched off). For the hosts before that, the server
+part publishes an RPC event (`loaded`) when it has loaded a first setup, and
+the terminal part reads the commands again when it hears it.
 
 ## Terminal panel
 
