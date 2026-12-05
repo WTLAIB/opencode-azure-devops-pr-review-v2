@@ -571,10 +571,11 @@ eachKind('publication posts exact saved text, reads every marker back, and is id
 
 test('a review of this pipeline finds the comments a review of 0.4.x posted on the same lines, and posts none of them again', async t => {
   const azure = fakeAzure();
-  // 0.4.x reviewed this commit, and its comments are on the PR.
+  // 0.4.x reviewed this commit, and its comments are on the PR as it posted them: the summary first, then the
+  // comments in the plan's order.
   const earlier = (await plannedReview(t, azure, 'verified')).review;
   const { api, run, attempts } = publisher(azure);
-  assert.equal((await publishPlan({ run, review: earlier, azure: api, attempts })).status, 'POSTED');
+  for (const item of publicationItems(earlier.plan)) await api.createThread(run, earlier.snapshot, item);
   const writes = azure.callsTo('createThread').length;
   // The same commit reviewed again by this version: the same findings, quoted on the same lines.
   const later = (await plannedReview(t, azure, 'reviewers')).review;
@@ -585,7 +586,9 @@ test('a review of this pipeline finds the comments a review of 0.4.x posted on t
   assert.deepEqual([again.status, again.counts, again.otherComments, azure.callsTo('createThread').length], ['POSTED', { ALREADY_PRESENT: 3 }, 0, writes]);
   // The PR keeps what it has, as for any item found there: nothing posted is changed, and the record says so.
   assert.ok([...later.publication.values()].every(entry => entry.earlierText === true));
-  assert.deepEqual(azure.state.threads.map(thread => thread.comments[0].content), createdOrder(earlier.plan).map(item => item.content));
+  // Each item is recorded with the thread 0.4.x created for it.
+  for (const [index, item] of publicationItems(earlier.plan).entries()) assert.equal(later.publication.get(item.marker).threadId, azure.state.threads[index].id);
+  assert.deepEqual(azure.state.threads.map(thread => thread.comments[0].content), publicationItems(earlier.plan).map(item => item.content));
 });
 
 /**

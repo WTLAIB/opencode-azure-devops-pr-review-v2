@@ -80,6 +80,9 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
     { id: 8, comments: [{ id: 1, parentCommentId: 0, content: `quoted ${marker('b')}` }] },
     // Comment 1 is gone: a reply that holds its marker opens nothing, and is where that marker is found.
     { id: 9, comments: [{ id: 1, isDeleted: true }, { id: 2, parentCommentId: 1, content: `kept ${marker('c')}` }] },
+    // Comment 1 is gone, and a later comment without a parent opens nothing either: its quote yields to thread 15.
+    { id: 14, comments: [{ id: 1, isDeleted: true }, { id: 2, parentCommentId: 0, content: `quote ${marker('2')}` }] },
+    { id: 15, comments: [{ id: 1, parentCommentId: 0, content: `opener ${marker('2')}` }] },
     // Comments without numbers: the one without a parent opened the thread.
     { id: 10, comments: [{ parentCommentId: 3, content: `reply ${marker('d')}` }, { content: `opener ${marker('e')}` }] },
     { id: 11, comments: [{ content: `opener ${marker('d')}` }] },
@@ -89,9 +92,9 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
   ];
   for (const listed of [threads, [...threads].reverse()]) {
     const found = markersInThreads(listed), texts = markerTexts(listed);
-    assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f', '1'].map(id => found.get(marker(id))), [7, 8, 9, 11, 10, 12, 13]);
-    assert.deepEqual(['b', 'd', '1'].map(id => texts.get(marker(id))), [`quoted ${marker('b')}`, `opener ${marker('d')}`, `opener ${marker('1')}`]);
-    assert.equal(found.size, 7);
+    assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f', '1', '2'].map(id => found.get(marker(id))), [7, 8, 9, 11, 10, 12, 13, 15]);
+    assert.deepEqual(['b', 'd', '1', '2'].map(id => texts.get(marker(id))), [`quoted ${marker('b')}`, `opener ${marker('d')}`, `opener ${marker('1')}`, `opener ${marker('2')}`]);
+    assert.equal(found.size, 8);
   }
 });
 
