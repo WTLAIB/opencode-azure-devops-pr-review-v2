@@ -151,7 +151,8 @@ records with each stage's request, response and result, the comment data
 and its page files, the attempt records, the saved review).
 
 With the directory, the run and review IDs, the suffixes of temporary
-directories, the timestamps and the timings replaced, two runs of one tree
+directories, the timestamps, the timings and the word a panel offer carries
+(a digest over a preview that holds its time) replaced, two runs of one tree
 differ in one value, the digest of the saved review's envelope. A run of
 `d4cc218` and a run of the candidate differ in that digest and in one more
 place: `final.fileCoverage` of the saved review, which only the candidate
