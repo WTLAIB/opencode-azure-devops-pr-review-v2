@@ -511,6 +511,8 @@ test('coverage is stated as two numbers: the changed files that were reviewed, a
   assert.match(one.report, /\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed, 1\/2 in all 2 passes\n/);
   assert.deepEqual(one.saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 1, failedSessions: 0 });
   assert.deepEqual(one.saved.final.coverage, { 'azpr-review-reviewer': { assigned: 2, covered: 2, failedFiles: [], gaps: [] }, 'azpr-review-reviewerb': { assigned: 2, covered: 1, failedFiles: [], gaps: [] } });
+  // The saved record says which pass reviewed which file, as the pass's answer stands after its follow-up turn.
+  assert.deepEqual(one.saved.final.fileCoverage, { passes: [{ pass: 1, files }, { pass: 2, files: ['/src/A.java'] }], gaps: [] });
   assert.ok(one.f.notices.some(n => /PROGRESS — Review finished: 2 reported finding\(s\), 0 need more information; 2\/2 file\(s\) reviewed, 1\/2 by every reviewer\./.test(n.text)));
   // That pass was asked once to go on with the file it left out; its answer stands.
   assert.match(one.receipt, /\n- azpr-review-reviewerb \[reviewer 2 of 2\]: PARTIAL; [^\n]*follow-up=still-partial\n/);
@@ -523,6 +525,7 @@ test('coverage is stated as two numbers: the changed files that were reviewed, a
   assert.match(none.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage incomplete, 1\/2 file\(s\) reviewed, 1\/2 in every pass; verification none\n/);
   assert.match(none.report, /\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 1\/2 changed file\(s\) reviewed, 1\/2 in all 2 passes\n/);
   assert.deepEqual(none.saved.final.coverageSummary, { complete: false, unreviewedFiles: 1, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 1, reviewedByAll: 1, failedSessions: 0 });
+  assert.deepEqual(none.saved.final.fileCoverage, { passes: [{ pass: 1, files: ['/src/A.java'] }, { pass: 2, files: ['/src/A.java'] }], gaps: [] });
   // The review is COMPLETE and can be commented on; its summary says what was not reviewed.
   const preview = await none.f.command('pr-comment', '');
   assert.match(preview, /\n🤖 AI-generated review; not human review or approval\. Review method: findings checked by their reviewer against the source, no separate verification; coverage incomplete \(1 changed file\(s\) not reviewed\)\. Models: `fixture\/review-a`, `fixture\/review-b`\n/);
@@ -3830,6 +3833,8 @@ test('a reviewer that answers PARTIAL with unfinished work continues once in the
   const [saved] = await savedReviews(f);
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.localId}`), ['F-1:REPORTED:F-1001', 'F-2:REPORTED:F-2'], 'The answer numbered its first finding in its range.');
   assert.equal(saved.final.coverageSummary.complete, true);
+  // The record of the passes' files is of the answer that stands: the follow-up finished, so no gap is on record.
+  assert.deepEqual(saved.final.fileCoverage, { passes: [{ pass: 1, files: ['/src/Main.java'] }], gaps: [] });
   const [stage] = await stageRecords(receipt);
   assert.deepEqual(stage.followUp, { turn: 1, gaps: ['Callers of the changed method were not read.'], uncoveredFiles: 0, outcome: 'completed' });
 });
@@ -3844,6 +3849,9 @@ test('a second PARTIAL stands; complete answers and a zero turn budget get no fo
   const [saved] = await savedReviews(f);
   assert.deepEqual(saved.final.coverageSummary.reasons, ['reviewer-gaps']);
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}`), ['F-1:REPORTED']);
+  // The work that stayed unfinished is on record with the answer that named it and that answer's files.
+  assert.deepEqual(saved.final.fileCoverage, { passes: [{ pass: 1, files: ['/src/Main.java'] }],
+    gaps: [{ pass: 1, session: '1/1', files: ['/src/Main.java'], gaps: ['Callers of the changed method were not read.'] }] });
   // /pr-review is the same review: each of its passes gets its one follow-up, and its limit stands too. Every
   // pass listed the file as reviewed; the unfinished checks make the coverage incomplete.
   const review = await f.command('pr-review');
@@ -3872,6 +3880,8 @@ test('a follow-up without a usable answer keeps the answer it followed', async t
   const [saved] = await savedReviews(f);
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}`), ['F-1:REPORTED']);
   assert.deepEqual(saved.final.coverageSummary.reasons, ['reviewer-gaps']);
+  assert.deepEqual(saved.final.fileCoverage, { passes: [{ pass: 1, files: ['/src/Main.java'] }],
+    gaps: [{ pass: 1, session: '1/1', files: ['/src/Main.java'], gaps: ['Callers of the changed method were not read.'] }] }, 'The record is of the answer the follow-up followed.');
   const [stage] = await stageRecords(receipt);
   assert.equal(stage.result.report, 'Stopped early.', 'The stage result is the answer the follow-up followed.');
   assert.equal(stage.unresolvedIssues, undefined);
@@ -4169,7 +4179,8 @@ test('a review whose mode has no models any more offers neither planning nor adj
 });
 
 function savedBy04(review, id, kind) {
-  const { method: _method, adjustments: _adjusted, usedAt: _used, final: { method: _own, verification: _stated, coverageSummary, ...final }, ...rest } = review;
+  // What 0.4.x did not record is left out: the method, and which file each pass reviewed (`fileCoverage`, from 0.5.11).
+  const { method: _method, adjustments: _adjusted, usedAt: _used, final: { method: _own, verification: _stated, fileCoverage: _files, coverageSummary, ...final }, ...rest } = review;
   const reported = final.dispositions.filter(row => row.status === 'REPORTED');
   const record = { ...rest, id, completedAt: new Date().toISOString(), plan: null, publication: new Map(), commentEvidence: [] };
   if (kind === 'quick') {
@@ -4206,6 +4217,11 @@ test('saved reviews are commented on after a restart as what they say they are: 
   const store = await createReviewStore({ root: join(f.directory, 'state') });
   const loaded = await store.load();
   const saved = id => loaded.find(review => review.id === id);
+  // What a review recorded of its passes' files is read back as it was saved: every pass of each mode, and no gap.
+  assert.deepEqual([quick, current, deep].map(id => saved(id).final.fileCoverage), [
+    { passes: [{ pass: 1, files: ['/src/Main.java'] }], gaps: [] },
+    { passes: [{ pass: 1, files: ['/src/Main.java'] }, { pass: 2, files: ['/src/Main.java'] }], gaps: [] },
+    { passes: [{ pass: 1, files: ['/src/Main.java'] }, { pass: 2, files: ['/src/Main.java'] }], gaps: [] }]);
   const withoutVerification = ({ verification: _field, ...rest }) => rest;
   await store.save(savedBy04(saved(current), 'aaaa0001', 'verified'));
   await store.save(savedBy04(saved(quick), 'aaaa0002', 'quick'));
@@ -4213,6 +4229,9 @@ test('saved reviews are commented on after a restart as what they say they are: 
   await store.save(withoutVerification(savedBy04(saved(quick), 'aaaa0004', 'quick')));
   await store.save({ ...saved(current), id: 'aaaa0005', completedAt: new Date().toISOString(), method: { ...saved(current).method, version: 2 } });
   await store.save(savedBy04(saved(deep), 'aaaa0006', 'verified'));
+  // A review of 0.4.x has no such record: these are planned and posted below without one.
+  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004', 'aaaa0006'];
+  assert.deepEqual((await store.load()).filter(review => legacy.includes(review.id)).map(review => [review.id, Object.hasOwn(review.final, 'fileCoverage')]).sort(), legacy.map(id => [id, false]));
   const h = await fixture(t, { directory: f.directory, azure: f.azure, settings: quickSettings });
   const planners = () => h.calls.filter(call => call.kind === 'create').map(call => call.agent);
   const refuse = (text, pattern) => assert.rejects(h.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text } }), pattern);

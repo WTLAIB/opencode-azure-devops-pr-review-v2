@@ -3,7 +3,8 @@
  * context before a change than after it, and the start of the enclosing block
  * (a function, class, object or section) when it is near. The runtime computes
  * the diff from the two file versions it already reads; nothing here calls
- * Azure DevOps.
+ * Azure DevOps. The same diff says where a range of a file's lines at one commit
+ * is at another (`mapRange`; `rangeMapper` over a reader its caller gives it).
  */
 
 // Edits beyond this many lines between the common prefix and suffix are shown
@@ -76,6 +77,42 @@ export function mapRange(before, after, start, end) {
   const was = occurrences(before), now = occurrences(after);
   if (was.length !== now.length || was.indexOf(start - 1) !== now.indexOf(first)) return { problem: 'repeated' };
   return { start: first + 1, end: first + 1 + (end - start) };
+}
+
+/**
+ * Where line ranges of files at one commit (`from`) are at another (`to`): a function of a path and a range of that
+ * file's lines at `from` that answers what `mapRange` answers, or `{ problem }` for a file whose lines cannot be read.
+ * `read(path, version)` answers a file as AZPR's byte read does (`binary`, `tooLarge`, or the file's bytes as
+ * `latin1`, one character each) and rejects with an error of `kind: 'not-found'` where no file is at that path
+ * there. A file is read once per commit and path, the one at `to` only once the one at `from` gave its lines, and
+ * the two are compared line by line as the bytes they hold. The problems beyond `mapRange`'s: `binary` and
+ * `too-large` (at either commit), `unreadable` (no file at `from`) and `gone` (none at `to`). A read that fails for
+ * another reason rejects, here and for every later range of that file: nothing is decided, and whoever asks can try
+ * again with a new mapper.
+ */
+export function rangeMapper(read, from, to) {
+  const files = new Map();
+  const lines = (path, version, missing) => {
+    const key = `${version}\n${path}`;
+    if (!files.has(key)) {
+      files.set(key, read(path, version).then(file => {
+        if (file.binary) return { problem: 'binary' };
+        if (file.tooLarge) return { problem: 'too-large' };
+        // Lines of the file's own bytes, one character each.
+        return splitLines(file.latin1);
+      }, error => {
+        if (error?.kind === 'not-found') return { problem: missing };
+        throw error;
+      }));
+    }
+    return files.get(key);
+  };
+  return async (path, start, end) => {
+    const before = await lines(path, from, 'unreadable');
+    if (before.problem) return before;
+    const after = await lines(path, to, 'gone');
+    return after.problem ? after : mapRange(before, after, start, end);
+  };
 }
 
 function middleScript(a, b, a0, a1, b0, b1, maxEdits) {

@@ -2,7 +2,7 @@
 
 This page records validation of the Azure DevOps REST implementation, the
 0.1.0 through 0.3.4 distributions, the release candidates from 0.3.5 to
-0.5.10, the moves to OpenCode 2.3.0, 2.3.2, 2.4.1, 2.4.2 and 2.4.5, runs of Martian's public code
+0.5.11, the moves to OpenCode 2.3.0, 2.3.2, 2.4.1, 2.4.2 and 2.4.5, runs of Martian's public code
 review benchmark, the instruction
 changes of 0.3.6 measured on it and on ReviewBench, the severity changes
 of 0.3.7 run on ReviewBench's test set, the runs behind the single
@@ -117,6 +117,158 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.5.11 release candidate acceptance (2026-12-07)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.4.5, with isolated OpenCode profiles and the fake model
+and Azure DevOps services. 0.5.11 is one pull request on `d4cc218` (0.5.10).
+
+0.5.11 changes no behaviour. A review records the files each of its passes
+reviewed and, for each session whose answer stands and names unfinished
+work, that answer's pass, session and files (`fileCoverage`); and the
+mapping of a file's line ranges from one commit to another, which places
+comments on a moved PR since 0.5.6, is a function of its own
+(`rangeMapper`). No prompt changed (the hash test holds them), no setting is
+new, and the package has the files of 0.5.10.
+
+### Compared with 0.5.10
+
+One scripted scenario was run twice on `d4cc218` and twice on the candidate,
+with the unit tests' stand-ins for the host, the models and Azure DevOps: a
+`/pr-review` of three files in two parts and two passes, in which one pass
+leaves a file out of a part and names unfinished work (and gets its
+follow-up turn), both passes report the same place in two files (two
+duplicate checks, each merging a finding) and the rating runs; `/pr-comment`
+for the preview; then, the PR's source having moved (a line added above one
+quoted line, another quoted line changed), `/pr-comment --publish`, which
+posts one comment on other lines than the preview shows and holds one back
+as changed; and `/pr-comment --show`. Recorded for each run: every session
+created and every prompt sent, every notice with its metadata (the report,
+the receipts, what the panel is offered), every request to Azure DevOps with
+its body, the threads created, and every file the run left (the debug
+records with each stage's request, response and result, the comment data
+and its page files, the attempt records, the saved review), but for the
+copies of the prompt files that the test itself puts there.
+
+The runs were compared as text, character for character: a prompt, a
+notice, a request and a file as the characters they hold, the keys of a
+recorded notice or call in their order, and the files by name. Before that,
+what differs between two runs of one tree was replaced, and nothing else.
+In one run that is the temporary directory (83 places), the IDs of the
+three runs and of the review (197), the random suffixes of the debug and
+data directories (73), times of day (89), the numbers under the nine keys
+that hold a measured time (240; where such a key holds `null`, it stays),
+the digest of the saved review's envelope (1), and the word a panel offer
+carries (3). That word is a digest of the review's ID, the time its preview
+was planned (none before a preview) and what a person excluded or rated
+anew; it holds nothing of a preview's text. So replaced, two runs of
+`d4cc218` are the same, and so are two runs of the candidate. A run of
+`d4cc218` and a run of the candidate differ in one file, the saved review,
+and the candidate's with `final.fileCoverage` taken out is the one
+`d4cc218` wrote, character for character. (That last step parses the two
+files; the serialization it uses first reproduced each of them as it was.)
+
+The comparison was tried on a run changed in one place at a time. It
+reports each of thirteen changes: the keys of a reviewer's request in
+another order; in a stage's timing record a tool call recorded as failed,
+another outcome of the response, a tool left unfinished, another tool, a
+model round less, and a time where none was measured; a blank after a
+prompt; two keys of a panel offer exchanged; one more query parameter in a
+request to Azure DevOps; a publication row in another state; another digest
+of a stored tool output; and a duration under another key. It reports none
+of three changes to values it replaces. The first comparison made for this
+release read JSON text as data and left out a stage's whole timing record,
+and missed nine of the thirteen; what is stated here is the second
+comparison's result, on four new runs.
+
+What it does not show: this is one scenario with stand-ins. A path it does
+not take (a failed pass, a split shard, a stopped run, automatic
+publication, a review without findings, the terminal panel) rests on the
+unit tests and the host fixtures alone, and a difference in a value that is
+replaced, a duration say, would not be seen.
+
+A review saved by the candidate was listed, previewed and posted by
+`d4cc218`, whose own save of that review kept the record; a review saved by
+`d4cc218` was listed, previewed and posted by the candidate.
+
+### Offline
+
+- `npm run check` passes, and `npm test` runs 938 tests (930 for 0.5.10),
+  all passing. New: five tests of the range mapper (its direction; one read
+  of a file per commit, also for ranges asked at the same moment, the
+  earlier commit first and the later one only for a file that gave lines;
+  why a file has no lines to map; lines compared as the bytes they hold; a
+  read that failed for another reason rejects for every range of that file
+  and is not made again); the order of the requests of a publication to a
+  moved PR, for a comment for several places as planning assembles it and a
+  comment of its own, a test that passes unchanged on `d4cc218`; and the
+  coverage record, in two tests of the review itself (two passes with a
+  failed session, an answer that is no review, an answer that left a file
+  out and named unfinished work by a finding of its own; sessions made to
+  finish in the reverse of their order, each held until the one after it
+  has ended; the halves of a split shard, a path named twice, a path of
+  another session and one that did not change; a pass without a usable
+  answer, and one whose answers list a file as reviewed and are not usable)
+  and in five tests of the runtime (after a follow-up turn that finished,
+  one that stayed partial and one that gave no usable answer, and read back
+  after a restart, where the records made in the shape of 0.4.x have none).
+- Mutations: 71 changes to the new code and to the rules it now carries,
+  each run against the unit tests. All 71 failed a test: 58 at once, three
+  after a case was added for each (a mapper that takes blanks off the end
+  of a line, one that ignores the case of letters, and a range accepted
+  where its text occurs more often than before), and ten that were made
+  after four tests were corrected (below). The tests as first written let
+  four of those ten pass: an unusable answer's files counted for its pass
+  or in its number, and the other places of a comment for several places
+  not placed, told either way. Of the range mapping (28): the files kept by
+  path or by commit alone, or not kept; the commits swapped, or one read
+  twice; the later lines given first; text decoded instead of bytes, a byte
+  order mark dropped; the reasons swapped or lost; both commits read at
+  once; a failed read taken for a missing file, forgotten and made again;
+  each half of the occurrence rule and the rule of consecutive lines
+  dropped. Of the placement of comments (13): the commits or the reader's
+  commit wrong, a mapper for every item or every range, another place
+  allowed to move; the other places of a comment for several places not
+  placed (told by its marker of lines, or by its findings) or placed before
+  the comment's own lines; every item placed before the first is sent. Of
+  the coverage record (30): another pass's files, their union or what all
+  share; the passes or the entries in reverse or numbered from 0; the files
+  in another order, or all of them; an entry with the files its answer
+  listed, with the answer's own wording, for an answer without a gap, or
+  for an answer that is no review; a file counted for a session that was
+  not given it; an unusable answer's listed files counted for its pass or
+  in its number, or its gaps recorded; an answer taken for usable without a
+  list of findings; the sessions' outcomes, or the passes' files, in the
+  order the sessions finished.
+- The tests that were corrected: the sessions' reverse order rested on
+  timers five milliseconds apart; the answer that is no review listed no
+  file, so that counting an unusable answer's files went unnoticed; the
+  order test's comment for several places was not one that planning
+  assembles; and the records made in the shape of 0.4.x carried the new
+  field. The 61 earlier mutations were run again on the corrected tests.
+
+### On real hosts
+
+The sixteen host fixture runs that CI makes passed on OpenCode 2.4.5 on a
+copy of the candidate at version 0.5.11, with the counts of 0.5.10: smoke
+fresh 123 model requests and 212 Azure DevOps calls, replacement 102 and
+182, native 129 and 228; comment scale 36 and 125, with debug off 36 and
+121; background summary 6 model requests, with debug off 12; output limit
+13 and decline 13; the terminal panel 47 and 73 in both runs; setup none
+and 16 in both runs, the update of 0.4.x settings none and 7 in both runs.
+The copy held the code, the tests, the scripts and the package files that
+are released: one digest of them before the runs, after them and at the
+commit that records this. The documents changed after the runs. A first set
+of the sixteen had passed on the same runtime code before the version
+number changed.
+
+### Not verified
+
+No run with a real model: the record is made of the same answers as the two
+numbers of a review's coverage, by the runtime alone, and nothing a model is
+given changed. Nothing reads the record yet, so what a later version makes
+of it is not part of this release.
 
 ## 0.5.10 after publication (2026-12-06)
 

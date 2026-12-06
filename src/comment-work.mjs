@@ -4,7 +4,7 @@ import { observationIndex, anchorObservations, putOnce, rowLines, compactDisposi
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
-import { mapRange, splitLines } from './diff.mjs';
+import { rangeMapper } from './diff.mjs';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
@@ -516,36 +516,15 @@ const UNPLACED = {
 /**
  * Where the inline comments of a review go on the PR's source commit `head`, which is not the reviewed one: a
  * function of an item that answers `{ start, end }` (its lines at `head`) or `{ problem, why }` (it is not posted).
- * An item is placed by its saved range (`mapRange`): its file read at both commits under the saved path, spelled
- * as saved, and compared line by line as the bytes the file holds (a byte order mark, and bytes that are no UTF-8,
- * among them). A comment for
+ * An item is placed by its saved range (`rangeMapper` in `diff.mjs`, which maps it with `mapRange`): its file read at
+ * both commits under the saved path, spelled as saved, and compared line by line as the bytes the file holds (a byte
+ * order mark, and bytes that are no UTF-8, among them). A comment for
  * several places lists the other places in its text by the reviewed lines, so each of them must be at the same lines,
  * unchanged. A read that fails for another reason than a missing, binary or too large file throws, so that the item
  * fails and can be tried again.
  */
 function placeComments(run, review, azure, head) {
-  const texts = new Map();
-  const lines = (path, version, which) => {
-    const key = `${version}\n${path}`;
-    if (!texts.has(key)) {
-      texts.set(key, azure.fileBytes(run, review.snapshot, path, version).then(file => {
-        if (file.binary) return { problem: 'binary' };
-        if (file.tooLarge) return { problem: 'too-large' };
-        // Lines of the file's own bytes, one character each.
-        return splitLines(file.latin1);
-      }, error => {
-        if (error?.kind === 'not-found') return { problem: which === 'current' ? 'gone' : 'unreadable' };
-        throw error;
-      }));
-    }
-    return texts.get(key);
-  };
-  const map = async (path, start, end) => {
-    const before = await lines(path, review.snapshot.head, 'reviewed');
-    if (before.problem) return before;
-    const after = await lines(path, head, 'current');
-    return after.problem ? after : mapRange(before, after, start, end);
-  };
+  const map = rangeMapper((path, version) => azure.fileBytes(run, review.snapshot, path, version), review.snapshot.head, head);
   return async item => {
     const own = await map(item.path, item.startLine, item.endLine);
     if (own.problem) return { problem: own.problem, why: UNPLACED[own.problem] };

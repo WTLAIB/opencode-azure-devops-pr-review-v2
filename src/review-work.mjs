@@ -481,7 +481,7 @@ export async function runReview(ctx, run, request) {
       usable++;
       for (const path of reviewed) reviewedBy[task.pass].add(path);
       entry.covered += reviewed.length;
-      answerGaps.push({ role: task.role, session: sessionOf(task), gaps: result.coverage.gaps });
+      answerGaps.push({ role: task.role, session: sessionOf(task), gaps: result.coverage.gaps, pass: task.pass + 1, files: task.files });
       if (result.coverage.gaps.length) reviewerGaps = true;
       for (const path of result.additionalFiles) discovered.add(path);
       if (text(result.report)) answerReports.push({ session: sessionOf(task), label, text: result.report });
@@ -632,7 +632,15 @@ export async function runReview(ctx, run, request) {
     return label ? `### ${label[0].toUpperCase()}${label.slice(1)}\n\n${value}` : value;
   };
   reports.unshift(...answerReports.map(reportOf));
-  for (const { role, session, gaps } of answerGaps) coverage[role].gaps.push(...gaps.map(gap => renameReferences(gap, named(session, survivorOf))));
+  // Which file each pass reviewed and which answer named which gaps, for the record alone: nothing a person or a
+  // model is shown is made of it. The files are in the snapshot's order and the answers in the tasks' order, so the
+  // record does not depend on which session finished first.
+  const fileCoverage = { passes: reviewedBy.map((reviewed, pass) => ({ pass: pass + 1, files: snapshot.files.filter(path => reviewed.has(path)) })), gaps: [] };
+  for (const { role, session, gaps, pass, files } of answerGaps) {
+    const texts = gaps.map(gap => renameReferences(gap, named(session, survivorOf)));
+    coverage[role].gaps.push(...texts);
+    if (texts.length) fileCoverage.gaps.push({ pass, session, files: [...files], gaps: texts });
+  }
 
   const rating = await rateSeverities(ctx, run, { snapshot, dispositions, warnings });
 
@@ -658,7 +666,7 @@ export async function runReview(ctx, run, request) {
     status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), dispositions, newFindings: [], findings,
     report: reports.join('\n\n'),
     reviewWarnings: [...new Set(warnings)],
-    coverage, coverageSummary, discoveredFiles: [...discovered], initialReports, verification: 'none',
+    coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], initialReports, verification: 'none',
     // How the findings were produced, for every later reader of the record: which models were asked for, what each
     // pass did, and whether the duplicate check and the rating ran.
     method: { kind: 'reviewers', version: 1, requested: [...settings.models[run.profile].reviewers], passes: passRecords, duplicateCheck, rating },
