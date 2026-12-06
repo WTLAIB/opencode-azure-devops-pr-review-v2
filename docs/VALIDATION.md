@@ -118,6 +118,47 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.5.11 after publication (2026-12-07)
+
+- **The tag and the release.** The annotated tag `v0.5.11` points at the
+  merge commit `8b942c2`, whose tree is the candidate `8e7711d` that passed
+  the review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited two minutes until a run of `ci.yml`
+  that a push of that commit started had passed, ran `npm run check` and the
+  938 tests, and published a clean export of the tag with npm 11.21.3
+  through trusted publishing: no npm token was stored or used. The
+  registry's integrity is the one the workflow's own pack of that export
+  printed, and a pack of the tag's export on the maintainer's machine gave
+  the same; the tarball downloaded from the registry has it too, its 35
+  files are those of the tag's export (the files of 0.5.10), and `latest`
+  names 0.5.11. Its provenance statement, also in the public transparency
+  log, names this repository, `.github/workflows/publish.yml` at
+  `refs/tags/v0.5.11`, the tag's commit, the workflow run and the package's
+  SHA-512.
+- **Installed from the registry and from the tag.** On OpenCode 2.4.5 the
+  package passed the native smoke (129 model requests, 221 Azure DevOps
+  calls), the panel (47, 73), the setup (0, 16) and the confirmed update of
+  settings of 0.4.x (0, 7); installed from the Git tag, the same four with
+  the same counts. Before the tag, the candidate's commit installed from
+  GitHub passed the same four, its source archive installed with the
+  installer (the runtime, the prompts and the license as in the archive, the
+  settings kept byte for byte by `--replace`), and a clean export of it
+  passed `npm ci`, `npm run check` and the 938 tests.
+- **On one real machine.** The maintainer's machine went from
+  `opencode-azure-devops-pr-review@0.5.10` to
+  `opencode-azure-devops-pr-review@0.5.11` with the two plugin commands, its
+  installed files those of the tag, without a restart of its OpenCode
+  service. One `/pr-check` there, against Azure DevOps Services, was READY
+  with every row `ok`, among them "OpenCode 2.4.5, the tested version" and
+  "Running opencode-azure-devops-pr-review@0.5.11". No model ran and nothing
+  was written to Azure DevOps.
+
 ## 0.5.11 release candidate acceptance (2026-12-07)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
@@ -262,6 +303,40 @@ are released: one digest of them before the runs, after them and at the
 commit that records this. The documents changed after the runs. A first set
 of the sixteen had passed on the same runtime code before the version
 number changed.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone), after two reviews of the design summary of this
+release and the next one before any code. The change assumes nothing new of
+OpenCode or of Azure DevOps, so the materials were the candidate's measured
+runs: the mutations, the comparison with 0.5.10 and the two directions of
+going back.
+
+The design reviews were about the next release's feature, a review of what
+changed since an earlier review, and left this release's scope as proposed.
+The first asked whether a review should also save the blob IDs that Azure
+DevOps lists for its changed files; a check on Azure DevOps Services showed
+that the list of an earlier iteration can be read again as it was, and the
+second review agreed that nothing more need be saved.
+
+Round 1, two independent reviews of the whole pull request at `f4306b5`:
+neither found a fault in the runtime. 10 points once per cause, all in
+tests and documents and all of which held; the reviewers named 7 to fix
+before the release and I judged all 10, fixed in `8e7711d`. The comparison
+with 0.5.10 claimed more than it compared: it read JSON text as data, so
+that the order of keys and the spacing inside a prompt went unseen, and it
+left out a stage's whole timing record. It was made again as text, on four
+new runs, and tried on thirteen single changes
+([Compared with 0.5.10](#compared-with-0510)). Four tests were weaker than
+they read (Offline, above). And five statements said too much or too
+little: what an entry of the coverage record is, what is new on disk, when
+a publication reads a file and that one read can be several requests, what
+the word of a panel offer is made of, and on which tree the sixteen host
+runs had passed, which were made again on the tree at version 0.5.11. With
+`src/` unchanged and only tests and documents to fix, the review passed at
+`8e7711d` without another round.
 
 ### Not verified
 
