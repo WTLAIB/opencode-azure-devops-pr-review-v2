@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, diffHunks, renderHunk, splitLines, mapRange } from '../src/diff.mjs';
+import { diffLines, diffHunks, renderHunk, splitLines, mapRange, rangeMapper } from '../src/diff.mjs';
 
 const lcs = (a, b) => {
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -129,6 +129,7 @@ test('a range is mapped only where every line of it is unchanged, consecutive an
   assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 1, 1), { problem: 'repeated' });
   assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 2, 2), { problem: 'changed' });
   assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('call()\na\ncall()\nb\n'), 2, 2), { problem: 'repeated' }, 'A copy added above.');
+  assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('a\ncall()\nb\ncall()\n'), 2, 2), { problem: 'repeated' }, 'A copy added below: the text occurs more often than before.');
   assert.deepEqual(mapRange(lines('a\ncall()\nb\ncall()\n'), lines('x\na\ncall()\nb\ncall()\n'), 4, 4), { start: 5, end: 5 }, 'The same occurrence, moved.');
   assert.deepEqual(mapRange(lines('call()\nx\ncall()\ny\n'), lines('x\ncall()\ny\ncall()\n'), 3, 3), { problem: 'repeated' }, 'As many copies as before, but the quoted one would land on another.');
   // Beyond the diff's limit only the common start and end are known.
@@ -136,4 +137,101 @@ test('a range is mapped only where every line of it is unchanged, consecutive an
   assert.deepEqual(mapRange(many, changed, 1, 1), { start: 1, end: 1 });
   assert.deepEqual(mapRange(many, changed, 1001, 1001), { problem: 'limit' });
   assert.deepEqual(mapRange([...many, 'tail'], [...changed, 'tail'], 3001, 3001), { start: 3001, end: 3001 });
+});
+
+// ------------------------------------------------------------ ranges of a file at one commit, at another
+/** A reader over fixture files (`version path` -> what a byte read answers); `calls` lists what was asked, in order. */
+function reader(files) {
+  const calls = [];
+  const read = async (path, version) => {
+    calls.push(`${version} ${path}`);
+    const file = files[`${version} ${path}`];
+    if (file instanceof Error) throw file;
+    if (file === undefined) throw Object.assign(new Error(`no ${path} at ${version}`), { kind: 'not-found' });
+    return typeof file === 'string' ? { latin1: file } : file;
+  };
+  return { read, calls };
+}
+
+test('a range mapper maps the lines of a file at one commit to the other, reading each file once per commit, the earlier commit first', async () => {
+  const { read, calls } = reader({ 'x /a': 'one\ntwo\nthree\n', 'y /a': 'new\none\ntwo\nthree\n', 'x /b': 'same\n', 'y /b': 'same\n' });
+  const map = rangeMapper(read, 'x', 'y');
+  assert.deepEqual(await map('/a', 2, 3), { start: 3, end: 4 });
+  assert.deepEqual(calls, ['x /a', 'y /a']);
+  // Further ranges of that file read nothing more, and answer what `mapRange` answers.
+  assert.deepEqual(await map('/a', 1, 1), { start: 2, end: 2 });
+  assert.deepEqual(await map('/a', 4, 4), { problem: 'range' });
+  assert.deepEqual(calls, ['x /a', 'y /a']);
+  // Another file is another pair of reads: the lines of one path never stand for another's, nor one commit's for the other's.
+  assert.deepEqual(await map('/b', 1, 1), { start: 1, end: 1 });
+  assert.deepEqual(calls, ['x /a', 'y /a', 'x /b', 'y /b']);
+  // The direction is from the first commit to the second.
+  const back = rangeMapper(read, 'y', 'x');
+  assert.deepEqual(await back('/a', 2, 3), { start: 1, end: 2 });
+  assert.deepEqual(await back('/a', 1, 1), { problem: 'changed' });
+});
+
+test('ranges asked at the same moment share one read of each file', async () => {
+  const { read, calls } = reader({ 'x /a': 'one\ntwo\n', 'y /a': 'zero\none\ntwo\n' });
+  const map = rangeMapper(read, 'x', 'y');
+  assert.deepEqual(await Promise.all([map('/a', 1, 1), map('/a', 2, 2), map('/a', 1, 2)]), [{ start: 2, end: 2 }, { start: 3, end: 3 }, { start: 2, end: 3 }]);
+  assert.deepEqual(calls, ['x /a', 'y /a']);
+});
+
+test('a range mapper says why a file has no lines to map, and reads the later commit only for a file the earlier one gave lines of', async () => {
+  const { read, calls } = reader({
+    'x /binary': { binary: true }, 'y /binary': 'text\n',
+    'x /binary-later': 'text\n', 'y /binary-later': { binary: true },
+    'x /large': { tooLarge: true }, 'y /large': 'text\n',
+    'x /large-later': 'text\n', 'y /large-later': { tooLarge: true },
+    'y /added': 'text\n',
+    'x /removed': 'text\n',
+  });
+  const map = rangeMapper(read, 'x', 'y');
+  assert.deepEqual(await map('/binary', 1, 1), { problem: 'binary' });
+  assert.deepEqual(await map('/large', 1, 1), { problem: 'too-large' });
+  assert.deepEqual(await map('/added', 1, 1), { problem: 'unreadable' }, 'No file at the earlier commit.');
+  assert.deepEqual(calls, ['x /binary', 'x /large', 'x /added'], 'Nothing was read at the later commit.');
+  assert.deepEqual(await map('/binary-later', 1, 1), { problem: 'binary' });
+  assert.deepEqual(await map('/large-later', 1, 1), { problem: 'too-large' });
+  assert.deepEqual(await map('/removed', 1, 1), { problem: 'gone' }, 'No file at the later commit.');
+  assert.deepEqual(calls.slice(3), ['x /binary-later', 'y /binary-later', 'x /large-later', 'y /large-later', 'x /removed', 'y /removed']);
+  // A problem is the file's, whatever range is asked, and costs no further read.
+  assert.deepEqual(await map('/removed', 7, 9), { problem: 'gone' });
+  assert.equal(calls.length, 9);
+});
+
+test('a range mapper compares the bytes of a line: a byte order mark, a byte that is no UTF-8, a blank at its end and the case of a letter are part of it, a line ending is not', async () => {
+  const { read } = reader({
+    'x /mark': 'one\ntwo\n', 'y /mark': 'ï»¿one\ntwo\n',
+    'x /byte': 'café\nend\n', 'y /byte': 'cafè\nend\n',
+    'x /blank': 'one\ntwo\nend\n', 'y /blank': 'one \ntwo\t\nend\n',
+    'x /case': 'Name\nend\n', 'y /case': 'name\nend\n',
+    'x /ending': 'one\r\ntwo\r\n', 'y /ending': 'one\ntwo',
+  });
+  const map = rangeMapper(read, 'x', 'y');
+  assert.deepEqual([await map('/mark', 1, 1), await map('/mark', 2, 2)], [{ problem: 'changed' }, { start: 2, end: 2 }]);
+  assert.deepEqual([await map('/byte', 1, 1), await map('/byte', 2, 2)], [{ problem: 'changed' }, { start: 2, end: 2 }]);
+  // Nothing is taken off a line and no two characters are made alike.
+  assert.deepEqual([await map('/blank', 1, 1), await map('/blank', 2, 2), await map('/blank', 3, 3)], [{ problem: 'changed' }, { problem: 'changed' }, { start: 3, end: 3 }]);
+  assert.deepEqual([await map('/case', 1, 1), await map('/case', 2, 2)], [{ problem: 'changed' }, { start: 2, end: 2 }]);
+  assert.deepEqual(await map('/ending', 1, 2), { start: 1, end: 2 });
+});
+
+test('a read that fails for another reason rejects, for every range of that file, and decides nothing', async () => {
+  const busy = Object.assign(new Error('HTTP 503'), { kind: 'http' });
+  const { read, calls } = reader({ 'x /a': 'one\n', 'y /a': busy, 'x /b': busy, 'y /b': 'one\n', 'x /c': 'one\n', 'y /c': 'one\n' });
+  const map = rangeMapper(read, 'x', 'y');
+  await assert.rejects(map('/a', 1, 1), busy);
+  await assert.rejects(map('/b', 1, 1), busy);
+  assert.deepEqual(calls, ['x /a', 'y /a', 'x /b'], 'The later commit is not read for a file whose earlier read failed.');
+  // The same mapper does not read that file again: whoever asks tries again with a new mapper, as a publication does.
+  await assert.rejects(map('/a', 1, 1), busy);
+  await assert.rejects(map('/b', 1, 1), busy);
+  assert.equal(calls.length, 3);
+  // Another file is not touched by it.
+  assert.deepEqual(await map('/c', 1, 1), { start: 1, end: 1 });
+  // An error without a kind is no missing file either.
+  const plain = reader({ 'x /a': new Error('boom') });
+  await assert.rejects(rangeMapper(plain.read, 'x', 'y')('/a', 1, 1), /boom/);
 });

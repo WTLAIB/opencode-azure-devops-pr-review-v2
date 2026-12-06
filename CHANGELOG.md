@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.11 — 2026-12-07
+
+A saved review now records which changed files each of its passes reviewed.
+Nothing a review does, shows or posts changes: this release prepares a later
+version that reviews only what changed since an earlier review, which has to
+know which files a pass left out. One scripted review, its preview and its
+publication to a PR that had moved were run on 0.5.10 and on this version:
+every stage's input, the report, the receipts, the requests to Azure DevOps
+and the files on disk are the same but for the new record. The prompt files,
+the settings and the tested host (OpenCode 2.4.5) are those of 0.5.10.
+
+- **The record of a review's coverage, file by file.** A review kept two
+  numbers of its coverage: the changed files reviewed in at least one pass,
+  and those reviewed in every pass. The saved review now also holds the lists
+  they count (`fileCoverage`): for each pass the changed files it reviewed,
+  and for every reviewer answer that named unfinished work its pass, its
+  session, the files that session was given and that work as the report
+  words it. The record holds nothing a saved review did not hold already
+  (the paths of the changed files and the reviewers' notes of unfinished
+  work), and nothing reads it in this version. A review saved by an earlier
+  version has none and is used as before; 0.5.10 uses a review saved by
+  0.5.11 as it uses its own.
+- **Where the lines of a file at one commit are at another, in one place.**
+  The rule that places a comment on a PR whose source moved since its review
+  (0.5.6) is now a function of its own (`rangeMapper` in `src/diff.mjs`), so
+  that the later version can apply the same rule to findings. A publication
+  to a moved PR makes the requests it made, in the order it made them.
+
 ## 0.5.10 — 2026-12-06
 
 AZPR is tested with OpenCode 2.4.5 instead of 2.4.2. OpenCode 2.4.5 was

@@ -311,7 +311,12 @@ settings, backups and failure records. Never upload `.local/`.
   and zero findings never hide unreviewed files. Coverage is two numbers of
   the changed files: reviewed in at least one pass, and reviewed in every
   pass. A pass that fails costs depth, which the second number shows; only a
-  file that no pass reviewed is unreviewed.
+  file that no pass reviewed is unreviewed. The record keeps the lists the
+  two numbers count (`fileCoverage` in `review-work.mjs`: the files each pass
+  reviewed, in the order of the changed files, and for every answer that left
+  work unfinished its pass, its session, the files that session was given
+  and that work as the report words it). They are the record's alone: no
+  stage, report, receipt or comment is made of them.
 
 **Duplicates: the runtime removes identical records; a model merges repeated reports.**
 - The runtime itself merges only records identical in every field; findings
@@ -619,7 +624,9 @@ settings, backups and failure records. Never upload `.local/`.
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
   is read at both commits under the saved path, and its saved range is sent
-  on the lines it maps to (`mapRange` in `diff.mjs`; lines are compared as the
+  on the lines it maps to (`rangeMapper` in `diff.mjs`, which reads a file
+  once per commit, the reviewed one first, and maps a range with `mapRange`;
+  lines are compared as the
   bytes the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes
   that are no UTF-8 among them) only where every line of
   it is unchanged, the lines stay consecutive and its text is the same

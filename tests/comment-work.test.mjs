@@ -1243,6 +1243,44 @@ test('the place of a comment is on record before it is sent, and a publication o
   assert.ok([...review.publication.values()].every(entry => !Object.hasOwn(entry, 'sentAt')));
 });
 
+test('a publication to a moved PR makes its requests in one order: each item is placed right before it is sent, and a file is read once per commit, the reviewed commit first', async t => {
+  const requests = azure => azure.state.calls.map(call => call.route === 'items' ? `items ${call.query.path} at ${call.query['versionDescriptor.version'] === head ? 'the reviewed commit' : call.query['versionDescriptor.version'] === H2 ? 'the new head' : call.query['versionDescriptor.version']}`
+    : call.route === 'createThread' ? `createThread ${call.body.threadContext ? `${call.body.threadContext.filePath}:${call.body.threadContext.rightFileStart.line}` : 'summary'}` : call.route);
+  // Two comments on one file, the first of which also lists a place in another file.
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  f.azure.state.sources[`${head}:/src/Other.java`] = 'other place\n';
+  f.azure.state.sources[`${H2}:/src/Other.java`] = 'other place\nadded below\n';
+  f.review.plan.comments[0].otherPlaces = [{ findingId: 'F-2', place: '/src/Other.java:1' }];
+  const before = f.azure.state.calls.length;
+  const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([result.status, result.counts], ['POSTED', { VERIFIED: 3 }]);
+  // The comments go out in the reverse of the summary's rows: F-2 first, whose file is read then; F-1's own lines are
+  // in that file, which is not read again, and the place it lists is in another one.
+  assert.deepEqual(requests(f.azure).slice(before), [
+    'pr', 'iterations', 'threads',
+    'items /src/Main.java at the reviewed commit', 'items /src/Main.java at the new head',
+    'createThread /src/Main.java:3',
+    'items /src/Other.java at the reviewed commit', 'items /src/Other.java at the new head',
+    'createThread /src/Main.java:2', 'createThread summary',
+    'threads',
+  ]);
+  // A file that is not at the reviewed commit is not read at the new head, and one that changed there is read once.
+  const g = await movedReview(t, 'code for F-1, changed\ncode for F-2\n');
+  g.azure.state.missing.add(`${head}:/src/Gone.java`);
+  g.review.plan.comments[1].otherPlaces = [{ findingId: 'F-1', place: '/src/Gone.java:1' }];
+  const start = g.azure.state.calls.length;
+  const partly = await publishPlan({ run: g.run, review: g.review, azure: g.api, attempts: g.attempts });
+  assert.deepEqual(partly.counts, { VERIFIED: 1, CHANGED: 2 });
+  assert.deepEqual(['F-1', 'F-2'].map(id => row(g.review, id).reason), ['the lines it quotes changed since the reviewed commit', 'a place it lists (`/src/Gone.java:1`) changed or moved since the reviewed commit']);
+  assert.deepEqual(requests(g.azure).slice(start), [
+    'pr', 'iterations', 'threads',
+    'items /src/Main.java at the reviewed commit', 'items /src/Main.java at the new head',
+    'items /src/Gone.java at the reviewed commit',
+    'createThread summary',
+    'threads',
+  ]);
+});
+
 test('automatic publication sends nothing to a PR whose source moved, the summary included', async t => {
   const f = await movedReview(t, reviewedText);
   const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, automatic: true });

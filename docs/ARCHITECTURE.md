@@ -394,7 +394,13 @@ A review states its status, its coverage and its method separately:
   no pass reviewed is unreviewed. Coverage is complete when no file is
   unreviewed and no fixed reason applies: a failed session that left files
   unreviewed, a partial change list, reviewer-reported gaps. Zero findings
-  never hide unreviewed files.
+  never hide unreviewed files. From 0.5.11 the saved review also keeps the
+  lists those numbers count (`fileCoverage`): for each pass the changed
+  files it reviewed, in the order Azure DevOps listed them, and for every
+  answer that named unfinished work its pass, its session, the files that
+  session was given and the gaps as the report words them. Nothing shown to
+  a person or a model is made of that record, and a review saved by an
+  earlier version has none.
 - **Method.** Every review records `verification: "none"` and `method`
   (`kind: "reviewers"`, `version: 1`): the models asked for (`requested`),
   for each pass its model, its sessions and how many of them failed
