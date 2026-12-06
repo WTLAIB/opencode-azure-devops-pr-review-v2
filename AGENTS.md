@@ -363,6 +363,120 @@ settings, backups and failure records. Never upload `.local/`.
   title and description: no PR identity, commits, file list, tool data,
   earlier level, session or count of reports.
 
+**A review made with `--since` builds on an earlier one; a command without it does what it did.**
+- `/pr-review <URL> --since` (also `/pr-deep`, `/pr-quick`) reviews what
+  changed since the latest saved review of the PR and carries the rest: the
+  same stages, prompts, tools and model snapshot, on fewer files. What decides
+  it is `since.mjs`. A command without the flag gives every model, the
+  conversation, Azure DevOps and the disk what it gave before; only its usage
+  errors name the flag. After the URL come at most `--since` and one comment
+  flag, in either order. Without a URL (`/pr-review --since`) the PR, and only
+  the PR, is that of the conversation's current review; a URL after `--since`
+  is refused, so that a URL a person typed never becomes context for another
+  PR's review. The STARTED notice names the PR the run took.
+- The earlier review R is chosen by the program, never by an ID
+  (`earlierReview`): the COMPLETE review completed last among those this
+  process holds, in any conversation, that are of this pipeline, this PR and
+  this mode and were made with the reviewer list, the rating and the output
+  language the settings give now. Older ones are not tried in its place. What
+  the run needs of R is copied when R is chosen, before anything is awaited
+  (`earlierCopy`); R's record is never written, nothing of R is read after
+  that, and R stays what its conversation has.
+- Where a review cannot be built on R, none is made, and never a review of
+  the whole PR in its place: the run ends `INCOMPLETE` before any model
+  session, saves nothing, and its reason says what was found and gives the
+  command that reviews the whole PR, with the comment flag that was typed
+  (`SinceRefusal`; the cases in the order `prepareSince` asks them: no such
+  review; R cannot serve, as with an incomplete file list or coverage that is
+  not known per pass and not whole; another target branch; a snapshot whose
+  list is incomplete or has no merge base; iterations that do not fit; R's
+  commit not shown to be in the source's history, as after a rebase or a force
+  push; a list of R's iteration that is not the one R saved; a file that left
+  the PR or was renamed; an incomplete comparison; nothing changed). A request
+  that fails is none of these: the run fails like any Azure DevOps failure
+  before the sessions, and can be run again.
+- A file is carried only where two witnesses call it unchanged and R covered
+  it in every pass (`reviewScope`): its entries in the change lists of both
+  iterations have the same fingerprint (`sameFingerprint`: path, change types,
+  earlier path and the object IDs Azure DevOps gives), and Azure DevOps'
+  comparison of the two iterations names it nowhere. Every other file is
+  reviewed now, by every pass, as a full review reviews it. A list that
+  `--since` relies on is complete only where each of its pages says so
+  (`endsPlainly`); a review without the flag reads the same pages by the
+  earlier rule. The fingerprints stay where no model input is made from
+  (`listingOf`). A list that Azure DevOps cut short and still ended plainly is
+  taken for whole: a stated limit.
+- Every row of R is in N exactly once, decided before any session starts
+  (`carryFindings`). Which file a finding is on is Azure DevOps' word: a
+  rename onto or from its path since R retires it (`renamed`), and that file
+  is reviewed now. On a file with the same fingerprint a finding is carried
+  as it is; otherwise its lines are mapped by publication's mapper
+  (`rangeMapper`) and it is carried only where every line is unchanged, the
+  lines stay consecutive and the text is the same occurrence. Any other
+  finding is retired with its reason. A read that fails ends the run: a
+  finding is never dropped because a read failed, and nothing ever says that a
+  retired finding was fixed. A carried finding keeps its ID, its text and its
+  levels and says where it came from (`carried`); it was not reviewed again,
+  and every text of the review says so.
+- An ID names one finding along a chain of reviews: new findings are numbered
+  after the highest number the chain has used (`since.lastId`, passed on also
+  by a review that adds none), and retired findings stay on record
+  (`since.retired`), so an ID that a text names is a row of N or a retired
+  finding, whatever number of reviews lies between.
+- Carried findings take part in the duplicate check as the findings of one
+  source, under a label that no session of the run has: no two of them are
+  compared again, no merge removes one, and where the check merges a carried
+  finding with new ones the carried one stays. A new record is an exact
+  duplicate of a carried finding only where it equals it in every field as
+  written, its text holds no finding ID where a reference could stand, and no
+  other carried finding equals it too; every other repeat is the check's. The
+  rating is given the new findings alone. No model is told that a review was
+  made with `--since`, what R is or which findings are carried.
+- Coverage counts a carried file as R covered it, and N's own `fileCoverage`
+  says so per pass, so that the next `--since` can build on N. A gap entry of
+  R stays with the files of it that N carries. With no file to review at a
+  later commit, N is COMPLETE without a session, and its report goes with the
+  receipt.
+- Such a review's record is `method.version` 2 with `method.since`; every
+  other review stays version 1. `reviewMethod` takes version 2 only with such
+  a record, and `sinceRecord` reads it by the form of each value, so AZPR
+  0.5.0 to 0.5.11 list and show such a review and never plan, adjust or
+  publish it. Its method statement, report, receipt and comment disclosure
+  have words of their own: what this run did, and that the rest comes from R
+  and was not reviewed again; never that something checked a carried finding
+  in this run. The disclosure line of its comments is one more fixed wording
+  that `commentAttributionLine` knows. N stands alone: once it is saved,
+  nothing is read from R, which may be evicted.
+- Its comments, kept small on purpose: N is given the rows of R's publication
+  ledger that say an inline comment is on the PR, and the rows R was given
+  itself (`givenRows`, `postedRows`). A row counts where the PR has its marker
+  in the thread it names (`postedCover`). A finding that a counting row names
+  is skipped by the runtime (`existing-thread`) and given to no planner
+  session, and no comment of the plan takes a counting row's marker: only a
+  comment that would take one moves to the first free ordinal (`reserved` in
+  `assemblePlan`). Everything else is planned, numbered and published as for
+  any review; N's own ledger is not looked at when N is planned; and where N
+  was given rows and the PR's threads cannot be read, nothing is planned. R's
+  adjustments are taken over for the findings N carries. A review a person
+  ever adjusted (`everAdjusted`, asked when its step takes the comment lock)
+  is never posted by itself: the step only previews it. Automatic publication
+  of such a review also ends `NOTHING_TO_POST` where no finding is new and no
+  inline comment is planned (`automaticPublicationNothingNew`). The summary
+  stays one per plan and names the findings reported new since R's commit. A
+  text that names a retired finding holds publication like one that names an
+  excluded finding (`retiredReferences`).
+- Say its limits where it is described. A publication ledger knows a comment
+  by its marker, and a marker is made of the path, the quoted lines and an
+  ordinal, not of the finding: where the comments of two findings quote the
+  same lines and the review was planned again in another order between two
+  publications, a row can name the other finding, and N goes by the row (one
+  inline comment missing, or one posted twice; the summary lists every
+  finding). What is posted for R after N was made, N does not know. The step
+  of such a review is prepared as a command that may plan, so it reads the
+  model catalog and pins the agents also where it then only posts a saved
+  preview. Never add state to settle whose comment a thread holds: that is a
+  change to the publication of every review.
+
 **Keep useful work; degrade per item.**
 - Answers that break the output contract get a correction turn in the same
   session (`workflow.repairAttempts`) listing concrete problems. After that,
@@ -652,7 +766,9 @@ settings, backups and failure records. Never upload `.local/`.
   Azure DevOps puts on another iteration than the one of the head it was sent
   for (no iteration context is sent). The summary names the reviewed commit
   under its index, since the places it lists are that commit's. Posting a saved preview runs no
-  model: it reads neither the model catalog nor the private agents. Re-running is always safe. The PR's
+  model: it reads neither the model catalog nor the private agents (the step
+  that follows a review made with `--since` by itself reads both, since it may
+  have to plan: see that review's rules). Re-running is always safe. The PR's
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.

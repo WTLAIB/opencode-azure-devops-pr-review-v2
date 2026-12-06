@@ -24,6 +24,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/diff.mjs` | Line diffs (Myers) with both line numbers, more context before a change than after, the enclosing block's start, and folding of repeated changes. |
 | `src/search.mjs` | Content search: reads the repository zip of one commit once per run (stored or deflated entries; bounded inflation; ZIP64 and encrypted archives refused), keeps its text files in memory and finds literal text, bounded per file and in total. An archive it cannot search is remembered for the run, which states the limit in the review's warnings and the receipt. |
 | `src/review-work.mjs` | The review of every mode: sharded reviewer passes, overflow splitting, the checks of each finding's location and source, the review's finding IDs, the duplicate check across reviewer sessions, the severity rating and the final version recheck. |
+| `src/since.mjs` | A review made with `--since`: which saved review it builds on, the cases in which none is made, which files are carried and which are reviewed now, and which findings are carried on which lines or retired. Pure rules over the change lists and the files' bytes; the requests are `azure.mjs`'s. |
 | `src/output.mjs` | Strict model JSON extraction, the acceptance of reviewer, duplicate-check and rating answers with per-item degradation, and repair prompts. |
 | `src/comments.mjs` | How a saved review's findings were produced (`reviewMethod`) and which of them may be published, comment-plan validation, title/anchor normalization, stable markers, plan assembly and the safeguards of automatic publication. |
 | `src/comment-work.mjs` | Comment planning pages and deterministic, idempotent publication. |
@@ -425,6 +426,88 @@ or unchanged code stays in the summary index. Session reports are joined by
 the runtime. COMPLETE reviews are cached (newest 20) and persisted with the
 source the reviewers read, so `/pr-comment` works after a restart in the same
 conversation.
+
+### A review made with `--since`
+
+`/pr-review <PR URL> --since` (and the other two modes) makes a review N of
+the PR's commit Y that builds on a saved review R of an earlier commit X. The
+stages, prompts, tools and the model snapshot are those of any review; what
+differs is decided by code before a session starts (`since.mjs`), and a
+command without the flag takes none of these paths.
+
+1. **The snapshot** at Y is read as for any review. The entries of its change
+   list, with the object IDs Azure DevOps gives, are kept beside the snapshot
+   where no model input is made from (`listingOf` in `azure.mjs`).
+2. **R is chosen** (`earlierReview`): the COMPLETE review completed last among
+   those this process holds, in any conversation, that are of this pipeline,
+   PR and mode and were made with the reviewer list, the rating and the output
+   language the settings give now. What the run needs of it is copied at once
+   (`earlierCopy`): findings, coverage, retired findings, adjustments, the
+   models of its stages and what it knows of posted comments. R's record is
+   never written and nothing of R is read afterwards.
+3. **Whether N can be made** (`prepareSince`): the checks run in a fixed
+   order and the first that applies ends the run as `INCOMPLETE`, before any
+   model session, with the reason and the command for the whole PR
+   (`SinceRefusal`). No review as step 2 asks for; an R that cannot serve
+   (an incomplete file list, no merge base, no target branch, or coverage
+   that is neither on record per pass nor whole); another target branch; a
+   snapshot whose list is incomplete, that has no merge base or whose head is
+   not its iteration's source commit; iterations that do not fit (an earlier
+   one now, or the same one with other commits, or R's iteration no longer
+   listed as R saw it); X not shown to be an ancestor of Y by Azure DevOps'
+   commit comparison; a change list of R's iteration that is incomplete now
+   or is not the one R saved; a file of R's list that is no longer in the
+   PR's; an incomplete comparison of the two iterations; and Y equal to X
+   with no file left to review. A request that fails is none of these and
+   fails the run as any Azure DevOps failure before the sessions does.
+4. **Which files are reviewed now** (`reviewScope`): a file is carried where
+   its entries in both lists have the same fingerprint (`sameFingerprint`),
+   Azure DevOps' comparison of the two iterations names it in neither path
+   field, the lists do not say that another file stands at its path
+   (`replacedFiles`), and every pass of R covered it (`fileCoverage`). Every
+   other file is assigned to every pass, in shards of these files alone.
+   With no file left and Y later than X, N is made of what is carried: no
+   reviewer, duplicate-check or rating session runs.
+5. **Which findings are carried** (`carryFindings`), for every REPORTED
+   finding of R: retired as `renamed` where the lists say that another file
+   stands at its path; carried as it is where its file has the same
+   fingerprint; otherwise its file is read at X and at Y as bytes and its
+   range mapped with publication's mapper (`rangeMapper` in `diff.mjs`),
+   carried on the lines it has at Y where every line is unchanged, the lines
+   stay consecutive and the text is the same occurrence, and retired with
+   the mapper's reason where not. A BASE finding on a file whose fingerprint
+   differs is retired (`base`). A MERGED row follows the finding it was
+   merged into; a NEEDS_INFO row is retired. A read that fails ends the run.
+6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
+   numbered after the highest number the chain has used (`since.lastId`);
+   carried findings enter the duplicate check as the findings of one source,
+   under a label no session of the run has (part 1 of a pass one beyond the
+   run's passes), so none is merged away and where one is merged with new
+   findings it stays; a new record that equals a carried finding in every
+   field, with no finding ID in its text where a reference could stand, is
+   merged into it by the runtime; the rating is given the new findings alone.
+   Coverage counts a carried file as R covered it, per pass, and a gap entry
+   of R stays with the files of it that N carries.
+7. **The record**: `method.version` 2 with `method.since` (R's ID, X and its
+   iteration, the counts of files and findings, `lastId`, the retired
+   findings of the chain, the models of the reviews it builds on, the rows
+   of posted comments it was given). Each carried row says where it came
+   from (`carried`). `reviewMethod` (`comments.mjs`) takes version 2 only
+   with such a record, and `sinceRecord` (`attribution.mjs`) reads it by the
+   form of each value for the texts: the method statement, the report's
+   opening, carried marks and section of retired findings, the receipt's
+   `Since notice:` line and its paragraph on what COMPLETE means, and the
+   disclosure line of comments. N stands alone once saved.
+8. **Comments** ([commenting](COMMENTING.md#comments-of-a-review-made-with---since)):
+   the rows N was given (`givenRows`, `postedRows`) count where the PR has
+   their marker in the thread they name (`postedCover`); a finding a counting
+   row names is skipped by the runtime before any planner session, and
+   `assemblePlan` passes over the markers of counting rows (`reserved`). The
+   step that follows the review by itself asks under the comment lock whether
+   a person ever adjusted it (`everAdjusted`), and then only previews it.
+
+The terminal panel has no step of its own for such a review: it reads the
+notices and the receipt as any review's.
 
 ### Reviews saved by 0.4.x
 

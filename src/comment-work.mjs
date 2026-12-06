@@ -66,6 +66,16 @@ export function discussionDigest(threads) {
 export { parseLocation };
 
 /**
+ * Whether the comments of a review are planned without a model: there are findings to plan, and the runtime skips
+ * each of them because its comment is on the PR (`cover`, `postedCover` in comments.mjs). The plan is then those
+ * skips and a summary without a note, and the disclosure line names no comment model.
+ */
+export function plansWithoutModel(review, cover) {
+  const listed = commentFindings(review);
+  return listed.length > 0 && Boolean(cover?.threads?.size) && listed.every(finding => cover.threads.has(finding.id));
+}
+
+/**
  * Findings of a quick review that one comment might combine: inline-eligible
  * high or medium findings of different review sessions with the same
  * severity on overlapping lines of one HEAD file, joined into groups. Groups
@@ -273,11 +283,28 @@ async function planningInput(review, store, findings, report, work, continuation
  * PR already has, each with its thread (`markersInThreads`; null when
  * unknown), for the page's rule that a comment for several places does not
  * stand on lines that already carry a comment of AZPR's.
+ *
+ * `cover` is what a review made with `--since` knows to be on the PR (`postedCover` in `comments.mjs`): the
+ * findings whose comment is there, each with its thread, and the markers of those comments. Such a finding is
+ * skipped here, by the runtime, and is assigned to no grouping pass and no page; where nothing is left to plan,
+ * no session is started and the plan is those skips and a summary without a note. No comment of the plan takes
+ * one of those markers. Without it, or where it names nothing, planning is what it is for any review.
  * @param {(payload: object, handler: object) => Promise<object>} invoke
  */
-export async function prepareComments(review, store, invoke, { progress, fetchSource, discussions = null, posted = null, parallel = PLANNING_PARALLEL_PAGES, active = () => true } = {}) {
+export async function prepareComments(review, store, invoke, { progress, fetchSource, discussions = null, posted = null, cover = null, parallel = PLANNING_PARALLEL_PAGES, active = () => true } = {}) {
   // Adjusted by a person after a preview, if they did; otherwise the publishable findings unchanged.
-  const all = commentFindings(review);
+  const listed = commentFindings(review);
+  const covered = cover?.threads?.size ? listed.filter(finding => cover.threads.has(finding.id)) : [];
+  const all = covered.length ? listed.filter(finding => !cover.threads.has(finding.id)) : listed;
+  const known = covered.length ? [{ status: 'READY', comments: [], summaryDetails: '', skipped: covered.map(finding => ({
+    findingId: finding.id, cause: 'existing-thread', threadId: cover.threads.get(finding.id),
+    reason: `AZPR's comment for this finding is on the PR (thread ${cover.threads.get(finding.id)}, by the publication record); it is not planned again and remains in the summary index.`,
+  })) }] : [];
+  const numbering = cover?.markers?.size ? { reserved: cover.markers } : {};
+  if (covered.length) {
+    progress?.(`Planning comments: ${covered.length} finding(s) have their comment on the PR and are not planned again${all.length ? '' : '; nothing is left to plan'}.`);
+    if (!all.length) return assemblePlan(review, known, numbering);
+  }
   const adjustments = adjustmentInput(review);
   // Only a quick review saved by 0.4.x, which merged no duplicates, offers candidate duplicates to the planner:
   // a review of this pipeline had its duplicate check, and what that kept apart stays apart.
@@ -490,7 +517,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
   const lanes = Number.isSafeInteger(parallel) && parallel > 1 ? Math.min(parallel, count) : 1;
   await Promise.all(Array.from({ length: lanes }, lane));
   if (failure) throw failure.error;
-  return assemblePlan(review, planned.flat());
+  return assemblePlan(review, [...known, ...planned.flat()], numbering);
 }
 
 /**

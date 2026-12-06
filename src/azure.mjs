@@ -159,23 +159,74 @@ export function prVersions(pr, iterations) {
   };
 }
 
+/** What an entry of a change list says of a file: its path, change type and earlier path; null for a folder or an entry without a path. */
+function listedFile(entry) {
+  const item = entry?.item ?? {};
+  const raw = text(item.path) ? item.path : text(entry?.originalPath) ? entry.originalPath : null;
+  if (!raw || item.isFolder === true || item.gitObjectType === 'tree') return null;
+  const path = normalizePath(raw);
+  const original = text(entry.originalPath) ? normalizePath(entry.originalPath) : text(item.originalPath) ? normalizePath(item.originalPath) : null;
+  return { path, changeType: changeTypes(entry.changeType), ...(original && original !== path ? { originalPath: original } : {}) };
+}
+
 /** The files of an iteration's change list by path (folders left out), each with its change type and earlier path. */
 export function changedFiles(changes) {
   const files = new Map();
   for (const entry of Array.isArray(changes) ? changes : []) {
-    const item = entry?.item ?? {};
-    const raw = text(item.path) ? item.path : text(entry?.originalPath) ? entry.originalPath : null;
-    if (!raw || item.isFolder === true || item.gitObjectType === 'tree') continue;
-    const path = normalizePath(raw);
-    if (files.has(path)) continue;
-    const original = text(entry.originalPath) ? normalizePath(entry.originalPath) : text(item.originalPath) ? normalizePath(item.originalPath) : null;
-    files.set(path, { path, changeType: changeTypes(entry.changeType), ...(original && original !== path ? { originalPath: original } : {}) });
+    const file = listedFile(entry);
+    if (file && !files.has(file.path)) files.set(file.path, file);
   }
   return files;
 }
 
+/**
+ * The files of a change list as `changedFiles` gives them, each with what tells its diff from another diff of that
+ * path (`sameFingerprint` in since.mjs): the blob IDs Azure DevOps lists for the file at the iteration's source
+ * commit (`head`) and at its common commit (`base`), as they are written. A path that two entries give is marked
+ * (`repeated`): the list does not say which of them the file is, and what it keeps of the further entries is the
+ * earlier path each names (`also`; null for one that names none).
+ */
+export function listedFiles(changes) {
+  const files = new Map();
+  for (const entry of Array.isArray(changes) ? changes : []) {
+    const file = listedFile(entry);
+    if (!file) continue;
+    if (files.has(file.path)) {
+      const first = files.get(file.path);
+      first.repeated = true;
+      (first.also ??= []).push(file.originalPath ?? null);
+      continue;
+    }
+    const item = entry.item ?? {};
+    files.set(file.path, { ...file, ...(typeof item.objectId === 'string' ? { head: item.objectId } : {}), ...(typeof item.originalObjectId === 'string' ? { base: item.originalObjectId } : {}) });
+  }
+  return files;
+}
+
+const entryPaths = entry => [...new Set([entry?.item?.path, entry?.originalPath, entry?.item?.originalPath].filter(text).map(normalizePath))];
+/** Every path that the entries of a change list name, in any of their path fields (folders among them). */
+export const namedPaths = changes => [...new Set((Array.isArray(changes) ? changes : []).flatMap(entryPaths))];
+/** For each entry of a change list that names more than one path (a rename): the paths it names. */
+export const renamedPaths = changes => (Array.isArray(changes) ? changes : []).map(entryPaths).filter(paths => paths.length > 1);
+
+/**
+ * Whether a page of a change list names no further page: `nextSkip` and `nextTop` both absent, as Azure DevOps
+ * answers a list's last page, or both zero, as its REST reference describes it.
+ */
+export const endsPlainly = page => (page?.nextSkip === undefined && page?.nextTop === undefined) || (page?.nextSkip === 0 && page?.nextTop === 0);
+
+// What a snapshot was built from that no model input is made of: `snapshotForModel` hands a snapshot's own fields to
+// every model stage, so these facts are kept beside the snapshot, never in it, and are not saved with a review.
+const LISTINGS = new WeakMap();
+/**
+ * Of the snapshot `buildSnapshot` returned: the files of the change list it was built from with their blob IDs
+ * (`listedFiles`), whether that list's pages continued each other to a plain end (`plain`, as `iterationChanges`
+ * says it), and each iteration's record as it was listed then (`iterations`: its ID, source commit and common commit). null for any other object.
+ */
+export const listingOf = snapshot => LISTINGS.get(snapshot) ?? null;
+
 /** Build the runtime-owned snapshot from the PR, its iterations and the latest iteration's changes. */
-export function buildSnapshot({ pr, iterations, changes, complete, commits }, target) {
+export function buildSnapshot({ pr, iterations, changes, complete, plain, commits }, target) {
   if (pr === null || typeof pr !== 'object' || Array.isArray(pr)) throw new AzureError('Azure DevOps returned no pull request object.');
   const prId = Number(pr.pullRequestId);
   if (prId !== target.pullRequestId) throw new AzureError(`Azure DevOps returned PR ${pr.pullRequestId ?? 'unknown'} instead of ${target.pullRequestId}.`);
@@ -201,7 +252,7 @@ export function buildSnapshot({ pr, iterations, changes, complete, commits }, ta
     const shortened = message.length > COMMIT_MESSAGE_LIMIT || commit.commentTruncated === true;
     return [{ id: sha(commit.commitId) ? commit.commitId.slice(0, 12).toLowerCase() : null, message: shortened ? `${message.slice(0, COMMIT_MESSAGE_LIMIT)} […]` : message }];
   });
-  return {
+  const snapshot = {
     organization: target.organization,
     project: repository.project?.name ?? target.project,
     projectId: repository.project?.id ?? target.project,
@@ -225,6 +276,11 @@ export function buildSnapshot({ pr, iterations, changes, complete, commits }, ta
     filesComplete: complete === true,
     snapshotWarnings: warnings,
   };
+  const commit = value => (sha(value) ? value.toLowerCase() : null);
+  LISTINGS.set(snapshot, { files: listedFiles(changes), plain: plain === true,
+    iterations: (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
+      .map(item => ({ id: item.id, source: commit(item.sourceRefCommit?.commitId), common: commit(item.commonRefCommit?.commitId) })) });
+  return snapshot;
 }
 
 export const snapshotLabel = snapshot => `${snapshot.organization}/${snapshot.project}/${snapshot.repository}`;
@@ -504,11 +560,17 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
 
   /**
    * All changes of one iteration against its merge base, or with `compareTo` against that earlier iteration, paged at
-   * the API maximum; every page names the same comparison.
+   * the API maximum; every page names the same comparison. `complete` is false only where the list was cut at the
+   * page limit. `plain` says more, for a review of what changed since an earlier one, which relies on its lists
+   * being whole: every page but the last named the page that continues it (`nextSkip` the number of entries read so
+   * far, `nextTop` a whole number above zero, as Azure DevOps answers), every page that another one named held an
+   * entry, and the last named no further page (`endsPlainly`). It asks for no other page than `complete` does; every
+   * other review goes by `complete` alone.
    */
   async function iterationChanges(run, snapshot, iteration, compareTo) {
     const changes = [];
     let skip = 0;
+    let plain = true;
     for (let page = 0; page < MAX_CHANGE_PAGES; page++) {
       const result = await request(run, { path: `${pullRequest(snapshot)}/iterations/${iteration}/changes`, query: { $top: CHANGE_PAGE, $skip: skip || undefined, $compareTo: compareTo },
         label: compareTo ? `PR changes since iteration ${compareTo}` : 'PR changes', record: { skip, ...(compareTo ? { compareTo } : {}) } });
@@ -516,10 +578,12 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       if (!entries) throw new AzureError('Azure DevOps returned no change list.');
       changes.push(...entries);
       const next = Number(result.nextSkip);
-      if (!entries.length || !Number.isInteger(next) || next <= skip) return { changes, complete: true };
+      // A page that the one before it named and that holds nothing continues nothing: the list is not shown whole.
+      if (!entries.length || !Number.isInteger(next) || next <= skip) return { changes, complete: true, plain: plain && endsPlainly(result) && (page === 0 || entries.length > 0) };
+      if (result.nextSkip !== changes.length || !Number.isInteger(result.nextTop) || result.nextTop < 1) plain = false;
       skip = next;
     }
-    return { changes, complete: false };
+    return { changes, complete: false, plain: false };
   }
 
   /** The PR's commits with their messages (newest first); null when they cannot be read. */
@@ -573,17 +637,47 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       const scope = { projectId: pr?.repository?.project?.id ?? target.project, repositoryId: pr?.repository?.id ?? target.repository, prId: target.pullRequestId };
       const all = await iterations(run, scope);
       const latest = latestIteration(all);
-      const listed = latest ? await iterationChanges(run, scope, latest.id) : { changes: [], complete: true };
+      const listed = latest ? await iterationChanges(run, scope, latest.id) : { changes: [], complete: true, plain: true };
       return buildSnapshot({ pr, iterations: all, ...listed, commits: await pullRequestCommits(run, scope) }, target);
     },
     /**
      * What Azure DevOps lists as changed between two iterations of the PR (`from` earlier than `to`): the files by
-     * path, with `complete` false where the list was cut at its page limit.
+     * path, with `complete` false where the list was cut at its page limit. Also every path its entries name in any
+     * path field (`named`), the paths of each entry that names more than one (`renames`) and whether its pages
+     * continued each other to a plain end (`plain`), for a review of what changed since an earlier one.
      */
     async changesBetween(run, snapshot, from, to) {
       if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to <= from) throw new AzureError('There are no two iterations to compare.');
       const listed = await iterationChanges(run, snapshot, to, from);
-      return { files: [...changedFiles(listed.changes).values()], complete: listed.complete };
+      return { files: [...changedFiles(listed.changes).values()], complete: listed.complete, named: namedPaths(listed.changes), renames: renamedPaths(listed.changes), plain: listed.plain };
+    },
+    /**
+     * The change list of one iteration of the PR against its own common commit, as Azure DevOps lists it now: its
+     * files with their blob IDs (`listedFiles`) and whether its pages continued each other to a plain end.
+     */
+    async iterationList(run, snapshot, iteration) {
+      if (!Number.isSafeInteger(iteration) || iteration < 1) throw new AzureError('There is no such iteration to list.');
+      const listed = await iterationChanges(run, snapshot, iteration);
+      return { files: listedFiles(listed.changes), plain: listed.plain };
+    },
+    /**
+     * How Azure DevOps compares two commits of the repository (`base` to `target`): the two ends its answer names,
+     * their common commit and how many commits the target is behind the base (`base` is an ancestor of `target`
+     * where the common commit is `base` and the target is behind by none). A field the answer lacks is null, as for
+     * commits that share no history; `missing` where Azure DevOps says that a commit does not exist.
+     */
+    async commitsCompared(run, snapshot, base, target) {
+      let result;
+      try {
+        result = await request(run, { path: `${repo(snapshot)}/diffs/commits`, label: 'commit comparison', record: { base: String(base).slice(0, 12), target: String(target).slice(0, 12) },
+          query: { baseVersion: base, baseVersionType: 'commit', targetVersion: target, targetVersionType: 'commit', $top: 1 } });
+      } catch (error) {
+        if (error?.kind === 'not-found' && error.code === 'GitCommitDoesNotExistException') return { missing: true };
+        throw error;
+      }
+      const commit = value => (sha(value) ? value.toLowerCase() : null);
+      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit), common: commit(result?.commonCommit),
+        behind: Number.isSafeInteger(result?.behindCount) ? result.behindCount : null };
     },
     /** Fresh status and versions, used for the final recheck and before posting. */
     async versions(run, snapshot) {

@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.6.0 — 2026-12-07
+
+After a push, `/pr-review <PR URL> --since` reviews what changed since the
+latest saved review of the PR and keeps the rest. A command without the flag
+does what it did: two scripted runs of commands without it (a review, its
+preview, adjustments, publication to a PR that had moved, the step that
+follows a review by itself, a second review of the PR) were made on 0.5.11
+and on this version with stand-ins for the host, the models and Azure DevOps
+and compared as text, and what every stage was sent, the notices, the
+requests to Azure DevOps and the files on disk are the same. The prompt
+files, the settings and the tested host (OpenCode 2.4.5) are those of 0.5.11.
+
+- **`--since`: a review that builds on the last one.** Also for `/pr-deep`
+  and `/pr-quick`; `/pr-review --since` without a URL takes the PR of the
+  conversation's current review. AZPR takes the latest saved review of the
+  PR that was made with the same command, reviewer models, rating and output
+  language. A file is not reviewed again only where Azure DevOps lists it
+  with the same content for both commits, its comparison of the two pushes
+  does not name the file, and every pass of the earlier review covered it;
+  every other file is reviewed as in a full review. A finding on unchanged
+  lines is carried with its ID, text and severity on the lines it has now,
+  marked as carried and not reviewed again; a finding whose lines changed or
+  whose file was renamed is listed as retired with the reason, and nothing
+  says that it was fixed. New findings take the next IDs, so an ID names one
+  finding along a chain of reviews. Carried findings are one source in the
+  duplicate check, where none of them is merged away, and are not rated
+  again. No model is told that a review builds on another.
+- **Where it cannot build on the earlier review, it reviews nothing** and
+  names the command that reviews the whole PR: no saved review made with the
+  current models, rating and language; a rebase or a force push that left
+  the reviewed commit out of the history; another target branch; a reviewed
+  file that left the PR or was renamed; a file list or a comparison that
+  Azure DevOps did not give whole; nothing changed. It never reviews the
+  whole PR in place of what was asked, and never builds on an older review.
+- **Comments are not posted twice.** A carried finding whose comment the
+  earlier review posted, and that is still on the PR in the same thread, is
+  skipped before any planner runs, and no new comment takes a posted
+  comment's marker. `--exclude` and `--severity` made on the earlier review
+  carry over for the carried findings. A review a person adjusted is never
+  posted by itself: its step previews it. Automatic publication also posts
+  nothing where no finding is new and no inline comment is planned. The
+  summary lists every current finding and names those reported new.
+- **What a review says of itself.** A review made with `--since` is saved
+  with `method.version` 2 and what it builds on; its report opens with the
+  earlier review, the two commits and the counts, marks each carried
+  finding and lists the retired ones; its receipt has a `Since notice:`
+  line; its comments' disclosure line says that findings were checked in
+  this review or in an earlier review it builds on. Once saved it needs
+  nothing of the earlier review. AZPR 0.5.0 to 0.5.11 list and show such a
+  review and do not plan, adjust or publish it.
+- **Limits**, each stated where the feature is described: a carried finding
+  was not looked at again; only reviews this OpenCode process holds count;
+  a publication record knows a comment by its marker and not by its finding,
+  so that in a narrow case one inline comment is missing or posted twice;
+  what is posted for the earlier review after the new one was made is not
+  known to it.
+
 ## 0.5.11 — 2026-12-07
 
 A saved review now records which changed files each of its passes reviewed.
