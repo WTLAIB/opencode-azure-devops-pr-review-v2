@@ -312,11 +312,16 @@ settings, backups and failure records. Never upload `.local/`.
   the changed files: reviewed in at least one pass, and reviewed in every
   pass. A pass that fails costs depth, which the second number shows; only a
   file that no pass reviewed is unreviewed. The record keeps the lists the
-  two numbers count (`fileCoverage` in `review-work.mjs`: the files each pass
-  reviewed, in the order of the changed files, and for every answer that left
-  work unfinished its pass, its session, the files that session was given
-  and that work as the report words it). They are the record's alone: no
-  stage, report, receipt or comment is made of them.
+  two numbers count (`fileCoverage` in `review-work.mjs`): the files each pass
+  reviewed, in the order of the changed files, and an entry for each session
+  whose answer stands (its latest usable one) and names unfinished work: its
+  pass, its session, the files that session was given and that work as the
+  report words it. Only the gaps such an answer names make an entry: an
+  answer that left a file out without naming a gap makes none, nor does one
+  that a follow-up replaced or one that is not usable, so a session without
+  an entry is not thereby one that finished its files; which files count is
+  what the passes' lists say. They are the record's alone: no stage, report,
+  receipt or comment is made of them.
 
 **Duplicates: the runtime removes identical records; a model merges repeated reports.**
 - The runtime itself merges only records identical in every field; findings

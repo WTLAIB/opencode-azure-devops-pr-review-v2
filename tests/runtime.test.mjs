@@ -4179,7 +4179,8 @@ test('a review whose mode has no models any more offers neither planning nor adj
 });
 
 function savedBy04(review, id, kind) {
-  const { method: _method, adjustments: _adjusted, usedAt: _used, final: { method: _own, verification: _stated, coverageSummary, ...final }, ...rest } = review;
+  // What 0.4.x did not record is left out: the method, and which file each pass reviewed (`fileCoverage`, from 0.5.11).
+  const { method: _method, adjustments: _adjusted, usedAt: _used, final: { method: _own, verification: _stated, fileCoverage: _files, coverageSummary, ...final }, ...rest } = review;
   const reported = final.dispositions.filter(row => row.status === 'REPORTED');
   const record = { ...rest, id, completedAt: new Date().toISOString(), plan: null, publication: new Map(), commentEvidence: [] };
   if (kind === 'quick') {
@@ -4228,6 +4229,9 @@ test('saved reviews are commented on after a restart as what they say they are: 
   await store.save(withoutVerification(savedBy04(saved(quick), 'aaaa0004', 'quick')));
   await store.save({ ...saved(current), id: 'aaaa0005', completedAt: new Date().toISOString(), method: { ...saved(current).method, version: 2 } });
   await store.save(savedBy04(saved(deep), 'aaaa0006', 'verified'));
+  // A review of 0.4.x has no such record: these are planned and posted below without one.
+  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004', 'aaaa0006'];
+  assert.deepEqual((await store.load()).filter(review => legacy.includes(review.id)).map(review => [review.id, Object.hasOwn(review.final, 'fileCoverage')]).sort(), legacy.map(id => [id, false]));
   const h = await fixture(t, { directory: f.directory, azure: f.azure, settings: quickSettings });
   const planners = () => h.calls.filter(call => call.kind === 'create').map(call => call.agent);
   const refuse = (text, pattern) => assert.rejects(h.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text } }), pattern);

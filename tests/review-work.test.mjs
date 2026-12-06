@@ -929,7 +929,7 @@ test('zero findings never hide incomplete coverage', async t => {
   assert.deepEqual(Object.values(four.coverage).map(entry => [entry.assigned, entry.covered]), [[3, 2], [3, 1]]);
 });
 
-test('the record names the files each pass reviewed, and for every answer that left work unfinished its files and that work', async t => {
+test('the record names the files each pass reviewed, and for every answer that stands and names unfinished work its files and that work', async t => {
   const files = ['/a/1.ts', '/a/2.ts', '/b/1.ts', '/b/2.ts', '/c.ts'];
   // Pass 1: every part answers; the second lists one of its two files and names two unfinished checks, one of them
   // by a finding of its own. Pass 2: the first part reviewed its files and names a gap, the second fails, and the
@@ -966,13 +966,11 @@ test('the record names the files each pass reviewed, and for every answer that l
   final.fileCoverage.gaps[0].files.push('/x.ts');
   assert.deepEqual(f.of('review')[1].payload.assignment.files, ['/b/1.ts', '/b/2.ts']);
 
-  // The record does not depend on which session finished first: the sessions answer in the reverse of their order.
-  const finished = [];
-  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read, turn }) => {
-    if (turn) return 'I looked at the change and it seems fine.';
+  // The record does not depend on which session finished first: every session is started, and each hands its
+  // outcome to the review (its result after the correction turns, or its failure) only once the session after it
+  // in the tasks' order has handed over its own. No clock decides the order.
+  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
     const { shard, files: assigned, firstFindingId } = payload.assignment;
-    await new Promise(resolve => setTimeout(resolve, 5 * (7 - pass * 3 - Number(shard[0]))));
-    finished.push(`${shard} pass ${pass + 1}`);
     for (const path of assigned) read(path);
     if (pass === 0) return shard !== '2/3' ? answer(payload, [])
       : answer(payload, [finding(firstFindingId, 'head:/b/2.ts:1')], { status: 'PARTIAL', coverage: { files: ['/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', `${firstFindingId} was not compared with BASE.`] } });
@@ -980,8 +978,21 @@ test('the record names the files each pass reviewed, and for every answer that l
     if (shard === '2/3') throw new Error('provider 401');
     return 'I looked at the change and it seems fine.';
   } });
+  const sessions = [1, 2].flatMap(pass => ['1/3', '2/3', '3/3'].map(shard => `${shard} pass ${pass}`));
+  const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
+  const started = [], finished = [], stage = reversed.ctx.runStage;
+  reversed.ctx.runStage = async (run, role, payload, handler, options) => {
+    const session = `${payload.assignment.shard} pass ${role === 'azpr-review-reviewer' ? 1 : 2}`, next = sessions[sessions.indexOf(session) + 1];
+    started.push(session);
+    try { return await stage(run, role, payload, handler, options); }
+    finally {
+      if (next) await handed.get(next).over;
+      finished.push(session);
+      handed.get(session).release();
+    }
+  };
   const late = await runReview(reversed.ctx, reversed.run, reversed.request);
-  assert.deepEqual(finished, ['3/3 pass 2', '2/3 pass 2', '1/3 pass 2', '3/3 pass 1', '2/3 pass 1', '1/3 pass 1']);
+  assert.deepEqual([started, finished], [sessions, sessions.toReversed()]);
   final.fileCoverage.gaps[0].files.pop();
   assert.deepEqual(late.fileCoverage, final.fileCoverage);
 
@@ -1033,6 +1044,23 @@ test('the parts of a split shard, a path named twice and a path that was not ass
   const mixed = await runReview(unusable.ctx, unusable.run, unusable.request);
   assert.deepEqual(mixed.fileCoverage, { passes: [{ pass: 1, files: ['/a.ts'] }, { pass: 2, files: [] }], gaps: [] });
   assert.deepEqual(mixed.coverage['azpr-review-reviewerb'], { assigned: 1, covered: 0, failedFiles: ['/a.ts'], gaps: [] });
+
+  // So does an answer that lists its file as reviewed and names a gap, in a coverage object of the right form, and
+  // has no list of findings, also after the correction turns: it is no usable review, and what it lists counts for
+  // nothing.
+  const claims = [];
+  const formless = await context(t, { files: ['/a.ts'], models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
+    read('/a.ts');
+    if (pass === 0) return answer(payload, []);
+    claims.push(payload.assignment.shard);
+    return JSON.stringify({ status: 'PARTIAL', coverage: { files: ['/a.ts'], gaps: ['The tests were not read.'] }, additionalFiles: [], findings: 'none', report: 'Checked /a.ts.' });
+  } });
+  const claimed = await runReview(formless.ctx, formless.run, formless.request);
+  assert.equal(claims.length, 1 + formless.ctx.settings.workflow.repairAttempts, 'the answer stays as it is through every correction turn');
+  assert.deepEqual(formless.of('review')[1].repairs.map(prompt => /"findings" must be an array/.test(prompt)), claims.slice(1).map(() => true));
+  assert.deepEqual(claimed.fileCoverage, { passes: [{ pass: 1, files: ['/a.ts'] }, { pass: 2, files: [] }], gaps: [] });
+  assert.deepEqual(claimed.coverage['azpr-review-reviewerb'], { assigned: 1, covered: 0, failedFiles: ['/a.ts'], gaps: [] });
+  assert.deepEqual([claimed.coverageSummary.reviewedOnce, claimed.coverageSummary.reviewedByAll, claimed.coverageSummary.failedSessions], [1, 0, 1]);
 });
 
 test('locations: deleted, renamed, unchanged and binary files, line ranges and the session\'s own reads', async t => {
