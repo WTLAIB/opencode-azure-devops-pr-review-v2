@@ -8,7 +8,7 @@
  * the snapshot the run read. L_X and L_Y are the PR's change lists of the two iterations, each against its own
  * common commit.
  */
-import { listingOf } from './azure.mjs';
+import { listingOf, noSuchFile } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
 import { rangeMapper } from './diff.mjs';
@@ -102,7 +102,8 @@ function raterOf(method) {
  * settings hold for that mode now (entry for entry, variants included), with the rating the settings give now (off
  * in both, or the same model in both, whether the settings name it or it is the first reviewer model) and in the
  * same output language. A record that lacks one of these facts is no candidate. null where there is none. Whether
- * the one chosen can be built on is asked afterwards (`prepareSince`); an older one is never tried in its place.
+ * the one chosen can be built on is asked afterwards (`prepareSince`, `unfit`: also whether its record holds its
+ * files and its findings at all); an older one is never tried in its place.
  */
 export function earlierReview(reviews, { snapshot, profile, settings }) {
   const same = (a, b) => text(a) && text(b) && a.toLowerCase() === b.toLowerCase();
@@ -111,7 +112,7 @@ export function earlierReview(reviews, { snapshot, profile, settings }) {
   for (const review of reviews) {
     const earlier = review?.snapshot, method = review?.method;
     if (review?.status !== 'COMPLETE' || reviewMethod(review) !== 'reviewers' || review.profile !== profile) continue;
-    if (!isObject(earlier) || !Array.isArray(earlier.files) || !Array.isArray(earlier.changes) || !Array.isArray(review.final?.dispositions)) continue;
+    if (!isObject(earlier)) continue;
     if (!same(earlier.organization, snapshot.organization) || !same(String(earlier.repositoryId ?? ''), String(snapshot.repositoryId ?? '')) || !Number.isSafeInteger(earlier.prId) || earlier.prId !== snapshot.prId) continue;
     if (!Array.isArray(method.requested) || method.requested.length !== reviewers.length || !method.requested.every((model, index) => model === reviewers[index])) continue;
     const rated = raterOf(method);
@@ -167,7 +168,11 @@ export class SinceRefusal extends Error {
 
 /** Why an earlier review cannot be built on (its own record); '' where it can. */
 function unfit(earlier) {
-  const snapshot = earlier.snapshot, summary = earlier.final.coverageSummary, files = snapshot.files.length;
+  const snapshot = earlier.snapshot, summary = earlier.final.coverageSummary;
+  // What every review of this pipeline holds. The record chosen is the latest of its kind, whatever it holds: one
+  // without these is refused here, and no older review is built on in its place.
+  if (!Array.isArray(snapshot.files) || !Array.isArray(snapshot.changes) || !Array.isArray(earlier.final.dispositions)) return 'its record does not hold its changed files and its findings';
+  const files = snapshot.files.length;
   if (snapshot.filesComplete !== true) return 'its list of the changed files was incomplete';
   if (snapshot.baseKind !== 'merge-base') return 'Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch';
   if (!text(snapshot.targetRef)) return 'its record names no target branch';
@@ -233,8 +238,10 @@ function baseEntry(list, path) {
  * - A MERGED row stays an alias of the finding it was merged into where that one is carried, and is retired with it
  *   otherwise (`merged`); a NEEDS_INFO row is retired (`needs-info`).
  * `inline` is decided anew against L_Y by the review check's rule. A read that fails for another reason than a
- * missing, binary or too large file rejects: a finding is never dropped because a read failed. Nothing here says
- * that a retired finding was fixed.
+ * missing, binary or too large file rejects: a finding is never dropped because a read failed. Which failure is a
+ * missing file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there, so a
+ * repository or a commit that could not be found retires nothing). Nothing here says that a retired finding was
+ * fixed.
  * @returns {Promise<{rows: object[], retired: object[]}>} the carried rows (in the earlier review's order) and what was retired
  */
 export async function carryFindings({ earlier, listX, listY, renames = [], changes, map }) {
@@ -340,11 +347,18 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   const scope = reviewScope({ listX: listX.files, listY: listing.files, named: compared ? new Set(compared.named) : null, renames: compared?.renames ?? [], covered });
   if (Y === X && !scope.reviewed.length) refuse('nothing', `nothing changed since review ${earlier.id} (the PR is still at ${short(X)}), and that review reviewed every file in every pass.`);
 
-  const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y);
+  // A file is gone only where Azure DevOps says that no item is at its path in that commit: any other read that
+  // fails (a 404 for the repository or the commit among them) ends the run, and no finding is retired for it.
+  const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y, { missing: noSuchFile });
   const { rows, retired } = await carryFindings({ earlier, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
-  // The chain's numbers: every ID a review of the chain used, also for a row that was merged, needs information or was retired.
-  const before = isObject(earlier.method?.since) ? earlier.method.since : null;
-  const lastId = Math.max(0, Number.isSafeInteger(before?.lastId) ? before.lastId : 0, ...earlier.final.dispositions.map(row => idNumber(row?.id)), ...(before?.retired ?? []).map(row => idNumber(row?.id)));
+  // What the earlier review says of the chain before it: only a review made with `--since` itself says anything
+  // (version 2 of the method), and each value is taken by its form, as every reader of that record takes it.
+  const before = earlier.method?.version === 2 && isObject(earlier.method.since) ? earlier.method.since : null;
+  const retiredBefore = Array.isArray(before?.retired) ? before.retired : [];
+  // The chain's numbers: every ID a review of the chain used, also for a row that was merged, needs information or
+  // was retired. One at a time: a list of any length is no list of arguments.
+  let lastId = Number.isSafeInteger(before?.lastId) && before.lastId > 0 ? before.lastId : 0;
+  for (const row of [...earlier.final.dispositions, ...retiredBefore]) lastId = Math.max(lastId, idNumber(row?.id));
   const keep = new Set(scope.carried);
   // A gap stands until each of its answer's files was assigned again: it is carried with the files that still are.
   const gaps = (earlier.final.fileCoverage?.gaps ?? []).flatMap(entry => {
@@ -366,7 +380,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     .filter(row => { const key = JSON.stringify(row); return rowsSeen.has(key) ? false : Boolean(rowsSeen.add(key)); });
   return {
     review: earlier.id, commit: X, iteration: iX, reviewed: scope.reviewed, carried: scope.carried,
-    rows, retired: [...(before?.retired ?? []), ...retired], retiredNow: retired, lastId, gaps, adjustments,
+    rows, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,
   };

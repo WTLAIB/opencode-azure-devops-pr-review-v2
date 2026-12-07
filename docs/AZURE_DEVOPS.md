@@ -225,10 +225,14 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   the two and report `behindCount` 0; any other answer is taken as a history
   that no longer holds that commit (a rebase or a force push), and no review
   is made. The iteration the earlier review reviewed must still be listed
-  with the same source and common commits and the same files. A list that
-  Azure DevOps cut short and still ended plainly would be taken for whole:
-  that cannot be seen from its answer. A review without `--since` reads its
-  pages as before.
+  with the same source and common commits and the same files. To follow a
+  finding's lines, its file is read at both commits: the file counts as not
+  there only where Azure DevOps answers with its own error for a missing
+  item (`GitItemNotFoundException`), and a 404 that names the commit or the
+  repository, like any other failed read, ends the run without a review. A
+  list that Azure DevOps cut short and still ended plainly would be taken for
+  whole: that cannot be seen from its answer. A review without `--since`
+  reads its pages as before.
 
 ## Reliability
 

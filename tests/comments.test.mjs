@@ -1482,13 +1482,20 @@ test('the summary of a --since review names the commit of the earlier review and
   assert.ok(summary(none).content.endsWith(`\`\n\nNothing was reported new since the review of \`cccccccccccc\`.\n\n${summary(none).marker}`), summary(none).content);
   // The findings are those a person left: a new finding that was excluded is not named, and a level changes nothing.
   assert.match(summary({ ...r, adjustments: { excluded: ['F-2'], severity: { 'F-4': 'low' } } }).content, /\n\nReported new since the review of `cccccccccccc`: F-4\n\n/);
-  assert.match(summary({ ...r, adjustments: { excluded: ['F-2', 'F-4'], severity: {} } }).content, /\n\nNothing was reported new since the review of `cccccccccccc`\.\n\n/);
+  // With every new finding excluded, the review still reported them: the paragraph says of the list alone that it
+  // holds none, and never that nothing was reported new.
+  const left = { ...r, adjustments: { excluded: ['F-2', 'F-4'], severity: {} } };
+  assert.match(summary(left).content, /\n\nNone of the findings listed here was reported new since the review of `cccccccccccc`\.\n\n/);
+  assert.doesNotMatch(summary(left).content, /Nothing was reported new/);
+  // An exclusion of carried findings alone changes nothing in a review that reported none.
+  assert.match(summary({ ...none, adjustments: { excluded: ['F-1'], severity: {} } }).content, /\n\nNothing was reported new since the review of `cccccccccccc`\.\n\n/);
   // In the review's language.
-  for (const [language, some, nothing] of [['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。'],
-    ['zh-Hant-HK', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。'],
-    ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2、F-4', '自 `cccccccccccc` 的审查之后没有新报告的发现。']]) {
+  for (const [language, some, nothing, listed] of [['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
+    ['zh-Hant-HK', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
+    ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2、F-4', '自 `cccccccccccc` 的审查之后没有新报告的发现。', '这里列出的发现没有一个是自 `cccccccccccc` 的审查之后新报告的。']]) {
     assert.ok(summary({ ...r, outputLanguage: language }).content.includes(`\n\n${some}\n\n`), language);
     assert.ok(summary({ ...none, outputLanguage: language }).content.includes(`\n\n${nothing}\n\n`), language);
+    assert.ok(summary({ ...left, outputLanguage: language }).content.includes(`\n\n${listed}\n\n`), language);
   }
   // The terminal panel shows such a summary through the decoder of every summary: the cells of the index become
   // literal text, the marker line is left out, and the paragraph stays as it was written.
@@ -1499,10 +1506,17 @@ test('the summary of a --since review names the commit of the earlier review and
     assert.ok(read.includes('| F-2 — The \\`retry\\_count\\` \\| is \\*lost\\* |') && read.endsWith(`\n\n${paragraph}\n`), read);
     assert.doesNotMatch(read, /azpr-comment|&#/, language);
   }
-  // A record that does not name a commit says nothing of one.
-  for (const commit of [undefined, 'cccccccccccc', `${EARLIER}0`, EARLIER.toUpperCase(), 7]) {
-    const odd = sinceReview(findings, { carried: ['F-1', 'F-3'], since: { commit } });
-    assert.equal(summary(odd).content, summary(plain).content, String(commit));
+  // A version-2 record that does not name the earlier review and its commit, each by its form, is no review of a
+  // known kind: nothing is said of what it builds on, and nothing of it becomes a comment.
+  for (const [name, value] of [['commit', undefined], ['commit', 'cccccccccccc'], ['commit', `${EARLIER}0`], ['commit', EARLIER.toUpperCase()], ['commit', 7], ['commit', [EARLIER]],
+    ['review', undefined], ['review', 12345678], ['review', '1234ABCD'], ['review', '1234abcde'], ['review', ['1234abcd']]]) {
+    const odd = sinceReview(findings, { carried: ['F-1', 'F-3'], since: { [name]: value } });
+    assert.deepEqual([reviewMethod(odd), reviewVerification(odd), sinceOf(odd), publishableFindings(odd), commentFindings(odd)], [null, null, null, [], []], `${name}: ${String(value)}`);
+    assert.deepEqual([givenRows({ ...odd, method: { ...odd.method, since: { ...odd.method.since, comments: [given(nth(0), 4, 'F-1')] } } }), retiredReferences(odd), automaticPublicationNothingNew(odd)], [[], [], '']);
+  }
+  for (const since of [{}, [], null, 'abcd1234', undefined]) {
+    const bare = { ...r, method: { ...r.method, since } };
+    assert.deepEqual([reviewMethod(bare), sinceOf(bare)], [null, null], JSON.stringify(since));
   }
 });
 
@@ -1557,6 +1571,33 @@ test('text that names a finding an earlier review held and this one does not get
   r.plan = assemblePlan(r, [page()]);
   assert.deepEqual(retiredReferences(r), []);
   assert.deepEqual(retiredReferences({ ...r, plan: { ...r.plan, comments: [naming] } }), ['the comment of F-2 at /src/a.ts:2 names F-8']);
+  // The summary's index is read as the PR shows it. A name that holds a retired ID after an underscore, in a
+  // finding's summary or in its path, is written there with a reference in place of the underscore, and names no
+  // finding: such a preview is not held (a retired ID cannot be taken back, so it would be held for good). The
+  // check of excluded findings reads the index as it is written, as it did before.
+  const names = [finding('F-1', 'high', { summary: 'Log check_F-7 on timeout' }), finding('F-2', 'low', { location: 'head:/src/check_F-7.js:3', summary: 'A list [of_F-8] & more' })];
+  const named = sinceReview(names, { carried: ['F-1', 'F-2'], since: { retired } });
+  named.plan = assemblePlan(named, [page()]);
+  assert.ok(named.plan.summary.content.includes('| F-1 — Log check&#95;F-7 on timeout |') && named.plan.summary.content.includes('/src/check&#95;F-7.js:3 |')
+    && named.plan.summary.content.includes('A list &#91;of&#95;F-8&#93; &#38; more'), named.plan.summary.content);
+  assert.deepEqual(retiredReferences(named), []);
+  assert.deepEqual(excludedReferences({ ...named, adjustments: { excluded: ['F-7'], severity: {} } }), ['the PR summary names F-7']);
+  // A reference is one all the same: in a cell, also where the cell's own text held what reads like a reference to
+  // a character (it is written with its ampersand escaped, and read back as that text); and in every line of the
+  // summary that is no row of the index, which is read as it is written.
+  for (const [summary, found] of [['Once F-7 went, [F-8] too', ['F-7', 'F-8']], ['Since F-7', ['F-7']], ['See x&#95;F-7', ['F-7']], ['Like _F-8_', ['F-8']], ['As x&#38;#95;F-8 says', ['F-8']]]) {
+    const cell = sinceReview([finding('F-1', 'high', { summary })], { carried: ['F-1'], since: { retired } });
+    cell.plan = assemblePlan(cell, [page()]);
+    assert.deepEqual(retiredReferences(cell), [`the PR summary names ${found.join(', ')} (in the summary row of F-1)`], summary);
+  }
+  for (const other of ['A note of check&#95;F-7.', '| Part | Note |\n| --- | --- |\n| a | check&#95;F-7 |', '| Severity | Summary | Location |\n\n| --- | --- | --- |\n| a | b | check&#95;F-7 |']) {
+    const noted = { ...named, plan: { ...named.plan, summary: { ...named.plan.summary, content: named.plan.summary.content.replace('\n\nReviewed source commit', `\n\n${other}\n\nReviewed source commit`) } } };
+    assert.ok(noted.plan.summary.content.includes(`\n\n${other}\n\nReviewed`), other);
+    assert.deepEqual(retiredReferences(noted), ['the PR summary names F-7'], other);
+  }
+  // A comment's text is a planner's own: it is read as it is written, also where it holds a table of the index's form.
+  const table = { ...naming, content: 'See:\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| high | b | check&#95;F-7 |' };
+  assert.deepEqual(retiredReferences({ ...named, plan: { ...named.plan, comments: [table] } }), ['the comment of F-2 at /src/a.ts:2 names F-7']);
   // Nothing without a preview, without retired findings, or for a review that was not made with --since.
   assert.deepEqual(retiredReferences({ ...cross, plan: null }), []);
   assert.deepEqual(retiredReferences({ ...cross, method: { ...cross.method, since: { ...cross.method.since, retired: 'F-7' } } }), []);

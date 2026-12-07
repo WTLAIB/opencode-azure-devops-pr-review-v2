@@ -58,7 +58,9 @@ export async function snapshotForModel(snapshot, store) {
 async function prepareSnapshot(ctx, run, request) {
   const { azure, progress } = ctx;
   const store = await ctx.dataFor(run);
-  const snapshot = await azure.snapshot(run, request.target);
+  // A review made with `--since` also needs what the snapshot was built from (the files' fingerprints, the
+  // iterations' records): no other run builds or keeps that.
+  const snapshot = await azure.snapshot(run, request.target, { listing: Boolean(request.since) });
   run.snapshot = snapshot;
   const warnings = [...(snapshot.snapshotWarnings ?? [])];
   if (snapshot.status !== 'active') warnings.push(`The PR status is ${snapshot.status}.`);
@@ -741,6 +743,9 @@ export async function runReview(ctx, run, request) {
   // Two numbers, of the changed files Azure listed: reviewed in at least one pass, and reviewed in every pass.
   const reviewedOnce = snapshot.files.filter(path => reviewedBy.some(set => set.has(path))).length;
   const reviewedByAll = snapshot.files.filter(path => reviewedBy.every(set => set.has(path))).length;
+  // Of the files this run was to review, those that a pass of it reviewed: with the carried ones they are the
+  // first number above. A file that no pass of this run reviewed is none of them, whatever it was assigned to.
+  const reviewedNow = building ? since.reviewed.filter(path => reviewedBy.some(set => set.has(path))).length : 0;
   const unreviewedFiles = snapshot.files.length - reviewedOnce;
   const reasons = [...(failedSessions && unreviewedFiles ? ['shard-failed'] : []), ...(snapshot.filesComplete ? [] : ['partial-file-list']), ...(reviewerGaps ? ['reviewer-gaps'] : [])];
   const coverageSummary = { complete: !unreviewedFiles && !reasons.length, unreviewedFiles, filesComplete: snapshot.filesComplete, reasons,
@@ -767,7 +772,7 @@ export async function runReview(ctx, run, request) {
     // builds on and what it was given of comments. After it is saved, nothing is read from the earlier review.
     method: { kind: 'reviewers', version: building ? 2 : 1, requested: [...settings.models[run.profile].reviewers], passes: passRecords, duplicateCheck, rating,
       ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration,
-        files: { reviewed: since.reviewed.length, carried: since.carried.length },
+        files: { reviewed: reviewedNow, carried: since.carried.length },
         findings: { carried: carriedIds.size, retired: since.retiredNow.filter(row => row.status === 'REPORTED').length, new: fresh.filter(row => row.status === 'REPORTED').length },
         lastId: offset + collected.length, retired: since.retired, models: since.models, comments: since.comments } } : {}) },
     // A person's adjustments of the earlier review, for the findings that are carried: the runtime puts them on the

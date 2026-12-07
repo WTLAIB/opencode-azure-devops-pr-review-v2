@@ -269,9 +269,6 @@ test('the earlier review is of this pipeline, PR and mode, made with the reviewe
     ['no output language', r => { delete r.outputLanguage; }],
     ['no time of completion', r => { delete r.completedAt; }],
     ['no ID', r => { delete r.id; }],
-    ['no list of files', r => { delete r.snapshot.files; }],
-    ['no change list', r => { delete r.snapshot.changes; }],
-    ['no findings on record', r => { delete r.final.dispositions; }],
     ['no snapshot', r => { delete r.snapshot; }],
     ['no repository ID', r => { delete r.snapshot.repositoryId; }],
     ['no PR number', r => { r.snapshot.prId = '7'; }],
@@ -287,8 +284,14 @@ test('the earlier review is of this pipeline, PR and mode, made with the reviewe
   assert.equal(chosen([savedReview('aaaaaaaa')], { settings: settingsNow(s => { s.models.review.rater = 'p/a'; }) }), 'aaaaaaaa');
   // Organization and repository ID are compared as Azure DevOps compares them, without case.
   assert.equal(chosen([savedReview('aaaaaaaa', r => { r.snapshot.organization = 'ORG'; r.snapshot.repositoryId = 'REPO-1'; })]), 'aaaaaaaa');
-  // A review made with --since is a review to build on like any other.
-  assert.equal(chosen([savedReview('aaaaaaaa', r => { r.method.version = 2; r.method.since = { review: 'bbbbbbbb' }; })]), 'aaaaaaaa');
+  // A review made with --since is a review to build on like any other: one whose record names the review it builds
+  // on and that review's commit, each by its form. Any other version-2 record is of no known kind.
+  const built = since => savedReview('aaaaaaaa', r => { r.method.version = 2; r.method.since = since; });
+  assert.equal(chosen([built({ review: 'bbbbbbbb', commit: 'c'.repeat(40) })]), 'aaaaaaaa');
+  for (const since of [{}, { review: 'bbbbbbbb' }, { commit: 'c'.repeat(40) }, { review: 'bbbbbbbb', commit: 'c'.repeat(12) }, { review: 12345678, commit: 'c'.repeat(40) }, { review: 'bbbbbbbb', commit: ['c'.repeat(40)] },
+    { review: 'BBBBBBBB', commit: 'c'.repeat(40) }, [{ review: 'bbbbbbbb', commit: 'c'.repeat(40) }], 'bbbbbbbb', null]) {
+    assert.equal(chosen([built(since)]), null, JSON.stringify(since));
+  }
   // Each mode has its own reviews.
   const deep = savedReview('dddddddd', r => { r.profile = 'deep'; r.method.requested = ['p/d']; r.method.rating = { state: 'named', model: 'p/r' }; });
   const quick = savedReview('eeeeeeee', r => { r.profile = 'quick'; r.method.requested = ['p/q']; r.method.rating = { state: 'off' }; });
@@ -309,6 +312,12 @@ test('the earlier review is the one completed last among those that qualify; one
   assert.equal(chosen([first, at('bbbbbbbb', '2026-12-02T00:00:00.000Z', r => { r.outputLanguage = 'zh-TW'; }), at('cccccccc', '2026-12-03T00:00:00.000Z', r => { r.status = 'PARTIAL'; })]), 'aaaaaaaa');
   // Whether the chosen one can be built on is asked afterwards: its own state does not send the choice to an older review.
   assert.equal(chosen([first, at('cccccccc', '2026-12-03T00:00:00.000Z', r => { r.snapshot.filesComplete = false; r.snapshot.baseKind = 'target'; })]), 'cccccccc');
+  // Also a record that does not hold its files or its findings: it is the latest review of its kind, and it is
+  // refused as such (`prepareSince`), never passed over for an older one.
+  for (const [what, change] of [['no list of files', r => { delete r.snapshot.files; }], ['no change list', r => { delete r.snapshot.changes; }], ['no findings on record', r => { delete r.final.dispositions; }], ['no result on record', r => { delete r.final; }]]) {
+    assert.equal(chosen([first, second, at('cccccccc', '2026-12-03T00:00:00.000Z', change)]), 'cccccccc', what);
+    assert.equal(chosen([at('cccccccc', '2026-12-03T00:00:00.000Z', change)]), 'cccccccc', what);
+  }
 });
 
 test('what a run takes of the earlier review is a copy: nothing that happens to the review afterwards reaches it', () => {
@@ -553,7 +562,7 @@ function snapshotOf(iterations, { targetRef = 'refs/heads/main', pr = {}, comple
     iterations: iterations.map(item => ({ id: item.id, ...(item.source ? { sourceRefCommit: { commitId: item.source } } : {}), ...(item.common ? { commonRefCommit: { commitId: item.common } } : {}),
       ...(item.target ? { targetRefCommit: { commitId: item.target } } : {}) })),
     changes: iterations.at(-1).entries, complete, plain, commits: [],
-  }, TARGET);
+  }, TARGET, { listing: true });
 }
 
 /**
@@ -594,7 +603,8 @@ function service(iterations, { lists = {}, between, compared, at = {} } = {}) {
     async fileBytes(run, snapshot, path, version) {
       calls.push(`file ${path}`);
       const file = answer(at[version]?.[path]);
-      if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
+      // As the client says a file that is not there: Azure DevOps' own 404 for an item.
+      if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found', status: 404, code: 'GitItemNotFoundException' });
       return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
     },
   };
@@ -664,6 +674,22 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: higher })).lastId, 50);
   const said = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 30, retired: [] } } });
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: said })).lastId, 30, 'A review that added no finding passes the number on.');
+  // Only a review made with --since says anything of a chain: what a version-1 record holds under that name is not read.
+  const stray = { review: 'aaaaaaaa', lastId: 30, models: ['p/old'], retired: [{ id: 'F-41', review: '99999999', status: 'REPORTED', reason: 'changed' }] };
+  const plain = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 1, since: stray } }) });
+  assert.deepEqual([plain.lastId, plain.retired, plain.models], [5, [], ['p/a', 'p/b']]);
+  // Each value of the record is taken by its form: lists that are none hold nothing, and a number that is none counts for nothing.
+  for (const since of [{ review: 'aaaaaaaa', lastId: '30', retired: {}, models: 'p/old' }, { review: 'aaaaaaaa', lastId: -4, retired: 'F-41', models: { 0: 'p/old' } }, { review: 'aaaaaaaa', lastId: 2.5, retired: null }]) {
+    const odd = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since } }) });
+    assert.deepEqual([odd.lastId, odd.retired, odd.models], [5, [], ['p/a', 'p/b']], JSON.stringify(since));
+  }
+  // A number below one is no number of a finding, also where the review holds no row that says more.
+  const none = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [], method: { version: 2, since: { review: 'aaaaaaaa', lastId: -4, retired: [] } } }) });
+  assert.equal(none.lastId, 0);
+  // A chain of any length: the numbers are read one by one (as arguments of one call, this many would be refused by the engine).
+  const many = Array.from({ length: 200_000 }, (_, index) => ({ id: `F-${index + 1}`, review: '99999999', status: 'NEEDS_INFO', reason: 'needs-info' }));
+  const long = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 7, retired: many } } }) });
+  assert.deepEqual([long.lastId, long.retired.length], [200_000, 200_000]);
 });
 
 test('--since hands on every row of comments the earlier review knew, once: also of a finding that is not carried', async () => {
@@ -749,6 +775,13 @@ test('each case in which --since reviews nothing is told apart, names the earlie
   for (const [what, summary] of [['incomplete coverage', { complete: false, files: 3, reviewedOnce: 3, reviewedByAll: 3 }], ['a file no pass reviewed', { complete: true, files: 3, reviewedOnce: 2, reviewedByAll: 2 }], ['fewer files reviewed once than it has', { complete: true, files: 3, reviewedOnce: 2, reviewedByAll: 3 }],
     ['a file one pass did not review', { complete: true, files: 3, reviewedOnce: 3, reviewedByAll: 2 }], ['another number of files than its list has', { complete: true, files: 2, reviewedOnce: 3, reviewedByAll: 3 }], ['no coverage on record', undefined]]) {
     expect('earlier', `saved before 0.5.11 with ${what}`, service(iterations), { snapshot: now(), earlier: reviewOf(then, { final: { fileCoverage: undefined, coverageSummary: summary } }) }, /saved by an AZPR before 0\.5\.11, which did not record which files each pass reviewed, and it does not say that every pass reviewed every file\./);
+  }
+  // A record that does not hold its files or its findings is refused as the review it is, before anything of it is read.
+  for (const [what, change] of [['no list of files', e => { delete e.snapshot.files; }], ['a list of files that is no list', e => { e.snapshot.files = '/a.js'; }], ['no change list', e => { delete e.snapshot.changes; }],
+    ['a change list that is no list', e => { e.snapshot.changes = {}; }], ['no findings on record', e => { delete e.final.dispositions; }], ['findings that are no list', e => { e.final.dispositions = { 'F-1': {} }; }]]) {
+    const earlier = good();
+    change(earlier);
+    expect('earlier', what, service(iterations), { snapshot: now(), earlier }, /review aaaaaaaa cannot be built on: its record does not hold its changed files and its findings\. Review aaaaaaaa stays as it is\./);
   }
   // 3. The target branch.
   expect('target', 'the PR names no target branch', service(iterations), { snapshot: snapshotOf(iterations, { targetRef: '' }), earlier: good() }, /the PR names no target branch\./);
@@ -843,4 +876,24 @@ test('a request that fails is none of the cases: the run fails with that failure
   for (const world of [service(iterations, { compared: failure }), service(iterations, { lists: { 1: failure } }), service(iterations, { between: failure }), service(iterations, { at: { [X]: { '/c.js': failure } } })]) {
     await assert.rejects(prepare(world, input()), error => error === failure && !(error instanceof SinceRefusal));
   }
+});
+
+test('only a file that Azure DevOps says is not there is gone: a 404 for the repository, the commit or nothing named ends the run and retires no finding', async () => {
+  // F-1 stands on a file outside the PR's changed files, so its lines are read at both commits.
+  const iterations = [first, second()], text = lines('a', 'b');
+  const input = () => ({ snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/lib/support.js:1', { inline: false })] }) });
+  const notFound = code => new AzureError('Azure DevOps could not find it (HTTP 404).', { kind: 'not-found', status: 404, ...(code ? { code } : {}) });
+  for (const code of ['GitRepositoryNotFoundException', 'GitCommitDoesNotExistException', 'ProjectDoesNotExistWithNameException', '']) {
+    for (const at of [{ [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': notFound(code) } }, { [X]: { '/lib/support.js': notFound(code) } }]) {
+      const failure = Object.values(Object.values(at).at(-1))[0];
+      await assert.rejects(prepare(service(iterations, { at }), input()), error => error === failure && !(error instanceof SinceRefusal), code || 'a 404 that names nothing');
+    }
+  }
+  // Azure DevOps' word for an item that is not there retires the finding, with the commit it was missing at.
+  const gone = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual(gone.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'gone']]);
+  const unreadable = await prepare(service(iterations, { at: { [Y]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual(unreadable.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'unreadable']]);
+  const there = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual([there.retiredNow, there.rows.map(row => row.id)], [[], ['F-1']]);
 });

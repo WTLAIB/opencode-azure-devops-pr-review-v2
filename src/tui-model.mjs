@@ -23,8 +23,11 @@ const STAGE = new RegExp(`^- (azpr-[a-z-]+)(?: \\[([^\\]]+)\\])?: ([A-Z_]+); ses
 // The block of a notice that encloses a document: its name (report or comment) and its text.
 const DATA = /<azpr_(report|comment)_data>\n([\s\S]*?)\n<\/azpr_\1_data>/;
 const REPORT_SESSION = new RegExp(`Report delivery: report queued to session=(${SESSION})\\.`);
-// A comment run names the review it acts on: in its STARTED notice and in the head of its receipt.
-const ACTS_ON = / It acts on review ([a-f0-9]{8}) /;
+// A comment run names the review it acts on: in its STARTED notice and in the head of its receipt. In the STARTED
+// notice the words are read only where the runtime writes them: in a comment run's notice, right after the fixed
+// sentence that every STARTED notice holds. A review's STARTED notice can hold the repository's name (a review made
+// with `--since` names its PR), which is text of the PR's address and may read like anything.
+const ACTS_ON = /^\[AZPR [a-f0-9]{8}\] STARTED \/pr-comment\b[^\n]*?; the result will return to this conversation\. It acts on review ([a-f0-9]{8}) /;
 const SOURCE_REVIEW = /; source review=([a-f0-9]{8})/;
 const RUN_STARTED = /^\[AZPR [a-f0-9]{8}\] STARTED \/pr-(?:review|quick|deep|comment)\b/;
 // The command a STARTED notice names, of those that start a run (a check is one, though it opens no panel).

@@ -435,22 +435,26 @@ stages, prompts, tools and the model snapshot are those of any review; what
 differs is decided by code before a session starts (`since.mjs`), and a
 command without the flag takes none of these paths.
 
-1. **The snapshot** at Y is read as for any review. The entries of its change
-   list, with the object IDs Azure DevOps gives, are kept beside the snapshot
-   where no model input is made from (`listingOf` in `azure.mjs`).
+1. **The snapshot** at Y is read as for any review. For a run with the flag,
+   the entries of its change list, with the object IDs Azure DevOps gives,
+   are kept beside the snapshot where no model input is made from
+   (`listingOf` in `azure.mjs`); a run without the flag is given none.
 2. **R is chosen** (`earlierReview`): the COMPLETE review completed last among
    those this process holds, in any conversation, that are of this pipeline,
    PR and mode and were made with the reviewer list, the rating and the output
-   language the settings give now. What the run needs of it is copied at once
-   (`earlierCopy`): findings, coverage, retired findings, adjustments, the
-   models of its stages and what it knows of posted comments. R's record is
-   never written and nothing of R is read afterwards.
+   language the settings give now. It is the latest of that kind whatever
+   else its record holds: whether it can be built on is step 3's question,
+   and an older review is never tried in its place. What the run needs of it
+   is copied at once (`earlierCopy`): findings, coverage, retired findings,
+   adjustments, the models of its stages and what it knows of posted
+   comments. R's record is never written and nothing of R is read afterwards.
 3. **Whether N can be made** (`prepareSince`): the checks run in a fixed
    order and the first that applies ends the run as `INCOMPLETE`, before any
    model session, with the reason and the command for the whole PR
    (`SinceRefusal`). No review as step 2 asks for; an R that cannot serve
-   (an incomplete file list, no merge base, no target branch, or coverage
-   that is neither on record per pass nor whole); another target branch; a
+   (a record without its changed files and its findings, an incomplete file
+   list, no merge base, no target branch, or coverage that is neither on
+   record per pass nor whole); another target branch; a
    snapshot whose list is incomplete, that has no merge base or whose head is
    not its iteration's source commit; iterations that do not fit (an earlier
    one now, or the same one with other commits, or R's iteration no longer
@@ -459,7 +463,11 @@ command without the flag takes none of these paths.
    or is not the one R saved; a file of R's list that is no longer in the
    PR's; an incomplete comparison of the two iterations; and Y equal to X
    with no file left to review. A request that fails is none of these and
-   fails the run as any Azure DevOps failure before the sessions does.
+   fails the run as any Azure DevOps failure before the sessions does. One
+   limit: the PR and its iterations are two requests, and a change of the
+   PR's target branch between them is not seen by this run. Its files are
+   still decided by the two witnesses of step 4, its record names the target
+   it read, and the next `--since` finds another target and refuses.
 4. **Which files are reviewed now** (`reviewScope`): a file is carried where
    its entries in both lists have the same fingerprint (`sameFingerprint`),
    Azure DevOps' comparison of the two iterations names it in neither path
@@ -476,8 +484,12 @@ command without the flag takes none of these paths.
    carried on the lines it has at Y where every line is unchanged, the lines
    stay consecutive and the text is the same occurrence, and retired with
    the mapper's reason where not. A BASE finding on a file whose fingerprint
-   differs is retired (`base`). A MERGED row follows the finding it was
-   merged into; a NEEDS_INFO row is retired. A read that fails ends the run.
+   differs is retired (`base`): lines on that side are not followed. A MERGED
+   row follows the finding it was merged into; a NEEDS_INFO row is retired. A
+   file counts as gone at a commit only where Azure DevOps says that no item
+   is at that path there (`noSuchFile` in `azure.mjs`: its own error for an
+   item, not a 404 for the commit or the repository); every other read that
+   fails ends the run.
 6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
    numbered after the highest number the chain has used (`since.lastId`);
    carried findings enter the duplicate check as the findings of one source,
@@ -487,17 +499,23 @@ command without the flag takes none of these paths.
    field, with no finding ID in its text where a reference could stand, is
    merged into it by the runtime; the rating is given the new findings alone.
    Coverage counts a carried file as R covered it, per pass, and a gap entry
-   of R stays with the files of it that N carries.
+   of R stays with the files of it that N carries. The record's count of
+   files reviewed now is of the files a pass of this run reviewed, not of
+   those the run was to review.
 7. **The record**: `method.version` 2 with `method.since` (R's ID, X and its
    iteration, the counts of files and findings, `lastId`, the retired
    findings of the chain, the models of the reviews it builds on, the rows
    of posted comments it was given). Each carried row says where it came
    from (`carried`). `reviewMethod` (`comments.mjs`) takes version 2 only
    with such a record, and `sinceRecord` (`attribution.mjs`) reads it by the
-   form of each value for the texts: the method statement, the report's
-   opening, carried marks and section of retired findings, the receipt's
-   `Since notice:` line and its paragraph on what COMPLETE means, and the
-   disclosure line of comments. N stands alone once saved.
+   form of each value; both ask one rule whether a record names the review
+   it builds on and its commit (`namesEarlier`), so a record is such a review
+   for every rule and every text or for none. The texts: the method
+   statement, the report's opening, carried marks and section of retired
+   findings (a carried mark is the row's own word, never a field of the
+   finding a model wrote), the receipt's `Since notice:` line and its
+   paragraph on what COMPLETE means, and the disclosure line of comments. N
+   stands alone once saved.
 8. **Comments** ([commenting](COMMENTING.md#comments-of-a-review-made-with---since)):
    the rows N was given (`givenRows`, `postedRows`) count where the PR has
    their marker in the thread they name (`postedCover`); a finding a counting

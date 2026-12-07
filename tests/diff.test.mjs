@@ -201,6 +201,20 @@ test('a range mapper says why a file has no lines to map, and reads the later co
   assert.equal(calls.length, 9);
 });
 
+test('which failed read is a missing file is the caller\'s word: any other failure rejects, whatever its kind', async () => {
+  const item = Object.assign(new Error('no such item'), { kind: 'not-found', code: 'item' });
+  const repository = Object.assign(new Error('no such repository'), { kind: 'not-found', code: 'repository' });
+  const files = { 'x /gone': 'text\n', 'y /gone': item, 'x /new': item, 'x /lost': 'text\n', 'y /lost': repository, 'x /lost-earlier': repository };
+  const narrow = rangeMapper(reader(files).read, 'x', 'y', { missing: error => error.code === 'item' });
+  assert.deepEqual(await narrow('/gone', 1, 1), { problem: 'gone' });
+  assert.deepEqual(await narrow('/new', 1, 1), { problem: 'unreadable' });
+  await assert.rejects(narrow('/lost', 1, 1), error => error === repository, 'A repository that could not be found says nothing of the file.');
+  await assert.rejects(narrow('/lost-earlier', 1, 1), error => error === repository);
+  // Without such a word every error of that kind is a missing file, as publication takes it.
+  const wide = rangeMapper(reader(files).read, 'x', 'y');
+  assert.deepEqual([await wide('/lost', 1, 1), await wide('/lost-earlier', 1, 1)], [{ problem: 'gone' }, { problem: 'unreadable' }]);
+});
+
 test('a range mapper compares the bytes of a line: a byte order mark, a byte that is no UTF-8, a blank at its end and the case of a letter are part of it, a line ending is not', async () => {
   const { read } = reader({
     'x /mark': 'one\ntwo\n', 'y /mark': 'ï»¿one\ntwo\n',

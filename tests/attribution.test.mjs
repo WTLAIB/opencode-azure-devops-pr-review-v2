@@ -752,11 +752,12 @@ test('what a review says it builds on is taken by its form: an ID, a commit and 
   // Every other method says nothing: version 1, another version, another kind, no record, a record that is no
   // object, and one whose ID or commit has another form.
   for (const none of [undefined, null, method(), method({ since: SINCE }), method({ version: 3, since: SINCE }), { ...sinceMethod(), kind: 'verified' }, method({ version: 2 }), method({ version: 2, since: 'abcd1234' }),
-    sinceMethod({ review: 'ABCD1234' }), sinceMethod({ review: 'abcd12345' }), sinceMethod({ review: undefined }), sinceMethod({ commit: 'c'.repeat(39) }), sinceMethod({ commit: 'C'.repeat(40) }), sinceMethod({ commit: 12 })]) {
+    sinceMethod({ review: 'ABCD1234' }), sinceMethod({ review: 'abcd12345' }), sinceMethod({ review: undefined }), sinceMethod({ commit: 'c'.repeat(39) }), sinceMethod({ commit: 'C'.repeat(40) }), sinceMethod({ commit: 12 }),
+    sinceMethod({ review: 12345678 }), sinceMethod({ review: ['abcd1234'] }), sinceMethod({ commit: ['c'.repeat(40)] }), method({ version: 2, since: {} }), method({ version: 2, since: null })]) {
     assert.equal(sinceRecord(none), null, JSON.stringify(none));
   }
   // Counts are numbers or zero, a retired row has a finding's ID, and a model is a reference as settings take one.
-  const odd = sinceRecord(sinceMethod({ files: { reviewed: -1, carried: '3' }, findings: null, retired: [{ id: 'F-2', reason: 'changed' }, { id: 'F 2' }, null, 'F-3', { id: 3 }], models: ['p/a', 'no slash', 7, 'p/b#high'] }));
+  const odd = sinceRecord(sinceMethod({ files: { reviewed: -1, carried: '3' }, findings: null, retired: [{ id: 'F-2', reason: 'changed' }, { id: 'F 2' }, null, 'F-3', { id: 3 }, { id: ['F-9'], reason: 'changed' }], models: ['p/a', 'no slash', 7, 'p/b#high'] }));
   assert.deepEqual([odd.files, odd.findings, odd.retired, odd.models], [{ reviewed: 0, carried: 0 }, { carried: 0, retired: 0, new: 0 }, [{ id: 'F-2', reason: 'changed' }], ['p/a', 'p/b#high']]);
   const bare = sinceRecord(sinceMethod({ files: undefined, findings: { carried: 1.5, retired: 2 }, retired: 'F-1', models: null }));
   assert.deepEqual([bare.files, bare.findings, bare.retired, bare.models], [{ reviewed: 0, carried: 0 }, { carried: 0, retired: 2, new: 0 }, [], []]);
@@ -927,33 +928,33 @@ test('the report of a --since review opens with what it builds on, marks each ca
       carried: '**Carried:** from review abcd1234 of `cccccccccccc`; not reviewed again.', was: ' In that review it stood at `` head:/src/a`b.ts:9 ``.',
       now: '- **F-8 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.',
       decision: '- **F-1, F-2 — REPORTED:** carried from review abcd1234: checked in the review that reported them, not in this run; no separate verification ran.',
-      retired: '## Findings this review no longer holds\n\nReview abcd1234 reported these, and this review does not hold them: nothing here says whether the defect is still there.',
+      retired: '## Findings this review no longer holds\n\nThese are findings of review abcd1234, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.',
       earlier: ' (retired before this run; a text of this review still names it)',
-      reasons: { changed: 'the lines it stood on changed', repeated: 'the text of its lines now stands at another count of places in the file, so its place is not certain', limit: 'its file changed too much for its lines to be followed',
+      reasons: { changed: 'a line it stood on changed, or its lines no longer stand together', repeated: 'the text of its lines is repeated in the file, and its place among the repeats is not shown to be the same', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
-        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side, where the file is not the same any more', location: 'it named no lines',
+        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side of a file whose change is not the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which is retired', 'needs-info': 'it needed more information and was never reported' } },
     'zh-TW': { banner: '**這份審查沿用審查 abcd1234：那份審查描述的是 `cccccccccccc`，這份是 `eeeeeeeeeeee`。檔案：這次審查 2 個，沿用 3 個。發現：沿用 1 則（沒有重新審查），那份審查的發現作廢 1 則，新回報 2 則。**',
       checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
       carried: '**沿用:** 來自 `cccccccccccc` 的審查 abcd1234；沒有重新審查。', was: '在那份審查裡的位置是 `` head:/src/a`b.ts:9 ``。',
       now: '- **F-8 — REPORTED:** 通過 runtime 的形式與來源檢查；沒有另外的驗證。',
       decision: '- **F-1, F-2 — REPORTED:** 沿用自審查 abcd1234：查證是在回報它們的那次審查做的，這次沒有重做；沒有另外的驗證。',
-      retired: '## 這份審查不再保留的發現\n\n這些是審查 abcd1234 回報的發現，這份審查不再保留：這裡沒有說缺陷是否還在。',
+      retired: '## 這份審查不再保留的發現\n\n這些是審查 abcd1234 或它之前的審查裡的發現，這份審查不再保留：這裡沒有說缺陷是否還在。',
       earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
-      reasons: { changed: '它所在的行改過了', repeated: '它那幾行的文字在檔案裡出現的次數變了，無法確定它的位置', limit: '檔案改動太大，無法對出它的行',
+      reasons: { changed: '它所在的行有改動，或那幾行已經不相連', repeated: '它那幾行的文字在檔案裡重複出現，無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，那裡的檔案已經不同', location: '它沒有指出行號',
+        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，而這個檔案的變更已經不是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: '它被併入 F-3，而 F-3 已作廢', 'needs-info': '它需要更多資訊，從未回報' } },
     'zh-CN': { banner: '**这份审查沿用审查 abcd1234：那份审查描述的是 `cccccccccccc`，这份是 `eeeeeeeeeeee`。文件：这次审查 2 个，沿用 3 个。发现：沿用 1 则（没有重新审查），那份审查的发现作废 1 则，新报告 2 则。**',
       checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
       carried: '**沿用:** 来自 `cccccccccccc` 的审查 abcd1234；没有重新审查。', was: '在那份审查里的位置是 `` head:/src/a`b.ts:9 ``。',
       now: '- **F-8 — REPORTED:** 通过 runtime 的形式与来源检查；没有另外的验证。',
       decision: '- **F-1, F-2 — REPORTED:** 沿用自审查 abcd1234：查证是在报告它们的那次审查做的，这次没有重做；没有另外的验证。',
-      retired: '## 这份审查不再保留的发现\n\n这些是审查 abcd1234 报告的发现，这份审查不再保留：这里没有说缺陷是否还在。',
+      retired: '## 这份审查不再保留的发现\n\n这些是审查 abcd1234 或它之前的审查里的发现，这份审查不再保留：这里没有说缺陷是否还在。',
       earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
-      reasons: { changed: '它所在的行改过了', repeated: '它那几行的文字在文件里出现的次数变了，无法确定它的位置', limit: '文件改动太大，无法对出它的行',
+      reasons: { changed: '它所在的行有改动，或那几行已经不相连', repeated: '它那几行的文字在文件里重复出现，无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，那里的文件已经不同', location: '它没有指出行号',
+        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，而这个文件的变更已经不是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
         merged: '它被并入 F-3，而 F-3 已作废', 'needs-info': '它需要更多信息，从未报告' } },
   };
   const reasons = Object.keys(texts.en.reasons);
@@ -978,10 +979,14 @@ test('the report of a --since review opens with what it builds on, marks each ca
     return at < 0 ? null : report.slice(at).split('\n\n')[3].split('\n'); };
   // A reason this version does not know, a merge into what is no finding ID, a row without a level, a place or a
   // summary, a summary of several lines, and a place that is text: each row stays one line of literal text.
+  // A reason is one of the vocabulary's own words: a name that every object answers to (`hasOwnProperty`,
+  // `toString`, `constructor`) is none, and neither is a reason that is no text.
   assert.deepEqual(listed({ retired: [retired('F-20', 'later-reason'), retired('F-21', 'merged', { into: 'F-3 <b>' }), retired('F-22', 'changed', { severity: 'urgent', location: '', summary: undefined }),
-    retired('F-23', 'gone', { summary: ' Two\n lines\tof it ', location: 'head:/src/x`y.ts:1' }), retired('F-24', 'changed', { severity: undefined, location: 7, summary: 7 })] }),
-  ['- **F-20** (high, `head:/src/old.ts:4-6`) — Old defect F-20: —', '- **F-21** (high, `head:/src/old.ts:4-6`) — Old defect F-21: it was merged into —, which is retired', '- **F-22**: the lines it stood on changed',
-    '- **F-23** (high, `` head:/src/x`y.ts:1 ``) — Two lines of it: its file is gone', '- **F-24**: the lines it stood on changed']);
+    retired('F-23', 'gone', { summary: ' Two\n lines\tof it ', location: 'head:/src/x`y.ts:1' }), retired('F-24', 'changed', { severity: undefined, location: 7, summary: 7 }),
+    retired('F-25', 'hasOwnProperty'), retired('F-26', 'toString'), retired('F-27', 'constructor', { into: 'F-3' }), retired('F-28', ['gone']), retired('F-29', undefined), retired('F-30', 'merged', { into: ['F-3'] })] }),
+  ['- **F-20** (high, `head:/src/old.ts:4-6`) — Old defect F-20: —', '- **F-21** (high, `head:/src/old.ts:4-6`) — Old defect F-21: it was merged into —, which is retired', '- **F-22**: a line it stood on changed, or its lines no longer stand together',
+    '- **F-23** (high, `` head:/src/x`y.ts:1 ``) — Two lines of it: its file is gone', '- **F-24**: a line it stood on changed, or its lines no longer stand together',
+    ...['F-25', 'F-26', 'F-27', 'F-28', 'F-29'].map(id => `- **${id}** (high, \`head:/src/old.ts:4-6\`) — Old defect ${id}: —`), '- **F-30** (high, `head:/src/old.ts:4-6`) — Old defect F-30: it was merged into —, which is retired']);
   // A finding the earlier review held without reporting it (it needed information) is listed only where a text of
   // this review names it; one retired earlier along the chain likewise, with a word that says so. The texts are
   // those the report shows of what reviewers wrote: their report, the fields of a reported finding and of one that
@@ -993,25 +998,61 @@ test('the report of a --since review opens with what it builds on, marks each ca
       { id: 'F-9', status: 'NEEDS_INFO', reason: 'Not checked.', partialFinding: { ...body('F-9'), suggestion: 'Like F-6 and F-30.' } }],
     coverage: { 'azpr-review-reviewer': { assigned: 1, covered: 1, failedFiles: [], gaps: ['The caller of F-5 was not read.'] } } };
   const before = ' (retired before this run; a text of this review still names it)', old = id => `- **${id}** (high, \`head:/src/old.ts:4-6\`) — Old defect ${id}: `;
+  const changed = 'a line it stood on changed, or its lines no longer stand together';
   assert.deepEqual(listed({ retired: chain }, naming), [`${old('F-30')}it needed more information and was never reported`, `${old('F-31')}it needed more information and was never reported`,
-    `${old('F-4')}the lines it stood on changed${before}`, `${old('F-5')}its file is gone${before}`, `${old('F-6')}the lines it stood on changed${before}`]);
+    `${old('F-4')}${changed}${before}`, `${old('F-5')}its file is gone${before}`, `${old('F-6')}${changed}${before}`]);
   // Each of those texts alone names its finding, and no other text does.
   for (const [part, ids] of [[{ report: naming.report }, ['F-31']], [{ dispositions: naming.dispositions.slice(0, 1) }, ['F-4']], [{ dispositions: naming.dispositions.slice(1) }, ['F-30', 'F-6']], [{ coverage: naming.coverage }, ['F-5']]]) {
     assert.deepEqual(listed({ retired: chain }, part).map(line => /^- \*\*(F-\d+)\*\*/.exec(line)[1]), ids, JSON.stringify(part));
   }
   assert.equal(listed({ retired: chain }), null, 'Nothing names them: there is no section.');
   assert.equal(listed({ retired: [] }), null);
+  // What the section shows of a row it lists is a text of the report too: a retired finding that only the summary
+  // of a listed row names, or that a listed row was merged into, is listed with it, through every such link and in
+  // the record's order. A reader who meets an ID in this section finds its row here.
+  const linked = [retired('F-40', 'gone', { review: '0000aaaa' }), retired('F-41', 'changed', { review: '0000aaaa', summary: 'Before F-40 went' }), retired('F-42', 'needs-info', { status: 'NEEDS_INFO', summary: 'See F-41' }),
+    retired('F-43', 'merged', { status: 'MERGED', into: 'F-45', summary: undefined, severity: undefined, location: undefined }), retired('F-44', 'changed', { summary: 'Related to F-42, like F-43.' }),
+    retired('F-45', 'gone', { review: '0000aaaa' }), retired('F-46', 'gone', { review: '0000aaaa' }), retired('F-47', 'later-reason', { status: 'MERGED', into: 'F-46', summary: 'Named by nothing' })];
+  // F-44 was reported by the earlier review and is retired now; its summary names F-42 and F-43; F-42 names F-41,
+  // which names F-40; F-43 was merged into F-45. F-46 and F-47 are named by nothing that is shown.
+  assert.deepEqual(listed({ retired: linked }).map(line => /^- \*\*(F-\d+)\*\*/.exec(line)[1]), ['F-40', 'F-41', 'F-42', 'F-43', 'F-44', 'F-45']);
+  assert.deepEqual(listed({ retired: linked }).filter(line => /F-4[35]\*\*/.test(line)), ['- **F-43**: it was merged into F-45, which is retired', `${old('F-45')}its file is gone${before}`]);
+  // A finding that a row is said to be merged into counts only where the row's reason shows it: F-47's does not.
+  assert.deepEqual(listed({ retired: linked }, { report: 'As F-47 said.' }).map(line => /^- \*\*(F-\d+)\*\*/.exec(line)[1]), ['F-40', 'F-41', 'F-42', 'F-43', 'F-44', 'F-45', 'F-47']);
+  // Without the row that starts the chain, none of it is listed.
+  assert.equal(listed({ retired: linked.filter(row => row.id !== 'F-44') }), null);
   // The section stands after the findings and before the scope.
   const whole = renderFinalReport(review({ retired: [retired('F-20', 'changed')] }), 'en');
   assert.match(whole, /\n\n## Reported findings\n\n[^]*\n\n## Findings this review no longer holds\n\n[^]*\n\n## Scope and versions\n\n/);
   // A mark that names no review by its form is no mark; a head that is no commit is not printed; and a review made
   // without --since has neither the opening, the mark nor the section, whatever its rows hold.
-  const unmarked = renderFinalReport(review({}, { dispositions: [reported('F-1', 'high', { carried: { review: 'nope', commit: 'c'.repeat(40) } }), reported('F-2', 'high', { carried: { review: 'abcd1234', commit: 'short' } }), reported('F-3', 'high', { carried: 'abcd1234' })] }), 'en');
+  const unmarked = renderFinalReport(review({}, { dispositions: [reported('F-1', 'high', { carried: { review: 'nope', commit: 'c'.repeat(40) } }), reported('F-2', 'high', { carried: { review: 'abcd1234', commit: 'short' } }), reported('F-3', 'high', { carried: 'abcd1234' }),
+    reported('F-4', 'high', { carried: { review: 12345678, commit: 'c'.repeat(40) } }), reported('F-5', 'high', { carried: { review: 'abcd1234', commit: ['c'.repeat(40)] } })] }), 'en');
   assert.doesNotMatch(unmarked, /\*\*Carried:\*\*/);
   assert.match(renderFinalReport(review({}, { snapshot: { ...final().snapshot, head: 'not a commit' } }), 'en'), /^\*\*This review builds on review abcd1234: that review describes `cccccccccccc`, this one `—`\. /);
   const plain = renderFinalReport(final('COMPLETE', { dispositions: [reported('F-1', 'high', { carried: CARRIED }), reported('F-8')], method: method({ since: { ...SINCE, retired: [retired('F-20', 'changed')] } }) }), 'en');
-  assert.doesNotMatch(plain, /builds on review|no longer holds|carried from review/);
+  assert.doesNotMatch(plain, /builds on review|no longer holds|\*\*Carried:\*\*|carried from review/);
   assert.match(plain, /- \*\*F-1, F-8 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\.$/);
+  // The mark is the word of a finding's row, never of a finding's own fields, which a model wrote: a field named
+  // `carried` in a finding, in the very form of a mark, marks nothing in any report, and is printed with the fields
+  // the report does not know, as it was before there was a mark.
+  const claimed = { ...body('F-8'), carried: CARRIED }, extra = `\n\n\`\`\`json\n${JSON.stringify({ carried: CARRIED }, null, 2)}\n\`\`\``;
+  const own = { ...reported('F-8'), finding: claimed };
+  const mark = '**Carried:** from review abcd1234 of `cccccccccccc`; not reviewed again.';
+  // In a review made with --since: the finding this run reported has no mark, the carried ones have theirs.
+  const mixed = renderFinalReport(review({}, { dispositions: [reported('F-1', 'high', { carried: CARRIED }), own] }), 'en');
+  assert.equal(mixed.split(mark).length - 1, 1);
+  assert.equal(mixed.split('```json').length - 1, 1, 'Only the field a model wrote is printed: a row\'s word is no field of its finding.');
+  assert.ok(mixed.includes(`### F-8 — Defect F-8 (high)\n\n**Location:** head:/src/a.ts:3\n\n**Evidence and impact**`) && mixed.includes(`${extra}\n\n## Scope and versions`), mixed);
+  assert.match(mixed, /- \*\*F-8 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\.\n- \*\*F-1 — REPORTED:\*\* carried from review abcd1234/);
+  // In a review made without it, in the observations of a review that did not complete, and in a draft.
+  const ordinary = renderFinalReport(final('COMPLETE', { dispositions: [own] }), 'en');
+  const partial = renderFinalReport(final('PARTIAL', { dispositions: [], initialObservations: [{ ...claimed, id: 'F-8' }] }), 'en');
+  const draft = renderIncompleteDraft([{ role: 'azpr-review-reviewer', status: 'COMPLETE', sessionID: 's1', model: 'p/a', label: 'pass 1/1 shard 1/1', result: { report: 'r', coverage: { gaps: [] }, findings: [{ ...claimed, id: 'F-8' }] } }], 'Stopped.', 'en');
+  for (const [name, text] of Object.entries({ ordinary, partial, draft })) {
+    assert.doesNotMatch(text, /\*\*Carried:\*\*/, name);
+    assert.ok(text.includes(extra), `${name}: the field is printed as it is`);
+  }
 });
 
 test('a review\'s receipt says what it builds on, by the forms of an ID and two commits, and what COMPLETE means for it', () => {

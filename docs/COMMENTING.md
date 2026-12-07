@@ -740,8 +740,10 @@ it stands for is skipped by the runtime: no planner session is given it, and
 the preview lists it among the skipped findings with that thread. What became
 of the comment's text does not matter (an edit that kept the marker, replies,
 a resolved thread). A finding whose comment is gone from the PR, one that was
-never posted and every new finding are planned as usual. Where the PR's
-threads cannot be read, nothing is planned, and the command can be run again.
+never posted and every new finding are planned as usual. Where a review was
+given such records and the PR's threads cannot be read, nothing is planned,
+and the command can be run again; a review that was given none is planned
+like any review, with a warning that the discussions could not be read.
 
 **No new comment takes a posted comment's marker.** A [marker](#markers) is
 made of the PR, the path, the quoted lines and an ordinal. A new finding on
@@ -773,8 +775,9 @@ changed: the PR keeps the earlier review's summary.
 **The disclosure line** of such a review's comments has words of its own
 (findings checked by their reviewer against the source, in this review or in
 an earlier review of this PR that it builds on; no separate verification). It
-names the models of this run's stages and of the reviews it builds on, and a
-comment model only where a planner session ran.
+names the models of this run's stages that did not fail, as every review's
+line does, and those the reviews it builds on named, and a comment model only
+where a planner session ran.
 
 **The name of a finding the review no longer holds** (retired in this review
 or earlier along the chain) is treated like the name of an excluded finding:
@@ -791,8 +794,10 @@ Limits:
   marker that is on the PR. A review made with `--since` goes by that record:
   the finding it names is skipped although no comment of its own was posted
   (it stays in the summary), and the finding whose comment is on the PR is
-  planned and, quoted on the same lines, posted once more. A review of the
-  whole PR, made without `--since`, ends that state.
+  planned and, quoted on the same lines, posted once more. No later review
+  ends that state by itself, made with `--since` or not: every publication
+  knows the comments on the PR by their markers, so it can record the other
+  finding under the marker on the PR again.
 - What is posted for the earlier review after the new one was made, the new
   one does not know: such a finding is planned like any other. An item with
   the same marker is found on the PR; one that quotes other lines is posted
@@ -800,8 +805,9 @@ Limits:
 - A comment that was deleted on the PR is planned again. Its attempt record
   keeps it from being sent again under the same marker for as long as that
   record lasts; under another marker it is posted again. Where only the
-  opening comment was deleted and replies stand, the marker is gone: the
-  recorded comment no longer counts.
+  opening comment was deleted and replies stand, the recorded comment no
+  longer counts, unless a reply quotes the comment with its marker: then the
+  thread still holds the marker, and the finding is skipped as before.
 - A comment whose creation was never recorded (a process that ended, a save
   that failed) is not known, and its finding is planned as usual.
 - The step that follows such a review by itself is prepared as a command that

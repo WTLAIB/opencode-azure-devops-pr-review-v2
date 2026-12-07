@@ -10,7 +10,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { COMMAND_NAMES, ROLES } from '../src/config.mjs';
-import { inlineMarker } from '../src/comments.mjs';
+import { inlineMarker, reviewMethod } from '../src/comments.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
 import { createReviewStore, processIdentity, processState } from '../src/store.mjs';
 import { buildPanel, nextOf, opensPanel } from '../src/tui-model.mjs';
@@ -369,7 +369,7 @@ async function fixture(t, opts = {}) {
   if (opts.sessionInterrupt === false) delete context.session.interrupt;
   const stateDirectory = join(directory, 'state');
   const cleanup = await setupAzurePrReview(context, directory, { stateDirectory, azureTimeoutMs: opts.azureTimeoutMs, removeTimeoutMs: opts.removeTimeoutMs, stageIdleMs: opts.stageIdleMs, namingMs: opts.namingMs, namingUnloadMs: opts.namingUnloadMs, retryDelayMs: 5, fetch: azure.fetch,
-    processIdentity: opts.processIdentity, processState: opts.processState, runRecordHook: opts.runRecordHook });
+    processIdentity: opts.processIdentity, processState: opts.processState, runRecordHook: opts.runRecordHook, reviewSaveHook: opts.reviewSaveHook });
   t.after(cleanup);
   return { directory, stateDirectory, settings, agents, commands, sessions, hooks, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
     prompts: () => calls.filter(call => call.kind === 'prompt'),
@@ -2488,6 +2488,31 @@ test('/pr-stop cancels both running planning pages; nothing keeps running and no
   const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
   assert.equal(saved.plan, null, 'A cancelled refresh keeps no plan.');
   assert.match(await f.command('pr-comment', ''), /\] PREVIEW/, 'A later preview plans again.');
+});
+
+test('a first /pr-comment that is stopped while it reads the PR\'s threads saves the review with its disclosure lines, as it always did', async t => {
+  const f = await fixture(t, {});
+  const id = reviewId(await f.command());
+  const savedReview = async () => JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
+  const before = await savedReview();
+  assert.deepEqual([Object.hasOwn(before, 'attribution'), Object.hasOwn(before, 'summaryAttribution')], [false, false], 'A review that was never planned has none yet.');
+  const reading = deferred();
+  f.azure.state.fail.threads = () => { reading.resolve(); return new Promise(() => {}); };
+  const running = f.command('pr-comment', '');
+  await within(reading.promise);
+  const runId = /\[AZPR ([a-f0-9]{8})\] STARTED/.exec(f.notices.filter(n => n.sessionID === 'ordinary' && /\] STARTED /.test(n.text)).at(-1).text)[1];
+  assert.match(await f.command('pr-stop', runId), /cancellation requested/);
+  assert.match(await running, /\] CANCELLED/);
+  delete f.azure.state.fail.threads;
+  // The lines were set before the read began, so the save that ends the stopped command carries them.
+  const stopped = await savedReview();
+  assert.equal(stopped.plan, null);
+  assert.ok(typeof stopped.attribution === 'string' && stopped.attribution.length > 0, 'The disclosure line is on disk.');
+  assert.ok(typeof stopped.summaryAttribution === 'string' && stopped.summaryAttribution.length > 0, 'So is the summary\'s.');
+  // They are the lines a preview that ran to its end saves.
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  const planned = await savedReview();
+  assert.deepEqual([stopped.attribution, stopped.summaryAttribution], [planned.attribution, planned.summaryAttribution]);
 });
 
 /**
@@ -7477,6 +7502,27 @@ const stageOf = (f, sessionID) => ROLES[f.sessions.get(sessionID)?.agent]?.forma
 const panelAt = (f, count = f.notices.length) => buildPanel(panelSource({ sessions: f.sessions, notices: f.notices.slice(0, count) }), 'ordinary');
 const stepsOf = panel => [panel.run, panel.status, panel.next ? actionRows(panel.next).map(row => row.label) : []];
 
+/**
+ * How AZPR 0.5.0 to 0.5.11 tell what kind of review a saved record is: `reviewMethod` of `src/comments.mjs` as those
+ * versions have it, word for word (one text in all twelve tags, `v0.5.0` to `v0.5.11`), with the helper it uses.
+ * Those versions ask it before they plan, adjust or publish anything of a review, and take a record for which it
+ * answers null for one of no known kind. Never change it to follow this version's rule: it is what earlier
+ * versions do with a record this version saved.
+ */
+const methodBefore060 = (() => {
+  const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  return function reviewMethod(review) {
+    const profile = review?.profile;
+    if (review?.method !== undefined) {
+      return isObject(review.method) && review.method.kind === 'reviewers' && review.method.version === 1 && review.verification === 'none'
+        && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
+    }
+    if (review?.verification === 'none') return profile === 'quick' ? 'quick' : null;
+    if (review?.verification === 'independent' || review?.verification === undefined) return ['review', 'deep'].includes(profile) ? 'verified' : null;
+    return null;
+  };
+})();
+
 test('/pr-review <URL> --since says what it builds on when it starts, as it goes and in its receipt, and saves a review that says so of itself', async t => {
   const files = ['/src/A.java', '/src/B.java'];
   const f = await fixture(t, { files });
@@ -7544,6 +7590,13 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   assert.equal(saved.adjustments, undefined);
   assert.equal(await reviewFile(f, R), earlier, 'The run reads the earlier review and never writes its record.');
   assert.equal((await savedReview(f, R)).method.version, 1);
+  // What AZPR 0.5.0 to 0.5.11 make of the two records as they are on disk (`methodBefore060`, the rule those
+  // versions have, word for word): the review made without the flag is a review of this pipeline for them, and the
+  // one made with it is of no kind they know, so they plan, adjust and publish nothing of it. This version knows both.
+  assert.deepEqual([methodBefore060(await savedReview(f, R)), methodBefore060(saved)], ['reviewers', null]);
+  assert.deepEqual([reviewMethod(await savedReview(f, R)), reviewMethod(saved)], ['reviewers', 'reviewers']);
+  // The record's own word decides it for them, and nothing else in it: the same record as version 1 is a review to them.
+  assert.equal(methodBefore060({ ...saved, method: { ...saved.method, version: 1 } }), 'reviewers');
   // The list of saved reviews marks the one that builds on another; the new review is the current one.
   const list = await f.command('pr-comment', '--list');
   assert.match(list, new RegExp(`\\n- review ${N} \\(/pr-review\\) of PR #123 in proj/repo; completed [^;]+; builds on review ${R} \\(--since\\); no preview yet; current\\n- review ${R} \\(/pr-review\\) of PR #123 in proj/repo; completed [^;]+; no preview yet\\n`));
@@ -7763,8 +7816,8 @@ test('--since builds on the latest saved review of the PR, whichever conversatio
   assert.deepEqual(g.calls.filter(call => call.kind === 'update'), []);
   // The report lists what this run retired, each with its reason.
   const report = g.notices.slice(from).find(n => n.sessionID === reportSession(third)).text;
-  assert.ok(report.includes(`\n\n## Findings this review no longer holds\n\nReview ${N} reported these, and this review does not hold them: nothing here says whether the defect is still there.\n\n` +
-    '- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1): the lines it stood on changed\n- **F-2** (high, `head:/src/A.java:1`) — Fixture defect (pass 2, shard 1/1): the lines it stood on changed\n'), report);
+  assert.ok(report.includes(`\n\n## Findings this review no longer holds\n\nThese are findings of review ${N}, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.\n\n` +
+    '- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1): a line it stood on changed, or its lines no longer stand together\n- **F-2** (high, `head:/src/A.java:1`) — Fixture defect (pass 2, shard 1/1): a line it stood on changed, or its lines no longer stand together\n'), report);
   assert.ok(report.includes(`\n- **F-3, F-4 — REPORTED:** carried from review ${N}: checked in the review that reported them, not in this run; no separate verification ran.\n`), report);
   assert.ok(report.includes('\n- **F-5, F-6 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.\n'), report);
   // A typed URL names the conversation, as any review does: also a run that reviews nothing.
@@ -8039,6 +8092,31 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.equal(f.azure.state.threads.length, 3);
   }
 
+  // A step that is stopped while its preview is being saved ends CANCELLED: the action had its preview, and the
+  // receipt of a stopped run names no publication that was not attempted and no command that posts.
+  {
+    let armed = false, entered, release;
+    const saving = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
+    const { f, state, url } = await sinceFixture(t, { during({ role }) { if (state.later && ROLES[role].format === 'comment-plan') armed = true; },
+      reviewSaveHook: async () => { if (!armed) return; armed = false; entered(); await held; } });
+    const R = reviewId(await f.command());
+    assert.match(await f.command('pr-comment', '--exclude F-1 --severity F-2=low'), /\] PREVIEW; source review=/);
+    f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
+    state.later = true;
+    const receipt = await f.command('pr-review', `${url} --since --publish`), N = reviewId(receipt);
+    // The step planned its preview and saves it now: the first save after its planner ran.
+    await within(saving, 10000);
+    const started = f.notices.findLast(notice => /\] STARTED \/pr-comment /.test(notice.text)).text, run = reviewId(started);
+    assert.equal(started, stepStarted(run, N, 'publication', '--publish'));
+    assert.match(await f.command('pr-stop', run), /cancellation requested/);
+    release();
+    const stopped = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text;
+    assert.ok(stopped.startsWith(`[AZPR ${run}] CANCELLED; source review=${N}\nActed on ${describedAs(N)}.\nStarted automatically after review ${N} completed (--publish).\n`), stopped);
+    assert.doesNotMatch(stopped, /Automatic publication was not attempted|post it with \/pr-comment/, 'A stopped step says nothing of a publication, attempted or not.');
+    assert.ok(!stopped.includes(notAttempted(N, R)));
+    assert.equal(f.azure.callsTo('createThread').length, 0);
+  }
+
   // The same where the adjustments leave one low finding and nothing is new. An automatic publication would find
   // nothing new to post; none is attempted, so that is not asked, and the preview waits like any other.
   {
@@ -8054,6 +8132,71 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 1 comment…', 'Adjust findings…', 'Reset adjustments']]);
     assert.doesNotMatch(step.receipt, /nothing new to post/);
     assert.equal(f.azure.callsTo('createThread').length, 0);
+  }
+});
+
+test('a --since review whose record never reached the disk does not say that its carried adjustments are saved, and a step that found another command\'s plan says nothing of that plan\'s save', async t => {
+  const reviews = f => join(f.stateDirectory, 'reviews');
+  {
+    // R is adjusted and saved. The store becomes read-only while N is reviewed: N has no copy on disk, and the
+    // preview its step plans cannot be saved either.
+    let lock = null, at = 'initial';
+    const { f, state, url } = await sinceFixture(t, { async during({ role }) { if (lock && state.later && ROLES[role].format === at) { await chmod(lock, 0o500); lock = null; } } });
+    t.after(() => chmod(reviews(f), 0o700).catch(() => {}));
+    const R = reviewId(await f.command());
+    assert.match(await f.command('pr-comment', '--exclude F-1 --severity F-2=low'), /\] PREVIEW; source review=/);
+    f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
+    state.later = true;
+    lock = reviews(f);
+    const receipt = await f.command('pr-review', `${url} --since --preview`), N = reviewId(receipt);
+    assert.match(receipt, COMPLETE);
+    const step = await commentStep(f, receipt);
+    assert.match(step.receipt, new RegExp(`^\\[AZPR ${step.run}\\] INCOMPLETE; source review=${N}\\n`));
+    assert.match(step.receipt, new RegExp(`The new preview of review ${N} could not be saved \\(.+\\); it was dropped, so nothing can be posted from it\\.`));
+    assert.doesNotMatch(step.receipt, /The adjustments are saved/, `Only review ${R} has them on disk.`);
+    assert.match(step.receipt, new RegExp(`\\nThe review is kept\\. Fix the cause, then run /pr-comment ${N} again; comments that already exist are skipped\\.\\n`));
+    await chmod(reviews(f), 0o700);
+    // Once the review is on disk (the next command saves it), a preview that cannot be saved says so again.
+    assert.match(await f.command('pr-comment', `${N} --show`), /has no saved preview/);
+    const adjustments = (await savedReview(f, N)).adjustments;
+    assert.deepEqual([adjustments.excluded, adjustments.severity, adjustments.carried], [['F-1'], { 'F-2': 'low' }, R]);
+    at = 'comment-plan';
+    lock = reviews(f);
+    const again = await f.command('pr-comment', N);
+    assert.match(again, new RegExp(`The new preview of review ${N} could not be saved \\(.+\\); it was dropped, so nothing can be posted from it\\.`));
+    assert.match(again, new RegExp(`The adjustments are saved\\. Fix the cause, then run /pr-comment ${N} to plan the preview again\\.`));
+    await chmod(reviews(f), 0o700);
+  }
+  {
+    // Every finding is low and nothing is new, so the step of N will find nothing new to post. While N's sessions are
+    // cleaned up, a person previews N, and that preview cannot be saved: it stays in this process. The step takes
+    // it as the plan there is, and says nothing of a save it did not make.
+    let armed = false, entered, release;
+    const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
+    const { f, state, url } = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: async () => { if (!armed) return; armed = false; entered(); await held; },
+      reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
+        : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: 'low', reason: 'Fixture rating.' })), report: '' }) });
+    t.after(() => chmod(reviews(f), 0o700).catch(() => {}));
+    const R = reviewId(await f.command());
+    f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
+    state.later = 'none';
+    armed = true;
+    const from = f.notices.length;
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since --publish` }, delivery: 'steer' });
+    await within(waiting, 15000);
+    const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1];
+    await chmod(reviews(f), 0o500);
+    const preview = await f.command('pr-comment', N);
+    assert.match(preview, new RegExp(`\\] PREVIEW; source review=${N}\\n`));
+    assert.match(preview, /could not be saved/, 'The person is told that this preview is not on disk.');
+    release();
+    const receipt = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${N}] COMPLETE`)))).text;
+    const step = await commentStep(f, receipt);
+    const head = receiptParts(step.receipt).head;
+    assert.ok(head.startsWith(`${stepHead(step.run, 'NOTHING_TO_POST', N, '--publish')}Automatic publication found nothing new to post: no finding was reported new since review ${R} of bbbbbbbbbbbb, and the plan holds no inline comment. /pr-comment ${N} --publish posts its summary all the same.\n`), head);
+    assert.doesNotMatch(step.receipt, /The plan is saved/, 'The step made no plan, and the one it found is not on disk.');
+    await chmod(reviews(f), 0o700);
+    assert.equal((await savedReview(f, N)).plan ?? null, null, 'The record on disk holds no plan.');
   }
 });
 
@@ -8163,7 +8306,9 @@ test('a --since review that no person adjusted is posted by itself under --publi
   assert.deepEqual(panelOf(f), [step.run, 'POSTED', []]);
 
   // Another push, and nothing new. The next review knows the comments R posted and the one N posted: every finding
-  // is skipped by the runtime, no planner session runs, and the automatic publication has nothing new to post.
+  // is skipped by the runtime, no planner session runs, and the automatic publication has nothing new to post. Both
+  // rules hold here (every finding is discussed; nothing is new since N): the reason is the first one's, and the
+  // receipt names the command that posts the summary whichever rule gives the reason.
   const LAST = '9'.repeat(40);
   f.azure.push({ head: LAST, sources: { '/src/A.java': 'fixture code\na second change\n' } });
   state.later = 'none';
@@ -8171,7 +8316,7 @@ test('a --since review that no person adjusted is posted by itself under --publi
   const again = await f.command('pr-review', `${url} --since --publish`), N2 = reviewId(again);
   step = await commentStep(f, again);
   parts = receiptParts(step.receipt);
-  assert.equal(parts.head, `${stepHead(step.run, 'NOTHING_TO_POST', N2, '--publish')}Automatic publication found nothing new to post: every finding is already discussed on the PR (thread ${t0}, thread ${t1}, thread ${t2}). The plan is saved.\n`);
+  assert.equal(parts.head, `${stepHead(step.run, 'NOTHING_TO_POST', N2, '--publish')}Automatic publication found nothing new to post: every finding is already discussed on the PR (thread ${t0}, thread ${t1}, thread ${t2}). The plan is saved. /pr-comment ${N2} --publish posts its summary all the same.\n`);
   assert.deepEqual(plannedSince(f, prompts), []);
   saved = await savedReview(f, N2);
   assert.deepEqual(byMarker(saved.method.since.comments), byMarker([{ marker: m0, thread: t0, findings: ['F-1'] }, { marker: m1, thread: t1, findings: ['F-2'] }, { marker: m2, thread: t2, findings: ['F-3'] }]));
@@ -8215,6 +8360,73 @@ test('automatic publication of a --since review posts nothing where no finding i
     assert.match(await f.command('pr-comment', `${N} --publish`), /\nPublication \(VERIFIED=1\):\n- PR summary: VERIFIED; thread=\d+\n/, name);
     assert.equal(f.azure.state.threads.length, threads + 1, name);
     assert.equal(f.azure.state.threads.at(-1).comments[0].content, saved.plan.summary.content, name);
+  }
+});
+
+test('a --since step that found nothing new names the command that posts its summary only for the plan it showed: replaced while the step ended, its receipt says REPLACED; the receipt of any other review stays as it was', async t => {
+  // The deletion of the step's planner session waits for OpenCode: the step's command locks are released by then.
+  const holding = () => {
+    const hold = { armed: false };
+    hold.waiting = new Promise(resolve => { hold.entered = resolve; });
+    hold.held = new Promise(resolve => { hold.release = resolve; });
+    hold.remove = sessions => async sessionID => {
+      if (!hold.armed || ROLES[sessions().get(sessionID)?.agent]?.format !== 'comment-plan') return;
+      hold.armed = false; hold.entered(); await hold.held;
+    };
+    return hold;
+  };
+  const stepOf = (f, from) => reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-comment /.test(notice.text)).text);
+  const lateReceipt = async (f, run) => (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text;
+  {
+    // R holds a high and a low finding and is posted. A push brings nothing new: the step of N plans a summary
+    // alone, posts nothing and names the command that posts it.
+    const hold = holding();
+    const world = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.remove(() => world.f.sessions),
+      reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
+        : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: id === 'F-2' ? 'low' : 'high', reason: 'Fixture rating.' })), report: '' }) });
+    const { f, state, url } = world;
+    await f.command();
+    assert.match(await f.command('pr-comment', '--publish'), /\nPublication \(VERIFIED=2\):\n/);
+    f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
+    state.later = 'none';
+    hold.armed = true;
+    const from = f.notices.length;
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since --publish` }, delivery: 'steer' });
+    await within(hold.waiting, 15000);
+    const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1], step = stepOf(f, from);
+    // A person raises the low finding meanwhile: the preview that is saved now holds an inline comment.
+    assert.match(await f.command('pr-comment', `${N} --severity F-2=high`), new RegExp(`\\] PREVIEW; source review=${N}\\n`));
+    assert.equal((await savedReview(f, N)).plan.comments.length, 1);
+    const shown = buildPanel(panelSource(f), 'ordinary');
+    hold.release();
+    const late = await lateReceipt(f, step);
+    assert.ok(late.startsWith(`[AZPR ${step}] REPLACED; source review=${N}\nActed on ${describedAs(N)}.\nThis run's preview was replaced before its receipt: `), late);
+    assert.doesNotMatch(late, /<azpr_comment_data>|--publish|nothing new to post/, 'It names no command that would post another plan than the one it made.');
+    assert.ok(offersNothing(f, late));
+    assert.deepEqual(buildPanel(panelSource(f), 'ordinary'), shown, 'The panel goes on showing what the person\'s command said.');
+    assert.equal(f.azure.state.threads.length, 2, 'Nothing was posted.');
+  }
+  {
+    // A review made without --since whose findings are all discussed on the PR: its step's receipt names no command,
+    // and is what it was also where a person planned the preview again meanwhile.
+    const hold = holding();
+    let discussed = null;
+    const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.remove(() => f.sessions), answer({ role, packet }) {
+      if (ROLES[role].format !== 'comment-plan' || discussed === null) return undefined;
+      return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
+    } });
+    assert.match((await commentStep(f, await f.command('pr-review', `${f.azure.prUrl()} --publish`))).receipt, /\] POSTED; /);
+    discussed = f.azure.state.threads.find(thread => thread.threadContext).id;
+    hold.armed = true;
+    const from = f.notices.length;
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${f.azure.prUrl()} --publish` }, delivery: 'steer' });
+    await within(hold.waiting, 15000);
+    const review = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1], step = stepOf(f, from);
+    assert.match(await f.command('pr-comment', review), new RegExp(`\\] PREVIEW; source review=${review}\\n`));
+    hold.release();
+    const late = await lateReceipt(f, step);
+    assert.match(late, new RegExp(`^\\[AZPR ${step}\\] NOTHING_TO_POST; source review=${review}\\nActed on [^\\n]+\\nStarted automatically [^\\n]+\\nAutomatic publication found nothing new to post: every finding is already discussed on the PR \\(thread ${discussed}\\)\\. The plan is saved\\.\\n`));
+    assert.doesNotMatch(late, /REPLACED|--publish posts its summary/);
   }
 });
 

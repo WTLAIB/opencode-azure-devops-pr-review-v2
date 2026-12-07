@@ -322,9 +322,9 @@ its own.
 
 - **After a rebase or a force push.** Where the reviewed commit is no longer
   in the source's history, nothing shows which lines a finding's file kept;
-  `--since` refuses and the whole PR is reviewed. Mapping findings across a
-  rewritten history would have to compare contents without Azure DevOps'
-  word on what moved.
+  `--since` refuses, reviews nothing and names the command that reviews the
+  whole PR. Mapping findings across a rewritten history would have to
+  compare contents without Azure DevOps' word on what moved.
 - **Reviewing changed hunks only.** A changed file is reviewed whole, as in
   a full review: a reviewer that sees only the changed lines of a file
   misses what the change does to the rest of it.

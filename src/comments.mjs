@@ -1,6 +1,6 @@
 // Comment plans: per-item validation, stable markers and saved publication text.
 import { createHash } from 'node:crypto';
-import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview } from './attribution.mjs';
+import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier } from './attribution.mjs';
 import { targetKey } from './azure.mjs';
 import { parseModelJSON, canonicalKey, parseRepairPrompt } from './output.mjs';
 
@@ -31,8 +31,9 @@ export function confirmedFindings(review) {
  *   verification). The record says so itself, with `method` and
  *   `verification: 'none'`, and both must be there. Its `method.version` is 1,
  *   or 2 for a review of what changed since an earlier one (`--since`), which
- *   then says what it builds on (`method.since`); versions of AZPR before 0.6.0
- *   take a version-2 record for one of no known kind.
+ *   then says what it builds on (`method.since`: that review and its commit,
+ *   each by its form, `namesEarlier`); versions of AZPR before 0.6.0 take a
+ *   version-2 record for one of no known kind.
  * - 'verified': a /pr-review or /pr-deep saved by 0.4.x, whose findings a
  *   verifier confirmed: `verification: 'independent'`, or no such field at all
  *   in records older than it.
@@ -44,7 +45,7 @@ export function confirmedFindings(review) {
 export function reviewMethod(review) {
   const profile = review?.profile;
   if (review?.method !== undefined) {
-    const known = review.method?.version === 1 || (review.method?.version === 2 && isObject(review.method.since));
+    const known = review.method?.version === 1 || (review.method?.version === 2 && namesEarlier(review.method.since));
     return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
       && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
   }
@@ -571,17 +572,41 @@ function retiredIds(review) {
   return new Set((Array.isArray(retired) ? retired : []).map(row => row?.id).filter(nonempty));
 }
 
-/** Where the text a saved preview would post names a retired finding (`retiredIds`), as `excludedReferences` says it of an excluded one. */
+/**
+ * Where the text a saved preview would post names a retired finding (`retiredIds`), as `excludedReferences` says it
+ * of an excluded one, with one difference: the summary's index is read as the PR shows it (`indexAsShown`). A
+ * retired ID cannot be taken back as an exclusion can, so a name that only the index's escapes turn into an ID
+ * (`check_F-1`, written `check&#95;F-1` there) would hold every publication of the review.
+ */
 export function retiredReferences(review) {
-  return namedIn(review, retiredIds(review));
+  return namedIn(review, retiredIds(review), indexAsShown);
 }
 
-/** The items of the review's saved preview whose text names one of `ids`, each as a readable row. */
-function namedIn(review, ids) {
+/**
+ * A summary's text with the rows of its index as the PR shows them: the runtime writes a cell's Markdown characters
+ * as numeric references (`cell` in `renderReviewSummary`: every such character, the ampersand among them, in one
+ * pass), and one pass the other way gives the cell's text again. Only the rows after the index's header and its
+ * delimiter row are read so, where the runtime alone writes; every other line stays as it is written.
+ */
+function indexAsShown(content) {
+  const lines = String(content).split('\n');
+  let rows = false;
+  return lines.map((line, index) => {
+    if (!rows) { rows = line === '| --- | --- | --- |' && /^\| Severity \| Summary \| [^|]+ \|$/.test(lines[index - 1] ?? ''); return line; }
+    rows = line.startsWith('|');
+    return rows ? line.replace(/&#(38|60|62|124|96|42|95|91|93|92);/g, (reference, code) => String.fromCharCode(Number(code))) : line;
+  }).join('\n');
+}
+
+/**
+ * The items of the review's saved preview whose text names one of `ids`, each as a readable row. `summaryText` is
+ * how the summary's text is read (as it is written, unless the caller says otherwise).
+ */
+function namedIn(review, ids, summaryText = content => content) {
   if (!ids.size || !review?.plan) return [];
   const rows = [];
   for (const item of publicationItems(review.plan)) {
-    const names = namedExcluded(item.content, ids);
+    const names = namedExcluded(item.kind === 'summary' ? summaryText(item.content) : item.content, ids);
     if (!names.length) continue;
     if (item.kind === 'summary') {
       const sources = commentFindings(review).filter(finding => namedExcluded(finding.summary, ids).length).map(finding => finding.id);
@@ -627,10 +652,13 @@ export function automaticPublicationNothingNew(review) {
   return `no finding was reported new since review ${since.review} of ${String(since.commit).slice(0, 12)}, and the plan holds no inline comment`;
 }
 
-/** The findings a review made with `--since` would list in its summary (as a person adjusted them) that were reported new since the earlier review: those it did not carry. */
-function newSince(review) {
+/**
+ * The findings a review made with `--since` would list in its summary (as a person adjusted them) that were reported
+ * new since the earlier review: those it did not carry. Given `findings`, those among them.
+ */
+function newSince(review, findings = commentFindings(review)) {
   const carried = new Set((review.final?.dispositions ?? []).filter(row => isObject(row?.carried)).map(row => row.id));
-  return commentFindings(review).filter(finding => !carried.has(finding.id)).map(finding => finding.id);
+  return findings.filter(finding => !carried.has(finding.id)).map(finding => finding.id);
 }
 
 // Comment text that automatic publication leaves to a person, item by item:
@@ -1450,10 +1478,14 @@ function summaryComment(review, note, details, inlineMarkers, groups = []) {
   const reviewed = head ? `${chinese ? traditional ? '審查的來源 commit：' : '审查的源 commit：' : 'Reviewed source commit: '}\`${head}\`` : '';
   // A review made with `--since` lists every finding it holds, the carried ones among them: a paragraph of its own
   // names the commit the earlier review reviewed and the findings listed here that were reported new since.
-  const since = sinceOf(review), earlier = since && /^[a-f0-9]{40}$/.test(since.commit ?? '') ? since.commit.slice(0, 12) : '';
+  const since = sinceOf(review), earlier = since ? since.commit.slice(0, 12) : '';
   const fresh = earlier ? newSince(review) : [];
+  // Where the review reported new findings and a person left none of them in the list, the paragraph speaks of the
+  // list alone: that nothing was reported new would be false of the review.
+  const left = earlier && !fresh.length && newSince(review, publishableFindings(review)).length > 0;
   const sinceNote = !earlier ? '' : fresh.length
     ? `${chinese ? traditional ? `自 \`${earlier}\` 的審查之後新回報：` : `自 \`${earlier}\` 的审查之后新报告：` : `Reported new since the review of \`${earlier}\`: `}${fresh.join(chinese ? '、' : ', ')}`
+    : left ? chinese ? traditional ? `這裡列出的發現沒有一個是自 \`${earlier}\` 的審查之後新回報的。` : `这里列出的发现没有一个是自 \`${earlier}\` 的审查之后新报告的。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
     : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
   // Only combinations the plan accepted share an index row.
   const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { verification: reviewVerification(review), groups });

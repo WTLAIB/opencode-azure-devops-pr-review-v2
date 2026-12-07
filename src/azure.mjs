@@ -219,14 +219,19 @@ export const endsPlainly = page => (page?.nextSkip === undefined && page?.nextTo
 // every model stage, so these facts are kept beside the snapshot, never in it, and are not saved with a review.
 const LISTINGS = new WeakMap();
 /**
- * Of the snapshot `buildSnapshot` returned: the files of the change list it was built from with their blob IDs
- * (`listedFiles`), whether that list's pages continued each other to a plain end (`plain`, as `iterationChanges`
- * says it), and each iteration's record as it was listed then (`iterations`: its ID, source commit and common commit). null for any other object.
+ * Of a snapshot that `buildSnapshot` returned for a run that asked for it (`listing`: a review made with `--since`):
+ * the files of the change list it was built from with their blob IDs (`listedFiles`), whether that list's pages
+ * continued each other to a plain end (`plain`, as `iterationChanges` says it), and each iteration's record as it
+ * was listed then (`iterations`: its ID, source commit and common commit). null for any other object, and for the
+ * snapshot of every other run, which builds and keeps none of it.
  */
 export const listingOf = snapshot => LISTINGS.get(snapshot) ?? null;
 
-/** Build the runtime-owned snapshot from the PR, its iterations and the latest iteration's changes. */
-export function buildSnapshot({ pr, iterations, changes, complete, plain, commits }, target) {
+/**
+ * Build the runtime-owned snapshot from the PR, its iterations and the latest iteration's changes. With `listing`,
+ * what it was built from is kept beside it (`listingOf`).
+ */
+export function buildSnapshot({ pr, iterations, changes, complete, plain, commits }, target, { listing = false } = {}) {
   if (pr === null || typeof pr !== 'object' || Array.isArray(pr)) throw new AzureError('Azure DevOps returned no pull request object.');
   const prId = Number(pr.pullRequestId);
   if (prId !== target.pullRequestId) throw new AzureError(`Azure DevOps returned PR ${pr.pullRequestId ?? 'unknown'} instead of ${target.pullRequestId}.`);
@@ -276,12 +281,21 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
     filesComplete: complete === true,
     snapshotWarnings: warnings,
   };
+  if (!listing) return snapshot;
   const commit = value => (sha(value) ? value.toLowerCase() : null);
   LISTINGS.set(snapshot, { files: listedFiles(changes), plain: plain === true,
     iterations: (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
       .map(item => ({ id: item.id, source: commit(item.sourceRefCommit?.commitId), common: commit(item.commonRefCommit?.commitId) })) });
   return snapshot;
 }
+
+/**
+ * Whether an error of the client says that no file is at the path that was asked for, in the commit that was asked
+ * for: Azure DevOps' own 404 for an item (TF401174; measured for a file that is not there and for a file in a folder
+ * that is not there). A 404 for the repository (TF401019), for the commit (TF401029), or one that names nothing of
+ * the kind is none: it says nothing of the file.
+ */
+export const noSuchFile = error => error?.kind === 'not-found' && error.code === 'GitItemNotFoundException';
 
 export const snapshotLabel = snapshot => `${snapshot.organization}/${snapshot.project}/${snapshot.repository}`;
 
@@ -631,14 +645,17 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       const result = await request(run, { path: '_apis/git/pullrequests', query: { $top: 1 }, label: 'pull request list', retries: 0 });
       if (!Array.isArray(result?.value)) throw new AzureError('Azure DevOps returned no pull request list.');
     },
-    /** Read the PR, its latest iteration and every changed file into a runtime-owned snapshot. */
-    async snapshot(run, target) {
+    /**
+     * Read the PR, its latest iteration and every changed file into a runtime-owned snapshot. `listing`: also keep
+     * what the snapshot was built from beside it (`listingOf`), as a review made with `--since` needs it.
+     */
+    async snapshot(run, target, { listing = false } = {}) {
       const pr = await request(run, { path: `${encodeURIComponent(target.project)}/_apis/git/repositories/${encodeURIComponent(target.repository)}/pullRequests/${target.pullRequestId}`, label: 'PR' });
       const scope = { projectId: pr?.repository?.project?.id ?? target.project, repositoryId: pr?.repository?.id ?? target.repository, prId: target.pullRequestId };
       const all = await iterations(run, scope);
       const latest = latestIteration(all);
       const listed = latest ? await iterationChanges(run, scope, latest.id) : { changes: [], complete: true, plain: true };
-      return buildSnapshot({ pr, iterations: all, ...listed, commits: await pullRequestCommits(run, scope) }, target);
+      return buildSnapshot({ pr, iterations: all, ...listed, commits: await pullRequestCommits(run, scope) }, target, { listing });
     },
     /**
      * What Azure DevOps lists as changed between two iterations of the PR (`from` earlier than `to`): the files by

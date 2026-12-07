@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runReview, shardFiles, locationPath, runPool, duplicateGroups, checkLocation, evaluateReview, usableAnswer, renameReferences, REPORTED_REASON } from '../src/review-work.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 import { runReviewTool } from '../src/review-tools.mjs';
-import { createAzureClient, parsePullRequestUrl } from '../src/azure.mjs';
+import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
@@ -1252,6 +1252,9 @@ test('--since reviews the files that changed, carries the findings whose lines d
   assert.deepEqual(final.carriedAdjustments, { excluded: ['F-3'], severity: { 'F-2': 'low' }, carried: '1234abcd' });
   assert.equal(final.verification, 'none');
   assert.deepEqual([final.snapshot.head, final.snapshot.iteration, final.snapshot.files], [NEXT, 2, files]);
+  // What a snapshot was built from (the files' fingerprints, the iterations' records) is kept only for a run made
+  // with --since: a review without the flag builds and keeps none of it, as before there was the flag.
+  assert.deepEqual([listingOf(first.snapshot), listingOf(final.snapshot)?.files.size], [null, 3]);
   // Coverage is of the PR's files now: a carried file counts for every pass, a file reviewed now for the passes that reviewed it.
   assert.deepEqual([final.coverageSummary.complete, final.coverageSummary.files, final.coverageSummary.reviewedOnce, final.coverageSummary.reviewedByAll], [true, 3, 3, 3]);
   assert.deepEqual(final.fileCoverage, { passes: [{ pass: 1, files }, { pass: 2, files }], gaps: [] });
@@ -1461,6 +1464,35 @@ test('--since: a run without a usable answer builds nothing; a pass that failed 
   assert.deepEqual(third.dispositions.map(row => [row.id, row.carried.review]), [['F-1', '5678abcd'], ['F-2', '5678abcd']]);
   assert.deepEqual([third.method.since.review, third.method.since.lastId, third.method.since.findings], ['5678abcd', 2, { carried: 2, retired: 0, new: 0 }]);
   assert.deepEqual(third.method.since.models, ['p/a', 'p/b']);
+});
+
+test('--since: the record counts the files that a pass of this run reviewed, not the files the run was to review', async t => {
+  const files = ['/src/a.ts', '/src/b.ts', '/src/c.ts'], changed = lines(20).replace('line 15\n', 'line 15 changed\n');
+  const script = { behave: reviewer(() => []) };
+  const f = await context(t, { files, models: { reviewers: ['p/a', 'p/b'] }, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: input => script.behave(input) });
+  const earlier = savedAs(await runReview(f.ctx, f.run, f.request));
+  f.azure.push({ head: NEXT, sources: { '/src/b.ts': changed, '/src/c.ts': changed } });
+  // A session that reviews one of its two files and says so, in every turn it is given.
+  const only = of => async ({ payload, pass, read }) => {
+    const path = of(pass);
+    read(path);
+    return answer(payload, [], { status: 'PARTIAL', coverage: { files: [path], gaps: ['The other file was not read.'] } });
+  };
+  const counts = final => [final.status, final.method.since.files, final.coverageSummary.files, final.coverageSummary.reviewedOnce, final.coverageSummary.reviewedByAll, final.coverageSummary.unreviewedFiles];
+
+  // Both passes are given b.ts and c.ts, and both review b.ts alone: one file was reviewed now, and c.ts by nobody.
+  script.behave = only(() => '/src/b.ts');
+  const before = f.calls.length;
+  const one = await sinceRun(f, earlier);
+  assert.deepEqual(f.calls.slice(before).filter(call => ROLES[call.role].kind === 'review').map(call => call.payload.assignment.files), [['/src/b.ts', '/src/c.ts'], ['/src/b.ts', '/src/c.ts']]);
+  assert.deepEqual(counts(one), ['COMPLETE', { reviewed: 1, carried: 1 }, 3, 2, 2, 1]);
+  assert.deepEqual(one.fileCoverage.passes, [{ pass: 1, files: ['/src/a.ts', '/src/b.ts'] }, { pass: 2, files: ['/src/a.ts', '/src/b.ts'] }]);
+  // A file that one pass alone reviewed was reviewed: each pass reviews another of the two.
+  script.behave = only(pass => (pass === 0 ? '/src/b.ts' : '/src/c.ts'));
+  const two = await sinceRun(f, earlier);
+  assert.deepEqual(counts(two), ['COMPLETE', { reviewed: 2, carried: 1 }, 3, 3, 1, 0]);
+  // Either way the two numbers of the record are the coverage's first number.
+  for (const final of [one, two]) assert.equal(final.method.since.files.reviewed + final.method.since.files.carried, final.coverageSummary.reviewedOnce);
 });
 
 /** A review as it comes back from disk: plain data that shares nothing with the run that made it. */

@@ -134,8 +134,10 @@ export function fakeAzure(options = {}) {
       if (!more && at === state) state.snapshotTaken = true;
       return json(200, { changeEntries: entries, ...(more ? { nextSkip: skip + top, nextTop: top } : {}) });
     }],
-    // How two commits compare (measured): the common commit is the base, and the target behind by none, where the
-    // base is in the target's history; a commit that does not exist is a 404 of its own.
+    // How two commits compare (measured both ways on Azure DevOps Services): where one is in the other's history,
+    // the earlier one is the common commit, whichever end it is; the target is ahead by the commits between them
+    // and behind by none where the base is the earlier one, and behind by them and ahead by none the other way
+    // round. A commit that does not exist is a 404 of its own.
     ['compare', 'GET', /^\/([^/]+)\/([^/]+)\/_apis\/git\/repositories\/([^/]+)\/diffs\/commits$/i, request => {
       const base = request.query.get('baseVersion'), target = request.query.get('targetVersion');
       const others = new Set([state.base, state.target, ...Object.values(state.past).flatMap(item => [item.base, item.target])]);
@@ -143,9 +145,12 @@ export function fakeAzure(options = {}) {
         if (!state.lineage.includes(commit) && !others.has(commit)) return azureError(404, 'GitCommitDoesNotExistException', `TF401175:The version descriptor <Commit: ${commit}> could not be resolved to a version in the repository ${state.repo}`);
       }
       const from = state.lineage.indexOf(base), to = state.lineage.indexOf(target);
-      const ancestor = from >= 0 && to >= from && !state.lineage.slice(from + 1, to + 1).some(commit => state.rewrites.has(commit));
+      // One history from the earlier to the later of the two: no push between them rewrote it.
+      const unbroken = (earlier, later) => earlier >= 0 && later >= earlier && !state.lineage.slice(earlier + 1, later + 1).some(commit => state.rewrites.has(commit));
       const answer = { allChangesIncluded: true, baseCommit: base, changeCounts: {}, changes: [], targetCommit: target };
-      return json(200, ancestor ? { ...answer, aheadCount: to - from, behindCount: 0, commonCommit: base } : { ...answer, aheadCount: 1, behindCount: 1, commonCommit: iterationAt(Math.max(1, from + 1)).base });
+      if (unbroken(from, to)) return json(200, { ...answer, aheadCount: to - from, behindCount: 0, commonCommit: base });
+      if (unbroken(to, from)) return json(200, { ...answer, aheadCount: 0, behindCount: from - to, commonCommit: target });
+      return json(200, { ...answer, aheadCount: 1, behindCount: 1, commonCommit: iterationAt(Math.max(1, from + 1)).base });
     }],
     ['commits', 'GET', /^\/([^/]+)\/([^/]+)\/_apis\/git\/repositories\/([^/]+)\/pullRequests\/(\d+)\/commits$/i, () =>
       json(200, { value: state.commits, count: state.commits.length })],
@@ -231,19 +236,24 @@ export function fakeAzure(options = {}) {
    * A push to the PR: the iteration that was the latest stays on record as it was, with the content its files had,
    * and a new one begins. `next` names the new source commit (`head`) and what else changes: `base`, `target`,
    * `files`, `changes`, `missing`, and `sources`, the content at the new commit (a path, or `version:path`). A file
-   * that `sources` does not name keeps its content. `rewrite: true` is a rebase or a force push: the commits pushed
-   * before are not in the new one's history.
+   * that this push's `sources` does not name keeps the content it had at the commit before, however a test gave
+   * it: for every commit (a path) or for that commit alone (`version:path`). `rewrite: true` is a rebase or a force
+   * push: the commits pushed before are not in the new one's history.
    */
   function push({ head, sources = {}, rewrite = false, ...next }) {
     const was = { head: state.head, base: state.base, target: state.target, files: [...state.files], changes: structuredClone(state.changes) };
-    // What the files held at the commits of the iteration that ends here stays what it was.
-    const known = new Set([...state.files, ...Object.values(state.changes).map(change => change?.originalPath).filter(Boolean), ...Object.keys(state.sources).filter(key => key.startsWith('/'))]);
+    // What the files held at the commits of the iteration that ends here stays what it was. A file is known by
+    // the PR's list, by an earlier path of a change, or by content a test gave it (for every commit, or for the
+    // commit that was the latest).
+    const known = new Set([...state.files, ...Object.values(state.changes).map(change => change?.originalPath).filter(Boolean), ...Object.keys(state.sources).filter(key => key.startsWith('/')),
+      ...Object.keys(state.sources).filter(key => key.startsWith(`${was.head}:`)).map(key => key.slice(was.head.length + 1))]);
     for (const path of known) for (const version of [was.head, was.base]) state.sources[`${version}:${path}`] ??= source(path, version);
     state.past[state.iteration] = was;
     Object.assign(state.sources, sources);
-    // A file that this push does not name keeps the content it had at the commit before, also where a test gave
-    // that content for that commit alone (`version:path`): without this the new commit would hold the default text.
-    for (const path of known) if (!Object.hasOwn(state.sources, `${head}:${path}`) && !Object.hasOwn(state.sources, path)) state.sources[`${head}:${path}`] = state.sources[`${was.head}:${path}`];
+    // A file that this push does not name keeps the content it had at the commit before. What decides is what this
+    // push names, not what the state holds: content given for every commit when the fixture was made, or by an
+    // earlier push, would otherwise come back at the new commit in place of what the commit before held.
+    for (const path of known) if (!Object.hasOwn(sources, `${head}:${path}`) && !Object.hasOwn(sources, path)) state.sources[`${head}:${path}`] = state.sources[`${was.head}:${path}`];
     Object.assign(state, next, { head, iteration: state.iteration + 1 });
     if (next.missing) state.missing = new Set(next.missing);
     state.lineage.push(head);

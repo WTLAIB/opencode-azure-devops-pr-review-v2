@@ -93,17 +93,28 @@ const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/, FINDING = /^[A-Za-
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 /**
  * What the method of a review made with `--since` says of the review it builds on (`method.since`, version 2), as
- * far as text is made of it: the earlier review's ID and commit by their form, and the counts as numbers. null for
- * every other method, and for a record whose ID or commit is not of that form: nothing is said of such a one.
+ * far as text is made of it: the earlier review's ID and commit by their form (`namesEarlier`), and the counts as
+ * numbers. null for every other method, and for a record whose ID or commit is not of that form: nothing is said
+ * of such a one, and it is no review of a known kind (`reviewMethod`).
  */
 export function sinceRecord(method) {
   const since = method?.kind === 'reviewers' && method.version === 2 ? method.since : null;
-  if (!since || typeof since !== 'object' || !REVIEW_ID.test(since.review ?? '') || !COMMIT.test(since.commit ?? '')) return null;
+  if (!namesEarlier(since)) return null;
   return { review: since.review, commit: since.commit, short: since.commit.slice(0, 12),
     files: { reviewed: count(since.files?.reviewed), carried: count(since.files?.carried) },
     findings: { carried: count(since.findings?.carried), retired: count(since.findings?.retired), new: count(since.findings?.new) },
-    retired: (Array.isArray(since.retired) ? since.retired : []).filter(row => row && typeof row === 'object' && FINDING.test(row.id ?? '')),
+    retired: (Array.isArray(since.retired) ? since.retired : []).filter(row => row && typeof row === 'object' && typeof row.id === 'string' && FINDING.test(row.id)),
     models: (Array.isArray(since.models) ? since.models : []).filter(isModelReference) };
+}
+
+/**
+ * Whether a value is what a review made with `--since` says of the review it builds on, as far as any reader goes
+ * by it: an object that names that review and its commit, each a string of its form. `reviewMethod` (comments.mjs)
+ * and `sinceRecord` both ask here, so that a record is such a review for every rule and every text, or for none.
+ */
+export function namesEarlier(since) {
+  return since !== null && typeof since === 'object'
+    && typeof since.review === 'string' && REVIEW_ID.test(since.review) && typeof since.commit === 'string' && COMMIT.test(since.commit);
 }
 
 /**
@@ -315,11 +326,11 @@ const reportVocabulary = {
     since: { banner: (r, x, y, f, g) => `This review builds on review ${r}: that review describes \`${x}\`, this one \`${y}\`. Files: ${f.reviewed} reviewed now, ${f.carried} carried. Findings: ${g.carried} carried and not reviewed again, ${g.retired} of that review retired, ${g.new} reported new.`,
       label: 'Carried', carried: (r, x) => `from review ${r} of \`${x}\`; not reviewed again.`, was: place => ` In that review it stood at ${place}.`,
       decision: r => `carried from review ${r}: checked in the review that reported them, not in this run; no separate verification ran.`,
-      retired: 'Findings this review no longer holds', retiredNote: r => `Review ${r} reported these, and this review does not hold them: nothing here says whether the defect is still there.`,
+      retired: 'Findings this review no longer holds', retiredNote: r => `These are findings of review ${r}, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.`,
       earlier: ' (retired before this run; a text of this review still names it)',
-      reasons: { changed: 'the lines it stood on changed', repeated: 'the text of its lines now stands at another count of places in the file, so its place is not certain', limit: 'its file changed too much for its lines to be followed',
+      reasons: { changed: 'a line it stood on changed, or its lines no longer stand together', repeated: 'the text of its lines is repeated in the file, and its place among the repeats is not shown to be the same', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
-        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side, where the file is not the same any more', location: 'it named no lines',
+        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side of a file whose change is not the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: into => `it was merged into ${into}, which is retired`, 'needs-info': 'it needed more information and was never reported' } } },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
@@ -330,11 +341,11 @@ const reportVocabulary = {
     since: { banner: (r, x, y, f, g) => `這份審查沿用審查 ${r}：那份審查描述的是 \`${x}\`，這份是 \`${y}\`。檔案：這次審查 ${f.reviewed} 個，沿用 ${f.carried} 個。發現：沿用 ${g.carried} 則（沒有重新審查），那份審查的發現作廢 ${g.retired} 則，新回報 ${g.new} 則。`,
       label: '沿用', carried: (r, x) => `來自 \`${x}\` 的審查 ${r}；沒有重新審查。`, was: place => `在那份審查裡的位置是 ${place}。`,
       decision: r => `沿用自審查 ${r}：查證是在回報它們的那次審查做的，這次沒有重做；沒有另外的驗證。`,
-      retired: '這份審查不再保留的發現', retiredNote: r => `這些是審查 ${r} 回報的發現，這份審查不再保留：這裡沒有說缺陷是否還在。`,
+      retired: '這份審查不再保留的發現', retiredNote: r => `這些是審查 ${r} 或它之前的審查裡的發現，這份審查不再保留：這裡沒有說缺陷是否還在。`,
       earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
-      reasons: { changed: '它所在的行改過了', repeated: '它那幾行的文字在檔案裡出現的次數變了，無法確定它的位置', limit: '檔案改動太大，無法對出它的行',
+      reasons: { changed: '它所在的行有改動，或那幾行已經不相連', repeated: '它那幾行的文字在檔案裡重複出現，無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，那裡的檔案已經不同', location: '它沒有指出行號',
+        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，而這個檔案的變更已經不是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: into => `它被併入 ${into}，而 ${into} 已作廢`, 'needs-info': '它需要更多資訊，從未回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
@@ -345,11 +356,11 @@ const reportVocabulary = {
     since: { banner: (r, x, y, f, g) => `这份审查沿用审查 ${r}：那份审查描述的是 \`${x}\`，这份是 \`${y}\`。文件：这次审查 ${f.reviewed} 个，沿用 ${f.carried} 个。发现：沿用 ${g.carried} 则（没有重新审查），那份审查的发现作废 ${g.retired} 则，新报告 ${g.new} 则。`,
       label: '沿用', carried: (r, x) => `来自 \`${x}\` 的审查 ${r}；没有重新审查。`, was: place => `在那份审查里的位置是 ${place}。`,
       decision: r => `沿用自审查 ${r}：查证是在报告它们的那次审查做的，这次没有重做；没有另外的验证。`,
-      retired: '这份审查不再保留的发现', retiredNote: r => `这些是审查 ${r} 报告的发现，这份审查不再保留：这里没有说缺陷是否还在。`,
+      retired: '这份审查不再保留的发现', retiredNote: r => `这些是审查 ${r} 或它之前的审查里的发现，这份审查不再保留：这里没有说缺陷是否还在。`,
       earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
-      reasons: { changed: '它所在的行改过了', repeated: '它那几行的文字在文件里出现的次数变了，无法确定它的位置', limit: '文件改动太大，无法对出它的行',
+      reasons: { changed: '它所在的行有改动，或那几行已经不相连', repeated: '它那几行的文字在文件里重复出现，无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，那里的文件已经不同', location: '它没有指出行号',
+        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，而这个文件的变更已经不是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
         merged: into => `它被并入 ${into}，而 ${into} 已作废`, 'needs-info': '它需要更多信息，从未报告' } } },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
@@ -543,7 +554,7 @@ export function renderReviewSummary(findings, language, introduction = '', { ver
   return `## PR Review Summary\n\n${introduction ? `${introduction}\n\n` : ''}${counts}\n\n${rows ? `| Severity | Summary | ${w.location} |\n| --- | --- | --- |\n${rows}` : empty}`;
 }
 
-const findingFields = ['id', 'summary', 'severity', 'reviewerSeverity', 'location', 'evidence', 'counterevidence', 'suggestion', 'origin', 'shardId', 'originalId', 'generatedId', 'carried'];
+const findingFields = ['id', 'summary', 'severity', 'reviewerSeverity', 'location', 'evidence', 'counterevidence', 'suggestion', 'origin', 'shardId', 'originalId', 'generatedId'];
 function extraOutput(value, known) {
   const entries = Object.entries(value ?? {}).filter(([key, content]) => !known.includes(key) && content !== '' && content !== null && content !== undefined);
   if (!entries.length) return '';
@@ -553,13 +564,18 @@ function extraOutput(value, known) {
   const fence = '`'.repeat(length);
   return `\n\n${fence}json\n${text}\n${fence}`;
 }
-function renderFinding(finding = {}, w) {
+/**
+ * One finding of a report. `from` is where a carried finding came from, and it is the caller's word: the row of a
+ * review made with `--since` (`renderFinalReport`). It is never read from the finding, whose fields a model wrote:
+ * a field named `carried` there is one more field the report prints as it is, like any it does not know.
+ */
+function renderFinding(finding = {}, w, from = null) {
   finding ??= {};
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
   // A finding carried from the review this one builds on says so, with that review's lines where they moved: the
   // review's ID and commit by their form, the earlier place as literal text.
-  const from = finding.carried, known = from && typeof from === 'object' && REVIEW_ID.test(from.review ?? '') && COMMIT.test(from.commit ?? '');
+  const known = from !== null && typeof from === 'object' && typeof from.review === 'string' && REVIEW_ID.test(from.review) && typeof from.commit === 'string' && COMMIT.test(from.commit);
   const carried = known ? `\n\n**${w.since.label}:** ${w.since.carried(from.review, from.commit.slice(0, 12))}${typeof from.location === 'string' && from.location ? w.since.was(literalPath(from.location)) : ''}` : '';
   return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${carried}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
 }
@@ -584,29 +600,48 @@ function renderCoverage(final, w) {
 }
 
 /**
- * The section of a report that lists what a review made with `--since` no longer holds of the review it builds on:
- * the findings that review reported and this run retired, each with its reason, and any finding retired earlier
- * along the chain that a text of this review still names (a reader meets that ID and finds no finding for it).
+ * The section of a report that lists what a review made with `--since` no longer holds of the reviews it builds on:
+ * the findings the earlier review reported and this run retired, each with its reason, and any other retired
+ * finding (one that review held without reporting it, or one retired earlier along the chain) that a text of this
+ * review still names (a reader meets that ID and finds no finding for it).
  * The texts are those the report shows of what reviewers wrote: their report, the fields of the findings it lists
- * (reported, and those that need information) and the gaps its coverage names.
+ * (reported, and those that need information) and the gaps its coverage names; and what this section shows of the
+ * rows it lists (a row's summary, and the finding a row was merged into).
  * A place is literal text, a summary one line as its review wrote it. '' where there is nothing to list.
  */
 function renderRetired(final, since, w) {
   const listed = d => (d.status === 'REPORTED' ? d.finding : d.status === 'NEEDS_INFO' ? d.partialFinding : null);
   const texts = [final.report ?? '', ...final.dispositions.flatMap(d => ['summary', 'evidence', 'counterevidence', 'suggestion'].map(key => listed(d)?.[key] ?? '')),
     ...Object.values(final.coverage ?? {}).flatMap(entry => (Array.isArray(entry?.gaps) ? entry.gaps : []))].map(String);
-  const named = id => texts.some(text => new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`).test(text));
+  const names = (text, id) => new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`).test(text);
   const now = row => row.review === since.review;
-  const rows = since.retired.filter(row => (now(row) ? row.status === 'REPORTED' || named(row.id) : named(row.id)));
+  // A reason is one of the vocabulary's own words; `merged` names the finding the row was merged into.
+  const word = row => (typeof row.reason === 'string' && Object.hasOwn(w.since.reasons, row.reason) ? w.since.reasons[row.reason] : null);
+  const into = row => (typeof word(row) === 'function' && typeof row.into === 'string' && FINDING.test(row.into) ? row.into : '');
+  const summaryOf = row => (typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '');
+  // What the earlier review reported and this run retired is listed, and so is every other retired finding that a
+  // text names. The section's own rows are such texts: the summary a row shows, and the finding its reason names.
+  // So the list grows until no row that is shown names a finding that is not.
+  const shown = new Set(since.retired.filter(row => now(row) && row.status === 'REPORTED'));
+  for (let grown = true; grown;) {
+    grown = false;
+    const all = [...texts, ...[...shown].flatMap(row => [summaryOf(row), into(row)])];
+    for (const row of since.retired) {
+      if (shown.has(row) || !all.some(text => names(text, row.id))) continue;
+      shown.add(row);
+      grown = true;
+    }
+  }
+  const rows = since.retired.filter(row => shown.has(row));
   if (!rows.length) return '';
   const reason = row => {
-    const known = w.since.reasons[row.reason];
-    return typeof known === 'function' ? known(FINDING.test(row.into ?? '') ? row.into : '—') : known ?? '—';
+    const known = word(row);
+    return typeof known === 'function' ? known(into(row) || '—') : known ?? '—';
   };
   const line = row => {
     const level = ['high', 'medium', 'low'].includes(row.severity) ? row.severity : '', place = typeof row.location === 'string' && row.location ? literalPath(row.location) : '';
     const about = [level, place].filter(Boolean).join(', ');
-    const summary = typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '';
+    const summary = summaryOf(row);
     return `- **${row.id}**${about ? ` (${about})` : ''}${summary ? ` — ${summary}` : ''}: ${reason(row)}${now(row) ? '' : w.since.earlier}`;
   };
   return `\n\n## ${w.since.retired}\n\n${w.since.retiredNote(since.review)}\n\n${rows.map(line).join('\n')}`;
@@ -619,7 +654,7 @@ function renderRetired(final, since, w) {
  */
 export function renderFinalReport(final, language) {
   const w = reportWords(language);
-  const reported = final.dispositions.filter(d => d.status === 'REPORTED').map(d => ({ ...d.finding, id: d.id, reviewerSeverity: d.reviewerSeverity, ...(d.carried ? { carried: d.carried } : {}) }));
+  const reported = final.dispositions.filter(d => d.status === 'REPORTED').map(d => ({ ...d.finding, id: d.id, reviewerSeverity: d.reviewerSeverity }));
   const pendingInfo = final.dispositions.filter(d => d.status === 'NEEDS_INFO' && d.partialFinding).map(d => ({ ...d.partialFinding, id: d.id }));
   const c = final.coverageSummary, gap = coverageNote(c, language);
   // Two numbers of the changed files Azure listed: reviewed at least once, and reviewed in every pass.
@@ -636,15 +671,17 @@ export function renderFinalReport(final, language) {
   const banner = `${moved}${built}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n`;
   // The move first: it is on record only, never among the warnings that comment planning is given.
   const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
+  // Which findings are carried, and from where, is the word of their rows, and only in a review made with `--since`.
+  const carriedFrom = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d.carried]) : []);
   // What this run reported passed this run's checks; what is carried was checked in the review that reported it.
-  const carriedIds = since ? reported.filter(f => f.carried).map(f => f.id) : [];
+  const carriedIds = reported.filter(f => carriedFrom.has(f.id)).map(f => f.id);
   const reportedIds = reported.filter(f => !carriedIds.includes(f.id)).map(f => f.id);
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...(carriedIds.length ? [`- **${carriedIds.join(', ')} — REPORTED:** ${w.since.decision(since.review)}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
   const reference = [...(final.initialObservations ?? []).map(f => renderFinding(f, w)), ...(final.unstructuredInitials ?? [])].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
-  return `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language, '', { verification: 'none' }) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w)).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}${since ? renderRetired(final, since, w) : ''}\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
+  return `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language, '', { verification: 'none' }) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}${since ? renderRetired(final, since, w) : ''}\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
 }
 
 /** What the reviewers that answered wrote is kept when the review did not complete. */

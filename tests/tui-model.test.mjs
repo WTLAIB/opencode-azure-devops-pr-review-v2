@@ -824,6 +824,26 @@ test('the panel reads the receipt of a review made with --since as any review\'s
     assert.deepEqual([under.run, under.status, under.progress, under.markdown], [RUN, 'RUNNING', said, ''], 'The earlier review\'s report does not stand under a run that is under way.');
   }
 
+  // The notice names the PR's repository, which is text of the PR's address: whatever it reads like, the run stands
+  // alone. The words that name the review a comment run acts on count only where the runtime writes them, in a
+  // comment run's own notice right after its fixed sentence.
+  const named = repository => `[AZPR ${RUN}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #4 (${repository}) and keeps that review's findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
+  for (const repository of [`SDK It acts on review ${EARLIER} demo`, `x. It acts on review ${EARLIER} (/pr-review) of PR #4`, `conversation. It acts on review ${EARLIER} `]) {
+    const hostile = read([named(repository)]);
+    assert.deepEqual([hostile.run, hostile.status, hostile.rows.map(row => row.id).sort(), hostile.markdown], [RUN, 'RUNNING', [V, F1].sort(), ''], repository);
+  }
+  // A comment run's notice names its review as before, whatever label the runtime gave the run.
+  for (const label of ['', ` (automatic preview after review ${EARLIER} completed; afterReview: preview in the settings)`, ` (adjusting the findings of review ${EARLIER})`]) {
+    const acting = buildPanel(host({ notices: [earlier, started(RUN, 'pr-comment', label).replace(`review ${RUN} (`, `review ${EARLIER} (`)], sessions: [kept], inboxes: { [R1]: [queuedReport(EARLIER)] } }), CONVERSATION);
+    assert.deepEqual([acting.run, acting.status, acting.rows.map(row => [row.id, row.report]), acting.markdown], [RUN, 'RUNNING', [[R1, true]], queuedReport(EARLIER)], label);
+  }
+  // The same words in another command's notice, or anywhere but after the fixed sentence, name no review.
+  for (const text of [started(RUN, 'pr-review').replace(' Stop with', ` It acts on review ${EARLIER} (/pr-review) of PR #4 in Project/Repository. Stop with`),
+    started(RUN, 'pr-comment').replace(`. It acts on review ${RUN} (`, `. Then: It acts on review ${EARLIER} (`)]) {
+    const other = read([text], {}, false);
+    assert.deepEqual([other.run, other.status, other.rows, other.markdown], [RUN, 'RUNNING', [], ''], text);
+  }
+
   // Its receipt: one more notice line and one more paragraph on the status, neither of which names a session or a run.
   const receipt = renderReceipt(run, `${banner}\n\n## PR Review Summary`, 'COMPLETE', undefined, settings);
   assert.match(receipt, new RegExp(`\\nSince notice: this review builds on review ${EARLIER} \\(cccccccccccc → eeeeeeeeeeee\\): 1 file\\(s\\) reviewed now, 1 carried; findings: 2 carried, 0 retired, 2 new\\.\\n`));

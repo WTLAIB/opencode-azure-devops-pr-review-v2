@@ -689,6 +689,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // An evicted review is gone: a save queued behind its removal must not bring its record back.
       if (completed.get(review.id) !== review) throw new Error('The review is no longer kept.');
       const record = value(), used = record.usedAt, through = changeCount;
+      // For tests alone: a save that waits, so that what happens while a review is being saved has a test.
+      await options.reviewSaveHook?.(review.id);
       await store.save(record);
       savedUse.set(review.id, used);
       carried(review.id, through);
@@ -2089,7 +2091,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // adjustments are on such a review it is not posted by itself, and whether they are is known under the lock.
     const planning = !publish || !review.plan || Boolean(adjust) || Boolean(auto && sinceOf(review));
     if (planning && !modeReady(settings, review.profile)) throw new Error(`[AZPR] Review ${review.id} is a /pr-${review.profile} review, and models.${review.profile}.reviewers names no model to plan its comments with. Name one there (its first entry plans the comments) and restart the OpenCode service${review.plan ? `, or post the saved preview with /pr-comment ${review.id} --publish` : ''}.`);
-    let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false;
+    let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false;
     const step = auto && `(automatic ${auto.mode === 'publish' ? 'publication' : 'preview'} after review ${review.id} completed; ${auto.source})`;
     const { run, status, report, failure } = await workflow({ origin: review.origin, notifySession, mode: 'comment', planning, publishes: Boolean(publish),
       profile: review.profile, review, lockKey: targetKey(review.target), startNote: ` It acts on ${describeReview(review)}.`,
@@ -2123,6 +2125,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         review.plan = { summary: null, comments: [], skipped: [] };
         review.planCreatedAt = new Date().toISOString();
         await savePreview(review);
+        planned = true;
       } else if (!posts || !review.plan) {
         run.phase = 'comment planning';
         // Never leave an obsolete preview after a failed refresh. Dropping a saved one is a change of the review too:
@@ -2130,7 +2133,16 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         if (review.plan) noteChange(run, review, 'dropped');
         review.plan = null;
         review.commentEvidence = []; // Evidence belongs to the plan being made.
-        // A verified review saved by 0.4.x is planned by the role whose wording describes it.
+        // The disclosure names the review's method and, in the summary, incomplete coverage; a verified review
+        // saved by 0.4.x keeps its own line, and is planned by the role whose wording describes it.
+        const since = sinceOf(review);
+        const disclose = commentModel => {
+          review.attribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since });
+          review.summaryAttribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since, coverage: review.final.coverageSummary });
+        };
+        // Every review but one made with `--since` gets it here, before anything is awaited, as it always did: a
+        // command that is stopped during the reads below saves the review with it.
+        if (!since) disclose(firstModel(settings, review.profile));
         const planner = roleFor(run.profile, method === 'verified' ? 'comment-plan-verified' : 'comment-plan');
         const data = await dataFor(run);
         // Read live discussions once for the planner's duplicate checks; the
@@ -2153,11 +2165,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // What such a review was told is on the PR and the PR still shows, marker and thread: those findings are
         // skipped by the runtime, and no comment of the plan takes one of those markers. Nothing for any other review.
         const cover = postedCover(review, posted);
-        // The disclosure names the review's method and, in the summary, incomplete coverage; a verified review
-        // saved by 0.4.x keeps its own line. It names the comment model where a planner session runs for this plan.
-        const commentModel = plansWithoutModel(review, cover) ? null : firstModel(settings, review.profile);
-        review.attribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since: sinceOf(review) });
-        review.summaryAttribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since: sinceOf(review), coverage: review.final.coverageSummary });
+        // The disclosure of a review made with `--since` names the comment model only where a planner session runs
+        // for this plan, which the PR's threads decide: it is set here, once they were read.
+        if (since) disclose(plansWithoutModel(review, cover) ? null : firstModel(settings, review.profile));
         // Planning pages run side by side, never more than the configured sessions.
         const parallelPages = Math.min(PLANNING_PARALLEL_PAGES, settings.workflow.parallelSessions);
         // The grouping pass, which looks for one defect at several places before the pages are made, is a stage like a page.
@@ -2166,6 +2176,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           { progress: message => progress(run, message), discussions, posted, cover, parallel: parallelPages, active: () => run.active,
             fetchSource: path => azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
         review.planCreatedAt = new Date().toISOString();
+        // The plan is this run's from here on: what its receipt says of the plan's save is said of this save.
+        planned = true;
         if (everAdjusted(review)) await savePreview(review);
         else await saveFor(run, review, 'preview');
         await run.debug.write('comment-plan.json', { sourceReview: review.id, snapshot: review.snapshot, parallelPages, ...review.plan });
@@ -2193,8 +2205,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // Nothing new: every finding is discussed on the PR already, or, for a review made with `--since`, no
         // finding was reported new since the earlier review and no inline comment is planned.
         nothingNew = automaticPublicationRepeats(review.plan, discussions);
-        // The summary of such a review is a person's to post then, also where the PR has none yet.
-        if (!nothingNew) summaryWaits = Boolean(nothingNew = automaticPublicationNothingNew(review));
+        // The summary of such a review is a person's to post then, also where the PR has none yet: the receipt
+        // names the command for it whichever of the two rules gives the reason.
+        const nothingSince = automaticPublicationNothingNew(review);
+        summaryWaits = Boolean(nothingSince);
+        nothingNew ||= nothingSince;
         run.nothingNew = nothingNew;
         if (nothingNew) return { status: 'NOTHING_TO_POST', report: preview };
         const problems = automaticPublicationProblems(review.plan), heldMarkers = new Set(problems.map(problem => problem.marker));
@@ -2247,8 +2262,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // From this look at the review to the receipt's text and offer nothing is awaited: the document, the offer
     // and the word it carries are of one moment. The record is saved after that. What a command changes from
     // then on meets that word: a step picked under this receipt is refused (`--seen`).
+    // So it is with the one receipt beside a preview's that names the command that posts the plan: automatic
+    // publication of a review made with `--since` that found nothing new (`summaryWaits`). Any other receipt names
+    // no such command and stays as it was.
     const now = previewState(review);
-    const replaced = status === 'PREVIEW' && shown && (now.plan !== shown.plan || now.adjustments !== shown.adjustments || now.posting !== shown.posting);
+    const offers = status === 'PREVIEW' || (status === 'NOTHING_TO_POST' && summaryWaits);
+    const replaced = offers && shown && (now.plan !== shown.plan || now.adjustments !== shown.adjustments || now.posting !== shown.posting);
     if (replaced) {
       // Such a run says nothing a person acts on: the conversation's current review stays as it is.
       const head = `[AZPR ${run.id}] REPLACED; source review=${review.id}\nActed on ${describeReview(review)}.\nThis run's preview was replaced before its receipt: while the run ended, another /pr-comment command changed or posted the preview of this review, so what this run planned is not shown. The receipt of that command says what can be done next, and /pr-comment ${review.id} --show shows the saved preview.\n${renderDiagnosticNotices(run, settings)}`;
@@ -2266,7 +2285,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // A held preview says itself what to do; an adjustment says whether it was saved.
     const retry = failure && ['INCOMPLETE', 'FAILED', 'PARTIALLY_POSTED'].includes(status) && !hold
       ? adjust && !changed.length ? '\nNothing was changed. Fix the cause, then run the adjustment again.\n'
-        : everAdjusted(review) && !review.plan ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
+        // A review made with `--since` holds adjustments from the start (those it carries): they are saved only
+        // where the review itself has a copy on disk, which the save notice says where it has none.
+        : everAdjusted(review) && !review.plan && !unsavedOf(run).has('review') ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
         : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
     const moved = run.movedHold;
@@ -2278,8 +2299,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // waits, and, unless the preview is held (its document says what holds it), the command that posts it.
     const carriedFrom = text(review.adjustments?.carried) ? review.adjustments.carried : '';
     const waiting = waited && status === 'PREVIEW' ? `Automatic publication was not attempted: ${carriedFrom ? `review ${review.id} carries a person's adjustments from review ${carriedFrom}` : `a person adjusted review ${review.id}`}, and such a review is posted only by a person, from a preview planned with them.${hold ? '' : ` After reading the preview, post it with /pr-comment ${review.id} --publish`}\n` : '';
-    // Said only where a save carried the plan: a plan that is not on disk is named by the save notice instead.
-    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${unsavedOf(run).has('preview') ? '' : ' The plan is saved.'}${summaryWaits ? ` /pr-comment ${review.id} --publish posts its summary all the same.` : ''}\n` : '';
+    // Said only where this run made the plan and a save carried it: a plan that is not on disk is named by the save
+    // notice instead, and of a plan another command made (the step found it saved, or kept in this process after a
+    // save that failed) this run knows no save.
+    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${planned && !unsavedOf(run).has('preview') ? ' The plan is saved.' : ''}${summaryWaits ? ` /pr-comment ${review.id} --publish posts its summary all the same.` : ''}\n` : '';
     const adjusted = changed.length ? `Adjusted by a person: ${changed.join('; ')}.${status === 'PREVIEW' ? ' The comments were planned again, so their wording may differ: read the whole preview before publishing.' : ''}\n` : '';
     // After a preview nothing is posted yet: say what a person can type next, without the review ID.
     const next = status === 'PREVIEW' ? `${previewNextSteps(review, { held: Boolean(hold) })}\n` : '';

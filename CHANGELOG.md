@@ -7,10 +7,14 @@ latest saved review of the PR and keeps the rest. A command without the flag
 does what it did: two scripted runs of commands without it (a review, its
 preview, adjustments, publication to a PR that had moved, the step that
 follows a review by itself, a second review of the PR) were made on 0.5.11
-and on this version with stand-ins for the host, the models and Azure DevOps
-and compared as text, and what every stage was sent, the notices, the
-requests to Azure DevOps and the files on disk are the same. The prompt
-files, the settings and the tested host (OpenCode 2.4.5) are those of 0.5.11.
+and on this version, many times each, with stand-ins for the host, the models
+and Azure DevOps and compared as text. What every stage was sent, the
+notices, the requests to Azure DevOps and the files of the state directory
+are the same in both versions; the debug records differ only as they differ
+between two runs of 0.5.11, in the order in which sessions and requests that
+run side by side are recorded (the [validation record](docs/VALIDATION.md)
+has the numbers). The prompt files, the settings and the tested host
+(OpenCode 2.4.5) are those of 0.5.11.
 
 - **`--since`: a review that builds on the last one.** Also for `/pr-deep`
   and `/pr-quick`; `/pr-review --since` without a URL takes the PR of the
@@ -21,12 +25,14 @@ files, the settings and the tested host (OpenCode 2.4.5) are those of 0.5.11.
   does not name the file, and every pass of the earlier review covered it;
   every other file is reviewed as in a full review. A finding on unchanged
   lines is carried with its ID, text and severity on the lines it has now,
-  marked as carried and not reviewed again; a finding whose lines changed or
-  whose file was renamed is listed as retired with the reason, and nothing
-  says that it was fixed. New findings take the next IDs, so an ID names one
-  finding along a chain of reviews. Carried findings are one source in the
-  duplicate check, where none of them is merged away, and are not rated
-  again. No model is told that a review builds on another.
+  marked as carried and not reviewed again; lines are followed on the PR's
+  own side of a file. A finding whose lines changed or whose file was
+  renamed is listed as retired with the reason, as is one on the target
+  branch's side of a file whose change is no longer the one the earlier
+  review saw, and nothing says that it was fixed. New findings take the next
+  IDs, so an ID names one finding along a chain of reviews. Carried findings
+  are one source in the duplicate check, where none of them is merged away,
+  and are not rated again. No model is told that a review builds on another.
 - **Where it cannot build on the earlier review, it reviews nothing** and
   names the command that reviews the whole PR: no saved review made with the
   current models, rating and language; a rebase or a force push that left
