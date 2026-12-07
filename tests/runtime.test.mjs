@@ -2069,7 +2069,7 @@ test('--help answers every command at once with its usage; no run, model or Azur
     const text = await help(name);
     assert.match(text, new RegExp(`^\\[AZPR\\] /${name} <Azure DevOps PR URL> \\[--since\\] \\[--preview \\| --publish \\| --no-comment\\] \\[context\\]\\n`), name);
     // --since is shown with what it does, with its form without a URL, and with what happens where it cannot be done.
-    assert.ok(text.includes(`\n  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings where their lines did not change\n`), name);
+    assert.ok(text.includes(`\n  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings whose lines are shown unchanged\n`), name);
     assert.ok(text.includes(`\n  /${name} --since             the same for the PR of this conversation's current review\n`), name);
     assert.match(text, /\n--since goes with one of the other flags, in either order\. Where it cannot build on the earlier review \(a rebase, another target branch, a file that left the PR, other models than that review's\), it reviews nothing and names the command that reviews the whole PR\.\n/, name);
     assert.match(text, new RegExp(`/${name} <URL> --no-comment  review only`));
@@ -7537,7 +7537,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   const N = reviewId(receipt), told = f.notices.slice(from).filter(n => n.sessionID === 'ordinary').map(n => n.text);
 
   // The start says what the run builds on and names the PR it took; the progress says what is reviewed and what is carried.
-  assert.equal(told[0], `[AZPR ${N}] STARTED /pr-review (2 passes: fixture/review-a, fixture/review-b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #123 (repo) and keeps that review's findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${N}.`);
+  assert.equal(told[0], `[AZPR ${N}] STARTED /pr-review (2 passes: fixture/review-a, fixture/review-b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #123 (repo) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${N}.`);
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — Since review ${R} of ${X.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried; 2 finding(s) of that review are carried and 0 retired.`), told.join('\n'));
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.`), told.join('\n'));
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — Review finished: 4 reported finding(s), 2 of them carried, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.`), told.join('\n'));

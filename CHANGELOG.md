@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — 2026-12-07
+## 0.6.0 — 2026-12-08
 
 After a push, `/pr-review <PR URL> --since` reviews what changed since the
 latest saved review of the PR and keeps the rest. A command without the flag
@@ -42,9 +42,10 @@ has the numbers). The prompt files, the settings and the tested host
   reviewed commit out of the history; another target branch; a file of the
   earlier review's changed files that is no longer among the PR's, as when its
   change was taken back or the file was renamed; a file list or a comparison
-  that Azure DevOps did not give whole, or a list that names a path twice;
-  nothing pushed since and no file left to review. It never reviews the whole
-  PR in place of what was asked, and never builds on an older review.
+  that Azure DevOps did not give whole, or a changed-file list of either
+  iteration that names a path twice; the PR at the commit the earlier review
+  reviewed with no file left to review. It never reviews the whole PR in place
+  of what was asked, and never builds on an older review.
 - **Comments are not posted twice.** A carried finding whose comment the
   earlier review had posted when the new review was made, and that is still on
   the PR in the same thread, is skipped before any planner runs, and no new

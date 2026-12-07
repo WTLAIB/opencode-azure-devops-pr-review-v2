@@ -295,9 +295,10 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   review covered are not reviewed again; findings whose lines are shown
   unchanged are carried with their IDs and marked as not reviewed again, the
   others are listed as retired with the reason; a carried finding whose
-  comment the earlier review had posted gets no second one. Where it
-  cannot build on that review it reviews nothing and names the command for
-  the whole PR. A command without the flag does what it did (see
+  comment the earlier review had posted, and that is still on the PR in the
+  thread that review recorded, gets no second one. Where it cannot build on
+  that review it reviews nothing and names the command for the whole PR. A
+  command without the flag does what it did (see
   [Deferred](#more-for---since) for what was left out).
 
 ## Planned

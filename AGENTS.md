@@ -398,7 +398,7 @@ settings, backups and failure records. Never upload `.local/`.
   to be in the source's history, as after a rebase or a force push; a list of
   R's iteration that gives a path in two entries or is not the one R saved; a
   file of R's list that the PR's list no longer holds, as one that left the PR
-  or was renamed; an incomplete comparison; nothing pushed since R and no file
+  or was renamed; an incomplete comparison; the PR at R's commit and no file
   left to review). A request that `--since` needs to decide these and that
   fails is none of them: the run fails like any Azure DevOps failure before
   the sessions, and can be run again. A stated limit: the PR and its
@@ -532,11 +532,11 @@ settings, backups and failure records. Never upload `.local/`.
   same lines and the review was planned again in another order between two
   publications, a row can name the other finding, and N goes by the row (one
   inline comment missing, or one posted twice; the summary lists every
-  finding). What is posted for R after N was made, N does not know. The step
-  of such a review is prepared as a command that may plan, so it reads the
-  model catalog and pins the agents also where it then only posts a saved
-  preview. Never add state to settle whose comment a thread holds: that is a
-  change to the publication of every review.
+  finding that a person did not exclude). What is posted for R after N was
+  made, N does not know. The step of such a review is prepared as a command
+  that may plan, so it reads the model catalog and pins the agents also where
+  it then only posts a saved preview. Never add state to settle whose comment
+  a thread holds: that is a change to the publication of every review.
 
 **Keep useful work; degrade per item.**
 - Answers that break the output contract get a correction turn in the same

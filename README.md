@@ -162,8 +162,9 @@ option replaces its earlier list.
   of the PR: where it can show that a file every pass reviewed did not change,
   the file is not reviewed again; where it can show that a finding's lines did
   not change, the finding keeps its ID; and such a finding whose comment that
-  review had posted gets no second one. Where it cannot build on that review,
-  it says so and reviews nothing.
+  review had posted, and that is still on the PR in the thread that review
+  recorded, gets no second one. Where it cannot build on that review, it says
+  so and reviews nothing.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.
@@ -295,10 +296,10 @@ OpenCode process holds no saved review of the PR made with the current models,
 rating and language; after a rebase or a force push that left the reviewed
 commit out of the history; when the PR's target branch changed; when a file of
 that review's changed files is no longer among the PR's, as when its change
-was taken back or the file was renamed; and when nothing was pushed since and
-no file is left to review. (A PR that has no changed file left ends as it does
-for any review: there is nothing to review.) A review of the whole PR is
-always the command without the flag.
+was taken back or the file was renamed; and when the PR is at the commit that
+review reviewed and no file is left to review. (A PR that has no changed file
+left ends as it does for any review: there is nothing to review.) A review of
+the whole PR is always the command without the flag.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>
@@ -314,10 +315,10 @@ always the command without the flag.
   tried in place of the latest one.
 - It gives no second opinion: where nothing was pushed to the PR since the
   earlier review, it reviews only the files that a pass of that review did
-  not cover and those whose entry in Azure DevOps' list cannot be compared (a
-  path listed twice, say), and otherwise reviews nothing. A source branch
-  that was pushed elsewhere and back to the reviewed commit counts as pushed:
-  its files are compared like any push's.
+  not cover and those whose entry in Azure DevOps' list cannot be compared
+  (an entry without an object ID, say), and otherwise reviews nothing. A
+  source branch that was pushed elsewhere and back to the reviewed commit
+  counts as pushed: its files are compared like any push's.
 - A push that touches every file reviews every file.
 - AZPR 0.5.0 to 0.5.11 list and show a review made with `--since` and cannot
   plan, adjust or publish it; going back to 0.4.x with such reviews on disk

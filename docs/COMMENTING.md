@@ -768,9 +768,11 @@ has no inline comment and no finding was reported new, so a push that brought
 nothing adds no summary to the PR. Its receipt says that it found nothing new
 to post and names the command that posts the plan's summary all the same,
 `/pr-comment --publish`; so does its receipt where every finding is discussed
-on the PR already. A preview that is held (see the name of a finding the
-review no longer holds, below) is no such case: it ends as a held preview
-does, and that command is held too.
+on the PR already. Where a summary for the reviewed commit and this set of
+inline comments is on the PR already, that command finds it and posts none. A
+preview that is held (see the name of a finding the review no longer holds,
+below) is no such case: it ends as a held preview does, and that command is
+held too.
 
 **The summary** stays one per posted plan and lists every finding the review
 holds, as a person adjusted them. Under the line that names the reviewed

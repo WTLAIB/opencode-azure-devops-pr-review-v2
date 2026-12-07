@@ -1289,7 +1289,7 @@ try {
   // what is reviewed now and what is carried.
   const sinceNotices = await inbox(sinceOrigin);
   const sinceStarted = sinceNotices.find(text => text.startsWith(`[AZPR ${sinceID}] STARTED /pr-review (2 passes: fixture/first, fixture/second). `));
-  assert.ok(sinceStarted?.includes(' It reviews what changed since the latest saved review of PR #123 (repository) and keeps that review\'s findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. '), sinceStarted);
+  assert.ok(sinceStarted?.includes(' It reviews what changed since the latest saved review of PR #123 (repository) and keeps that review\'s findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. '), sinceStarted);
   for (const message of ['PR #123 at dddddddddd: 2 changed file(s).',
     `Since review ${earlierID} of ${earlierHead.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried; 1 finding(s) of that review are carried and 0 retired.`,
     'Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.',

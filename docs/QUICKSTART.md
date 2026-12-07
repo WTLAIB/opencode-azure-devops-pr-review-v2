@@ -204,9 +204,10 @@ When the PR gets new commits, add `--since` to the review command:
 AZPR builds on the latest saved review of that PR: files that are shown
 unchanged and that every pass of that review covered are not reviewed again,
 findings whose lines are shown unchanged are carried with their IDs, and a
-carried finding whose comment that review had posted gets no second one. Where
-it cannot build on that review (after a rebase, say), it reviews nothing and
-names the command for the whole PR. See the
+carried finding whose comment that review had posted, and that is still on the
+PR in the thread that review recorded, gets no second one. Where it cannot
+build on that review (after a rebase, say), it reviews nothing and names the
+command for the whole PR. See the
 [README](../README.md#after-a-push-review-what-changed---since).
 
 ## Optional: adjust findings before publishing

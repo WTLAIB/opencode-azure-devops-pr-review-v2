@@ -433,7 +433,7 @@ conversation.
 
 `/pr-review <PR URL> --since` (and the other two modes) makes a review N of
 the PR's commit Y that builds on a saved review R of a commit X: an earlier
-one, or Y itself where nothing was pushed since. The stages, prompts, tools
+one, or Y itself where the PR is at that commit. The stages, prompts, tools
 and the model snapshot are those of any review; what differs is decided by
 code before a session starts (`since.mjs`), and a command without the flag
 takes none of these paths.

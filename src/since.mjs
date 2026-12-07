@@ -353,7 +353,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   if (listsTwice(listX.files)) refuse('list', `Azure DevOps lists a path twice among the files of iteration ${iX}, which review ${earlier.id} reviewed, so nothing shows which of the two entries its file is.`);
   if (!sameList(R.changes, listX.files)) refuse('list', `Azure DevOps lists other changed files for iteration ${iX} now than review ${earlier.id} saved.`);
   const left = [...listX.files.keys()].filter(path => !listing.files.has(path)).length;
-  if (left) refuse('left', `${left} of the changed files of review ${earlier.id} are no longer among the PR's changed files (a change that was taken back, or a file that was renamed).`);
+  if (left) refuse('left', `${left} of the changed files of review ${earlier.id} are no longer among the PR's changed files.`);
   const compared = later ? await azure.changesBetween(run, snapshot, iX, iY) : null;
   if (compared && !(compared.complete === true && compared.plain === true)) refuse('comparison', `Azure DevOps' comparison of iterations ${iX} and ${iY} of the PR is not complete.`);
   const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;

@@ -449,7 +449,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
  * A review of what changed since an earlier one (`request.since`) runs the same stages on fewer files
  * (`prepareSince` in since.mjs settles which, or why no review is made): its reviewers are given the files whose
  * diff is not the one the earlier review reviewed, as any reviewer is given files, and the earlier review's
- * findings are carried where their lines did not change. A carried finding keeps its ID, text and level; new
+ * findings are carried where their lines are shown unchanged. A carried finding keeps its ID, text and level; new
  * findings are numbered after the highest number the chain of reviews has used. Carried findings take part in the
  * duplicate check as findings of one source, where the carried one stays, and are not rated again. No model is told
  * any of this: no input of a stage differs in form from that of a review of those files.

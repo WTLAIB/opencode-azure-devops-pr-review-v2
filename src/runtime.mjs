@@ -274,7 +274,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     `  /${name} <URL> --preview     review, then plan a comment preview (a model runs; nothing is posted)\n` +
     `  /${name} <URL> --publish     review, then plan the comments and post them as the PAT owner\n` +
     `  /${name} <URL> --no-comment  review only\n` +
-    `  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings where their lines did not change\n` +
+    `  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings whose lines are shown unchanged\n` +
     `  /${name} --since             the same for the PR of this conversation's current review\n` +
     `  /${name} <URL> focus on error handling   text after the URL, or after the flags, is context for the reviewers\n\n` +
     `--since goes with one of the other flags, in either order. Where it cannot build on the earlier review (a rebase, another target branch, a file that left the PR, other models than that review's), it reviews nothing and names the command that reviews the whole PR.\n\n` +
@@ -1797,7 +1797,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const shown = after && (after.mode !== 'none' || request.flag) ? after : undefined;
     // A run that builds on an earlier review says so when it starts, with the PR it took (its number and repository,
     // from the URL a person typed), so that a wrong pick shows before anything runs.
-    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${String(request.target.repository).slice(0, 60)}) and keeps that review's findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
+    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${String(request.target.repository).slice(0, 60)}) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
     const startNote = sinceNote + (after?.mode === 'preview' ? ` After a COMPLETE review it previews the comments automatically (${after.source}); nothing is posted.`
       : after?.mode === 'publish' ? ` After a COMPLETE review it plans the comments and posts them automatically as the PAT owner (${after.source}); a comment that a safeguard holds back waits for a person.` : '');
     // What the run starts with, in its first notice: how many passes, with which models.
@@ -2186,8 +2186,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // What the receipt says and offers is true of the review as it is here, under the command's lock.
       shown = previewState(review);
       if (everyFindingExcluded(review)) {
-        // The adjustments a review made with `--since` took over with its findings are a person's too, made on the
-        // review it builds on; until a command changes them, the receipt says where they are from and what lifts them.
+        // The adjustments a review made with `--since` took over with its findings were carried from the review it
+        // builds on; until a command changes them, the receipt says where they are from and what lifts them.
         const from = text(review.adjustments?.carried) ? review.adjustments.carried : '';
         return { status: 'NOTHING_TO_POST', report: `${preview}\n\n${from ? `The adjustments carried from review ${from} exclude every finding of review ${review.id}, so nothing will be posted. /pr-comment ${review.id} --reset lifts them.`
           : `A person excluded every finding of review ${review.id}, so nothing will be posted. /pr-comment ${review.id} --exclude none restores them.`}` };

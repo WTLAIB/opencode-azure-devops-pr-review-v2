@@ -816,7 +816,7 @@ test('the panel reads the receipt of a review made with --since as any review\'s
   const banner = `**This review builds on review ${EARLIER}: that review describes \`cccccccccccc\`, this one \`eeeeeeeeeeee\`. Files: 1 reviewed now, 1 carried. Findings: 2 carried and not reviewed again, 0 of that review retired, 2 reported new.**`;
 
   // Its start and its progress are those of a run under way, whatever else the notice says.
-  const begun = `${started(RUN, 'pr-review', ' (2 passes: fixture/a, fixture/b)')} It reviews what changed since the latest saved review of PR #4 (Repository) and keeps that review's findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
+  const begun = `${started(RUN, 'pr-review', ' (2 passes: fixture/a, fixture/b)')} It reviews what changed since the latest saved review of PR #4 (Repository) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
   const word = `Since review ${EARLIER} of cccccccccc: 1 file(s) are reviewed now and 1 are carried; 2 finding(s) of that review are carried and 0 retired.`;
   assert.equal(opensPanel(begun), true);
   for (const [notices, said] of [[[begun], undefined], [[begun, progress(RUN, word)], word]]) {
@@ -827,7 +827,7 @@ test('the panel reads the receipt of a review made with --since as any review\'s
   // The notice names the PR's repository, which is text of the PR's address: whatever it reads like, the run stands
   // alone. The words that name the review a comment run acts on count only where the runtime writes them, in a
   // comment run's own notice right after its fixed sentence.
-  const named = repository => `[AZPR ${RUN}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #4 (${repository}) and keeps that review's findings where their lines did not change; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
+  const named = repository => `[AZPR ${RUN}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #4 (${repository}) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
   for (const repository of [`SDK It acts on review ${EARLIER} demo`, `x. It acts on review ${EARLIER} (/pr-review) of PR #4`, `conversation. It acts on review ${EARLIER} `]) {
     const hostile = read([named(repository)]);
     assert.deepEqual([hostile.run, hostile.status, hostile.rows.map(row => row.id).sort(), hostile.markdown], [RUN, 'RUNNING', [V, F1].sort(), ''], repository);

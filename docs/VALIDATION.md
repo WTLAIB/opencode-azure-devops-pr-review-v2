@@ -165,36 +165,35 @@ compared as text, character for character, after the replacements of
 random suffixes, times of day, measured durations, the digest of a saved
 review's envelope and the word a panel offer carries).
 
-Of the 120 runs of the candidate's code, 110 are a run of 0.5.11 character for
-character: 53 of the 60 with the tests and stand-ins of 0.5.11, and 57 of the
-60 of the candidate's own. Six of the ten others differ from the nearest run
-of 0.5.11 in the debug directory alone: in the recorded responses of the two
-reviewer sessions that run side by side, by the number the stand-in host gave
-an answer (which session answered first), and in a log of Azure DevOps calls
-that holds the same lines with the entries of two requests that ran side by
-side in the other order (an entry is appended when its request ends, by the
-same line of code in both versions). The four others hold what a run of 0.5.11
-holds with two neighbours in another order: one has two requests to Azure
-DevOps, the reads of two files, the other way round, and three have two
-prompts of two reviewer sessions of one pass the other way round, two of them
-with such a pair of requests too. The sessions of a pass run side by side, and
-the order between two of them is that of the moment, in 0.5.11 too: in this
-set its own runs differ among themselves in the same two ways (three of its
-60 runs in the order of two prompts, four in the order of two requests). Its
-runs have that pair of prompts in the first review of a scenario, and the runs
-of the candidate that have it there hold the calls of such a run; the three
-runs above have it in the second review of their scenario, where no run of
-0.5.11 of this set has it. No prompt, payload, notice, request to Azure
-DevOps, thread or file of the state directory differs in what it holds between
-any two runs of one scenario.
+Of the 120 runs of the candidate's code, 113 are a run of 0.5.11 character for
+character: 57 of the 60 with the tests and stand-ins of 0.5.11, and 56 of the
+60 of the candidate's own. Each of the seven others differs from the nearest
+run of 0.5.11 in one file of the debug directory alone: a log of Azure DevOps
+calls that holds the same lines in another order (an entry is appended when
+its request ends, by the same line of code in both versions). The runs of one
+tree, those of 0.5.11 too, differ among themselves in such a log and in the
+recorded responses of reviewer sessions that run side by side, and in nothing
+else. So in this set no prompt, payload, notice, request to Azure DevOps,
+thread or file of the state directory differs between two runs of one
+scenario, in what it holds or in its order.
 
-Seven earlier sets (one of 164 runs made before the corrections that the
-reviews by a second model asked for, six of 180 runs made between the rounds
-of them) showed the same kinds of difference less often: those answer numbers,
-also between two runs of 0.5.11 itself; that log; and in each of the two sets
-before this one, one run of the candidate with its own tests and stand-ins
-that had two prompts in another order, once with the reads of two files in
-another order too. None of them showed that order in a run of 0.5.11.
+Eight earlier sets (one of 164 runs made before the corrections that the
+reviews by a second model asked for, seven of 180 runs made between the rounds
+of them) showed two kinds of difference that this set does not. Runs of the
+candidate differed from the nearest run of 0.5.11 in those recorded responses,
+by the number the stand-in host gave an answer (which session answered first),
+as two runs of 0.5.11 itself did. And three of the sets had runs that hold
+what a run of 0.5.11 holds with two neighbours in another order: two prompts
+of two sessions, or two requests to Azure DevOps, the reads of two files. Two
+of those sets had one such run each, of the candidate with its own tests and
+stand-ins. The third, the set before this one, on `46d032d`, had 110 of 120
+runs character for character, six of the ten others differing in the debug
+directory alone and four in such an order; in it the runs of 0.5.11 differed
+among themselves in the same two ways (three of its 60 runs in the order of
+two prompts, four in the order of two requests), and three runs of the
+candidate had the two prompts in the second review of their scenario, where no
+run of 0.5.11 of that set had them. The sessions of a pass run side by side,
+and the order between two of them is that of the moment.
 
 What it does not show: two scenarios with stand-ins. A path they do not take
 (a failed pass, a split shard, a stopped run, a review without findings,
@@ -368,9 +367,10 @@ reference for the requests the change relies on, what was measured on the
 live service, the mutations and the comparison with 0.5.11.
 
 Three sessions reviewed the pull request at `9c3d1f2`, one session reviewed
-each round of corrections after it, and one session reviewed the whole pull
-request once more at `4ed9719`, with this section. Every point was checked
-against the code, the reference or a run before anything was changed.
+each round of corrections after it, one session reviewed the whole pull
+request once more at `4ed9719`, with this section, and one session reviewed
+the corrections that followed that review. Every point was checked against the
+code, the reference or a run before anything was changed.
 
 | Reviewed | Points | To fix before release, by the review | Needing a fix, after checking | Corrected |
 | --- | --- | --- | --- | --- |
@@ -380,9 +380,24 @@ against the code, the reference or a run before anything was changed.
 | `76499a3..928b062` | 7 | 5 | 5 | Statements of documents only; no defect of the code |
 | `928b062..69fcf60` | 8 | 6 | 2 | A defect that every commit had: with two entries of one path in a change list, their order decided what became of a finding on the target's side (no measurement shows such a list). And a promise that did not hold: a review whose earlier review was adjusted only on a finding that is retired now takes no adjustment over, and can be posted by itself. The other statements were corrected too |
 | The pull request at `4ed9719`, one session | 21 | 17 | 9 | The receipt of an automatic step that found nothing new because every finding is discussed on the PR already did not name the command that posts the summary. Two more answers depended on the order of two entries of one path: a list that gives a path twice is refused now. A refusal and the description of adjustments that a review took over said what is not shown. Statements of the documents, and six of this section, said more than the code or the measurements hold |
+| `4ed9719..46d032d` | 12 | 8 | 2 | Words only: the reason of the refusal for files that left the PR's list named two causes as if they were all, and two documents still gave a path that a list holds twice as an example of a file that is reviewed again |
+
+The two points of the last review are in words, and what the runtime decides
+and does stayed as that review read it. They were corrected in the commit
+after `46d032d`, with wording that earlier rounds had left for later: the
+command's help and its STARTED notice, which said that findings are carried
+where their lines did not change, and short descriptions and release notes
+that said more than the rules. That commit changes three messages (the reason
+of that refusal, the help and the notice), two comments, the expected texts of
+tests and documents, and it was not reviewed again. The unit tests, the
+mutations, the host fixture runs and the comparison with 0.5.11 that this
+section reports were made on that commit's code and tests.
 
 ### Not verified
 
+- The corrections that the reviews by a second model asked for, on the live
+  service: the finished command ran there at `9c3d1f2`, and no later commit
+  had been run live when this record was written.
 - Automatic publication (`--publish` after the PR URL) of a review made
   with `--since` on the live service; the smoke fixture runs it on the real
   host against the fixture service.
