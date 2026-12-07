@@ -755,9 +755,10 @@ it has in any plan.
 
 **Adjustments carry over.** `--exclude` and `--severity` made on the earlier
 review apply to the findings the new one carries; the preview says where they
-are from, and `/pr-comment --reset` lifts them. A review that a person
-adjusted, on the earlier review or on the new one, is never posted by itself:
-with `afterReview: publish`, or `--publish` after the URL, its step plans the
+are from, and `/pr-comment --reset` lifts them. An adjustment of a finding
+that the new review retires is not taken over. A review that took adjustments
+over, or that a person adjusted itself, is never posted by itself: with
+`afterReview: publish`, or `--publish` after the URL, its step plans the
 preview, posts nothing and says that the preview waits for a person.
 `/pr-comment --publish` posts it.
 
@@ -783,13 +784,13 @@ line does, and those the reviews it builds on named, and a comment model only
 where a planner session ran.
 
 **The name of a finding the review no longer holds** (retired in this review
-or earlier along the chain) is treated like the name of an excluded finding:
-a comment text that names one is sent back to the planner, and text the
-runtime renders that names one holds the preview. Excluding the finding whose
-text names it lifts the hold; `--reset` does not. A name that stands in text
-no finding wrote (a model's name in the disclosure line, say) holds the
-preview too, and there may be no finding whose exclusion lifts that; a review
-of the whole PR holds no retired finding.
+or earlier along the chain) is treated like the name of an excluded finding: a
+comment text that names one is sent back to the planner, and text the runtime
+renders that names one holds the preview. Excluding every finding whose text
+names it lifts the hold; `--reset` does not. A name that stands in text no
+finding wrote (a model's name in the disclosure line, say) holds the preview
+too, and there may be no finding whose exclusion lifts that; a review of the
+whole PR holds no retired finding.
 
 Limits:
 

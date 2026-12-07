@@ -197,7 +197,7 @@ test('the scope of random pairs of lists is what the rule gives when it is writt
   assert.ok(carriedFiles > 1500 && reviewedFiles > 1500 && witnessedRounds > 1000, `The lists reach both outcomes (${carriedFiles} carried, ${reviewedFiles} reviewed, ${witnessedRounds} rounds with a comparison).`);
 });
 
-test('the lists say that another file stands at a path in three ways, and a rename that both list alike is none of them', () => {
+test('the lists give a reason to doubt which file a path holds in three ways, and a rename that both list alike is none of them', () => {
   const replaced = (x, y, between = []) => replacedFiles({ listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between) });
   const a = entry('/a.js'), moved = entry('/b.js', { type: 'rename', from: '/a.js' });
   // The entries of the path do not agree on an earlier path.
@@ -473,6 +473,24 @@ test('the file of a BASE finding is the one entry whose path at the common commi
   // Two entries give the path at the common commit (the file was edited and also renamed elsewhere): neither is taken.
   lists = [entry('/a.js'), entry('/copy.js', { type: 'rename', from: '/a.js' })];
   assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' });
+  // A path that two entries give stands for both of them, in whichever order the list gives them: a rename of the
+  // file to /q.js beside another entry of /q.js makes /q.js one more entry of the finding's path there.
+  const renamed = entry('/q.js', { type: 'rename', from: '/a.js' });
+  for (const other of [entry('/q.js'), entry('/q.js', { type: 'add' })]) {
+    for (const two of [[other, renamed], [renamed, other]]) {
+      lists = [entry('/a.js'), ...two];
+      assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+    }
+  }
+  // An entry of such a path that names no earlier path stands for the path itself: with a rename from it elsewhere, two entries give it.
+  for (const two of [[entry('/q.js'), renamed], [renamed, entry('/q.js')]]) {
+    lists = [...two, entry('/r.js', { type: 'rename', from: '/q.js' })];
+    assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+  }
+  // Such a path is no one file at the common commit either, also where an added file comes first.
+  for (const two of [[entry('/q.js', { type: 'add' }), entry('/q.js')], [entry('/q.js'), entry('/q.js', { type: 'add' })]]) {
+    assert.deepEqual(fates(await carry({ x: two, y: two, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+  }
   // One entry gives it: under its own path, or as its earlier path.
   for (const one of [[entry('/a.js')], [entry('/b.js', { type: 'edit, rename', from: '/a.js' })], [entry('/a.js', { type: 'delete' })]]) {
     assert.deepEqual(fates(await carry({ x: one, y: one, rows: base })), { 'F-1': 'carried base:/a.js:1' });
@@ -482,7 +500,7 @@ test('the file of a BASE finding is the one entry whose path at the common commi
   assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/b.js:1', { inline: false })] })), { 'F-1': 'retired: base' });
 });
 
-test('a finding on a path where the lists say another file stands is retired as renamed, whatever the bytes there say', async () => {
+test('a finding on a path that the lists do not show to hold the same file is retired as renamed, whatever the bytes there say', async () => {
   const text = lines('one', 'two', 'three');
   const everywhere = paths => Object.fromEntries(paths.map(path => [path, text]));
   const a = entry('/a.js'), finding = [reported('F-1', '/a.js:2')];
@@ -682,7 +700,7 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   const plain = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 1, since: stray } }) });
   assert.deepEqual([plain.lastId, plain.retired, plain.models], [5, [], ['p/a', 'p/b']]);
   // Each value of the record is taken by its form: lists that are none hold nothing, and a number that is none counts for nothing.
-  for (const since of [{ review: 'aaaaaaaa', lastId: '30', retired: {}, models: 'p/old' }, { review: 'aaaaaaaa', lastId: -4, retired: 'F-41', models: { 0: 'p/old' } }, { review: 'aaaaaaaa', lastId: 2.5, retired: null }]) {
+  for (const since of [{ review: 'aaaaaaaa', commit: commit('W'), lastId: '30', retired: {}, models: 'p/old' }, { review: 'aaaaaaaa', commit: commit('W'), lastId: -4, retired: 'F-41', models: { 0: 'p/old' } }, { review: 'aaaaaaaa', commit: commit('W'), lastId: 2.5, retired: null }]) {
     const odd = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since } }) });
     assert.deepEqual([odd.lastId, odd.retired, odd.models], [5, [], ['p/a', 'p/b']], JSON.stringify(since));
   }

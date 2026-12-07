@@ -288,12 +288,13 @@ command, models and output language, and builds the new review on it:
   [commenting](docs/COMMENTING.md#comments-of-a-review-made-with---since).
 
 Where it cannot build on the earlier review, AZPR reviews nothing and names
-the command that reviews the whole PR. That happens when this OpenCode
-process holds no saved review of the PR made with the current models, rating
-and language; after a rebase or a force push that left the reviewed commit
-out of the history; when the PR's target branch changed; when a reviewed file
-left the PR or was renamed; and when nothing changed. A review of the whole PR
-is always the command without the flag.
+the command that reviews the whole PR. That happens when this OpenCode process
+holds no saved review of the PR made with the current models, rating and
+language; after a rebase or a force push that left the reviewed commit out of
+the history; when the PR's target branch changed; when a reviewed file is no
+longer among the PR's changed files, as when its change was taken back or the
+file was renamed; and when nothing changed. A review of the whole PR is always
+the command without the flag.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>

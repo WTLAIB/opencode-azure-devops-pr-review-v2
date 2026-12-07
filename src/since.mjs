@@ -65,8 +65,9 @@ export function sameList(saved, listed) {
  * this holds: it is in L_X with the same fingerprint; Azure DevOps' comparison of the two iterations, where there is
  * one (`named`: every path its entries name, in any path field), names neither its path nor its earlier path; the
  * lists give no reason to doubt which file its path holds (`replacedFiles`, with the comparison's `renames`), so that
- * a finding retired for that reason always stands on a file that is reviewed now; and the earlier review covered it
- * in every pass (`covered`). Every other file is reviewed now. Both lists in the order of `listY`.
+ * a finding retired for that reason stands on a file that is reviewed now wherever L_Y holds its path; and the
+ * earlier review covered it in every pass (`covered`). Every other file is reviewed now. Both lists in the order of
+ * `listY`.
  * @param {{listX: Map<string, object>, listY: Map<string, object>, named?: Set<string>|null, renames?: string[][], covered: (path: string) => boolean}} input
  */
 export function reviewScope({ listX, listY, named = null, renames = [], covered }) {
@@ -205,9 +206,9 @@ const NO_EARLIER_PATH = new Set([null]);
  * of it names none); the path is, in L_Y and not in L_X, the earlier path of an entry of another path; or an entry
  * of the comparison of the two iterations names the path in one of its path fields and another path in another
  * (`renames`: for each such entry, the paths it names). What stands at that path at Y, if anything does, is then
- * not shown to be that file: lines there that happen to equal a finding's are not the finding's, and a file there
- * is reviewed now. This is asked before the fingerprints and the line mapper, and neither undoes it: which file a
- * path holds is Azure DevOps' word, and where it says nothing of the kind, the path is the file.
+ * not shown to be that file: lines there that equal a finding's are not shown to be the finding's, and a file that
+ * L_Y holds there is reviewed now. This is asked before the fingerprints and the line mapper, and neither undoes
+ * it: which file a path holds is Azure DevOps' word, and where it says nothing of the kind, the path is the file.
  */
 export function replacedFiles({ listX, listY, renames = [] }) {
   const fromX = renamedFrom(listX), fromY = renamedFrom(listY);
@@ -218,9 +219,16 @@ export function replacedFiles({ listX, listY, renames = [] }) {
   };
 }
 
-/** The entry of a list whose path on the base side (its earlier path where it has one) is `path`; null where none or several are. */
+/**
+ * The entry of a list whose path on the base side (its earlier path where it has one) is `path`; null where none or
+ * several are. A path that several entries give stands for each of them: for the earlier path each names (`also`),
+ * or its own path where one names none, whatever the change type of the entry that came first, since the list keeps
+ * no other's. So the answer does not depend on the order a list gives its entries in.
+ */
 function baseEntry(list, path) {
-  const found = [...list.values()].filter(file => (file.originalPath ?? file.path) === path && !typesOf(file).has('add'));
+  const sides = file => (file.repeated ? [file.originalPath, ...(file.also ?? [])].map(earlier => earlier ?? file.path)
+    : typesOf(file).has('add') ? [] : [file.originalPath ?? file.path]);
+  const found = [...list.values()].filter(file => sides(file).includes(path));
   return found.length === 1 ? found[0] : null;
 }
 

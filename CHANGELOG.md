@@ -40,15 +40,17 @@ has the numbers). The prompt files, the settings and the tested host
   names the command that reviews the whole PR: no saved review made with the
   current models, rating and language; a rebase or a force push that left
   the reviewed commit out of the history; another target branch; a reviewed
-  file that left the PR or was renamed; a file list or a comparison that
+  file that is no longer among the PR's changed files, as when its change
+  was taken back or the file was renamed; a file list or a comparison that
   Azure DevOps did not give whole; nothing changed. It never reviews the
   whole PR in place of what was asked, and never builds on an older review.
 - **Comments are not posted twice.** A carried finding whose comment the
   earlier review posted, and that is still on the PR in the same thread, is
   skipped before any planner runs, and no new comment takes a posted
   comment's marker. `--exclude` and `--severity` made on the earlier review
-  carry over for the carried findings. A review a person adjusted is never
-  posted by itself: its step previews it. Automatic publication also posts
+  carry over for the carried findings. A review that took adjustments over,
+  or that a person adjusted, is never posted by itself: its step previews
+  it. Automatic publication also posts
   nothing where no finding is new and no inline comment is planned. The
   summary lists every current finding and names those reported new.
 - **What a review says of itself.** A review made with `--since` is saved

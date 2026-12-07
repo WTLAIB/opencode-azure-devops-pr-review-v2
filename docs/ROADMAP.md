@@ -290,8 +290,9 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   review of the whole PR read every file again, reported the standing
   findings again under new IDs, and its comments had to be told apart from
   those already on the PR. `/pr-review <PR URL> --since` builds on the latest
-  saved review of the PR: files that Azure DevOps lists unchanged, and that
-  its comparison of the two pushes does not name, are not reviewed again;
+  saved review of the PR: files that Azure DevOps lists unchanged, that its
+  comparison of the two pushes does not name and that every pass of that
+  review covered are not reviewed again;
   findings on unchanged lines are carried with their IDs and marked as not
   reviewed again, the others are listed as retired with the reason; a
   carried finding whose comment is on the PR gets no second one. Where it
