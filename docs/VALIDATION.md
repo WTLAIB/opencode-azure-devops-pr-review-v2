@@ -123,6 +123,79 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.6.0 after publication (2026-12-08)
+
+- **The tag and the release.** The annotated tag `v0.6.0` points at the
+  merge commit `5369eba`, whose tree is the candidate `7251619` that passed
+  the review. The GitHub Release carries the release notes, the source
+  archive and `SHA256SUMS`; the downloaded archive matches its checksum, is
+  byte-identical to the archive GitHub makes of the tag, and installed with
+  the installer as the candidate's did. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`, waited two minutes and 23 seconds until a
+  run of `ci.yml` that a push of that commit started had passed, ran
+  `npm run check` and the 1028 tests, and published a clean export of the
+  tag with npm 11.21.3 through trusted publishing: no npm token was stored
+  or used. The registry's integrity is the one the workflow's own pack of
+  that export printed, and a pack of the tag's export on the maintainer's
+  machine gave the same; the tarball downloaded from the registry has it
+  too, its 36 files are those of the tag's export (those of 0.5.11 and
+  `src/since.mjs`), and `latest` names 0.6.0. Its provenance statement,
+  also in the public transparency log, names this repository,
+  `.github/workflows/publish.yml` at `refs/tags/v0.6.0`, the tag's commit,
+  the workflow run and the package's SHA-512.
+- **Installed from the registry and from the tag.** On OpenCode 2.4.5 the
+  package passed the native smoke (151 model requests, 269 Azure DevOps
+  calls), the panel (47, 82), the setup (0, 16) and the confirmed update of
+  settings of 0.4.x (0, 7); installed from the Git tag, the same four with
+  the same counts. Before the tag, the candidate's commit installed from
+  GitHub passed the same four with the same counts, its source archive
+  installed with the installer (the runtime, the prompts and the license as
+  in the archive, the settings kept byte for byte by `--replace`), and a
+  clean export of it passed `npm ci`, `npm run check` and the 1028 tests.
+  The native smoke that CI runs installs a local pack and also runs a
+  `/pr-check` with a second AZPR entry, 7 calls more: 276 (0.5.11: 228 and
+  221).
+- **On one real machine.** The maintainer's machine went from
+  `opencode-azure-devops-pr-review@0.5.11`, through the candidate's commit
+  for the run below, to `opencode-azure-devops-pr-review@0.6.0`, each time
+  with the two plugin commands and without a restart of its OpenCode
+  service; its installed files are those of the tag. One `/pr-check` there,
+  against Azure DevOps Services, was READY with every row `ok`, among them
+  "OpenCode 2.4.5, the tested version" and "Running
+  opencode-azure-devops-pr-review@0.6.0"; it ran no model and wrote nothing
+  to Azure DevOps.
+- **The last commit on the live service.** Before the tag, the candidate
+  that passed the review, `7251619`, installed from GitHub on the
+  maintainer's OpenCode 2.4.5 service, ran on the test PR made for this
+  release, with gpt-6-luna twice for `/pr-review`, output language zh-TW and
+  `afterReview: preview`. `--since` on the history that the forced push of
+  the acceptance runs had rewritten was INCOMPLETE in 3 s without a session:
+  the reviewed commit is not shown to be in the history of the PR's source,
+  with the command for the whole PR. A review of the whole PR was COMPLETE
+  in 69 s: 7 files, each in every pass, five reported findings; its preview
+  planned three inline comments and posted nothing. After a push that added
+  a function at the end of one file, `/pr-review <URL> --since` was COMPLETE
+  in 27 s: that file reviewed now and 6 carried, both reviewer sessions
+  assigned that file alone; the five findings carried as they were and none
+  retired; one new finding, into which the duplicate check merged the other
+  session's report of it, and the rating was given that finding alone; a
+  record of `method.version` 2. Its preview named the pushed commit as the
+  one reviewed and the new finding as the one reported since the earlier
+  review's commit, and planned inline comments for the three findings of
+  the earlier preview and for the new one: nothing of the earlier review
+  had been posted, so no finding was skipped for a thread on the PR. No
+  payload of that run or of its preview held the earlier review's ID or the
+  word "carried".
+  Every primary model request was authorized and checked against its turn,
+  and none was rejected or retried. Requests to Azure DevOps: 22 for the
+  full review, 16 for the one made with `--since`. The only write to Azure
+  DevOps was that push to the test PR's source branch; no comment was
+  posted. Still not run live: automatic publication of a review made with
+  `--since`, and `/pr-deep` and `/pr-quick` with the flag.
+
 ## 0.6.0 release candidate acceptance (2026-12-07)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
@@ -383,15 +456,16 @@ code, the reference or a run before anything was changed.
 | `4ed9719..46d032d` | 12 | 8 | 2 | Words only: the reason of the refusal for files that left the PR's list named two causes as if they were all, and two documents still gave a path that a list holds twice as an example of a file that is reviewed again |
 
 The two points of the last review are in words, and what the runtime decides
-and does stayed as that review read it. They were corrected in the commit
-after `46d032d`, with wording that earlier rounds had left for later: the
-command's help and its STARTED notice, which said that findings are carried
-where their lines did not change, and short descriptions and release notes
-that said more than the rules. That commit changes three messages (the reason
-of that refusal, the help and the notice), two comments, the expected texts of
-tests and documents, and it was not reviewed again. The unit tests, the
-mutations, the host fixture runs and the comparison with 0.5.11 that this
-section reports were made on that commit's code and tests.
+and does stayed as that review read it. They were corrected in `7251619`, the
+commit after `46d032d`, with wording that earlier rounds had left for later:
+the command's help and its STARTED notice, which said that findings are
+carried where their lines did not change, and short descriptions and release
+notes that said more than the rules. That commit changes three messages (the
+reason of that refusal, the help and the notice), two comments, the expected
+texts of tests and documents; with only wording to fix, the review passed at
+`7251619` without another review. The unit tests, the mutations, the host
+fixture runs and the comparison with 0.5.11 that this section reports were
+made on that commit's code and tests.
 
 ### Not verified
 
