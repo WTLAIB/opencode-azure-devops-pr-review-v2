@@ -885,10 +885,10 @@ test('the PR comments section of a --since review that carries a person\'s adjus
   const notes = {
     en: ['This review carries a person\'s adjustments from review abcd1234 (the preview states them): preview its comments first, then post from that preview; `/pr-comment --publish` without a preview is refused. `/pr-comment --reset` lifts the adjustments.',
       '**Automatic publication** (`--publish`): this review carries a person\'s adjustments from review abcd1234, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person\'s.'],
-    'zh-TW': ['這份審查帶著審查 abcd1234 上由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 `/pr-comment --publish` 會被拒絕。`/pr-comment --reset` 取消這些調整。',
-      '**自動發布**（`--publish`）：這份審查帶著審查 abcd1234 上由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。'],
-    'zh-CN': ['这份审查带着审查 abcd1234 上由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 `/pr-comment --publish` 会被拒绝。`/pr-comment --reset` 取消这些调整。',
-      '**自动发布**（`--publish`）：这份审查带着审查 abcd1234 上由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。'],
+    'zh-TW': ['這份審查帶著從審查 abcd1234 帶入、由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 `/pr-comment --publish` 會被拒絕。`/pr-comment --reset` 取消這些調整。',
+      '**自動發布**（`--publish`）：這份審查帶著從審查 abcd1234 帶入、由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。'],
+    'zh-CN': ['这份审查带着从审查 abcd1234 带入、由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 `/pr-comment --publish` 会被拒绝。`/pr-comment --reset` 取消这些调整。',
+      '**自动发布**（`--publish`）：这份审查带着从审查 abcd1234 带入、由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。'],
   };
   for (const [language, [note, automatic]] of Object.entries(notes)) {
     const plain = renderCommentActions('12345678', language), carried = renderCommentActions('12345678', language, undefined, { carried: 'abcd1234' });

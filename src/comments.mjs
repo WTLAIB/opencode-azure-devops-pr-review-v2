@@ -317,7 +317,7 @@ export function describeAdjustments(review) {
     ...Object.entries(severity).map(([id, to]) => `- ${id}: severity ${original.get(id)} → ${to}`)];
   // The adjustments a review made with `--since` took over with its findings, until a command changes them.
   const from = nonempty(review.adjustments?.carried) ? review.adjustments.carried : '';
-  return `${from ? `Adjustments carried from review ${from}, where a person made them` : 'Adjusted by a person after the preview'} (not stated on the PR):\n${rows.join('\n')}`;
+  return `${from ? `Adjustments carried from review ${from}` : 'Adjusted by a person after the preview'} (not stated on the PR):\n${rows.join('\n')}`;
 }
 
 /**

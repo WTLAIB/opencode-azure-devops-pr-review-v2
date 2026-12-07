@@ -311,17 +311,19 @@ settings, backups and failure records. Never upload `.local/`.
   and zero findings never hide unreviewed files. Coverage is two numbers of
   the changed files: reviewed in at least one pass, and reviewed in every
   pass. A pass that fails costs depth, which the second number shows; only a
-  file that no pass reviewed is unreviewed. The record keeps the lists the
-  two numbers count (`fileCoverage` in `review-work.mjs`): the files each pass
+  file that no pass reviewed is unreviewed. The record keeps the lists the two
+  numbers count (`fileCoverage` in `review-work.mjs`): the files each pass
   reviewed, in the order of the changed files, and an entry for each session
   whose answer stands (its latest usable one) and names unfinished work: its
   pass, its session, the files that session was given and that work as the
-  report words it. Only the gaps such an answer names make an entry: an
-  answer that left a file out without naming a gap makes none, nor does one
-  that a follow-up replaced or one that is not usable, so a session without
-  an entry is not thereby one that finished its files; which files count is
-  what the passes' lists say. They are the record's alone: no stage, report,
-  receipt or comment is made of them.
+  report words it. Only the gaps such an answer names make an entry: an answer
+  that left a file out without naming a gap makes none, nor does one that a
+  follow-up replaced or one that is not usable, so a session without an entry
+  is not thereby one that finished its files; which files count is what the
+  passes' lists say. They are the record's alone in the review that holds
+  them: no stage, report, receipt or comment of it is made of them. Only a
+  later review made with `--since` reads them: for the files it carries, the
+  coverage it counts for those and the gaps it names for them.
 
 **Duplicates: the runtime removes identical records; a model merges repeated reports.**
 - The runtime itself merges only records identical in every field; findings
@@ -384,21 +386,22 @@ settings, backups and failure records. Never upload `.local/`.
   passed over. What the run needs of R is copied when R is chosen, before
   anything is awaited (`earlierCopy`); R's record is never written, nothing of
   R is read after that, and R stays what its conversation has.
-- Where a review cannot be built on R, none is made, and never a review of
-  the whole PR in its place: the run ends `INCOMPLETE` before any model
-  session, saves nothing, and its reason says what was found and gives the
-  command that reviews the whole PR, with the comment flag that was typed
-  (`SinceRefusal`; the cases in the order `prepareSince` asks them: no such
-  review; R cannot serve, as with a record without its files and findings, an
-  incomplete file list or coverage that is not known per pass and not whole;
-  another target branch; a snapshot whose
-  list is incomplete or has no merge base; iterations that do not fit; R's
-  commit not shown to be in the source's history, as after a rebase or a force
-  push; a list of R's iteration that is not the one R saved; a file of R's
-  list that the PR's list no longer holds, as one that left the PR or was
-  renamed; an incomplete comparison; nothing changed). A request
-  that fails is none of these: the run fails like any Azure DevOps failure
-  before the sessions, and can be run again. A stated limit: the PR and its
+- Where a review cannot be built on R, none is made, and never a review of the
+  whole PR in its place: the run ends `INCOMPLETE` before any model session,
+  saves nothing, and its reason says what was found and gives the command that
+  reviews the whole PR, with the comment flag that was typed (`SinceRefusal`;
+  the cases in the order `prepareSince` asks them: no such review; R cannot
+  serve, as with a record without its files and findings, an incomplete file
+  list or coverage that is not known per pass and not whole; another target
+  branch; a snapshot whose list is incomplete or gives a path in two entries,
+  or that has no merge base; iterations that do not fit; R's commit not shown
+  to be in the source's history, as after a rebase or a force push; a list of
+  R's iteration that gives a path in two entries or is not the one R saved; a
+  file of R's list that the PR's list no longer holds, as one that left the PR
+  or was renamed; an incomplete comparison; nothing pushed since R and no file
+  left to review). A request that `--since` needs to decide these and that
+  fails is none of them: the run fails like any Azure DevOps failure before
+  the sessions, and can be run again. A stated limit: the PR and its
   iterations are two requests, and a change of the target branch between them
   is not seen by that run; its files are still decided by the two witnesses
   below, its record names the target it read, and the next `--since` refuses.

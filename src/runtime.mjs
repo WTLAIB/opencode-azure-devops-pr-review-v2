@@ -2189,7 +2189,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         // The adjustments a review made with `--since` took over with its findings are a person's too, made on the
         // review it builds on; until a command changes them, the receipt says where they are from and what lifts them.
         const from = text(review.adjustments?.carried) ? review.adjustments.carried : '';
-        return { status: 'NOTHING_TO_POST', report: `${preview}\n\n${from ? `The adjustments carried from review ${from}, where a person made them, exclude every finding of review ${review.id}, so nothing will be posted. /pr-comment ${review.id} --reset lifts them.`
+        return { status: 'NOTHING_TO_POST', report: `${preview}\n\n${from ? `The adjustments carried from review ${from} exclude every finding of review ${review.id}, so nothing will be posted. /pr-comment ${review.id} --reset lifts them.`
           : `A person excluded every finding of review ${review.id}, so nothing will be posted. /pr-comment ${review.id} --exclude none restores them.`}` };
       }
       // Text the runtime renders from the review itself, such as a summary row, can still name an
@@ -2207,9 +2207,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         nothingNew = automaticPublicationRepeats(review.plan, discussions);
         // The summary of such a review is a person's to post then, also where the PR has none yet: the receipt
         // names the command for it whichever of the two rules gives the reason.
-        const nothingSince = automaticPublicationNothingNew(review);
-        summaryWaits = Boolean(nothingSince);
-        nothingNew ||= nothingSince;
+        nothingNew ||= automaticPublicationNothingNew(review);
+        summaryWaits = Boolean(nothingNew && sinceOf(review));
         run.nothingNew = nothingNew;
         if (nothingNew) return { status: 'NOTHING_TO_POST', report: preview };
         const problems = automaticPublicationProblems(review.plan), heldMarkers = new Set(problems.map(problem => problem.marker));

@@ -1610,7 +1610,7 @@ test('the adjustments a --since review took over with its findings are a person\
   // As the runtime puts them on the new review: the lists, the review they were made on, and no change of its own.
   const taken = { ...r, adjustments: { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: '1234abcd', changes: [] } };
   assert.deepEqual([everAdjusted(taken), hasAdjustments(taken), adjustedByCommand(taken)], [true, true, false]);
-  assert.equal(describeAdjustments(taken), 'Adjustments carried from review 1234abcd, where a person made them (not stated on the PR):\n- Excluded from publication: F-1\n- F-2: severity high → low');
+  assert.equal(describeAdjustments(taken), 'Adjustments carried from review 1234abcd (not stated on the PR):\n- Excluded from publication: F-1\n- F-2: severity high → low');
   assert.deepEqual(commentFindings(taken).map(f => [f.id, f.severity]), [['F-2', 'low']]);
   // A command that changed them leaves its change and no name of the earlier review; so does one that reset them.
   const changed = { ...r, adjustments: { excluded: ['F-2'], severity: {}, changes: [{ at: 'x', excluded: ['F-2'], severity: {} }] } };

@@ -38,29 +38,30 @@ has the numbers). The prompt files, the settings and the tested host
   another.
 - **Where it cannot build on the earlier review, it reviews nothing** and
   names the command that reviews the whole PR: no saved review made with the
-  current models, rating and language; a rebase or a force push that left
-  the reviewed commit out of the history; another target branch; a reviewed
-  file that is no longer among the PR's changed files, as when its change
-  was taken back or the file was renamed; a file list or a comparison that
-  Azure DevOps did not give whole; nothing changed. It never reviews the
-  whole PR in place of what was asked, and never builds on an older review.
+  current models, rating and language; a rebase or a force push that left the
+  reviewed commit out of the history; another target branch; a file of the
+  earlier review's changed files that is no longer among the PR's, as when its
+  change was taken back or the file was renamed; a file list or a comparison
+  that Azure DevOps did not give whole, or a list that names a path twice;
+  nothing pushed since and no file left to review. It never reviews the whole
+  PR in place of what was asked, and never builds on an older review.
 - **Comments are not posted twice.** A carried finding whose comment the
-  earlier review posted, and that is still on the PR in the same thread, is
-  skipped before any planner runs, and no new comment takes a posted
-  comment's marker. `--exclude` and `--severity` made on the earlier review
-  carry over for the carried findings. A review that took adjustments over,
-  or that a person adjusted, is never posted by itself: its step previews
-  it. Automatic publication also posts
-  nothing where no finding is new and no inline comment is planned. The
-  summary lists every current finding and names those reported new.
-- **What a review says of itself.** A review made with `--since` is saved
-  with `method.version` 2 and what it builds on; its report opens with the
-  earlier review, the two commits and the counts, marks each carried
-  finding and lists the retired ones; its receipt has a `Since notice:`
-  line; its comments' disclosure line says that findings were checked in
-  this review or in an earlier review it builds on. Once saved it needs
-  nothing of the earlier review. AZPR 0.5.0 to 0.5.11 list and show such a
-  review and do not plan, adjust or publish it.
+  earlier review had posted when the new review was made, and that is still on
+  the PR in the same thread, is skipped before any planner runs, and no new
+  comment takes a posted comment's marker. `--exclude` and `--severity` made
+  on the earlier review carry over for the carried findings. A review that
+  took adjustments over, or that a person adjusted, is never posted by itself:
+  its step previews it. Automatic publication also posts nothing where no
+  finding is new and no inline comment is planned. The summary lists every
+  current finding that a person did not exclude and names those reported new.
+- **What a review says of itself.** A review made with `--since` is saved with
+  `method.version` 2 and what it builds on; its report names the earlier
+  review, the two commits and the counts at its top, marks each carried
+  finding and lists the retired ones; its receipt has a `Since notice:` line;
+  its comments' disclosure line says that findings were checked in this review
+  or in an earlier review it builds on. Once saved it needs nothing of the
+  earlier review. AZPR 0.5.0 to 0.5.11 list and show such a review and do not
+  plan, adjust or publish it.
 - **Limits**, each stated where the feature is described: a carried finding
   was not looked at again; only reviews this OpenCode process holds count;
   a publication record knows a comment by its marker and not by its finding,

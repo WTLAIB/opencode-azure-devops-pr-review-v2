@@ -49,6 +49,9 @@ export function sameFingerprint(a, b) {
  * snapshot (`saved`, its `changes`): the same paths, each with its change types and earlier path. The order is not
  * compared: a list read in several pages comes in another order than the same list read at once.
  */
+/** Whether a change list gives a path in two entries: it does not say which of them the file is, so `--since` builds on no such list, and nothing it decides can depend on the order of the two. */
+const listsTwice = files => [...files.values()].some(file => file.repeated);
+
 export function sameList(saved, listed) {
   if (!Array.isArray(saved) || !(listed instanceof Map) || saved.length !== listed.size) return false;
   const seen = new Set();
@@ -299,14 +302,15 @@ export async function carryFindings({ earlier, listX, listY, renames = [], chang
  *  1. no earlier review to build on;
  *  2. the earlier review cannot serve (`unfit`);
  *  3. the PR names no target branch, or another one than the earlier review's;
- *  4. the snapshot cannot be built on: its file list is not whole, it has no merge base, or its head is not the
- *     source commit that the record of its own iteration names;
+ *  4. the snapshot cannot be built on: its file list is not whole or gives a path in two entries, it has no merge
+ *     base, or its head is not the source commit that the record of its own iteration names;
  *  5. the iterations do not fit: i_Y is earlier than i_X; i_Y is i_X and Y or B_Y is not the earlier review's; or
  *     Azure DevOps no longer has iteration i_X as the earlier review saw it;
  *  6. Y is not X, and Azure DevOps' commit comparison does not show X as an ancestor of Y (a rebase or a force push
  *     that left X out of Y's history): its answer must name X and Y as its two ends, X as their common commit and
  *     Y as behind by none;
- *  7. L_X as Azure DevOps lists it now is not whole, or is not the list the earlier review saved;
+ *  7. L_X as Azure DevOps lists it now is not whole, gives a path in two entries, or is not the list the earlier
+ *     review saved;
  *  8. a path of L_X is no path of L_Y (a change taken back, a file renamed);
  *  9. i_Y is later than i_X and Azure DevOps' comparison of the two iterations is not whole;
  * 10. Y is X and no file is left to review.
@@ -330,6 +334,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   if (snapshot.targetRef !== R.targetRef) refuse('target', `the PR's target branch is not the one review ${earlier.id} was made against.`);
   const listing = listingOf(snapshot);
   if (!listing || snapshot.filesComplete !== true || !listing.plain) refuse('snapshot', 'Azure DevOps\' list of the PR\'s changed files is not complete, so nothing shows which files stayed as they were.');
+  if (listsTwice(listing.files)) refuse('snapshot', 'Azure DevOps lists a path twice among the PR\'s changed files, so nothing shows which of the two entries its file is.');
   if (snapshot.baseKind !== 'merge-base') refuse('snapshot', 'Azure DevOps reports no merge base for the PR.');
   if (!Number.isInteger(iY) || listing.iterations.find(item => item.id === iY)?.source !== Y) refuse('snapshot', 'the PR\'s latest iteration does not name the commit the PR is at, so its list of changed files may be of another commit.');
   if (!Number.isInteger(iX) || iY < iX) refuse('iterations', `review ${earlier.id} reviewed ${Number.isInteger(iX) ? `iteration ${iX} of the PR, which is later than its latest one now (${iY})` : 'no iteration that its record names'}.`);
@@ -345,9 +350,10 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   }
   const listX = later ? await azure.iterationList(run, snapshot, iX) : { files: listing.files, plain: listing.plain };
   if (!listX.plain) refuse('list', `Azure DevOps' list of the files of iteration ${iX}, which review ${earlier.id} reviewed, is not complete now.`);
+  if (listsTwice(listX.files)) refuse('list', `Azure DevOps lists a path twice among the files of iteration ${iX}, which review ${earlier.id} reviewed, so nothing shows which of the two entries its file is.`);
   if (!sameList(R.changes, listX.files)) refuse('list', `Azure DevOps lists other changed files for iteration ${iX} now than review ${earlier.id} saved.`);
   const left = [...listX.files.keys()].filter(path => !listing.files.has(path)).length;
-  if (left) refuse('left', `${left} file(s) that review ${earlier.id} reviewed are no longer among the PR's changed files (a change that was taken back, or a file that was renamed).`);
+  if (left) refuse('left', `${left} of the changed files of review ${earlier.id} are no longer among the PR's changed files (a change that was taken back, or a file that was renamed).`);
   const compared = later ? await azure.changesBetween(run, snapshot, iX, iY) : null;
   if (compared && !(compared.complete === true && compared.plain === true)) refuse('comparison', `Azure DevOps' comparison of iterations ${iX} and ${iY} of the PR is not complete.`);
   const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;

@@ -762,13 +762,15 @@ over, or that a person adjusted itself, is never posted by itself: with
 preview, posts nothing and says that the preview waits for a person.
 `/pr-comment --publish` posts it.
 
-**Nothing new, nothing posted by itself.** Automatic publication of such a
-review ends `NOTHING_TO_POST` where its plan has no inline comment and no
-finding was reported new, so a push that brought nothing adds no summary to
-the PR. `/pr-comment --publish` posts the plan's summary all the same. A
-preview that is held (see the name of a finding the review no longer holds,
-below) is no such case: it ends as a held preview does, and that command is
-held too.
+**Nothing new, nothing posted by itself.** Automatic publication of a review
+made with `--since` that nobody adjusted ends `NOTHING_TO_POST` where its plan
+has no inline comment and no finding was reported new, so a push that brought
+nothing adds no summary to the PR. Its receipt says that it found nothing new
+to post and names the command that posts the plan's summary all the same,
+`/pr-comment --publish`; so does its receipt where every finding is discussed
+on the PR already. A preview that is held (see the name of a finding the
+review no longer holds, below) is no such case: it ends as a held preview
+does, and that command is held too.
 
 **The summary** stays one per posted plan and lists every finding the review
 holds, as a person adjusted them. Under the line that names the reviewed

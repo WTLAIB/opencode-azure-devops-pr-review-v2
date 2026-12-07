@@ -292,10 +292,10 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   those already on the PR. `/pr-review <PR URL> --since` builds on the latest
   saved review of the PR: files that Azure DevOps lists unchanged, that its
   comparison of the two pushes does not name and that every pass of that
-  review covered are not reviewed again;
-  findings on unchanged lines are carried with their IDs and marked as not
-  reviewed again, the others are listed as retired with the reason; a
-  carried finding whose comment is on the PR gets no second one. Where it
+  review covered are not reviewed again; findings whose lines are shown
+  unchanged are carried with their IDs and marked as not reviewed again, the
+  others are listed as retired with the reason; a carried finding whose
+  comment the earlier review had posted gets no second one. Where it
   cannot build on that review it reviews nothing and names the command for
   the whole PR. A command without the flag does what it did (see
   [Deferred](#more-for---since) for what was left out).

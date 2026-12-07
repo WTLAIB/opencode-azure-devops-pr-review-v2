@@ -124,13 +124,13 @@ export function namesEarlier(since) {
  */
 export function renderCommentActions(id, language, after, { unsaved = false, carried = '' } = {}) {
   const source = after ? `\`${after.source}\`` : '';
-  // A review made with `--since` that took over a person's adjustments (`carried`: the review they were made on) is
+  // A review made with `--since` that took over a person's adjustments (`carried`: the review they were taken over from) is
   // posted only from a preview planned with them: the publication that would follow it by itself plans that preview.
   const from = REVIEW_ID.test(carried) ? carried : '';
   const automatic = from && after?.mode === 'publish' ? pick(language,
     `**Automatic publication** (${source}): this review carries a person's adjustments from review ${from}, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person's.`,
-    `**自動發布**（${source}）：這份審查帶著審查 ${from} 上由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。`,
-    `**自动发布**（${source}）：这份审查带着审查 ${from} 上由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。`)
+    `**自動發布**（${source}）：這份審查帶著從審查 ${from} 帶入、由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。`,
+    `**自动发布**（${source}）：这份审查带着从审查 ${from} 带入、由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。`)
     : after?.mode === 'preview' ? pick(language,
     `**Automatic preview** (${source}): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.`,
     `**自動預覽**（${source}）：AZPR 接著以另一道指令規劃留言預覽，並另送收據；不會發布。沒有可留言的發現時不會預覽。`,
@@ -160,8 +160,8 @@ export function renderCommentActions(id, language, after, { unsaved = false, car
   // Said where the commands are listed: the comments of such a review are previewed first and posted from that preview.
   const adjusted = !from ? '' : pick(language,
     `This review carries a person's adjustments from review ${from} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n\n`,
-    `這份審查帶著審查 ${from} 上由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 \`/pr-comment --publish\` 會被拒絕。\`/pr-comment --reset\` 取消這些調整。\n\n`,
-    `这份审查带着审查 ${from} 上由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 \`/pr-comment --publish\` 会被拒绝。\`/pr-comment --reset\` 取消这些调整。\n\n`);
+    `這份審查帶著從審查 ${from} 帶入、由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 \`/pr-comment --publish\` 會被拒絕。\`/pr-comment --reset\` 取消這些調整。\n\n`,
+    `这份审查带着从审查 ${from} 带入、由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 \`/pr-comment --publish\` 会被拒绝。\`/pr-comment --reset\` 取消这些调整。\n\n`);
   return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${adjusted}${current}\n\n${kept}`;
 }
 

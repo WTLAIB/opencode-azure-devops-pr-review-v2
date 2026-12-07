@@ -165,31 +165,36 @@ compared as text, character for character, after the replacements of
 random suffixes, times of day, measured durations, the digest of a saved
 review's envelope and the word a panel offer carries).
 
-Of the 120 runs of the candidate's code, 116 are a run of 0.5.11 character
-for character: 59 of the 60 with the tests and stand-ins of 0.5.11, and 57
-of the 60 of the candidate's own. Three of the four others differ from the
-nearest run of 0.5.11 in the debug directory alone: two in the recorded
-responses of the two reviewer sessions that run side by side, by the number
-the stand-in host gave an answer (which session answered first), and one in
-a log of Azure DevOps calls that holds the same lines with the entries of
-two requests that ran side by side in the other order (an entry is appended
-when its request ends, by the same line of code in both versions). The
-fourth differs in those recorded responses too, and it holds the calls to
-the host of a run of 0.5.11 with two neighbours in another order: two
-prompts of two reviewer sessions of one pass. The sessions of a pass run
-side by side, and the order between two of them is that of the moment. No
-prompt, payload, notice, request to Azure DevOps, thread or file of the
-state directory differs in what it holds between any two of the 180 runs.
+Of the 120 runs of the candidate's code, 110 are a run of 0.5.11 character for
+character: 53 of the 60 with the tests and stand-ins of 0.5.11, and 57 of the
+60 of the candidate's own. Six of the ten others differ from the nearest run
+of 0.5.11 in the debug directory alone: in the recorded responses of the two
+reviewer sessions that run side by side, by the number the stand-in host gave
+an answer (which session answered first), and in a log of Azure DevOps calls
+that holds the same lines with the entries of two requests that ran side by
+side in the other order (an entry is appended when its request ends, by the
+same line of code in both versions). The four others hold what a run of 0.5.11
+holds with two neighbours in another order: one has two requests to Azure
+DevOps, the reads of two files, the other way round, and three have two
+prompts of two reviewer sessions of one pass the other way round, two of them
+with such a pair of requests too. The sessions of a pass run side by side, and
+the order between two of them is that of the moment, in 0.5.11 too: in this
+set its own runs differ among themselves in the same two ways (three of its
+60 runs in the order of two prompts, four in the order of two requests). Its
+runs have that pair of prompts in the first review of a scenario, and the runs
+of the candidate that have it there hold the calls of such a run; the three
+runs above have it in the second review of their scenario, where no run of
+0.5.11 of this set has it. No prompt, payload, notice, request to Azure
+DevOps, thread or file of the state directory differs in what it holds between
+any two runs of one scenario.
 
-Six earlier sets (one of 164 runs made before the corrections that the
-reviews by a second model asked for, five of 180 runs made between the
-rounds of them) showed the same kinds of difference: those answer numbers,
-also between two runs of 0.5.11 itself; that log; and once, in the set
-before this one, two prompts in another order, there with the reads of two
-files in another order too. Both runs with prompts in another order are runs
-of the candidate with its own tests and stand-ins; no run of its code with
-the tests and stand-ins of 0.5.11, and no run of 0.5.11, shows it in any
-set.
+Seven earlier sets (one of 164 runs made before the corrections that the
+reviews by a second model asked for, six of 180 runs made between the rounds
+of them) showed the same kinds of difference less often: those answer numbers,
+also between two runs of 0.5.11 itself; that log; and in each of the two sets
+before this one, one run of the candidate with its own tests and stand-ins
+that had two prompts in another order, once with the reads of two files in
+another order too. None of them showed that order in a run of 0.5.11.
 
 What it does not show: two scenarios with stand-ins. A path they do not take
 (a failed pass, a split shard, a stopped run, a review without findings,
@@ -205,51 +210,54 @@ command at that point.
 
 ### Offline
 
-- `npm run check` passes, and `npm test` runs 1027 tests (938 for
-  0.5.11), all passing. New: 27 tests of `since.mjs`: which earlier review is
-  chosen and that an older one is never tried in its place; each case in
-  which nothing is reviewed, told apart, in its order, with the command the
-  person typed, and a failed request as none of them; the two witnesses for
-  an unchanged file, also against the rule written out over random pairs of
-  lists; what becomes of every earlier finding (carried as it is, carried on
-  its new lines, retired with its reason), on either side of a file, under a
-  rename and for a merged row; a read that fails, and a 404 that is not
-  about the file, as the end of the run and never a retired finding; the
-  chain of reviews; and the copy a run takes of the earlier review. 11 tests
-  of the review itself: the files assigned, IDs along a chain, carried
-  findings as one source of the duplicate check, the exact-duplicate rule,
-  gaps, a review without a session, a failed pass, the order in which
-  sessions finish, the count of files reviewed now, and that a reviewer is
-  sent what a full review sends for a shard of the same files. 8 tests of
-  the Azure DevOps client (a list that ends plainly, the list of an earlier
-  iteration, the comparison of two iterations and of two commits, what is
-  kept beside a snapshot and only for such a run); 22 of the runtime (the
-  command and its usage errors, what a run says when it starts, as it goes
-  and in its receipt, the record it saves held against the rule that 0.5.0
-  to 0.5.11 apply, the comment step for an adjusted review, a review with
-  nothing new, a preview replaced meanwhile, and what a receipt calls
-  saved); 8 of the comment rules and 3 of comment planning (rows handed on,
-  findings skipped by the record, reserved markers, the summary's paragraph,
-  text that names a retired finding); 7 of the texts; and one each of the
-  range mapper, the panel's model and the commands' syntax.
-- Mutations: 536 changes to the new code, each one rule changed in one place
-  and run against the unit tests; 526 fail a test. Of the ten others, nine
+- `npm run check` passes, and `npm test` runs 1028 tests (938 for 0.5.11), all
+  passing. New: 27 tests of `since.mjs`: which earlier review is chosen and
+  that an older one is never tried in its place; each case in which nothing is
+  reviewed, told apart, in its order, with the command the person typed, and a
+  failed request as none of them; the two witnesses for an unchanged file,
+  also against the rule written out over random pairs of lists; what becomes
+  of every earlier finding (carried as it is, carried on its new lines,
+  retired with its reason), on either side of a file, under a rename and for a
+  merged row; a read that fails, and a 404 that is not about the file, as the
+  end of the run and never a retired finding; the chain of reviews; and the
+  copy a run takes of the earlier review. 11 tests of the review itself: the
+  files assigned, IDs along a chain, carried findings as one source of the
+  duplicate check, the exact-duplicate rule, gaps, a review without a session,
+  a failed pass, the order in which sessions finish, the count of files
+  reviewed now, and that a reviewer is sent what a full review sends for a
+  shard of the same files. 8 tests of the Azure DevOps client (a list that
+  ends plainly, the list of an earlier iteration, the comparison of two
+  iterations and of two commits, what is kept beside a snapshot and only for
+  such a run); 23 of the runtime (the command and its usage errors, what a run
+  says when it starts, as it goes and in its receipt, the record it saves held
+  against the rule that 0.5.0 to 0.5.11 apply, the comment step for an
+  adjusted review, a review with nothing new, one whose new finding is
+  discussed on the PR already, a preview replaced meanwhile, and what a
+  receipt calls saved); 8 of the comment rules and 3 of comment planning (rows
+  handed on, findings skipped by the record, reserved markers, the summary's
+  paragraph, text that names a retired finding); 7 of the texts; and one each
+  of the range mapper, the panel's model and the commands' syntax.
+- Mutations: 539 changes, each one rule changed in one place (534 in the new
+  code, five in the tests' stand-in for Azure DevOps) and run against the unit
+  test files its specification names; 529 fail a test. Of the ten others, nine
   change nothing that any input can show (a condition that a second line
   repeats: two in `since.mjs`, two where merges are applied, three in the
   comment rules, two in the corrections after the first review), and one
   changes only a record that nothing reads (the disclosure lines of a review
-  made with `--since` whose first comment command was stopped before it had
-  a plan). 461 of them were written with the code, part by part; 75 are the
+  made with `--since` whose first comment command was stopped before it had a
+  plan). 461 of them were written with the code, part by part; 78 are the
   mutations of the corrections that the reviews by a second model asked for
-  (59, 6, 7 and 3, for the first, second, third and fifth review). The
-  corrections changed code that earlier mutations replace: 46 of those were
-  rewritten to the corrected code, and twelve were dropped with the code
-  they replaced (eleven of them when the section of retired findings stopped
-  reading single fields and was given the report as it is shown). Before the
-  first review the set was 466 with 458 failing a test; one of the eight
-  others was recorded as untestable (a stop between a planner's answer and
-  the end of the comment action) and has a test now, which holds the
-  preview's save and stops the run.
+  (59, 6, 7, 3 and 3, for the first, second, third and fifth review and the
+  review of the whole pull request). The corrections changed code that earlier
+  mutations replace: 51 of those were rewritten to the corrected code, and
+  twelve were dropped with the code they replaced (eleven of them when the
+  section of retired findings stopped reading single fields and was given the
+  report as it is shown). All 539 were run again on the last tree, after the
+  last change to the code and the tests. Before the first review the set was
+  466 with 458 failing a test; one of the eight others was recorded as
+  untestable (a stop between a planner's answer and the end of the comment
+  action) and has a test now, which holds the preview's save and stops the
+  run.
 
 ### On real hosts
 
@@ -269,17 +277,19 @@ candidate as it was first reviewed and after each round of corrections.
 
 ### Live, on Azure DevOps Services
 
-**What the design rests on** was measured before any code, with read-only
-requests on the maintainer's test PRs (1, 35 and 316 changed files) and with
-pushes to a test PR made for this release (a small package of nine files,
-with source and target branches of its own):
+**What the design rests on** was measured with read-only requests on the
+maintainer's test PRs (1, 35 and 316 changed files) and with pushes to a test
+PR made for this release (a small package of nine files, with source and
+target branches of its own). All but the last point were measured before the
+candidate's first commit, the last one with the corrections that the first
+review by a second model asked for:
 
-- The IDs of a change list are the bytes AZPR reads. For 23 entries of two
-  PRs, and for all 33 entries of the five iterations of the new one, the
-  entry's `objectId` is the git blob ID of the file at the iteration's
-  source commit and its `originalObjectId` that of the file at its common
-  commit (under the earlier path of a rename); an added file has no earlier
-  ID and a deleted one no later ID.
+- The IDs of a change list are the bytes AZPR reads. For 12 entries of two PRs
+  (23 IDs), and for all 33 entries of the five iterations of the new one, the
+  entry's `objectId` is the git blob ID of the file at the iteration's source
+  commit and its `originalObjectId` that of the file at its common commit
+  (under the earlier path of a rename); an added file has no earlier ID and a
+  deleted one no later ID.
 - The list of an earlier iteration can be read again as it was: after each
   of five steps (a push, two moves of the target, a merge of the target, a
   rename, a forced push of a rewritten history) the records and lists of
@@ -290,23 +300,26 @@ with source and target branches of its own):
   merge of the target it lists only the PR's files the target changed, not
   a file the target alone changed; a rename is listed under the new path
   with the earlier one.
-- A forced push of a rewritten history makes an iteration whose reason is
-  `push` like any other, with the entries of the iteration before and an
-  empty comparison: only the comparison of the two source commits tells it
-  (the common commit is not the earlier head). Where the earlier commit is
-  in the later one's history, also through a merge commit, that comparison
-  names it as the common commit with the target behind by none; two commits
-  without a shared history get an answer without a common commit.
+- A forced push of a history that was rewritten with the same content made an
+  iteration whose reason is `push` like any other, with the entries of the
+  iteration before and an empty comparison: only the comparison of the two
+  source commits told it (the common commit was not the earlier head). Where
+  the earlier commit is in the later one's history, also through a merge
+  commit, that comparison names it as the common commit with the target behind
+  by none; two commits without a shared history get an answer without a common
+  commit.
 - A change list that fits one page ends without `nextSkip` or `nextTop`;
   read in pages of 1 to 150 entries, every page but the last names the next
   one and the last names none, also where it is exactly full, and the pages
   together hold each entry of the one-page answer once.
 - The Items endpoint answers a path with no item at an existing commit with
-  HTTP 404 and `GitItemNotFoundException` (also for a file in a folder that
-  is not there), a commit that does not exist with
-  `GitCommitDoesNotExistException`, and a repository that does not exist
-  with `GitRepositoryNotFoundException`: a 404 alone does not say that a
-  file is gone, and `--since` goes by the first of the three.
+  HTTP 404 and `GitItemNotFoundException` (also for a file in a folder that is
+  not there), a commit that does not exist with
+  `GitCommitDoesNotExistException`, and a repository that does not exist with
+  `GitRepositoryNotFoundException`: a 404 alone does not say that a file is
+  gone, and `--since` goes by the first of the three. Not measured: a project
+  that does not exist, a token without access to the repository, and what a
+  proxy in between answers.
 
 **The finished command**, on that test PR, with gpt-6-luna twice for
 `/pr-review`, output language zh-TW and `afterReview: preview`. The first
@@ -354,9 +367,10 @@ code, two of them recorded with 0.5.11. The materials were Microsoft's
 reference for the requests the change relies on, what was measured on the
 live service, the mutations and the comparison with 0.5.11.
 
-Three sessions reviewed the pull request at `9c3d1f2`, and one session
-reviewed each round of corrections after it. Every point was checked against
-the code, the reference or a run before anything was changed.
+Three sessions reviewed the pull request at `9c3d1f2`, one session reviewed
+each round of corrections after it, and one session reviewed the whole pull
+request once more at `4ed9719`, with this section. Every point was checked
+against the code, the reference or a run before anything was changed.
 
 | Reviewed | Points | To fix before release, by the review | Needing a fix, after checking | Corrected |
 | --- | --- | --- | --- | --- |
@@ -365,6 +379,7 @@ the code, the reference or a run before anything was changed.
 | `a7f6990..76499a3` | 9 | 6 | 5 | The section of retired findings read chosen fields of the report and missed text that the report shows: it reads the report as it is rendered now. The reason of a finding retired for a rename says what is not shown |
 | `76499a3..928b062` | 7 | 5 | 5 | Statements of documents only; no defect of the code |
 | `928b062..69fcf60` | 8 | 6 | 2 | A defect that every commit had: with two entries of one path in a change list, their order decided what became of a finding on the target's side (no measurement shows such a list). And a promise that did not hold: a review whose earlier review was adjusted only on a finding that is retired now takes no adjustment over, and can be posted by itself. The other statements were corrected too |
+| The pull request at `4ed9719`, one session | 21 | 17 | 9 | The receipt of an automatic step that found nothing new because every finding is discussed on the PR already did not name the command that posts the summary. Two more answers depended on the order of two entries of one path: a list that gives a path twice is refused now. A refusal and the description of adjustments that a review took over said what is not shown. Statements of the documents, and six of this section, said more than the code or the measurements hold |
 
 ### Not verified
 
@@ -373,21 +388,22 @@ the code, the reference or a run before anything was changed.
   host against the fixture service.
 - `/pr-deep` and `/pr-quick` with the flag, live: they share every line of
   the path but their models.
-- A rename between the two iterations and a change of the target branch
-  with the finished command: both were measured on the live service before
-  the code and are refused in unit tests. A change of the target between
-  the two requests that read the PR and its iterations is a stated limit
-  and was not produced.
+- A rename between the two iterations with the finished command: what Azure
+  DevOps lists for one was measured on the live service, and that the command
+  refuses is held by unit tests. A PR whose target branch is changed to
+  another was not produced on the live service at all, with or without the
+  command: `--since` refuses by the branch's name, in unit tests. A change of
+  the target between the two requests that read the PR and its iterations is a
+  stated limit and was not produced.
 - A change list of more than 2,000 entries, whose pages at the size AZPR
   asks for were never seen, and a file whose earlier ID changes while its
   later ID stays.
 - The live test PR's own title holds the word `--since`, so the reviewers
   of those runs saw that word in the PR's text; no payload held it
   otherwise.
-- One model, one test PR and three reviews made with the flag: how often a
-  carried finding is repeated by a fresh report that the duplicate check
-  does not merge, and what an increment saves on a large PR, were not
-  measured.
+- One model, one test PR and two reviews made with the flag: how often a
+  carried finding is repeated by a fresh report that the duplicate check does
+  not merge, and what an increment saves on a large PR, were not measured.
 
 ## 0.5.11 after publication (2026-12-07)
 

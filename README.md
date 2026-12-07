@@ -159,10 +159,11 @@ option replaces its earlier list.
   duplicate check merges what they report twice, and a rating puts the
   findings on one severity scale.
 - **After a push, review what changed.** `--since` builds on the last review
-  of the PR: unchanged files are not reviewed again, the findings on lines
-  that did not change keep their IDs, and such a finding whose comment that
-  review posted gets no second one. Where it cannot build on that review, it
-  says so and reviews nothing.
+  of the PR: where it can show that a file every pass reviewed did not change,
+  the file is not reviewed again; where it can show that a finding's lines did
+  not change, the finding keeps its ID; and such a finding whose comment that
+  review had posted gets no second one. Where it cannot build on that review,
+  it says so and reviews nothing.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.
@@ -280,21 +281,24 @@ command, models and output language, and builds the new review on it:
   again under a new ID. New findings take the next IDs, so an ID names one
   finding along the whole chain of reviews.
 - **Comments are not posted twice.** A carried finding whose comment the
-  earlier review posted, and that is still on the PR in the same thread, gets
-  no second comment. `--exclude` and `--severity` made on the earlier review
-  carry over for the findings that are carried; such a review is posted only
-  by a person, from its preview. Each review's summary lists every current
-  finding and says which were reported new. See
+  earlier review had posted when the new review was made, and that is still on
+  the PR in the same thread, gets no second comment. `--exclude` and
+  `--severity` made on the earlier review carry over for the findings that are
+  carried; such a review is posted only by a person, from its preview. Each
+  review's summary lists every current finding that was not excluded and says
+  which were reported new. See
   [commenting](docs/COMMENTING.md#comments-of-a-review-made-with---since).
 
 Where it cannot build on the earlier review, AZPR reviews nothing and names
-the command that reviews the whole PR. That happens when this OpenCode process
-holds no saved review of the PR made with the current models, rating and
-language; after a rebase or a force push that left the reviewed commit out of
-the history; when the PR's target branch changed; when a reviewed file is no
-longer among the PR's changed files, as when its change was taken back or the
-file was renamed; and when nothing changed. A review of the whole PR is always
-the command without the flag.
+the command that reviews the whole PR. That happens above all when this
+OpenCode process holds no saved review of the PR made with the current models,
+rating and language; after a rebase or a force push that left the reviewed
+commit out of the history; when the PR's target branch changed; when a file of
+that review's changed files is no longer among the PR's, as when its change
+was taken back or the file was renamed; and when nothing was pushed since and
+no file is left to review. (A PR that has no changed file left ends as it does
+for any review: there is nothing to review.) A review of the whole PR is
+always the command without the flag.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>
@@ -1301,7 +1305,7 @@ troubleshooting.
 | `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, or `--migrate <word>` alone to confirm the [update of settings of 0.4.x](#upgrading-from-04x), without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. |
 | `/pr-check <PR URL> [context]` | Deterministic readiness check: PR metadata, changed files, a HEAD and BASE file read, discussions, each mode's passes and which model rates, and model availability (configured quick and deep models only as warnings, and whether `/pr-deep` is off or would repeat `/pr-review`), and `afterReview` (the configured modes and posting identity, shown as information); warns when OpenCode has no permission hook to keep native read tools inside the project. No model is used. |
 | `/pr-review <PR URL> [flag] [context]` | One review pass per model of `models.review.reviewers`, then the duplicate check and the severity rating. Findings are reported, not verified. |
-| `/pr-review <PR URL> --since [flag] [context]` | The same review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR; unchanged files and the findings on unchanged lines are carried. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |
+| `/pr-review <PR URL> --since [flag] [context]` | The same review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR; files and findings that are shown unchanged are carried. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |
 | `/pr-deep <PR URL> [flag] [context]` | The same review with the models of `models.deep.reviewers`: stronger models, a higher variant or more passes. Off while that list is empty. |
 | `/pr-quick <PR URL> [flag] [context]` | The same review with the models of `models.quick.reviewers`, usually one pass of a fast model. Off while that list is empty. |
 | `/pr-stop [run-id]` | Cancel this conversation's active command. The terminal panel offers the same while a run is under way (**Stop this run…**). |

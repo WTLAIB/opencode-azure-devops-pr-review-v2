@@ -212,27 +212,27 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   moved base is a warning. Publication reads the head again and places each
   inline comment where the lines it quotes are at that head
   ([commenting](COMMENTING.md#publication)).
-- A review made with `--since` reads more of what Azure DevOps says, and
-  holds it to a stricter rule. A change list counts as complete only where
-  every page but the last names the page that continues it (`nextSkip` equal
-  to the entries read so far, with a `nextTop` above zero) and the last names
-  none (neither field, or both zero); any other answer means that no review
-  is made. Each file's entry is compared between the two iterations by its
-  path, change types, earlier path and the object IDs Azure DevOps gives for
-  its two sides, and the comparison of the two iterations (`$compareTo`) is a
-  second witness: a file that either calls changed is reviewed. The commit
-  comparison must name the earlier review's commit as the common commit of
-  the two and report `behindCount` 0; any other answer is taken as a history
-  that no longer holds that commit (a rebase or a force push), and no review
-  is made. The iteration the earlier review reviewed must still be listed
-  with the same source and common commits and the same files. To follow a
-  finding's lines, its file is read at both commits: the file counts as not
-  there only where Azure DevOps answers with its own error for a missing
-  item (`GitItemNotFoundException`), and a 404 that names the commit or the
+- A review made with `--since` reads more of what Azure DevOps says, and holds
+  it to a stricter rule. A change list counts as complete only where every
+  page but the last names the page that continues it (`nextSkip` equal to the
+  entries read so far, with a `nextTop` above zero) and the last names none
+  (neither field, or both zero); any other answer means that no review is
+  made. Each file's entry is compared between the two iterations by its path,
+  change types, earlier path and the object IDs Azure DevOps gives for its two
+  sides, and the comparison of the two iterations (`$compareTo`) is a second
+  witness: a file that either calls changed is reviewed. The commit comparison
+  must name the earlier review's commit as the common commit of the two and
+  report `behindCount` 0; any other answer does not show that commit to be in
+  the source's history (as after a rebase or a force push), and no review is
+  made. The iteration the earlier review reviewed must still be listed with
+  the same source and common commits and the same files. To follow a finding's
+  lines, its file is read at both commits: the file counts as not there only
+  where Azure DevOps answers with its own error for a missing item
+  (`GitItemNotFoundException`), and a 404 that names the commit or the
   repository, like any other failed read, ends the run without a review. A
   list that Azure DevOps cut short and still ended plainly would be taken for
-  whole: that cannot be seen from its answer. A review without `--since`
-  reads its pages as before.
+  whole: that cannot be seen from its answer. A review without `--since` reads
+  its pages as before.
 
 ## Reliability
 

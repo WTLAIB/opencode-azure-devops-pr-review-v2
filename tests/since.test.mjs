@@ -811,6 +811,12 @@ test('each case in which --since reviews nothing is told apart, names the earlie
   expect('snapshot', 'an incomplete file list', service(iterations), { snapshot: snapshotOf(iterations, { complete: false }), earlier: good() }, /list of the PR's changed files is not complete/);
   expect('snapshot', 'a list whose last page does not end it plainly', service(iterations), { snapshot: snapshotOf(iterations, { plain: false }), earlier: good() }, /list of the PR's changed files is not complete/);
   expect('snapshot', 'a snapshot that is not the runtime\'s own', service(iterations), { snapshot: structuredClone(now()), earlier: good() }, /list of the PR's changed files is not complete/);
+  // A path that the PR's list gives in two entries, in either order: nothing later is asked of such a list.
+  const TWICE = [entry('/q.js'), entry('/q.js', { type: 'rename', from: '/a.js' })];
+  for (const two of [TWICE, [TWICE[1], TWICE[0]]]) {
+    const twice = [first, second([...second().entries, ...two])];
+    expect('snapshot', `a path listed twice now, the ${two[0].changeType} first`, service(twice), { snapshot: snapshotOf(twice), earlier: good() }, /Azure DevOps lists a path twice among the PR's changed files/);
+  }
   expect('snapshot', 'no merge base', service(iterations), { snapshot: snapshotOf([first, { id: 2, source: Y, target: commit('T'), entries: second().entries }]), earlier: good() }, /Azure DevOps reports no merge base for the PR\./);
   expect('snapshot', 'a head taken from the PR\'s record', service(iterations), { snapshot: snapshotOf([first, { id: 2, common: B, entries: second().entries }], { pr: { lastMergeSourceCommit: { commitId: Y } } }), earlier: good() },
     /the PR's latest iteration does not name the commit the PR is at/);
@@ -832,11 +838,14 @@ test('each case in which --since reviews nothing is told apart, names the earlie
   // 7. The earlier list as Azure DevOps gives it now.
   expect('list', 'the earlier list does not end plainly now', service(iterations, { lists: { 1: { plain: false } } }), { snapshot: now(), earlier: good() }, /list of the files of iteration 1, which review aaaaaaaa reviewed, is not complete now\./);
   expect('list', 'the earlier list holds another entry now', service(iterations, { lists: { 1: { entries: [A, BB, C, entry('/z.js')] } } }), { snapshot: now(), earlier: good() }, /Azure DevOps lists other changed files for iteration 1 now than review aaaaaaaa saved\./);
+  for (const two of [TWICE, [TWICE[1], TWICE[0]]]) {
+    expect('list', `the earlier list gives a path twice now, the ${two[0].changeType} first`, service(iterations, { lists: { 1: { entries: [A, BB, C, ...two] } } }), { snapshot: now(), earlier: good() }, /lists a path twice among the files of iteration 1, which review aaaaaaaa reviewed/);
+  }
   expect('list', 'the earlier list gives another type now', service(iterations, { lists: { 1: { entries: [A, entry('/b.js'), C] } } }), { snapshot: now(), earlier: good() }, /lists other changed files for iteration 1 now/);
   // 8. A file left the PR.
-  expect('left', 'a change that was taken back', service([first, second([A, BB])]), { snapshot: snapshotOf([first, second([A, BB])]), earlier: good() }, /1 file\(s\) that review aaaaaaaa reviewed are no longer among the PR's changed files/);
-  expect('left', 'a file renamed since', service([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), { snapshot: snapshotOf([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), earlier: good() }, /1 file\(s\) that review aaaaaaaa reviewed are no longer among/);
-  expect('left', 'two files', service([first, second([A])]), { snapshot: snapshotOf([first, second([A])]), earlier: good() }, /2 file\(s\) that review aaaaaaaa reviewed/);
+  expect('left', 'a change that was taken back', service([first, second([A, BB])]), { snapshot: snapshotOf([first, second([A, BB])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among the PR's changed files/);
+  expect('left', 'a file renamed since', service([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), { snapshot: snapshotOf([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among/);
+  expect('left', 'two files', service([first, second([A])]), { snapshot: snapshotOf([first, second([A])]), earlier: good() }, /2 of the changed files of review aaaaaaaa are no longer among/);
   // 9. The comparison of the two iterations.
   expect('comparison', 'a comparison cut at its limit', service(iterations, { between: { complete: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);
   expect('comparison', 'a comparison that does not end plainly', service(iterations, { between: { plain: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);

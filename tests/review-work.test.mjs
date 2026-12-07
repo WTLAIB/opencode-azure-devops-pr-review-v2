@@ -1727,8 +1727,8 @@ test('--since: a carried finding stands for the session whose record repeats it;
   assert.equal(byId['F-1'].alsoReported, undefined);
   assert.deepEqual(seen[0].findings, [['F-1', '1/1 pass 3'], ['F-3', '1/1 pass 2']]);
 
-  // A record that holds two findings alike as written, which no review of this version saves: a new record equal
-  // to both is neither of them by the runtime's word. All three are the duplicate check's.
+  // A record that holds two findings alike as written (a repeat that neither the runtime nor the duplicate check
+  // merged): a new record equal to both is neither of them by the runtime's word. All three are the duplicate check's.
   const twins = reloaded(first);
   twins.dispositions.push({ ...twins.dispositions[0], id: 'F-2' });
   script.behave = reviewer((_payload, pass) => (pass === 0 ? [finding('F-1', '/src/a.ts:3', 'The guard is dropped')] : []));
