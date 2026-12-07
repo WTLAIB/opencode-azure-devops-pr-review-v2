@@ -30,6 +30,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
  * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
  * them, and commands start all the same.
+ * Last, a review made with --since after a push that changed no file of the PR: it runs no session,
+ * and the panel shows the report its receipt encloses, with a review's steps under it.
  * With --native the package is installed by OpenCode's plugin manager: the compiled view must load
  * from there, and the compiler must not be installed with it (the package ships the compiled view
  * because OpenCode 2.3.x compiles no JSX of an installed package; 2.4.0 and later do, and load the
@@ -1051,6 +1053,45 @@ try {
   await sleep(2000);
   assert.ok(panelOpen(screen()), 'A release the host made up for "close" closed the panel.');
   result.rows = `${result.rows}; after a preview its next steps are one row at the panel's foot: findings left out from their list (applied with a click and with the key at its foot) and the comments posted without typing; a click leaves the keyboard with the prompt`;
+
+  // 11. A review made with --since, typed in the conversation after a push that changed no file of the PR. No
+  // session runs and no model is asked: the run's receipt encloses the report, and the panel, asked for, shows it
+  // under that run's status, opening with what the review builds on. It lists no session, since the run has none
+  // (the one the earlier review keeps is that review's). The earlier review was adjusted in step 10, and the review
+  // that builds on it carries those adjustments: its foot offers a preview, the findings to adjust and the reset
+  // of what was adjusted, and nothing to post. A terminal of its own: the one above ended with a press that was
+  // never let go.
+  tmux('kill-server');
+  const reviewedHead = azure.state.head, pushedHead = 'd'.repeat(40);
+  azure.push({ head: pushedHead });
+  await openTerminal(170, 46);
+  const beforeSince = requests.length, sessionsBeforeSince = (await api('/api/session')).data.map(session => session.id).sort();
+  await command('pr-review', REVIEW_SUGGESTION, `${PR_URL} --since`);
+  // The run's receipt, found by its start notice, which says what a run with the flag does.
+  const sinceEnd = async () => {
+    const texts = await inbox(), started = texts.findLast(text => /\] STARTED \/pr-review \(/.test(text) && text.includes(' It reviews what changed since the latest saved review of PR #321 (repository) '));
+    const run = started && /^\[AZPR ([a-f0-9]{8})\]/.exec(started)[1];
+    return run && texts.find(text => new RegExp(`^\\[AZPR ${run}\\] (?!STARTED|PROGRESS)[A-Z_]+(?:;|\\n|$)`).test(text));
+  };
+  let sinceReceipt;
+  for (let attempt = 0; attempt < 300 && !(sinceReceipt = await sinceEnd()); attempt++) await sleep(200);
+  assert.ok(sinceReceipt, 'The review made with --since did not end with a receipt.');
+  const sinceRun = /^\[AZPR ([a-f0-9]{8})\]/.exec(sinceReceipt)[1];
+  assert.ok(sinceReceipt.startsWith(`[AZPR ${sinceRun}] COMPLETE; coverage complete, 6/6 file(s) in every pass; verification none\n\nSince notice: this review builds on review ${review} (${reviewedHead.slice(0, 12)} → ${pushedHead.slice(0, 12)}): 0 file(s) reviewed now, 6 carried; findings: `), sinceReceipt.slice(0, 600));
+  assert.match(sinceReceipt, /\nReport data:\n<azpr_report_data>\n/, 'A review without a session has its report in the receipt.');
+  assert.doesNotMatch(sinceReceipt, /Report delivery|session=/, sinceReceipt.slice(0, 600));
+  assert.equal(requests.length, beforeSince, 'A review made of what is carried asks no model.');
+  assert.deepEqual((await api('/api/session')).data.map(session => session.id).sort(), sessionsBeforeSince, 'It starts no session.');
+  // terminalPanel is manual since step 8: the panel opens when it is asked for.
+  await command('pr-panel', 'The sessions of the review in this conversation');
+  await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'The panel does not show the review made with --since.');
+  const inPanel = shot => scrolled(shot).join(' ').replace(/\s+/g, ' ');
+  const sinceShot = await steadyShot(shot => inPanel(shot).includes(`This review builds on review ${review}: that review describes`), 'The panel does not show the report that the receipt of the review made with --since encloses.');
+  assert.doesNotMatch(inPanel(sinceShot), /Sessions \(click one to open it\)|● [a-z]+ +(?:Review \(|Duplicate check|Severity rating)/, 'The panel lists a session for a run that had none.');
+  assert.ok(sinceReceipt.includes(`\nThis review carries a person's adjustments from review ${review} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n`), 'The receipt does not say that the review carries the adjustments of the earlier one.');
+  await see(/\[c\] Preview comments\s+\[a\] Adjust findings…\s+\[u\] Reset adjustments/, 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust and the reset of what was adjusted.');
+  assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
+  result.since = 'a review made with --since after a push that changed no file: no session and no model request; the panel shows the report from the receipt under that run, lists no session and offers a preview, the findings to adjust and the reset of the adjustments it carries, and nothing to post';
 
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');

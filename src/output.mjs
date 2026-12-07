@@ -467,29 +467,66 @@ export function reviewFollowUpPrompt({ gaps = [], uncovered = [] }) {
 
 /** The flags a review command takes right after the PR URL, and the afterReview mode each sets for that run. */
 export const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
+/** The option that asks for a review of what changed since an earlier review of the PR. */
+export const SINCE_FLAG = '--since';
 const FLAG_NAMES = '--preview, --publish or --no-comment';
+const OPTION_NAMES = `${SINCE_FLAG} and at most one of ${FLAG_NAMES}`;
 // What looks like an option: dashes (also typographic ones) directly followed by a name.
 const OPTION = /^([-–—]\S+)(?:\s+([\s\S]*))?$/;
+/** Whether a word is a URL of Azure DevOps Services, whatever it names there: such a word is no context for the PR of another review. */
+function azureUrl(word) {
+  let url;
+  try { url = new URL(word); } catch { return false; }
+  return ['http:', 'https:'].includes(url.protocol) && (url.hostname.toLowerCase() === 'dev.azure.com' || /\.visualstudio\.com$/i.test(url.hostname));
+}
+
+/**
+ * The options that follow the PR URL (or, in the form without a URL, the first `--since`): `--since` and one of the
+ * comment flags, each at most once, in either order. Anything else there that looks like an option is refused.
+ * Returns what was taken and the text after it.
+ */
+function reviewOptions(text, taken = {}) {
+  let rest = text;
+  for (let option; (option = OPTION.exec(rest));) {
+    if (option[1] === SINCE_FLAG) {
+      if (taken.since) throw new Error(`[AZPR] ${SINCE_FLAG} was given twice. Use it once, right after the PR URL, and start your context with a word.`);
+      taken.since = true;
+    } else if (Object.hasOwn(REVIEW_FLAGS, option[1])) {
+      if (taken.flag) throw new Error(`[AZPR] Use at most one of ${FLAG_NAMES}, right after the PR URL, and start your context with a word.`);
+      taken.flag = option[1];
+    } else throw new Error(`[AZPR] Unknown option after the PR URL. Use ${OPTION_NAMES} right after the URL, and start your context with a word.`);
+    rest = option[2] ?? '';
+  }
+  return { taken, rest };
+}
 
 /**
  * Keep supplementary text literal; do not shell-tokenize, unquote or expand it.
- * At most one flag may follow the URL directly (`flags: false` for a command
- * without comments takes none); anything else there that looks like an
- * option is refused, so a mistyped --no-comment never falls back to the
- * afterReview setting. Context starts with the first word after that.
+ * After the URL come at most `--since` and one of the comment flags, in either
+ * order (`flags: false` for a command without comments takes none); anything
+ * else there that looks like an option is refused, so a mistyped --no-comment
+ * never falls back to the afterReview setting. Context starts with the first
+ * word after that.
+ * Arguments that begin with `--since` name no PR (`current`): the runtime takes
+ * it from the conversation's current review. A comment flag may follow, and
+ * the context must not begin with an Azure DevOps URL: a URL a person typed
+ * comes first and is the PR, never context for the review of another one.
  */
 export function parseReviewRequest(raw, { flags = true } = {}) {
   if (typeof raw !== 'string' || raw.length > 16000 || raw.includes('\0')) throw new Error('[AZPR] Supply a PR URL and optional context (maximum 16000 characters).');
   const match = /^\s*(\S+)(?:\s+([\s\S]*))?$/.exec(raw);
   if (!match) throw new Error('[AZPR] Supply a PR URL and optional context.');
-  if (OPTION.test(match[1])) throw new Error(`[AZPR] Put the PR URL first${flags ? `, then at most one of ${FLAG_NAMES}, then your context` : ''}.`);
+  const decided = taken => ({ ...(taken.since ? { since: true } : {}), ...(taken.flag ? { flag: taken.flag, afterReview: REVIEW_FLAGS[taken.flag] } : {}) });
+  if (flags && match[1] === SINCE_FLAG) {
+    const { taken, rest } = reviewOptions(match[2] ?? '', { since: true });
+    if (azureUrl(/^\s*(\S+)/.exec(rest)?.[1] ?? '')) throw new Error(`[AZPR] Put the PR URL first, then ${SINCE_FLAG}. ${SINCE_FLAG} without a URL before it reviews the PR of this conversation's current review, and a URL after it would only be context.`);
+    return { request: raw, current: true, userContext: rest, ...decided(taken) };
+  }
+  if (OPTION.test(match[1])) throw new Error(`[AZPR] Put the PR URL first${flags ? `, then ${OPTION_NAMES}, then your context` : ''}.`);
   const target = parsePullRequestUrl(match[1]);
-  const option = OPTION.exec(match[2] ?? '');
-  if (option && !flags) throw new Error('[AZPR] This command makes no comments and takes no option after the PR URL; start any context with a word.');
-  if (option && !Object.hasOwn(REVIEW_FLAGS, option[1])) throw new Error(`[AZPR] Unknown option after the PR URL. Use ${FLAG_NAMES} right after the URL, and start your context with a word.`);
-  const userContext = option ? option[2] ?? '' : match[2] ?? '';
-  if (option && OPTION.test(userContext)) throw new Error(`[AZPR] Use at most one of ${FLAG_NAMES}, right after the PR URL, and start your context with a word.`);
-  return { request: raw, prUrl: match[1], userContext, target, ...(option ? { flag: option[1], afterReview: REVIEW_FLAGS[option[1]] } : {}) };
+  if (!flags && OPTION.test(match[2] ?? '')) throw new Error('[AZPR] This command makes no comments and takes no option after the PR URL; start any context with a word.');
+  const { taken, rest } = flags ? reviewOptions(match[2] ?? '') : { taken: {}, rest: match[2] ?? '' };
+  return { request: raw, prUrl: match[1], userContext: rest, target, ...decided(taken) };
 }
 
 /** A finding ID as the runtime writes it (F-1, Q-1001, V-2); f1 and F1 read as F-1. null otherwise. */

@@ -6,9 +6,11 @@ import {
   automaticPublicationProblems, automaticPublicationRepeats,
   INLINE_SOFT_LIMIT, INLINE_HARD_LIMIT, commentFindings, adjustmentInput, describeAdjustments, hasAdjustments, resolveAdjustments, ownFile,
   everyFindingExcluded, publicationStarted, describeEarlierText, excludedReferences, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
+  sinceOf, givenRows, postedRows, postedCover, retiredReferences, automaticPublicationNothingNew, everAdjusted, adjustedByCommand,
 } from '../src/comments.mjs';
 import { commentAttribution } from '../src/attribution.mjs';
 import { parsePullRequestUrl } from '../src/azure.mjs';
+import { readable } from '../src/tui-model.mjs';
 
 const target = parsePullRequestUrl('https://dev.azure.com/org/proj/_git/repo/pullrequest/7');
 const head = 'b'.repeat(40);
@@ -1293,4 +1295,330 @@ eachKind('one word names a review\'s preview and adjustments: another preview or
   assert.equal(commentToken({ ...planned, adjustments: { excluded: [], severity: {}, changes: [{ at: 'x', excluded: ['F-1'], severity: {} }] } }), word);
   // The offer carries it.
   assert.equal(previewActions(planned).state, word);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The comments of a review made with `--since` (version 2 of the method): the rows of comments it was given, what
+// its plan is made around, and what its summary and its checks say of the review it builds on.
+
+const EARLIER = 'c'.repeat(40);
+/**
+ * A review made with `--since` on review 1234abcd of `EARLIER`: a record of this pipeline with version 2 of its
+ * method. `carried` are the IDs of the findings it took over from that review, `since` what its record says beyond
+ * the plain one (the rows of comments it was given, the findings retired along the chain).
+ */
+const sinceReview = (findings = [finding('F-1')], { carried = [], since = {}, toolText = observed } = {}) => {
+  const from = { review: '1234abcd', commit: EARLIER };
+  const base = reviewersRows(findings.map(f => row(f, carried.includes(f.id) ? { carried: from } : {})), toolText);
+  const method = { ...METHOD, version: 2, since: { ...from, iteration: 1, files: { reviewed: 1, carried: 1 },
+    findings: { carried: carried.length, retired: 0, new: findings.length - carried.length }, lastId: findings.length, retired: [], models: ['x/y'], comments: [], ...since } };
+  return { ...base, method, final: { ...base.final, method } };
+};
+// A row of comments as a review hands it on: a marker, its thread and the findings its item named.
+const given = (marker, thread, ...findings) => ({ marker, thread, findings });
+// The marker of the n-th comment for one place on the line that `comment()` quotes.
+const nth = n => inlineMarker(target, comment(), n);
+
+test('a review made with --since is a review of this pipeline that says what it builds on', () => {
+  const r = sinceReview([finding('F-1')], { carried: ['F-1'] });
+  assert.deepEqual([reviewMethod(r), reviewVerification(r), sinceOf(r)], ['reviewers', 'none', r.method.since]);
+  assert.deepEqual(publishableFindings(r).map(f => f.id), ['F-1']);
+  // Version 2 that does not say what it builds on is of no known kind: nothing of it is planned or posted.
+  for (const since of [undefined, null, 'x', [], 7]) {
+    const odd = { ...r, method: { ...r.method, since } };
+    assert.deepEqual([reviewMethod(odd), sinceOf(odd), publishableFindings(odd)], [null, null, []], JSON.stringify(since) ?? 'undefined');
+  }
+  // Version 1 builds on nothing, whatever its record holds; nor does a review of another kind, or one that contradicts itself.
+  const plain = { ...r, method: { ...r.method, version: 1 } };
+  assert.deepEqual([reviewMethod(plain), sinceOf(plain)], ['reviewers', null]);
+  assert.equal(sinceOf({ ...r, verification: 'independent' }), null);
+  for (const other of [review([finding('F-1')]), quickReview([]), reviewersRows([]), null, undefined]) assert.equal(sinceOf(other), null);
+});
+
+test('a review hands on the rows it was given and the rows of its own ledger that say an inline comment is on the PR', () => {
+  const ledger = new Map([
+    ['s', { kind: 'summary', state: 'POSTED', threadId: 1 }],
+    ['a', { kind: 'inline', findingId: 'F-1', state: 'POSTED', threadId: 2 }],
+    ['b', { kind: 'inline', findingId: 'F-2', findingIds: ['F-2', 'F-3'], state: 'VERIFIED', threadId: 3 }],
+    ['c', { kind: 'inline', findingId: 'F-4', state: 'UNVERIFIED', threadId: 4 }],
+    ['d', { kind: 'inline', findingId: 'F-5', state: 'ALREADY_PRESENT', threadId: 5 }],
+    // A comment for whose finding the row has no name is on the PR all the same.
+    ['e', { kind: 'inline', state: 'POSTED', threadId: 6 }],
+    // Not on the PR by the record, or without the thread that would say where.
+    ['f', { kind: 'inline', findingId: 'F-6', state: 'DELETED', threadId: 7 }],
+    ['g', { kind: 'inline', findingId: 'F-7', state: 'UNCERTAIN', threadId: 8 }],
+    ['h', { kind: 'inline', findingId: 'F-8', state: 'FAILED', threadId: 9 }],
+    ['i', { kind: 'inline', findingId: 'F-9', state: 'CHANGED', threadId: 10 }],
+    ['j', { kind: 'inline', findingId: 'F-10', state: 'SENDING', threadId: 11 }],
+    ['k', { kind: 'inline', findingId: 'F-11', state: 'POSTED' }],
+    ['l', { kind: 'inline', findingId: 'F-12', state: 'POSTED', threadId: '12' }],
+    ['', { kind: 'inline', findingId: 'F-13', state: 'POSTED', threadId: 13 }],
+    ['m', null],
+  ]);
+  const own = [given('a', 2, 'F-1'), given('b', 3, 'F-2', 'F-3'), given('c', 4, 'F-4'), given('d', 5, 'F-5'), given('e', 6)];
+  // Every review hands its own rows on, whatever its kind; it was given none unless it was made with --since.
+  for (const [kind, make] of Object.entries(KINDS)) {
+    assert.deepEqual([givenRows({ ...make(), publication: ledger }), postedRows({ ...make(), publication: ledger })], [[], own], kind);
+    assert.deepEqual(postedRows(make()), [], `${kind}: a review that was never published has no row`);
+    assert.deepEqual(postedRows({ ...make(), publication: Object.fromEntries(ledger) }), [], `${kind}: a ledger is a Map`);
+  }
+  // A review made with --since was given rows: those that are a marker, a thread and a list of names, each with
+  // the names that are names. It hands them on before its own.
+  const rows = [given('x', 21, 'F-1'), given('y', 22, 'F-2', '', 7, 'F-3'), given('', 23, 'F-1'), given(7, 23, 'F-1'), given('z', '24', 'F-1'), given('z', 2.5, 'F-1'),
+    { marker: 'z', thread: 25, findings: 'F-1' }, { marker: 'z', thread: 25 }, null, 'row', given('w', 26)];
+  const since = sinceReview([finding('F-1')], { carried: ['F-1'], since: { comments: rows } });
+  const valid = [given('x', 21, 'F-1'), given('y', 22, 'F-2', 'F-3'), given('w', 26)];
+  assert.deepEqual(givenRows(since), valid);
+  assert.deepEqual(postedRows(since), valid);
+  assert.deepEqual(postedRows({ ...since, publication: ledger }), [...valid, ...own]);
+  assert.deepEqual(since.method.since.comments, rows, 'The record is read, never changed.');
+  for (const comments of [undefined, null, 'x', {}, 7]) assert.deepEqual(givenRows(sinceReview([finding('F-1')], { since: { comments } })), [], JSON.stringify(comments) ?? 'undefined');
+  // Rows in the record of a review that was not made with --since are none of its own.
+  assert.deepEqual(givenRows({ ...since, method: { ...since.method, version: 1 } }), []);
+});
+
+test('the comments of a --since review are planned around the rows it was given whose marker the PR has in the row\'s thread', () => {
+  const rows = [given(nth(0), 11, 'F-1'), given(nth(1), 12, 'F-2'), given(nth(2), 13, 'F-9'), given(nth(3), 14, 'F-1', 'F-3'), given(nth(4), 9, 'F-3'), given(nth(5), 15)];
+  const r = sinceReview([finding('F-1'), finding('F-2'), finding('F-3'), finding('F-4')], { carried: ['F-1', 'F-2', 'F-3'], since: { comments: rows } });
+  const cover = (present, review = r) => { const { threads, markers } = postedCover(review, present); return [[...threads], [...markers]]; };
+  const all = new Map(rows.map(entry => [entry.marker, entry.thread]));
+  // Every row's comment is where the row says: each finding a row names is covered, by the lowest of its threads,
+  // also a finding that is none of this review's any more (F-9); and no comment of the plan may take any of the
+  // markers, also that of a row that names no finding.
+  assert.deepEqual(cover(all), [[['F-1', 11], ['F-2', 12], ['F-9', 13], ['F-3', 9]], rows.map(entry => entry.marker)]);
+  // A marker that is not on the PR any more (its thread was deleted, or its comment lost the marker): the row says
+  // nothing. F-1 is still covered by the other comment that names it.
+  const without = (...markers) => new Map([...all].filter(([marker]) => !markers.includes(marker)));
+  assert.deepEqual(cover(without(nth(0))), [[['F-2', 12], ['F-9', 13], ['F-1', 14], ['F-3', 9]], rows.slice(1).map(entry => entry.marker)]);
+  assert.deepEqual(cover(without(nth(0), nth(3), nth(4))), [[['F-2', 12], ['F-9', 13]], [nth(1), nth(2), nth(5)]]);
+  // A marker that the PR has in another thread than the row's (a quote of AZPR's comment opened that thread, say)
+  // is not the comment the row knows: the thread of the row is what the record says, and nothing else is taken for it.
+  assert.deepEqual(cover(new Map([...all, [nth(1), 99]])), [[['F-1', 11], ['F-9', 13], ['F-3', 9]], rows.filter(entry => entry.marker !== nth(1)).map(entry => entry.marker)]);
+  // The thread of a row that is on the PR under another marker says nothing either.
+  assert.deepEqual(cover(new Map([[nth(6), 11], [nth(7), 12]])), [[], []]);
+  // Without the PR's threads nothing is known to be there.
+  for (const present of [null, undefined, Object.fromEntries(all), [...all]]) assert.deepEqual(cover(present), [[], []]);
+  // The review's own ledger is not asked: what it posted itself is found by its marker, as for any review.
+  const posted = { ...r, publication: new Map([[nth(6), { kind: 'inline', findingId: 'F-4', state: 'VERIFIED', threadId: 20 }]]) };
+  assert.deepEqual(cover(new Map([...all, [nth(6), 20]]), posted), cover(all));
+  assert.deepEqual(cover(new Map([[nth(6), 20]]), posted), [[], []]);
+  // Only a review made with --since plans around rows: the same record as version 1 does not, nor a review of
+  // another kind that posted comments itself.
+  assert.deepEqual(cover(all, { ...r, method: { ...r.method, version: 1 } }), [[], []]);
+  for (const [kind, make] of Object.entries(KINDS)) {
+    assert.deepEqual(cover(new Map([[nth(0), 2]]), { ...make(), publication: new Map([[nth(0), { kind: 'inline', findingId: 'F-1', state: 'POSTED', threadId: 2 }]]) }), [[], []], kind);
+  }
+});
+
+test('a comment that would take the marker of a comment the PR shows takes the first free one, and every other comment keeps the marker it has in any plan', () => {
+  const r = sinceReview([finding('F-1'), finding('F-2'), finding('F-3'), finding('F-4')], { carried: ['F-1', 'F-2'] });
+  const on = id => comment({ findingId: id, body: `🔴 high: Defect ${id}\n\nBody.` });
+  const plan = (comments, reserved) => assemblePlan(r, [{ comments, skipped: [] }], reserved ? { reserved: new Set(reserved) } : undefined);
+  const markers = (comments, reserved) => plan(comments, reserved).comments.map(c => c.marker);
+  // Comments on one quoted line count from 0 in the plan's order.
+  assert.deepEqual(markers([on('F-3'), on('F-2')]), [nth(0), nth(1)]);
+  // The earlier review planned three comments on this line: F-1 took 0 and was posted; F-2 took 1 and was held back,
+  // so it was never posted; a third took 2 and was posted, and its finding is retired while its comment is still
+  // on the PR. The rows say that 0 and 2 are on the PR. This plan holds a new finding and then F-2. The new one
+  // would take 0: it takes the first ordinal that is neither on the PR nor another comment's of this plan, which is
+  // 3, and F-2 keeps 1. Occupied: 0 and 2 by the rows, 1 by F-2, 3 by the new finding.
+  assert.deepEqual(markers([on('F-3'), on('F-2')], [nth(0), nth(2)]), [nth(3), nth(1)]);
+  // The earlier review posted two comments on this line. The first is on the PR; the second was deleted there, so no
+  // row says it is on the PR. A new finding and then the second: the new one takes 2, and the second keeps 1, the
+  // marker under which a publication knows that its comment was created once. Occupied: 0 by the row, 1, 2.
+  assert.deepEqual(markers([on('F-3'), on('F-2')], [nth(0)]), [nth(2), nth(1)]);
+  // Several comments that give way do so in the plan's order, around one that keeps its place.
+  assert.deepEqual(markers([on('F-3'), on('F-2'), on('F-4')], [nth(0), nth(1)]), [nth(3), nth(4), nth(2)]);
+  assert.deepEqual(markers([on('F-3'), on('F-2'), on('F-4')], [nth(1)]), [nth(0), nth(3), nth(2)]);
+  assert.deepEqual(markers([on('F-3'), on('F-2'), on('F-4')], [nth(2), nth(3), nth(4)]), [nth(0), nth(1), nth(5)]);
+  // Where no comment of the plan would take a marker of the rows, the plan is the one any review gets: marker for
+  // marker and text for text, and so its summary.
+  const elsewhere = comment({ findingId: 'F-4', startLine: 4, endLine: 4, anchor: 'line four', body: '🔴 high: Other\n\nBody.' });
+  for (const reserved of [[], [nth(2)], [nth(7), inlineMarker(r.target, elsewhere, 1)]]) {
+    assert.deepEqual(plan([on('F-3'), elsewhere, on('F-2')], reserved), plan([on('F-3'), elsewhere, on('F-2')]), `${reserved.length} marker(s) that no comment takes`);
+  }
+  // A comment's text ends with the marker it has, and the summary is known by the markers of the plan as it is.
+  const moved = plan([on('F-3'), on('F-2')], [nth(0), nth(2)]);
+  assert.deepEqual(moved.comments.map(c => c.content), [on('F-3'), on('F-2')].map((c, index) => `${c.body}\n\n---\n${r.attribution}\n\n${[nth(3), nth(1)][index]}`));
+  assert.equal(moved.summary.marker, summaryMarker(r.target, head, [nth(3), nth(1)]));
+  assert.notEqual(moved.summary.marker, plan([on('F-3'), on('F-2')]).summary.marker);
+  // Comments on other lines count by themselves: a marker of this line moves none of them, and theirs none here.
+  assert.deepEqual(markers([on('F-3'), elsewhere, on('F-2')], [nth(0)]), [nth(2), inlineMarker(r.target, elsewhere, 0), nth(1)]);
+  assert.deepEqual(markers([on('F-3'), elsewhere, on('F-2')], [inlineMarker(r.target, elsewhere, 0)]), [nth(0), inlineMarker(r.target, elsewhere, 1), nth(1)]);
+  // The quoted text counts as a marker is made of it: without its indentation and its runs of blanks.
+  const indented = comment({ findingId: 'F-2', anchor: '  const   value = load();', body: '🔴 high: Held\n\nBody.' });
+  assert.deepEqual(markers([on('F-3'), indented], [nth(0)]), [nth(2), nth(1)]);
+  // A comment for several places is a comment of its own kind: it gives way to a row of its own marker, and neither
+  // it nor a comment for one place on the same lines is moved by a marker of the other kind.
+  const shared = { ...on('F-1'), otherPlaces: [{ findingId: 'F-2', place: '/src/b.ts:2' }] }, again = { ...shared, findingId: 'F-3', body: '🔴 high: Again\n\nBody.' };
+  const sharedAt = n => sharedMarker(r.target, shared, n);
+  assert.deepEqual(markers([shared, on('F-3'), again]), [sharedAt(0), nth(0), sharedAt(1)]);
+  assert.deepEqual(markers([shared, on('F-3'), again], [sharedAt(0)]), [sharedAt(2), nth(0), sharedAt(1)]);
+  assert.deepEqual(markers([shared, on('F-3'), again], [sharedAt(0), sharedAt(2)]), [sharedAt(3), nth(0), sharedAt(1)]);
+  assert.deepEqual(markers([shared, on('F-3'), again], [nth(0)]), [sharedAt(0), nth(1), sharedAt(1)]);
+  // Other places make another comment, which counts by itself; the marker of the quoted lines stays what it is.
+  const other = { ...shared, findingId: 'F-4', otherPlaces: [{ findingId: 'F-3', place: '/src/b.ts:3' }] };
+  assert.deepEqual(markers([shared, other], [sharedAt(0)]), [sharedAt(1), sharedMarker(r.target, other, 0)]);
+  const given = plan([shared], [sharedAt(0)]).comments[0];
+  assert.deepEqual([given.linesMarker, given.content.endsWith(`\n\n${linesMarker(r.target, shared)}\n\n${sharedAt(1)}`)], [linesMarker(r.target, shared), true]);
+});
+
+test('the summary of a --since review names the commit of the earlier review and the findings reported new since', () => {
+  const findings = [finding('F-1'), finding('F-2'), finding('F-3', 'low'), finding('F-4')];
+  const r = sinceReview(findings, { carried: ['F-1', 'F-3'] });
+  const summary = (review, pages = [page()]) => assemblePlan(review, pages).summary;
+  // A paragraph of its own, after the reviewed commit and before the details: the findings this review did not carry.
+  const noted = summary(r, [page({ summaryDetails: '### Details' })]);
+  assert.ok(noted.content.endsWith(`\n\nReviewed source commit: \`${head.slice(0, 12)}\`\n\nReported new since the review of \`cccccccccccc\`: F-2, F-4\n\n### Details\n\n${noted.marker}`), noted.content);
+  // The index lists every finding the review holds, the carried ones among them.
+  for (const id of ['F-1', 'F-2', 'F-3', 'F-4']) assert.ok(noted.content.includes(id), id);
+  // The same record without what it builds on has the same summary but for that paragraph, under the same marker.
+  const plain = { ...r, method: { ...r.method, version: 1 } };
+  assert.equal(summary(plain).content, summary(r).content.replace('\n\nReported new since the review of `cccccccccccc`: F-2, F-4', ''));
+  assert.equal(summary(plain).marker, summary(r).marker);
+  assert.doesNotMatch(summary(plain).content, /since the review/);
+  // Nothing new: every finding is carried.
+  const none = sinceReview(findings, { carried: ['F-1', 'F-2', 'F-3', 'F-4'] });
+  assert.ok(summary(none).content.endsWith(`\`\n\nNothing was reported new since the review of \`cccccccccccc\`.\n\n${summary(none).marker}`), summary(none).content);
+  // The findings are those a person left: a new finding that was excluded is not named, and a level changes nothing.
+  assert.match(summary({ ...r, adjustments: { excluded: ['F-2'], severity: { 'F-4': 'low' } } }).content, /\n\nReported new since the review of `cccccccccccc`: F-4\n\n/);
+  // With every new finding excluded, the review still reported them: the paragraph says of the list alone that it
+  // holds none, and never that nothing was reported new.
+  const left = { ...r, adjustments: { excluded: ['F-2', 'F-4'], severity: {} } };
+  assert.match(summary(left).content, /\n\nNone of the findings listed here was reported new since the review of `cccccccccccc`\.\n\n/);
+  assert.doesNotMatch(summary(left).content, /Nothing was reported new/);
+  // An exclusion of carried findings alone changes nothing in a review that reported none.
+  assert.match(summary({ ...none, adjustments: { excluded: ['F-1'], severity: {} } }).content, /\n\nNothing was reported new since the review of `cccccccccccc`\.\n\n/);
+  // In the review's language.
+  for (const [language, some, nothing, listed] of [['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
+    ['zh-Hant-HK', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
+    ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2、F-4', '自 `cccccccccccc` 的审查之后没有新报告的发现。', '这里列出的发现没有一个是自 `cccccccccccc` 的审查之后新报告的。']]) {
+    assert.ok(summary({ ...r, outputLanguage: language }).content.includes(`\n\n${some}\n\n`), language);
+    assert.ok(summary({ ...none, outputLanguage: language }).content.includes(`\n\n${nothing}\n\n`), language);
+    assert.ok(summary({ ...left, outputLanguage: language }).content.includes(`\n\n${listed}\n\n`), language);
+  }
+  // The terminal panel shows such a summary through the decoder of every summary: the cells of the index become
+  // literal text, the marker line is left out, and the paragraph stays as it was written.
+  const marked = sinceReview([finding('F-1'), finding('F-2', 'high', { summary: 'The `retry_count` | is *lost*' })], { carried: ['F-1'] });
+  for (const [language, paragraph] of [['en', 'Reported new since the review of `cccccccccccc`: F-2'], ['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2'], ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2']]) {
+    const written = summary({ ...marked, outputLanguage: language }), read = readable(written.content);
+    assert.ok(written.content.includes('| F-2 — The &#96;retry&#95;count&#96; &#124; is &#42;lost&#42; |') && written.content.endsWith(`\n\n${paragraph}\n\n${written.marker}`), written.content);
+    assert.ok(read.includes('| F-2 — The \\`retry\\_count\\` \\| is \\*lost\\* |') && read.endsWith(`\n\n${paragraph}\n`), read);
+    assert.doesNotMatch(read, /azpr-comment|&#/, language);
+  }
+  // A version-2 record that does not name the earlier review and its commit, each by its form, is no review of a
+  // known kind: nothing is said of what it builds on, and nothing of it becomes a comment.
+  for (const [name, value] of [['commit', undefined], ['commit', 'cccccccccccc'], ['commit', `${EARLIER}0`], ['commit', EARLIER.toUpperCase()], ['commit', 7], ['commit', [EARLIER]],
+    ['review', undefined], ['review', 12345678], ['review', '1234ABCD'], ['review', '1234abcde'], ['review', ['1234abcd']]]) {
+    const odd = sinceReview(findings, { carried: ['F-1', 'F-3'], since: { [name]: value } });
+    assert.deepEqual([reviewMethod(odd), reviewVerification(odd), sinceOf(odd), publishableFindings(odd), commentFindings(odd)], [null, null, null, [], []], `${name}: ${String(value)}`);
+    assert.deepEqual([givenRows({ ...odd, method: { ...odd.method, since: { ...odd.method.since, comments: [given(nth(0), 4, 'F-1')] } } }), retiredReferences(odd), automaticPublicationNothingNew(odd)], [[], [], '']);
+  }
+  for (const since of [{}, [], null, 'abcd1234', undefined]) {
+    const bare = { ...r, method: { ...r.method, since } };
+    assert.deepEqual([reviewMethod(bare), sinceOf(bare)], [null, null], JSON.stringify(since));
+  }
+});
+
+test('automatic publication of a --since review has nothing new where no finding was reported new and no inline comment is planned', () => {
+  const findings = [finding('F-1'), finding('F-2')];
+  const skipped = findings.map(f => ({ findingId: f.id, cause: 'existing-thread', threadId: 4, reason: 'On the PR.' }));
+  const planned = (review, pages = [page({ skipped })]) => ({ ...review, plan: assemblePlan(review, pages) });
+  const carried = sinceReview(findings, { carried: ['F-1', 'F-2'] });
+  const reason = 'no finding was reported new since review 1234abcd of cccccccccccc, and the plan holds no inline comment';
+  assert.equal(automaticPublicationNothingNew(planned(carried)), reason);
+  // A comment to post, or a finding that was reported new, is something new.
+  assert.equal(automaticPublicationNothingNew(planned(carried, [page({ comments: [comment()], skipped: skipped.slice(1) })])), '');
+  const fresh = sinceReview(findings, { carried: ['F-1'] });
+  assert.equal(automaticPublicationNothingNew(planned(fresh)), '');
+  // A new finding that a person excluded is not listed, so it is nothing new on the PR.
+  assert.equal(automaticPublicationNothingNew(planned({ ...fresh, adjustments: { excluded: ['F-2'], severity: {} } })), reason);
+  // A review without findings that carried none either.
+  assert.equal(automaticPublicationNothingNew(planned(sinceReview([]), [page()])), reason);
+  // Any other review is asked nothing here, whatever its plan.
+  for (const [kind, make] of Object.entries(KINDS)) assert.equal(automaticPublicationNothingNew(planned(make(findings))), '', kind);
+  assert.equal(automaticPublicationNothingNew(planned({ ...carried, method: { ...carried.method, version: 1 } })), '');
+});
+
+test('text that names a finding an earlier review held and this one does not gets a correction turn, then is dropped, and holds a preview', () => {
+  const retired = [{ id: 'F-7', review: '1234abcd', status: 'REPORTED', reason: 'changed', severity: 'high', location: '/src/a.ts:9', summary: 'Gone.' },
+    { id: 'F-8', review: '0000abcd', status: 'MERGED', reason: 'merged', into: 'F-7' }, { id: '', review: '1234abcd' }, { review: '1234abcd' }, null];
+  const r = sinceReview([finding('F-1'), finding('F-2')], { carried: ['F-1'], since: { retired } });
+  const assigned = [finding('F-2')];
+  const text = answer([comment({ findingId: 'F-2', body: '🔴 high: Value is lost\n\nThe same cause as F-7.' })], [],
+    { summary: 'Fixes F-7 and F-8.', summaryDetails: '### Additional finding details\n\nF-8 mattered too.' });
+  const first = evaluatePlanPage(text, { review: r, assigned });
+  assert.deepEqual(first.issues, ['comment for F-2: body names F-7, which is no finding of this review any more; leave it out.',
+    'summary names F-7, F-8, which are no findings of this review any more; leave them out.',
+    'summaryDetails names F-8, which is no finding of this review any more; leave it out.']);
+  const two = evaluatePlanPage(answer([comment({ findingId: 'F-2', body: '🔴 high: Value is lost\n\nLike F-8 and F-7.' })]), { review: r, assigned });
+  assert.deepEqual(two.issues, ['comment for F-2: body names F-8, F-7, which are no findings of this review any more; leave them out.']);
+  const last = evaluatePlanPage(text, { review: r, assigned, final: true });
+  assert.deepEqual([last.issues, last.result.comments, last.result.summary, last.result.summaryDetails], [[], [], undefined, '']);
+  assert.match(last.result.skipped[0].reason, /body names F-7, which is no finding of this review any more/);
+  assert.deepEqual(last.corrections.filter(c => /retired/.test(c.action)), [{ action: 'drop-summary-note-naming-retired', findingIds: ['F-7', 'F-8'] }, { action: 'drop-summary-details-naming-retired', findingIds: ['F-8'] }]);
+  // A finding the review holds is named as always; the same text for a review that retired nothing, or for the
+  // same record as version 1, is accepted as it is.
+  assert.deepEqual(evaluatePlanPage(answer([comment({ findingId: 'F-2', body: '🔴 high: Value is lost\n\nThe same cause as F-1.' })]), { review: r, assigned }).issues, []);
+  assert.deepEqual(evaluatePlanPage(text, { review: sinceReview([finding('F-1'), finding('F-2')], { carried: ['F-1'] }), assigned }).issues, []);
+  assert.deepEqual(evaluatePlanPage(text, { review: { ...r, method: { ...r.method, version: 1 } }, assigned }).issues, []);
+  // What the runtime renders itself can name one too, and no planner turn changes that: such a preview is held.
+  const cross = sinceReview([finding('F-1'), finding('F-2', 'low', { summary: 'Still open after the F-7 guard went' })], { carried: ['F-1', 'F-2'], since: { retired } });
+  cross.plan = assemblePlan(cross, [page()]);
+  assert.deepEqual(retiredReferences(cross), ['the PR summary names F-7 (in the summary row of F-2)']);
+  assert.deepEqual(excludedReferences(cross), [], 'A retired finding is not an excluded one.');
+  const naming = { kind: 'inline', findingId: 'F-2', path: '/src/a.ts', startLine: 2, marker: 'm', content: 'As F-8 said.' };
+  r.plan = assemblePlan(r, [page()]);
+  assert.deepEqual(retiredReferences(r), []);
+  assert.deepEqual(retiredReferences({ ...r, plan: { ...r.plan, comments: [naming] } }), ['the comment of F-2 at /src/a.ts:2 names F-8']);
+  // The summary's index is read as the PR shows it. A name that holds a retired ID after an underscore, in a
+  // finding's summary or in its path, is written there with a reference in place of the underscore, and names no
+  // finding: such a preview is not held (a retired ID cannot be taken back, so it would be held for good). The
+  // check of excluded findings reads the index as it is written, as it did before.
+  const names = [finding('F-1', 'high', { summary: 'Log check_F-7 on timeout' }), finding('F-2', 'low', { location: 'head:/src/check_F-7.js:3', summary: 'A list [of_F-8] & more' })];
+  const named = sinceReview(names, { carried: ['F-1', 'F-2'], since: { retired } });
+  named.plan = assemblePlan(named, [page()]);
+  assert.ok(named.plan.summary.content.includes('| F-1 — Log check&#95;F-7 on timeout |') && named.plan.summary.content.includes('/src/check&#95;F-7.js:3 |')
+    && named.plan.summary.content.includes('A list &#91;of&#95;F-8&#93; &#38; more'), named.plan.summary.content);
+  assert.deepEqual(retiredReferences(named), []);
+  assert.deepEqual(excludedReferences({ ...named, adjustments: { excluded: ['F-7'], severity: {} } }), ['the PR summary names F-7']);
+  // A reference is one all the same: in a cell, also where the cell's own text held what reads like a reference to
+  // a character (it is written with its ampersand escaped, and read back as that text); and in every line of the
+  // summary that is no row of the index, which is read as it is written.
+  for (const [summary, found] of [['Once F-7 went, [F-8] too', ['F-7', 'F-8']], ['Since F-7', ['F-7']], ['See x&#95;F-7', ['F-7']], ['Like _F-8_', ['F-8']], ['As x&#38;#95;F-8 says', ['F-8']]]) {
+    const cell = sinceReview([finding('F-1', 'high', { summary })], { carried: ['F-1'], since: { retired } });
+    cell.plan = assemblePlan(cell, [page()]);
+    assert.deepEqual(retiredReferences(cell), [`the PR summary names ${found.join(', ')} (in the summary row of F-1)`], summary);
+  }
+  for (const other of ['A note of check&#95;F-7.', '| Part | Note |\n| --- | --- |\n| a | check&#95;F-7 |', '| Severity | Summary | Location |\n\n| --- | --- | --- |\n| a | b | check&#95;F-7 |']) {
+    const noted = { ...named, plan: { ...named.plan, summary: { ...named.plan.summary, content: named.plan.summary.content.replace('\n\nReviewed source commit', `\n\n${other}\n\nReviewed source commit`) } } };
+    assert.ok(noted.plan.summary.content.includes(`\n\n${other}\n\nReviewed`), other);
+    assert.deepEqual(retiredReferences(noted), ['the PR summary names F-7'], other);
+  }
+  // A comment's text is a planner's own: it is read as it is written, also where it holds a table of the index's form.
+  const table = { ...naming, content: 'See:\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| high | b | check&#95;F-7 |' };
+  assert.deepEqual(retiredReferences({ ...named, plan: { ...named.plan, comments: [table] } }), ['the comment of F-2 at /src/a.ts:2 names F-7']);
+  // Nothing without a preview, without retired findings, or for a review that was not made with --since.
+  assert.deepEqual(retiredReferences({ ...cross, plan: null }), []);
+  assert.deepEqual(retiredReferences({ ...cross, method: { ...cross.method, since: { ...cross.method.since, retired: 'F-7' } } }), []);
+  assert.deepEqual(retiredReferences({ ...cross, method: { ...cross.method, version: 1 } }), []);
+});
+
+test('the adjustments a --since review took over with its findings are a person\'s, and no command\'s on this review until one changes them', () => {
+  const r = sinceReview([finding('F-1'), finding('F-2')], { carried: ['F-1', 'F-2'] });
+  assert.deepEqual([everAdjusted(r), adjustedByCommand(r), describeAdjustments(r)], [false, false, '']);
+  // As the runtime puts them on the new review: the lists, the review they were made on, and no change of its own.
+  const taken = { ...r, adjustments: { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: '1234abcd', changes: [] } };
+  assert.deepEqual([everAdjusted(taken), hasAdjustments(taken), adjustedByCommand(taken)], [true, true, false]);
+  assert.equal(describeAdjustments(taken), 'Adjustments carried from review 1234abcd (not stated on the PR):\n- Excluded from publication: F-1\n- F-2: severity high → low');
+  assert.deepEqual(commentFindings(taken).map(f => [f.id, f.severity]), [['F-2', 'low']]);
+  // A command that changed them leaves its change and no name of the earlier review; so does one that reset them.
+  const changed = { ...r, adjustments: { excluded: ['F-2'], severity: {}, changes: [{ at: 'x', excluded: ['F-2'], severity: {} }] } };
+  assert.deepEqual([everAdjusted(changed), adjustedByCommand(changed)], [true, true]);
+  assert.equal(describeAdjustments(changed), 'Adjusted by a person after the preview (not stated on the PR):\n- Excluded from publication: F-2');
+  assert.equal(adjustedByCommand({ ...r, adjustments: { excluded: [], severity: {}, changes: [{ at: 'x', excluded: [], severity: {} }] } }), true);
+  // Adjustments that name the earlier review and a change of this one are a command's; so are those that name none.
+  assert.equal(adjustedByCommand({ ...taken, adjustments: { ...taken.adjustments, changes: [{ at: 'x', excluded: ['F-1'], severity: {} }] } }), true);
+  assert.equal(adjustedByCommand({ ...taken, adjustments: { ...taken.adjustments, carried: '' } }), true);
+  assert.equal(adjustedByCommand({ ...taken, adjustments: { excluded: ['F-1'], severity: {}, carried: '1234abcd' } }), true, 'A record without its list of changes is not the runtime\'s.');
 });

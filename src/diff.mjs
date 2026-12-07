@@ -49,7 +49,8 @@ function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
  * commits: `{ start, end }` where every one of those lines is unchanged and they stay consecutive, and their text
  * occurs as often in `after` as in `before` with the range being the same occurrence (counted from the top), so that
  * repeated text never stands in for the lines that were quoted. Otherwise `{ problem }`: `range` (not a range of
- * `before`), `changed` (a line of it changed, or lines came in between), `limit` (the diff stopped at its limit of
+ * `before`), `changed` (the comparison keeps no line for one of them, as for a line that changed or moved, or the
+ * lines it keeps are no longer consecutive), `limit` (the diff stopped at its limit of
  * edits, so the middle of the file cannot be mapped) or `repeated` (the occurrences of its text changed).
  */
 export function mapRange(before, after, start, end) {
@@ -83,16 +84,18 @@ export function mapRange(before, after, start, end) {
  * Where line ranges of files at one commit (`from`) are at another (`to`): a function of a path and a range of that
  * file's lines at `from` that answers what `mapRange` answers, or `{ problem }` for a file whose lines cannot be read.
  * `read(path, version)` answers a file as AZPR's byte read does (`binary`, `tooLarge`, or the file's bytes as
- * `latin1`, one character each) and rejects with an error of `kind: 'not-found'` where no file is at that path
- * there. A file is read once per commit and path, the one at `to` only once the one at `from` gave its lines, and
- * the two are compared line by line as the bytes they hold. The problems beyond `mapRange`'s: `binary` and
- * `too-large` (at either commit), `unreadable` (no file at `from`) and `gone` (none at `to`). A read that fails for
- * another reason rejects, here and for every later range of that file: nothing is decided, and whoever asks can try
- * again with a new mapper.
+ * `latin1`, one character each) and rejects where it could not read. `missing(error)` says of such a rejection that
+ * no file is at that path there: by default an error of `kind: 'not-found'`, which the Azure client gives every
+ * 404; whoever must not take a repository or a commit that could not be found for a file that is gone gives a
+ * narrower word (`noSuchFile` in azure.mjs). A file is read once per commit and path, the one at `to` only once the
+ * one at `from` gave its lines, and the two are compared line by line as the bytes they hold. The problems beyond
+ * `mapRange`'s: `binary` and `too-large` (at either commit), `unreadable` (no file at `from`) and `gone` (none at
+ * `to`). A read that fails for another reason rejects, here and for every later range of that file: nothing is
+ * decided, and whoever asks can try again with a new mapper.
  */
-export function rangeMapper(read, from, to) {
+export function rangeMapper(read, from, to, { missing = error => error?.kind === 'not-found' } = {}) {
   const files = new Map();
-  const lines = (path, version, missing) => {
+  const lines = (path, version, absent) => {
     const key = `${version}\n${path}`;
     if (!files.has(key)) {
       files.set(key, read(path, version).then(file => {
@@ -101,7 +104,7 @@ export function rangeMapper(read, from, to) {
         // Lines of the file's own bytes, one character each.
         return splitLines(file.latin1);
       }, error => {
-        if (error?.kind === 'not-found') return { problem: missing };
+        if (missing(error)) return { problem: absent };
         throw error;
       }));
     }

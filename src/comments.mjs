@@ -1,6 +1,6 @@
 // Comment plans: per-item validation, stable markers and saved publication text.
 import { createHash } from 'node:crypto';
-import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview } from './attribution.mjs';
+import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier } from './attribution.mjs';
 import { targetKey } from './azure.mjs';
 import { parseModelJSON, canonicalKey, parseRepairPrompt } from './output.mjs';
 
@@ -29,7 +29,11 @@ export function confirmedFindings(review) {
  * become comments and what its comments say about it:
  * - 'reviewers': this pipeline (reviewer passes, a duplicate check, a rating; no
  *   verification). The record says so itself, with `method` and
- *   `verification: 'none'`, and both must be there.
+ *   `verification: 'none'`, and both must be there. Its `method.version` is 1,
+ *   or 2 for a review of what changed since an earlier one (`--since`), which
+ *   then says what it builds on (`method.since`: that review and its commit,
+ *   each by its form, `namesEarlier`); versions of AZPR before 0.6.0 take a
+ *   version-2 record for one of no known kind.
  * - 'verified': a /pr-review or /pr-deep saved by 0.4.x, whose findings a
  *   verifier confirmed: `verification: 'independent'`, or no such field at all
  *   in records older than it.
@@ -41,12 +45,74 @@ export function confirmedFindings(review) {
 export function reviewMethod(review) {
   const profile = review?.profile;
   if (review?.method !== undefined) {
-    return isObject(review.method) && review.method.kind === 'reviewers' && review.method.version === 1 && review.verification === 'none'
+    const known = review.method?.version === 1 || (review.method?.version === 2 && namesEarlier(review.method.since));
+    return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
       && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
   }
   if (review?.verification === 'none') return profile === 'quick' ? 'quick' : null;
   if (review?.verification === 'independent' || review?.verification === undefined) return ['review', 'deep'].includes(profile) ? 'verified' : null;
   return null;
+}
+
+/**
+ * What a review made with `--since` says it builds on (`method.since`: the earlier review, its commit, the counts,
+ * the retired findings, what it was given of comments); null for every other review. The rules that are such a
+ * review's alone ask here.
+ */
+export const sinceOf = review => (reviewMethod(review) === 'reviewers' && review.method.version === 2 ? review.method.since : null);
+
+// The states of a publication ledger's row that say an inline comment is on the PR.
+const ON_PR = new Set(['POSTED', 'VERIFIED', 'UNVERIFIED', 'ALREADY_PRESENT']);
+
+/**
+ * The rows a review made with `--since` was given when it was made (`method.since.comments`): what the reviews it
+ * builds on knew of comments on the PR, each row a marker, a thread and the findings its item named. Its comments
+ * are planned by these rows alone (`postedCover`). None for any other review.
+ */
+export function givenRows(review) {
+  const given = sinceOf(review)?.comments;
+  return (Array.isArray(given) ? given : [])
+    .filter(row => nonempty(row?.marker) && Number.isSafeInteger(row.thread) && Array.isArray(row.findings))
+    .map(row => ({ marker: row.marker, thread: row.thread, findings: row.findings.filter(nonempty) }));
+}
+
+/**
+ * What a review hands to the review that builds on it of comments on the PR, as rows: the rows it was given itself
+ * (`givenRows`) and those of its own publication ledger that say an inline comment is on the PR and name its
+ * thread. A row is taken as it stands, as a later publication of the same review takes it: nothing here asks whose
+ * comment the thread holds, which no record says (comments on the same quoted lines are told apart by their order
+ * in a plan, and the ledger knows a comment by its marker alone). Every review hands its rows on; a review's own
+ * ledger is not looked at when its own comments are planned.
+ */
+export function postedRows(review) {
+  const rows = givenRows(review);
+  for (const [marker, entry] of review?.publication instanceof Map ? review.publication : []) {
+    if (!isObject(entry) || entry.kind === 'summary' || !ON_PR.has(entry.state) || !Number.isSafeInteger(entry.threadId) || !nonempty(marker)) continue;
+    rows.push({ marker, thread: entry.threadId, findings: (Array.isArray(entry.findingIds) ? entry.findingIds : [entry.findingId]).filter(nonempty) });
+  }
+  return rows;
+}
+
+/**
+ * What the comments of a review made with `--since` are planned around: the rows it was given (`givenRows`) whose
+ * marker the PR has, in the row's thread (`present`: marker to thread, as the runtime read the PR's threads before
+ * planning, `markersInThreads` in azure.mjs; that is what a publication goes by when it takes a comment for
+ * present). A finding that such a row names is skipped by the runtime and given to no planner session (`threads`:
+ * finding ID to that thread, the lowest where several), and no comment of the plan takes such a row's marker
+ * (`markers`): a finding on the lines that a posted comment quotes would otherwise take that comment's marker, and
+ * publication would take it for posted. The review's own ledger is not asked: a plan that is made again skips what
+ * the first one skipped. Every other review has neither, and so has one whose rows the PR no longer shows, or
+ * whose threads could not be read: its comments are planned as they always were.
+ */
+export function postedCover(review, present) {
+  const threads = new Map(), markers = new Set();
+  if (!sinceOf(review) || !(present instanceof Map)) return { threads, markers };
+  for (const row of givenRows(review)) {
+    if (present.get(row.marker) !== row.thread) continue;
+    markers.add(row.marker);
+    for (const id of row.findings) threads.set(id, Math.min(row.thread, threads.get(id) ?? Infinity));
+  }
+  return { threads, markers };
 }
 
 /**
@@ -204,6 +270,15 @@ export const hasAdjustments = review => adjustmentsOf(review).active;
 export const everAdjusted = review => isObject(review?.adjustments);
 
 /**
+ * Whether a command adjusted this review's findings. A review made with `--since` takes the earlier review's
+ * adjustments with the findings it carries (`carried` names that review): they are a person's, so the review is
+ * posted only from a preview planned with them and never automatically (`everAdjusted`), but they are no action on
+ * this review. Until a command changes them, its receipt offers what any review's receipt offers.
+ */
+export const adjustedByCommand = review => everAdjusted(review)
+  && !(nonempty(review.adjustments.carried) && Array.isArray(review.adjustments.changes) && review.adjustments.changes.length === 0);
+
+/**
  * The findings comments are planned for: publishableFindings as a person
  * adjusted them after a preview, without the excluded ones and with the
  * changed severities. Without adjustments, exactly publishableFindings(review).
@@ -240,7 +315,9 @@ export function describeAdjustments(review) {
   const original = new Map(publishableFindings(review).map(finding => [finding.id, finding.severity]));
   const rows = [...(excluded.length ? [`- Excluded from publication: ${excluded.join(', ')}`] : []),
     ...Object.entries(severity).map(([id, to]) => `- ${id}: severity ${original.get(id)} → ${to}`)];
-  return `Adjusted by a person after the preview (not stated on the PR):\n${rows.join('\n')}`;
+  // The adjustments a review made with `--since` took over with its findings, until a command changes them.
+  const from = nonempty(review.adjustments?.carried) ? review.adjustments.carried : '';
+  return `${from ? `Adjustments carried from review ${from}` : 'Adjusted by a person after the preview'} (not stated on the PR):\n${rows.join('\n')}`;
 }
 
 /**
@@ -481,21 +558,65 @@ function excludedIds(review) {
 }
 
 export function excludedReferences(review) {
-  const excluded = excludedIds(review);
-  if (!excluded.size || !review?.plan) return [];
+  return namedIn(review, excludedIds(review));
+}
+
+/**
+ * The findings that the reviews a `--since` review builds on held and that it does not hold any more (retired:
+ * their lines changed, their file was replaced, or the finding they were merged into went): their IDs name no
+ * finding a reader of the PR can see, so no published text may name one, as none may name an excluded finding.
+ * Empty for every other review.
+ */
+function retiredIds(review) {
+  const retired = sinceOf(review)?.retired;
+  return new Set((Array.isArray(retired) ? retired : []).map(row => row?.id).filter(nonempty));
+}
+
+/**
+ * Where the text a saved preview would post names a retired finding (`retiredIds`), as `excludedReferences` says it
+ * of an excluded one, with one difference: the summary's index is read as the PR shows it (`indexAsShown`). A
+ * retired ID cannot be taken back as an exclusion can, so a name that only the index's escapes turn into an ID
+ * (`check_F-1`, written `check&#95;F-1` there) would hold every publication of the review.
+ */
+export function retiredReferences(review) {
+  return namedIn(review, retiredIds(review), indexAsShown);
+}
+
+/**
+ * A summary's text with the rows of its index as the PR shows them: the runtime writes a cell's Markdown characters
+ * as numeric references (`cell` in `renderReviewSummary`: every such character, the ampersand among them, in one
+ * pass), and one pass the other way gives the cell's text again. Only the rows after the index's header and its
+ * delimiter row are read so, where the runtime alone writes; every other line stays as it is written.
+ */
+function indexAsShown(content) {
+  const lines = String(content).split('\n');
+  let rows = false;
+  return lines.map((line, index) => {
+    if (!rows) { rows = line === '| --- | --- | --- |' && /^\| Severity \| Summary \| [^|]+ \|$/.test(lines[index - 1] ?? ''); return line; }
+    rows = line.startsWith('|');
+    return rows ? line.replace(/&#(38|60|62|124|96|42|95|91|93|92);/g, (reference, code) => String.fromCharCode(Number(code))) : line;
+  }).join('\n');
+}
+
+/**
+ * The items of the review's saved preview whose text names one of `ids`, each as a readable row. `summaryText` is
+ * how the summary's text is read (as it is written, unless the caller says otherwise).
+ */
+function namedIn(review, ids, summaryText = content => content) {
+  if (!ids.size || !review?.plan) return [];
   const rows = [];
   for (const item of publicationItems(review.plan)) {
-    const names = namedExcluded(item.content, excluded);
+    const names = namedExcluded(item.kind === 'summary' ? summaryText(item.content) : item.content, ids);
     if (!names.length) continue;
     if (item.kind === 'summary') {
-      const sources = commentFindings(review).filter(finding => namedExcluded(finding.summary, excluded).length).map(finding => finding.id);
+      const sources = commentFindings(review).filter(finding => namedExcluded(finding.summary, ids).length).map(finding => finding.id);
       rows.push(`the PR summary names ${names.join(', ')}${sources.length ? ` (in the summary row of ${sources.join(', ')})` : ''}`);
     } else rows.push(`the comment of ${(item.findingIds ?? [item.findingId]).join(', ')} at ${item.path}:${item.startLine} names ${names.join(', ')}`);
   }
   return rows;
 }
 
-/** Findings a person excluded that a text names, read as `citedFindings` reads IDs. */
+/** Findings a person excluded (or, given those, findings an earlier review retired) that a text names, read as `citedFindings` reads IDs. */
 function namedExcluded(text, excluded) {
   if (!excluded.size || !text) return [];
   return [...new Set(String(text).match(FINDING_ID) ?? [])].filter(id => excluded.has(id));
@@ -516,6 +637,28 @@ export function automaticPublicationRepeats(plan, discussions) {
   const live = new Set(discussions.map(thread => thread.threadId));
   if (!skipped.every(skip => skip.cause === 'existing-thread' && live.has(skip.threadId))) return '';
   return `every finding is already discussed on the PR (${[...new Set(skipped.map(skip => `thread ${skip.threadId}`))].join(', ')})`;
+}
+
+/**
+ * Why automatic publication of a review made with `--since` has nothing new to post, beside
+ * `automaticPublicationRepeats`: the plan has no inline comment and its summary lists no finding that was reported
+ * new since the earlier review, so the PR would get one more summary for a push that brought nothing. That also
+ * holds where the PR has no summary yet: the first one is then a person's to post. '' otherwise, and for every
+ * other review.
+ */
+export function automaticPublicationNothingNew(review) {
+  const since = sinceOf(review);
+  if (!since || review.plan?.comments?.length || newSince(review).length) return '';
+  return `no finding was reported new since review ${since.review} of ${String(since.commit).slice(0, 12)}, and the plan holds no inline comment`;
+}
+
+/**
+ * The findings a review made with `--since` would list in its summary (as a person adjusted them) that were reported
+ * new since the earlier review: those it did not carry. Given `findings`, those among them.
+ */
+function newSince(review, findings = commentFindings(review)) {
+  const carried = new Set((review.final?.dispositions ?? []).filter(row => isObject(row?.carried)).map(row => row.id));
+  return findings.filter(finding => !carried.has(finding.id)).map(finding => finding.id);
 }
 
 // Comment text that automatic publication leaves to a person, item by item:
@@ -1011,6 +1154,8 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
   const eligible = new Map(assigned.map(finding => [finding.id, finding]));
   // Findings a person excluded after a preview, and those merged into them: no published text may name them.
   const excluded = excludedIds(review);
+  // Nor one that an earlier review of the chain held and this one does not (a review made with `--since`).
+  const retired = retiredIds(review);
   const changed = new Set(review.snapshot.files.map(path => path.startsWith('/') ? path : '/' + path));
   // Findings that nothing verified after their reviewer (every review of this pipeline, and a quick review of
   // 0.4.x): an inline comment needs a checked location and an anchor found in source text the runtime read.
@@ -1033,6 +1178,8 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     else if (body.length > INLINE_HARD_LIMIT) problems.push(`body exceeds ${INLINE_HARD_LIMIT} characters`);
     const named = namedExcluded(body, excluded);
     if (named.length) problems.push(`body names ${named.join(', ')}, which a person excluded from publication; leave ${named.length === 1 ? 'it' : 'them'} out`);
+    const gone = namedExcluded(body, retired);
+    if (gone.length) problems.push(`body names ${gone.join(', ')}, which ${gone.length === 1 ? 'is no finding' : 'are no findings'} of this review any more; leave ${gone.length === 1 ? 'it' : 'them'} out`);
     // The list of other places is the runtime's: its heading appears nowhere in a body, however it is
     // indented, quoted or continued, so that no text a planner wrote reads like the runtime's list.
     if (OTHER_PLACES_HEADINGS.some(heading => body.includes(heading))) problems.push('body holds the heading of the list of other places, which only the runtime writes; leave that list out');
@@ -1235,6 +1382,14 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     else if (field === 'summary') { summary = undefined; corrections.push({ action: 'drop-summary-note-naming-excluded', findingIds: named }); }
     else { summaryDetails = ''; corrections.push({ action: 'drop-summary-details-naming-excluded', findingIds: named }); }
   }
+  // The same for a finding that is none of this review's any more.
+  for (const field of ['summary', 'summaryDetails']) {
+    const named = namedExcluded(field === 'summary' ? summary : summaryDetails, retired);
+    if (!named.length) continue;
+    if (!final) issues.push(`${field} names ${named.join(', ')}, which ${named.length === 1 ? 'is no finding' : 'are no findings'} of this review any more; leave ${named.length === 1 ? 'it' : 'them'} out.`);
+    else if (field === 'summary') { summary = undefined; corrections.push({ action: 'drop-summary-note-naming-retired', findingIds: named }); }
+    else { summaryDetails = ''; corrections.push({ action: 'drop-summary-details-naming-retired', findingIds: named }); }
+  }
   return { result: { status, comments, skipped, summary, summaryDetails, ...(continuation ? { continuation } : {}) }, issues, corrections };
 }
 
@@ -1321,38 +1476,73 @@ function summaryComment(review, note, details, inlineMarkers, groups = []) {
   // lists that commit's places.
   const head = /^[a-f0-9]{40}$/.test(review.snapshot?.head ?? '') ? review.snapshot.head.slice(0, 12) : '';
   const reviewed = head ? `${chinese ? traditional ? '審查的來源 commit：' : '审查的源 commit：' : 'Reviewed source commit: '}\`${head}\`` : '';
+  // A review made with `--since` lists every finding it holds, the carried ones among them: a paragraph of its own
+  // names the commit the earlier review reviewed and the findings listed here that were reported new since.
+  const since = sinceOf(review), earlier = since ? since.commit.slice(0, 12) : '';
+  const fresh = earlier ? newSince(review) : [];
+  // Where the review reported new findings and a person left none of them in the list, the paragraph speaks of the
+  // list alone: that nothing was reported new would be false of the review.
+  const left = earlier && !fresh.length && newSince(review, publishableFindings(review)).length > 0;
+  const sinceNote = !earlier ? '' : fresh.length
+    ? `${chinese ? traditional ? `自 \`${earlier}\` 的審查之後新回報：` : `自 \`${earlier}\` 的审查之后新报告：` : `Reported new since the review of \`${earlier}\`: `}${fresh.join(chinese ? '、' : ', ')}`
+    : left ? chinese ? traditional ? `這裡列出的發現沒有一個是自 \`${earlier}\` 的審查之後新回報的。` : `这里列出的发现没有一个是自 \`${earlier}\` 的审查之后新报告的。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
+    : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
   // Only combinations the plan accepted share an index row.
   const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { verification: reviewVerification(review), groups });
   // The summary's disclosure may add incomplete coverage of a quick review.
   const attribution = review.summaryAttribution ?? review.attribution;
   const disclosure = attribution ? `🤖 ${attribution}\n\n` : '';
   const marker = summaryMarker(review.target, review.snapshot.head, inlineMarkers);
-  return { kind: 'summary', marker, content: `${disclosure}${index}${reviewed ? `\n\n${reviewed}` : ''}${details ? `\n\n${details}` : ''}\n\n${marker}` };
+  return { kind: 'summary', marker, content: `${disclosure}${index}${reviewed ? `\n\n${reviewed}` : ''}${sinceNote ? `\n\n${sinceNote}` : ''}${details ? `\n\n${details}` : ''}\n\n${marker}` };
 }
 
-/** Assemble validated pages into one saved plan with markers and exact content. */
-export function assemblePlan(review, pages) {
+/**
+ * Assemble validated pages into one saved plan with markers and exact content. `reserved` (a review made with
+ * `--since`, `postedCover`) are the markers of comments that its records show on the PR: no comment of the plan
+ * takes one.
+ */
+export function assemblePlan(review, pages, { reserved = null } = {}) {
   const ordinals = new Map();
-  // Comments that are alike in what their marker is made of are told apart by their order in the plan.
+  // Comments that are alike in what their marker is made of are told apart by their order in the plan: each takes
+  // the number of those before it.
   const ordinalOf = (...key) => {
     const name = JSON.stringify(key), ordinal = ordinals.get(name) ?? 0;
     ordinals.set(name, ordinal + 1);
     return ordinal;
   };
-  const comments = pages.flatMap(page => page.comments).map(c => {
+  const numbered = pages.flatMap(page => page.comments).map(c => {
+    const anchor = normalizedAnchor(c.anchor);
+    // One defect made at several places is known by a marker of its own (`sharedMarker`).
+    const make = c.otherPlaces?.length ? ordinal => sharedMarker(review.target, c, ordinal) : ordinal => inlineMarker(review.target, c, ordinal);
+    const key = c.otherPlaces?.length ? ['shared', c.path, anchor, c.otherPlaces.map(other => other.place).sort()] : ['inline', c.path, anchor];
+    return { c, make, marker: make(ordinalOf(...key)) };
+  });
+  // Where markers are reserved, only a comment that would take one of them is numbered otherwise: it takes the
+  // first ordinal whose marker is neither reserved nor another comment's of the plan. Every other comment has the
+  // marker it has in any plan, so that what is on the PR under that marker is found as always.
+  if (reserved?.size) {
+    const taken = new Set(numbered.filter(item => !reserved.has(item.marker)).map(item => item.marker));
+    for (const item of numbered.filter(entry => reserved.has(entry.marker))) {
+      for (let ordinal = 0; ; ordinal++) {
+        const marker = item.make(ordinal);
+        if (reserved.has(marker) || taken.has(marker)) continue;
+        taken.add(marker);
+        item.marker = marker;
+        break;
+      }
+    }
+  }
+  const comments = numbered.map(({ c, marker }) => {
     // Azure positions are one-based UTF-16 offsets within their lines.
     const endOffset = Math.max(1, c.anchor.split('\n').at(-1).length);
-    const anchor = normalizedAnchor(c.anchor);
     if (!c.otherPlaces?.length) {
-      const marker = inlineMarker(review.target, c, ordinalOf('inline', c.path, anchor));
       return { ...c, kind: 'inline', startOffset: 1, endOffset, marker,
         content: `${c.body}${review.attribution ? `\n\n---\n${review.attribution}` : ''}\n\n${marker}` };
     }
     // One defect made at several places: the runtime lists the other places under the comment's own text.
-    // The comment is known by a marker of its own (`sharedMarker`); before it stands the marker that says a
-    // comment for several places is on these quoted lines (`linesMarker`), which planning reads.
-    const places = c.otherPlaces.map(other => other.place).sort();
-    const marker = sharedMarker(review.target, c, ordinalOf('shared', c.path, anchor, places)), lines = linesMarker(review.target, c);
+    // Before the comment's own marker stands the one that says a comment for several places is on these quoted
+    // lines (`linesMarker`), which planning reads.
+    const lines = linesMarker(review.target, c);
     const list = escapeComments(renderOtherPlaces(c.otherPlaces, review.outputLanguage ?? 'en'));
     return { ...c, kind: 'inline', startOffset: 1, endOffset, marker, linesMarker: lines,
       content: `${c.body}\n\n${list}${review.attribution ? `\n\n---\n${review.attribution}` : ''}\n\n${lines}\n\n${marker}` };

@@ -123,6 +123,9 @@ Paths are relative to
 | Changed files of the latest iteration against the merge base | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
 | Only where the PR's source moved during a review: what changed between the reviewed iteration and the one seen at the final recheck | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={reviewed}` | Code (Read) |
 | The PR's commit messages (newest 100), reviewer context | `GET pullRequests/{id}/commits?$top=100` | Code (Read) |
+| Only for a review made with `--since`: the changed files of the iteration the earlier review reviewed, as listed now | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
+| Only for a review made with `--since`, where the PR has a later iteration: what changed between the two iterations | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={m}` | Code (Read) |
+| Only for a review made with `--since`, where the source commit changed: whether the commit the earlier review reviewed is in the history of the source now | `GET diffs/commits?baseVersion={X}&baseVersionType=commit&targetVersion={Y}&targetVersionType=commit&$top=1` | Code (Read) |
 | Discussions, existing markers and read-back | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
 | File content and folder listings at a commit | `GET items?path=…` / `GET items?scopePath=…&recursionLevel=…` with `versionDescriptor.versionType=commit` | Code (Read) |
@@ -149,7 +152,10 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 ## Who calls what
 
 - **Runtime** (deterministic code): the snapshot (PR, iterations, all change
-  pages, commit messages), the check of every finding's location (the file at
+  pages, commit messages), for a review made with `--since` what it builds on
+  (the earlier iteration's change list, the comparison of the two iterations,
+  the commit comparison, and the files of carried findings at both commits),
+  the check of every finding's location (the file at
   the reviewed commit, from the run's cache where a session read it already),
   the final version recheck and the pre-publication recheck (PR and
   iterations), `/pr-check` reads, the discussion digest for comment planning,
@@ -206,6 +212,27 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   moved base is a warning. Publication reads the head again and places each
   inline comment where the lines it quotes are at that head
   ([commenting](COMMENTING.md#publication)).
+- A review made with `--since` reads more of what Azure DevOps says, and holds
+  it to a stricter rule. A change list counts as complete only where every
+  page but the last names the page that continues it (`nextSkip` equal to the
+  entries read so far, with a `nextTop` above zero) and the last names none
+  (neither field, or both zero); any other answer means that no review is
+  made. Each file's entry is compared between the two iterations by its path,
+  change types, earlier path and the object IDs Azure DevOps gives for its two
+  sides, and the comparison of the two iterations (`$compareTo`) is a second
+  witness: a file that either calls changed is reviewed. The commit comparison
+  must name the earlier review's commit as the common commit of the two and
+  report `behindCount` 0; any other answer does not show that commit to be in
+  the source's history (as after a rebase or a force push), and no review is
+  made. The iteration the earlier review reviewed must still be listed with
+  the same source and common commits and the same files. To follow a finding's
+  lines, its file is read at both commits: the file counts as not there only
+  where Azure DevOps answers with its own error for a missing item
+  (`GitItemNotFoundException`), and a 404 that names the commit or the
+  repository, like any other failed read, ends the run without a review. A
+  list that Azure DevOps cut short and still ended plainly would be taken for
+  whole: that cannot be seen from its answer. A review without `--since` reads
+  its pages as before.
 
 ## Reliability
 

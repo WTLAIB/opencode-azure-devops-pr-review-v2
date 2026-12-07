@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { rootCertificates } from 'node:tls';
 import {
-  API_VERSION, buildSnapshot, changeTypes, createAzureClient, deletedThreads, fetchTransport, isBinary, latestIteration, markersInThreads, markerTexts, pemCertificates, prStatus, prVersions,
-  proxyLabel, restBaseUrl,
+  API_VERSION, buildSnapshot, changeTypes, changedFiles, createAzureClient, deletedThreads, endsPlainly, fetchTransport, isBinary, latestIteration, listedFiles, listingOf, markersInThreads, markerTexts,
+  namedPaths, noSuchFile, pemCertificates, prStatus, prVersions, proxyLabel, renamedPaths, restBaseUrl,
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
-import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
+import { fakeAzure, azureError, blobId, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 
 const target = { organization: 'org', project: 'proj', repository: 'repo', pullRequestId: 123 };
 const H = 'A'.repeat(40), M = 'B'.repeat(40), T = 'C'.repeat(40);
@@ -160,6 +160,14 @@ test('client errors: a rejected PAT and not-found are permanent; 5xx, throttling
 
   await assert.rejects(c.fileContent(r, snapshot, '/missing.txt', snapshot.head), error => error.kind === 'not-found' && /HTTP 404 GitItemNotFoundException: TF401174/.test(error.message));
   assert.equal(azure.callsTo('items').length, 1);
+  // Only that 404 says that no file is at the path: one for the repository or the commit says nothing of the file.
+  await assert.rejects(c.fileBytes(r, snapshot, '/missing.txt', snapshot.head), error => noSuchFile(error) === true);
+  for (const [key, message] of [['GitRepositoryNotFoundException', 'TF401019: The Git repository does not exist.'], ['GitCommitDoesNotExistException', 'TF401029: The commit does not exist.'], ['', 'Not found.']]) {
+    azure.state.fail.items = () => azureError(404, key, message);
+    await assert.rejects(c.fileBytes(r, snapshot, '/src/Main.java', snapshot.head), error => error.kind === 'not-found' && noSuchFile(error) === false, key);
+  }
+  delete azure.state.fail.items;
+  for (const other of [null, undefined, new Error('x'), { kind: 'not-found' }, { kind: 'server', code: 'GitItemNotFoundException' }]) assert.equal(noSuchFile(other), false);
 
   azure.state.pat = 'another-valid-token-0123456789abc';
   await assert.rejects(c.threads(r, snapshot), error => error.kind === 'auth' && /rejected the PAT for organization "org" \(HTTP 203\)/.test(error.message));
@@ -377,4 +385,237 @@ test('proxy, TLS and connection failures are classified with what to change', as
   await assert.rejects(azure403.c.threads(run(), snapshot), error => error.kind === 'permission');
 
   for (const probe of [tls, viaProxy, auth, blocked, gateway, tunnelAuth, tunnelBlocked, tunnelGateway, tunnelUnknown, portal]) assert.ok(!JSON.stringify(probe.records).includes('secret-word'), 'Proxy credentials never reach call records.');
+});
+
+// ------------------------------------------------------------------ what a review of the changes since an earlier one asks of the lists
+
+test('listed files keep the blob IDs as written, mark a path that two entries give and keep what the further entries name', () => {
+  const up = blobId('head'), was = blobId('base');
+  const files = listedFiles([
+    { item: { path: '/src/a.ts', objectId: up, originalObjectId: was }, changeType: 'edit' },
+    { item: { path: 'src/b.ts', objectId: up.toLowerCase(), originalObjectId: was }, changeType: 'rename, edit', originalPath: '/src/old-b.ts' },
+    { item: { path: '/src/new.ts', objectId: up }, changeType: 'add' },
+    { item: { originalObjectId: was }, changeType: 'delete', originalPath: '/src/gone.ts' },
+    { item: { path: '/src', isFolder: true, gitObjectType: 'tree', objectId: up }, changeType: 'edit' },
+    { item: { path: '/src/twice.ts', objectId: up, originalObjectId: was }, changeType: 'edit' },
+    { item: { path: '/src/twice.ts', objectId: was }, changeType: 'rename', originalPath: '/src/other.ts' },
+    { item: { path: '/src/twice.ts', objectId: was }, changeType: 'add' },
+    { item: { path: '/src/odd.ts', objectId: 7, originalObjectId: null }, changeType: 'edit' },
+    { changeType: 'edit' }, null,
+  ]);
+  assert.deepEqual([...files.values()], [
+    { path: '/src/a.ts', changeType: ['edit'], head: up, base: was },
+    { path: '/src/b.ts', changeType: ['rename', 'edit'], originalPath: '/src/old-b.ts', head: up.toLowerCase(), base: was },
+    { path: '/src/new.ts', changeType: ['add'], head: up },
+    { path: '/src/gone.ts', changeType: ['delete'], base: was },
+    { path: '/src/twice.ts', changeType: ['edit'], head: up, base: was, repeated: true, also: ['/src/other.ts', null] },
+    { path: '/src/odd.ts', changeType: ['edit'] },
+  ]);
+  // The files a snapshot lists are the same paths, in the same order, without the IDs.
+  assert.deepEqual([...changedFiles([{ item: { path: '/src/a.ts', objectId: up, originalObjectId: was }, changeType: 'edit' }]).values()], [{ path: '/src/a.ts', changeType: ['edit'] }]);
+  assert.deepEqual([...listedFiles(null)], []);
+});
+
+test('the paths a change list names: every path field of every entry, folders among them, and which entries name more than one', () => {
+  const entries = [
+    { item: { path: '/a.ts' }, changeType: 'edit' },
+    { item: { path: '/b.ts' }, changeType: 'rename', originalPath: '/old/b.ts' },
+    { item: { path: 'c.ts', originalPath: '/old/c.ts' }, changeType: 'rename' },
+    { item: {}, changeType: 'delete', originalPath: '/gone.ts' },
+    { item: { path: '/dir', isFolder: true }, changeType: 'rename', originalPath: '/old-dir' },
+    { item: { path: '/same.ts' }, changeType: 'edit', originalPath: '/same.ts' },
+    { item: { path: '/a.ts' }, changeType: 'edit' }, { changeType: 'edit' }, null,
+  ];
+  assert.deepEqual(namedPaths(entries), ['/a.ts', '/b.ts', '/old/b.ts', '/c.ts', '/old/c.ts', '/gone.ts', '/dir', '/old-dir', '/same.ts']);
+  assert.deepEqual(renamedPaths(entries), [['/b.ts', '/old/b.ts'], ['/c.ts', '/old/c.ts'], ['/dir', '/old-dir']]);
+  assert.deepEqual([namedPaths(undefined), renamedPaths('none')], [[], []]);
+});
+
+test('what a snapshot was built from is kept beside it: in neither the snapshot nor a copy or a saved form of it', () => {
+  const up = blobId('head'), was = blobId('base');
+  const built = { pr: pr(), iterations, complete: true, plain: true, changes: [{ item: { path: '/src/a.ts', objectId: up, originalObjectId: was }, changeType: 'edit' }] };
+  const snapshot = buildSnapshot(built, target, { listing: true });
+  assert.deepEqual(listingOf(snapshot), { files: new Map([['/src/a.ts', { path: '/src/a.ts', changeType: ['edit'], head: up, base: was }]]), plain: true,
+    iterations: [{ id: 1, source: 'd'.repeat(40), common: M.toLowerCase() }, { id: 2, source: H.toLowerCase(), common: M.toLowerCase() }] });
+  assert.ok(!JSON.stringify(snapshot).includes(up) && !JSON.stringify(snapshot).includes(was), 'No blob ID is in the snapshot, which every model stage is given a projection of.');
+  assert.deepEqual(snapshot.changes, [{ path: '/src/a.ts', changeType: ['edit'] }]);
+  for (const other of [structuredClone(snapshot), JSON.parse(JSON.stringify(snapshot)), { ...snapshot }, {}, null, undefined]) assert.equal(listingOf(other), null);
+  // Only a run that asks for it has it: the same snapshot is built without it for every other run, and nothing is kept beside that one.
+  for (const options of [undefined, {}, { listing: false }]) {
+    const plain = buildSnapshot(built, target, options);
+    assert.deepEqual(plain, snapshot);
+    assert.equal(listingOf(plain), null);
+  }
+  // `plain` is said only where it was said: a snapshot built without it is not one a review of changes relies on.
+  assert.equal(listingOf(buildSnapshot({ pr: pr(), iterations, complete: true, changes: [] }, target, { listing: true })).plain, false);
+  // An iteration without its commits is listed with none; one without a number is left out.
+  const odd = buildSnapshot({ pr: pr(), iterations: [{ id: 1 }, { sourceRefCommit: { commitId: H } }, { id: 2, sourceRefCommit: { commitId: H }, commonRefCommit: { commitId: M } }], complete: true, plain: true, changes: [] }, target, { listing: true });
+  assert.deepEqual(listingOf(odd).iterations, [{ id: 1, source: null, common: null }, { id: 2, source: H.toLowerCase(), common: M.toLowerCase() }]);
+});
+
+test('a change list ends plainly where its last page names no further page: both fields absent, or both zero', () => {
+  for (const page of [{}, { changeEntries: [] }, { nextSkip: 0, nextTop: 0 }]) assert.equal(endsPlainly(page), true, JSON.stringify(page));
+  for (const page of [{ nextSkip: 2000, nextTop: 2000 }, { nextSkip: 2000 }, { nextTop: 2000 }, { nextSkip: 0 }, { nextTop: 0 }, { nextSkip: 0, nextTop: 5 }, { nextSkip: null, nextTop: null }, { nextSkip: '0', nextTop: '0' }]) {
+    assert.equal(endsPlainly(page), false, JSON.stringify(page));
+  }
+});
+
+/**
+ * The three lists a review of changes relies on, each read from pages a test scripts: the latest iteration's list
+ * (with the snapshot), an earlier iteration's list as it is now, and the comparison of two iterations. A page is a
+ * number of entries and the fields it names; `requests` gives the `$skip` of every request made for the list.
+ */
+async function scripted(kind, pages) {
+  const azure = fakeAzure();
+  azure.state.iteration = 2;
+  const compared = kind === 'between', requests = [];
+  let made = 0;
+  azure.state.fail.changes = call => {
+    if (Boolean(call.query.$compareTo) !== compared) return undefined;
+    requests.push(call.query.$skip ?? '0');
+    const { entries = 0, ...fields } = pages[requests.length - 1] ?? { entries: 0 };
+    const changeEntries = Array.from({ length: entries }, () => { made++; return { changeTrackingId: made, item: { path: `/src/f${made}.ts`, objectId: blobId(`head ${made}`), originalObjectId: blobId(`base ${made}`) }, changeType: 'edit' }; });
+    return { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ changeEntries, ...fields }) };
+  };
+  const c = client(azure), r = run(), scope = { projectId: 'pid', repositoryId: 'rid', prId: 123 };
+  if (kind === 'snapshot') {
+    const snapshot = await c.snapshot(r, target, { listing: true });
+    return { complete: snapshot.filesComplete, plain: listingOf(snapshot).plain, files: snapshot.files.length, listed: listingOf(snapshot).files.size, requests };
+  }
+  if (kind === 'list') {
+    const listed = await c.iterationList(r, scope, 1);
+    return { complete: undefined, plain: listed.plain, files: listed.files.size, listed: listed.files.size, requests };
+  }
+  const listed = await c.changesBetween(r, scope, 1, 2);
+  return { complete: listed.complete, plain: listed.plain, files: listed.files.length, listed: listed.named.length, requests };
+}
+
+test('a list is whole for a review of changes only where every page but the last names the page that continues it and the last names none; every other review reads the same pages as before', async () => {
+  const more = (read, top = 2000) => ({ nextSkip: read, nextTop: top });
+  // Each case: the pages, whether the list is whole (`plain`), whether it is complete by the rule every other review
+  // goes by (the rule of 0.5.10: only a list cut at the page limit is not), the entries read and the pages asked for.
+  const cases = [
+    ['one page that names no further page', [{ entries: 3 }], true, true, 3, ['0']],
+    ['one page with both fields zero', [{ entries: 3, nextSkip: 0, nextTop: 0 }], true, true, 3, ['0']],
+    ['an empty list', [{ entries: 0 }], true, true, 0, ['0']],
+    ['two pages, the second continuing the first', [{ entries: 3, ...more(3) }, { entries: 2 }], true, true, 5, ['0', '3']],
+    ['three pages', [{ entries: 3, ...more(3) }, { entries: 3, ...more(6, 1) }, { entries: 1, nextSkip: 0, nextTop: 0 }], true, true, 7, ['0', '3', '6']],
+    ['a page without entries that names a further page', [{ entries: 0, ...more(2000) }], false, true, 0, ['0']],
+    ['a page that the one before it named and that holds no entry', [{ entries: 3, ...more(3) }, { entries: 0 }], false, true, 3, ['0', '3']],
+    ['a next page that is no number', [{ entries: 3, nextSkip: 'later', nextTop: 2000 }], false, true, 3, ['0']],
+    ['a next page that is no whole number', [{ entries: 3, nextSkip: 2.5, nextTop: 2000 }], false, true, 3, ['0']],
+    ['a next page that does not advance', [{ entries: 3, ...more(3) }, { entries: 3, ...more(3) }], false, true, 6, ['0', '3']],
+    ['a next page that goes back', [{ entries: 3, ...more(3) }, { entries: 3, ...more(1) }], false, true, 6, ['0', '3']],
+    ['a next page that passes over an entry', [{ entries: 3, ...more(4) }, { entries: 2 }], false, true, 5, ['0', '4']],
+    ['a next page that repeats an entry', [{ entries: 3, ...more(2) }, { entries: 2 }], false, true, 5, ['0', '2']],
+    ['a next page written as text', [{ entries: 3, nextSkip: '3', nextTop: 2000 }, { entries: 2 }], false, true, 5, ['0', '3']],
+    ['a further page named without its size', [{ entries: 3, nextSkip: 3 }, { entries: 2 }], false, true, 5, ['0', '3']],
+    ['a size named without a further page', [{ entries: 3, nextTop: 2000 }], false, true, 3, ['0']],
+    ['a size of zero beside a further page', [{ entries: 3, nextSkip: 3, nextTop: 0 }, { entries: 2 }], false, true, 5, ['0', '3']],
+    ['a size that is no number', [{ entries: 3, nextSkip: 3, nextTop: '2000' }, { entries: 2 }], false, true, 5, ['0', '3']],
+    ['a last page with one field zero', [{ entries: 3, ...more(3) }, { entries: 2, nextSkip: 0 }], false, true, 5, ['0', '3']],
+    // The page limit: a list that ends plainly on the last page it allows is whole; one that needs one more page is cut.
+    ['a list that ends on the last page the limit allows', [...Array.from({ length: 99 }, (_, index) => ({ entries: 1, ...more(index + 1, 1) })), { entries: 1 }], true, true, 100, Array.from({ length: 100 }, (_, index) => String(index))],
+    ['a list that needs one more page than the limit allows', Array.from({ length: 100 }, (_, index) => ({ entries: 1, ...more(index + 1, 1) })), false, false, 100, Array.from({ length: 100 }, (_, index) => String(index))],
+  ];
+  for (const kind of ['snapshot', 'list', 'between']) {
+    for (const [what, pages, plain, complete, files, requests] of cases) {
+      const got = await scripted(kind, pages);
+      assert.deepEqual({ plain: got.plain, files: got.files, listed: got.listed, requests: got.requests }, { plain, files, listed: files, requests }, `${kind}: ${what}`);
+      if (kind !== 'list') assert.equal(got.complete, complete, `${kind}: ${what} (complete, as every other review reads it)`);
+    }
+  }
+});
+
+test('the list of an earlier iteration and the comparison of two iterations are asked of that iteration, and say what a review of changes needs of them', async () => {
+  const azure = fakeAzure({ files: ['/src/a.ts', '/src/b.ts'], changes: { '/src/b.ts': { changeType: 'add' } } });
+  const old = azure.state.head, next = 'e'.repeat(40);
+  azure.push({ head: next, files: ['/src/a.ts', '/src/b.ts', '/src/c.ts'], changes: { '/src/b.ts': { changeType: 'add' }, '/src/c.ts': { changeType: 'rename, edit', originalPath: '/src/old-c.ts' } }, sources: { '/src/a.ts': 'changed\n' } });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target, { listing: true });
+  // The client builds it for a run that asks, with the same requests, and for no other.
+  const requests = azure.state.calls.length, usual = await c.snapshot(r, target);
+  assert.deepEqual([usual, listingOf(usual), azure.state.calls.length - requests], [snapshot, null, requests]);
+  assert.deepEqual([snapshot.iteration, snapshot.head, listingOf(snapshot).iterations], [2, next, [{ id: 1, source: old, common: azure.state.base }, { id: 2, source: next, common: azure.state.base }]]);
+  // The earlier iteration as it is listed now: its own files, with the blobs they had.
+  const earlier = await c.iterationList(r, snapshot, 1);
+  assert.equal(earlier.plain, true);
+  assert.deepEqual([...earlier.files.keys()], ['/src/a.ts', '/src/b.ts']);
+  const text = path => `fixture code\nsecond line of ${path}\n`;
+  assert.deepEqual(earlier.files.get('/src/a.ts'), { path: '/src/a.ts', changeType: ['edit'], head: blobId(text('/src/a.ts')), base: blobId(text('/src/a.ts')) });
+  assert.deepEqual(earlier.files.get('/src/b.ts'), { path: '/src/b.ts', changeType: ['add'], head: blobId(text('/src/b.ts')) });
+  assert.equal(listingOf(snapshot).files.get('/src/a.ts').head, blobId('changed\n'), 'The latest iteration lists the blob the file has now.');
+  assert.equal(listingOf(snapshot).files.get('/src/b.ts').head, earlier.files.get('/src/b.ts').head);
+  assert.deepEqual(azure.callsTo('changes').at(-1).path.split('/').slice(-3), ['iterations', '1', 'changes']);
+  assert.equal(azure.callsTo('changes').at(-1).query.$compareTo, undefined);
+  // The comparison of the two: what it lists, every path it names, and the entries that name two.
+  const compared = await c.changesBetween(r, snapshot, 1, 2);
+  assert.deepEqual([compared.complete, compared.plain], [true, true]);
+  assert.deepEqual(compared.files, [{ path: '/src/a.ts', changeType: ['edit'] }, { path: '/src/c.ts', changeType: ['rename', 'edit'], originalPath: '/src/old-c.ts' }]);
+  assert.deepEqual(compared.named, ['/src/a.ts', '/src/c.ts', '/src/old-c.ts']);
+  assert.deepEqual(compared.renames, [['/src/c.ts', '/src/old-c.ts']]);
+  assert.deepEqual([azure.callsTo('changes').at(-1).path.split('/').slice(-2).join('/'), azure.callsTo('changes').at(-1).query.$compareTo], ['2/changes', '1']);
+  for (const [from, to] of [[2, 2], [2, 1], [0, 1], ['1', 2], [1, 2.5]]) await assert.rejects(c.changesBetween(r, snapshot, from, to), /no two iterations to compare/);
+  for (const iteration of [0, -1, 1.5, '1', undefined]) await assert.rejects(c.iterationList(r, snapshot, iteration), /no such iteration to list/);
+});
+
+test('the fixture service keeps the content a file had at the commit before across a push that does not name it, however that content was given', async () => {
+  const azure = fakeAzure({ files: ['/src/a.ts', '/src/b.ts'], sources: { '/src/a.ts': 'for every commit\n' } });
+  const first = azure.state.head, second = 'e'.repeat(40), third = '9'.repeat(40), fourth = '7'.repeat(40), fifth = '5'.repeat(40);
+  // A push gives a.ts content for its own commit alone, and a file outside the PR's list content at that commit.
+  azure.push({ head: second, sources: { [`${second}:/src/a.ts`]: 'at the second\n', [`${second}:/lib/x.ts`]: 'x at the second\n' } });
+  // The next push names neither: both keep what the second commit held, not what was given for every commit, and
+  // not the fixture's default text.
+  azure.push({ head: third });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
+  const text = async (path, version) => (await c.fileBytes(r, snapshot, path, version)).latin1;
+  assert.deepEqual([await text('/src/a.ts', first), await text('/src/a.ts', second), await text('/src/a.ts', third)], ['for every commit\n', 'at the second\n', 'at the second\n']);
+  assert.deepEqual([await text('/lib/x.ts', second), await text('/lib/x.ts', third)], ['x at the second\n', 'x at the second\n']);
+  assert.equal(await text('/src/b.ts', third), await text('/src/b.ts', first), 'A file nobody gave content keeps the default text.');
+  // A push that names a file gives it that content at its commit, by the path alone or for the commit, and every
+  // earlier commit keeps what it held.
+  azure.push({ head: fourth, sources: { '/src/a.ts': 'at the fourth\n' } });
+  azure.push({ head: fifth, sources: { [`${fifth}:/src/a.ts`]: 'at the fifth\n' } });
+  assert.deepEqual(await Promise.all([first, second, third, fourth, fifth].map(version => text('/src/a.ts', version))), ['for every commit\n', 'at the second\n', 'at the second\n', 'at the fourth\n', 'at the fifth\n']);
+  // What the comparison of two iterations says follows the content: nothing changed between the second and the third.
+  const latest = await c.snapshot(r, target);
+  assert.deepEqual((await c.changesBetween(r, latest, 2, 3)).named, []);
+  assert.deepEqual((await c.changesBetween(r, latest, 1, 2)).named, ['/src/a.ts']);
+});
+
+test('two commits are compared as Azure DevOps compares them: the two ends it names, their common commit and how far the target is behind', async () => {
+  const azure = fakeAzure();
+  const first = azure.state.head, second = 'e'.repeat(40), third = '9'.repeat(40);
+  azure.push({ head: second });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, second), { base: first, target: second, common: first, behind: 0 });
+  const call = azure.callsTo('compare').at(-1);
+  assert.deepEqual([call.path.split('/').slice(-2).join('/'), call.query], ['diffs/commits', { baseVersion: first, baseVersionType: 'commit', targetVersion: second, targetVersionType: 'commit', $top: '1', 'api-version': API_VERSION }]);
+  // The other way round (measured on Azure DevOps Services): the earlier commit is still the common one, now the
+  // target, which is behind by the commits between the two.
+  assert.deepEqual(await c.commitsCompared(r, snapshot, second, first), { base: second, target: first, common: first, behind: 1 }, 'The other way round the target is behind.');
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, first), { base: first, target: first, common: first, behind: 0 }, 'A commit compared with itself.');
+  // Over several pushes of one history, either way: the earlier commit is the common one, and the distance is the count.
+  const middle = '7'.repeat(40), last = '5'.repeat(40);
+  azure.push({ head: middle });
+  azure.push({ head: last });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, last), { base: first, target: last, common: first, behind: 0 });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, last, first), { base: last, target: first, common: first, behind: 3 });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, last, second), { base: last, target: second, common: second, behind: 2 });
+  // A rebase or a force push: the commit pushed before is not in the new one's history, whichever end it is.
+  azure.push({ head: third, rewrite: true });
+  const rebased = await c.commitsCompared(r, snapshot, second, third);
+  assert.ok(rebased.common !== second && rebased.common !== third && rebased.behind > 0);
+  const back = await c.commitsCompared(r, snapshot, third, last);
+  assert.ok(back.common !== third && back.common !== last && back.behind > 0, 'Across a rewrite no end is the common commit, the other way round either.');
+  // A commit that does not exist is said so; an answer without the fields gives none; commits are compared in lower case.
+  assert.deepEqual(await c.commitsCompared(r, snapshot, '1'.repeat(40), third), { missing: true });
+  azure.state.fail.compare = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ baseCommit: first, targetCommit: third, changes: [], changeCounts: {} }) });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, third), { base: first, target: third, common: null, behind: null }, 'Commits without shared history: no common commit and no counts.');
+  azure.state.fail.compare = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ baseCommit: 'ABCDEF'.padEnd(40, '0'), targetCommit: 'no commit', commonCommit: 7, behindCount: '0' }) });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, third), { base: 'abcdef'.padEnd(40, '0'), target: null, common: null, behind: null });
+  // Any other failure is a failure of the request, not an answer.
+  azure.state.fail.compare = () => azureError(404, 'GitRepositoryNotFoundException', 'TF401019: The Git repository does not exist.');
+  await assert.rejects(c.commitsCompared(r, snapshot, first, third), error => error.kind === 'not-found');
+  azure.state.fail.compare = () => azureError(403, 'UnauthorizedRequestException', 'TF401027: You need the Git GenericRead permission.');
+  await assert.rejects(c.commitsCompared(r, snapshot, first, third), error => error.kind !== 'not-found');
 });

@@ -5,12 +5,13 @@ import fileSystem, { chmod, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFi
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prepareComments, publishPlan, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, parseLocation, pairable, sourceWindow, mergeCandidates, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
+import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, parseLocation, pairable, sourceWindow, mergeCandidates, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
 import { createCommentData, captureObservation, observationIndex, anchorObservations, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
 import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
-import { publicationItems, sendingOrder, assemblePlan, describeEarlierText, inlineMarker, sharedMarker, reviewMethod, publishableFindings, publicationStarted } from '../src/comments.mjs';
+import { publicationItems, sendingOrder, assemblePlan, describeEarlierText, inlineMarker, sharedMarker, summaryMarker, reviewMethod, publishableFindings, publicationStarted,
+  postedRows, postedCover, automaticPublicationRepeats, automaticPublicationNothingNew } from '../src/comments.mjs';
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { ROLES, PROMPTS, roleFor, promptVariant, buildAgents, validateSettings } from '../src/config.mjs';
 import { serializeReview, deserializeReview } from '../src/store.mjs';
@@ -1334,6 +1335,13 @@ test('a posted comment for several places tells a later plan which other places 
     const [entry] = discussionDigest([{ id: 7, status: 1, comments: [{ content }], threadContext: { filePath: '/src/a.ts', rightFileStart: { line: 4 } } }]);
     assert.deepEqual(entry.alsoAt, ['/src/b.ts:30-34', '/src/c`d.ts:12'], 'The list lies beyond the excerpt, so the digest names the places.');
     assert.equal(entry.excerpt.length, 300);
+  }
+  // So does a comment of a review made with --since, whose line has words of its own in each language, with the
+  // models of the reviews it builds on and with or without a comment model.
+  for (const language of ['en', 'zh-TW', 'zh-CN']) for (const planner of ['fixture/planner', null]) {
+    const attribution = commentAttribution({ stages: [{ model: 'fixture/reviewer' }] }, language, planner, { method: 'reviewers', since: { models: ['fixture/earlier', 'fixture/older#high'] } });
+    assert.notEqual(attribution, commentAttribution({ stages: [{ model: 'fixture/reviewer' }] }, language, 'fixture/planner', { method: 'reviewers' }));
+    assert.deepEqual(listedPlaces(`🔴 high: Unchecked call\n\nBody.\n\n${renderOtherPlaces(places, language)}\n\n---\n${attribution}\n\n${marker}`), ['/src/b.ts:30-34', '/src/c`d.ts:12'], `${language} since ${planner}`);
   }
   // Only AZPR's own comment is read this way: the same words from anyone else, or without a file, are just text.
   const list = renderOtherPlaces(places, 'en'), lookalike = `Note\n\n${list}`, tail = `\n\n---\n${ATTRIBUTION}\n\n${marker}`;
@@ -2681,4 +2689,209 @@ test('a value is stored as the text a file can hold; a saved review\'s observati
   await assert.rejects(flaky.put(value), /disk full/);
   failing = false;
   assert.deepEqual(await flaky.put(value), firstPut);
+});
+
+// ------------------------------------------------------------ a review made with --since: the comments its records show on the PR
+/**
+ * The same review as one made with `--since` on review 1234abcd: version 2 of the method, with the rows of comments
+ * it was given (`rows`) and the findings it took over (`carried`).
+ */
+function builtOn(review, rows, carried = []) {
+  const from = { review: '1234abcd', commit: 'c'.repeat(40) };
+  for (const entry of review.final.dispositions) if (carried.includes(entry.id)) entry.carried = from;
+  review.method = { ...review.method, version: 2, since: { ...from, iteration: 1, files: { reviewed: 1, carried: 1 },
+    findings: { carried: carried.length, retired: 0, new: review.final.dispositions.length - carried.length }, lastId: 20, retired: [], models: ['fixture/reviewer'], comments: rows } };
+  return review;
+}
+// The marker of the n-th comment for one place that quotes line two of a file, as `groupwise` plans a finding's comment.
+const lineTwo = (review, file, ordinal = 0) => inlineMarker(review.target, { path: `/src/${file}.java`, anchor: 'line two' }, ordinal);
+// The skip the runtime records for a finding whose comment a row shows on the PR.
+const onPr = (id, thread) => ({ findingId: id, cause: 'existing-thread', threadId: thread,
+  reason: `AZPR's comment for this finding is on the PR (thread ${thread}, by the publication record); it is not planned again and remains in the summary index.` });
+const noGroups = payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload);
+// What a planner session is assigned: the kind of its work, its page, whether it continues one, and its findings.
+const assignments = payloads => payloads.map(p => [p.commentWork.kind, p.commentWork.page ?? 0, Boolean(p.continuation), p.findings.map(f => f.id)]);
+
+test('a finding whose comment a --since review knows on the PR is skipped by the runtime and assigned to no planner session', async t => {
+  const findings = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((file, index) => placed(`F-${index + 1}`, file));
+  const { review, store } = await placedSetup(t, findings, 'reviewers');
+  builtOn(review, [{ marker: lineTwo(review, 'B'), thread: 12, findings: ['F-2'] }, { marker: lineTwo(review, 'E'), thread: 15, findings: ['F-5'] },
+    { marker: lineTwo(review, 'G'), thread: 17, findings: ['F-7'] }], ['F-2', 'F-5', 'F-7']);
+  // The PR shows the comments of F-2 and F-5 where the rows say; that of F-7 is gone from it.
+  const present = new Map([[lineTwo(review, 'B'), 12], [lineTwo(review, 'E'), 15]]);
+  const cover = postedCover(review, present);
+  assert.equal(plansWithoutModel(review, cover), false);
+  const corrections = [], notes = [];
+  const { invoke, payloads } = stages(async (payload, turn, evaluation) => {
+    if (payload.commentWork.kind === 'group') return JSON.stringify({ status: 'READY', groups: [] });
+    if (turn) corrections.push(evaluation.issues);
+    if (payload.commentWork.page !== 1 || payload.continuation) return groupwise(payload);
+    // The first page first accounts for nothing; corrected, it plans its first finding and asks to go on.
+    return turn ? JSON.stringify({ status: 'CONTINUE', comments: JSON.parse(groupwise(payload)).comments.slice(0, 1), skipped: [], continuation: 'The others are still to check.' })
+      : JSON.stringify({ status: 'READY', comments: [], skipped: [] });
+  });
+  const plan = await prepareComments(review, store, invoke, { fetchSource: sourceOf, posted: present, cover, parallel: 1, progress: message => notes.push(message) });
+  // What is assigned to the grouping pass, to each page and to a page's continuation, and what a correction names
+  // as missing: never F-2 or F-5.
+  assert.deepEqual(assignments(payloads), [['group', 0, false, ['F-1', 'F-3', 'F-4', 'F-6', 'F-7']], ['plan', 1, false, ['F-1', 'F-3', 'F-4', 'F-6']],
+    ['plan', 1, true, ['F-3', 'F-4', 'F-6']], ['plan', 2, false, ['F-7']]]);
+  assert.deepEqual(corrections, [['Every assigned finding needs a comment or a skipped entry; missing: F-1, F-3, F-4, F-6.']]);
+  for (const payload of payloads) assert.deepEqual([...(payload.repeatCandidates ?? []), ...(payload.mergeCandidates ?? [])].flat().filter(id => ['F-2', 'F-5'].includes(id)), []);
+  // The plan records the two as skipped for the thread their row names, before what the sessions planned.
+  assert.deepEqual(plan.skipped, [onPr('F-2', 12), onPr('F-5', 15)]);
+  assert.deepEqual(plan.comments.map(c => c.findingId), ['F-1', 'F-3', 'F-4', 'F-6', 'F-7']);
+  assert.ok(notes.includes('Planning comments: 2 finding(s) have their comment on the PR and are not planned again.'), notes.join('\n'));
+  // F-7's comment is gone from the PR, so its row says nothing: planned as always, under the marker it always had.
+  assert.equal(plan.comments.at(-1).marker, lineTwo(review, 'G'));
+  // The summary lists every finding the review holds, the skipped ones among them.
+  for (const { id } of findings) assert.ok(plan.summary.content.includes(id), id);
+  // A planner that comments on such a finding all the same: that comment is not its page's, and is dropped.
+  const stray = stages(async payload => {
+    if (payload.commentWork.kind === 'group') return JSON.stringify({ status: 'READY', groups: [] });
+    const answer = JSON.parse(groupwise(payload));
+    return JSON.stringify({ ...answer, comments: [...answer.comments, { ...comment('F-2'), path: '/src/B.java', startLine: 2, endLine: 2, anchor: 'line two' }] });
+  });
+  const again = await prepareComments(review, store, stray.invoke, { fetchSource: sourceOf, posted: present, cover, parallel: 1 });
+  assert.deepEqual([again.comments.map(c => c.findingId), again.skipped], [['F-1', 'F-3', 'F-4', 'F-6', 'F-7'], [onPr('F-2', 12), onPr('F-5', 15)]]);
+  // What a session skips itself stands after what the runtime skipped.
+  const unsure = { findingId: 'F-7', cause: 'cannot-anchor', reason: 'No source.' };
+  const skipping = stages(async payload => {
+    if (payload.commentWork.kind === 'group') return JSON.stringify({ status: 'READY', groups: [] });
+    const answer = JSON.parse(groupwise(payload));
+    return JSON.stringify({ ...answer, comments: answer.comments.filter(c => c.findingId !== 'F-7'), skipped: payload.findings.some(f => f.id === 'F-7') ? [unsure] : [] });
+  });
+  const partly = await prepareComments(review, store, skipping.invoke, { fetchSource: sourceOf, posted: present, cover, parallel: 1 });
+  assert.deepEqual([partly.comments.map(c => c.findingId), partly.skipped.map(skip => [skip.findingId, skip.cause])], [['F-1', 'F-3', 'F-4', 'F-6'], [['F-2', 'existing-thread'], ['F-5', 'existing-thread'], ['F-7', 'cannot-anchor']]]);
+  // Without rows that count (the PR's threads show none of the markers) the review is planned like any other:
+  // every finding is assigned, and each comment has the marker it has in any plan.
+  const plain = stages(async payload => noGroups(payload)), quiet = [];
+  const whole = await prepareComments(review, store, plain.invoke, { fetchSource: sourceOf, posted: new Map(), cover: postedCover(review, new Map()), parallel: 1, progress: message => quiet.push(message) });
+  assert.deepEqual(assignments(plain.payloads).filter(([kind]) => kind === 'plan').flatMap(([, , , ids]) => ids), findings.map(f => f.id));
+  assert.deepEqual([whole.skipped, whole.comments.map(c => c.marker)], [[], ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(file => lineTwo(review, file))]);
+  assert.ok(!quiet.some(message => /on the PR and are not planned again/.test(message)));
+  // The same plan as without any word of a cover, and as the same record plans as a review made without --since.
+  const bare = stages(async payload => noGroups(payload));
+  assert.deepEqual(await prepareComments(review, store, bare.invoke, { fetchSource: sourceOf, posted: new Map(), parallel: 1 }), whole);
+});
+
+test('where the PR shows the comment of every finding of a --since review, no planner session runs: the plan is those skips and a summary without a note', async t => {
+  const findings = [placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'C', 'low')];
+  const { review, store } = await placedSetup(t, findings, 'reviewers');
+  builtOn(review, [{ marker: lineTwo(review, 'A'), thread: 11, findings: ['F-1'] }, { marker: lineTwo(review, 'B'), thread: 12, findings: ['F-2', 'F-3'] }], ['F-1', 'F-2', 'F-3']);
+  const present = new Map([[lineTwo(review, 'A'), 11], [lineTwo(review, 'B'), 12]]);
+  const cover = postedCover(review, present);
+  assert.equal(plansWithoutModel(review, cover), true);
+  const { invoke, payloads } = stages(async () => { throw new Error('No session is asked.'); });
+  const notes = [];
+  const plan = await prepareComments(review, store, invoke, { fetchSource: async () => { throw new Error('No file is read.'); }, posted: present, cover, progress: message => notes.push(message) });
+  assert.equal(payloads.length, 0);
+  assert.deepEqual([plan.comments, plan.skipped], [[], [onPr('F-1', 11), onPr('F-2', 12), onPr('F-3', 12)]]);
+  assert.deepEqual(notes, ['Planning comments: 3 finding(s) have their comment on the PR and are not planned again; nothing is left to plan.']);
+  assert.doesNotMatch(plan.summary.content, /Review notes/);
+  assert.equal(plan.summary.marker, summaryMarker(review.target, head, []));
+  for (const { id } of findings) assert.ok(plan.summary.content.includes(id), id);
+  // Such a plan is nothing new for an automatic publication, by the rule for any review (every finding is in a
+  // thread that is there) and by the rule of a review made with --since (nothing was reported new).
+  review.plan = plan;
+  assert.equal(automaticPublicationRepeats(plan, [{ threadId: 11 }, { threadId: 12 }]), 'every finding is already discussed on the PR (thread 11, thread 12)');
+  assert.equal(automaticPublicationNothingNew(review), 'no finding was reported new since review 1234abcd of cccccccccccc, and the plan holds no inline comment');
+  // Whether a model is needed: only where there are findings to plan and the PR shows the comment of each.
+  assert.equal(plansWithoutModel(review, postedCover(review, new Map([[lineTwo(review, 'A'), 11]]))), false, 'One finding is left to plan.');
+  assert.equal(plansWithoutModel({ ...review, adjustments: { excluded: ['F-2', 'F-3'], severity: {} } }, postedCover(review, new Map([[lineTwo(review, 'A'), 11]]))), true, 'A person excluded the others.');
+  for (const none of [null, undefined, {}, { threads: new Map(), markers: new Set() }, postedCover(review, null)]) assert.equal(plansWithoutModel(review, none), false);
+  const empty = await placedSetup(t, [], 'reviewers');
+  builtOn(empty.review, review.method.since.comments);
+  assert.equal(plansWithoutModel(empty.review, postedCover(empty.review, present)), false, 'A review without findings plans a summary with a note.');
+  // The same record as a review made without --since is given no rows: every finding goes to the planner.
+  const plain = { ...review, plan: null, method: { ...review.method, version: 1 } };
+  assert.equal(plansWithoutModel(plain, postedCover(plain, present)), false);
+});
+
+test('R is posted; N, made with --since on it, plans around R\'s comments, posts once what is new, and is the same plan when it is planned again', async t => {
+  const azure = fakeAzure();
+  const { api, run, attempts } = publisher(azure);
+  async function placedOn(findings, id) {
+    const prepared = await setup(t, findings, azure, { kind: 'reviewers', source: () => PLACED_SOURCE });
+    prepared.review.snapshot.files = [...new Set(findings.map(f => parseLocation(f.location).path))];
+    prepared.review.id = id;
+    return prepared;
+  }
+  // Planned as the runtime plans: the PR's threads are read, and a review made with --since is planned around the
+  // rows it was given whose marker the PR has in the row's thread.
+  async function planned({ review, store }) {
+    const threads = await api.threads(run, review.snapshot), present = markersInThreads(threads);
+    // The planner writes a comment of its own for every finding, at line two of the finding's file.
+    const { invoke, payloads } = stages(async payload => noGroups({ ...payload, repeatCandidates: [] }));
+    const plan = await prepareComments(review, store, invoke, { fetchSource: sourceOf, discussions: discussionDigest(threads), posted: present, cover: postedCover(review, present), parallel: 1 });
+    return { plan, assigned: payloads.filter(p => p.commentWork.kind === 'plan').flatMap(p => p.findings.map(f => f.id)) };
+  }
+  const publish = review => publishPlan({ run, review, azure: api, attempts });
+  const creates = () => azure.callsTo('createThread').length;
+  const live = () => azure.state.threads.filter(thread => !thread.isDeleted);
+  const holding = marker => live().filter(thread => thread.comments.some(c => c.content.includes(marker))).map(thread => thread.id);
+  const byMarker = rows => [...rows].sort((x, y) => x.marker.localeCompare(y.marker));
+
+  // R reported F-1 at line two of A and F-2 at line two of B, and its preview is posted: two comments and its summary.
+  const r = await placedOn([placed('F-1', 'A'), placed('F-2', 'B')], '1234abcd');
+  r.review.plan = (await planned(r)).plan;
+  assert.deepEqual([(await publish(r.review)).status, creates()], ['POSTED', 3]);
+  const a0 = lineTwo(r.review, 'A'), a1 = lineTwo(r.review, 'A', 1), a2 = lineTwo(r.review, 'A', 2), b0 = lineTwo(r.review, 'B'), c0 = lineTwo(r.review, 'C');
+  const [threadA] = holding(a0), [threadB] = holding(b0);
+  assert.deepEqual(byMarker(postedRows(r.review)), byMarker([{ marker: a0, thread: threadA, findings: ['F-1'] }, { marker: b0, thread: threadB, findings: ['F-2'] }]));
+
+  // N carries F-1 and F-2 and reports two findings new: F-3 on the very line F-1's comment quotes, F-4 in another file.
+  const n = await placedOn([placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'A'), placed('F-4', 'C')], '5678abcd');
+  builtOn(n.review, postedRows(r.review), ['F-1', 'F-2']);
+  const first = await planned(n);
+  assert.deepEqual(first.assigned, ['F-3', 'F-4']);
+  assert.deepEqual(first.plan.skipped, [onPr('F-1', threadA), onPr('F-2', threadB)]);
+  // F-3 would take the marker of F-1's comment (the first on that line): it takes the next one. Occupied: 0 by the row.
+  assert.deepEqual(first.plan.comments.map(c => [c.findingId, c.marker]), [['F-3', a1], ['F-4', c0]]);
+  n.review.plan = first.plan;
+  const before = new Set(azure.state.threads.map(thread => thread.id));
+  assert.deepEqual([(await publish(n.review)).status, creates()], ['POSTED', 6]);
+  // Each carried finding that R posted still has exactly one thread, the one R's ledger names; each new comment
+  // opened a thread that was not there before, with the text of N's item, and N's ledger names that thread.
+  assert.deepEqual([holding(a0), holding(b0)], [[threadA], [threadB]]);
+  for (const item of n.review.plan.comments) {
+    const row = n.review.publication.get(item.marker), [thread] = holding(item.marker);
+    assert.deepEqual([row.state, row.findingId, row.threadId, before.has(thread)], ['VERIFIED', item.findingId, thread, false]);
+    assert.equal(azure.state.threads.find(entry => entry.id === thread).comments[0].content, item.content);
+  }
+  // One summary per review: N's is another thread than R's, and names the commit of the review it builds on.
+  const summaries = live().filter(thread => !thread.threadContext).map(thread => thread.comments[0].content);
+  assert.deepEqual(summaries.map(text => /Reported new since the review of `cccccccccccc`: F-3, F-4/.test(text)), [false, true]);
+
+  // N's own ledger is not asked when N is planned again: the runtime skips what it skipped, the planner is given
+  // what it was given, and the same answers make the same plan. So nothing is sent, and the PR gets no second summary.
+  const second = await planned(n);
+  assert.deepEqual([second.assigned, second.plan], [['F-3', 'F-4'], first.plan]);
+  n.review.plan = second.plan;
+  const repeated = await publish(n.review);
+  assert.deepEqual([repeated.status, repeated.counts, creates()], ['POSTED', { ALREADY_PRESENT: 3 }, 6]);
+
+  // A review that builds on N is given R's rows and N's: one thread per finding all along the chain.
+  assert.deepEqual(byMarker(postedRows(n.review)), byMarker([{ marker: a0, thread: threadA, findings: ['F-1'] }, { marker: b0, thread: threadB, findings: ['F-2'] },
+    { marker: a1, thread: holding(a1)[0], findings: ['F-3'] }, { marker: c0, thread: holding(c0)[0], findings: ['F-4'] }]));
+  const n2 = await placedOn([placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'A'), placed('F-4', 'C'), placed('F-5', 'A')], '9abcdef0');
+  builtOn(n2.review, postedRows(n.review), ['F-1', 'F-2', 'F-3', 'F-4']);
+  const third = await planned(n2);
+  assert.deepEqual(third.assigned, ['F-5']);
+  assert.deepEqual(third.plan.skipped.map(skip => [skip.findingId, skip.threadId]), [['F-1', threadA], ['F-2', threadB], ['F-3', holding(a1)[0]], ['F-4', holding(c0)[0]]]);
+  // Occupied on that line: 0 and 1 by the rows.
+  assert.deepEqual(third.plan.comments.map(c => [c.findingId, c.marker]), [['F-5', a2]]);
+
+  // A person deletes F-1's comment on the PR. Its row says nothing any more: N planned again gives F-1 to the
+  // planner, and its comment takes the marker it has in any plan, under which the attempt record says that it
+  // was created once. It is not sent again, and the record says that it was deleted.
+  deleteOnPr(azure.state.threads.find(thread => thread.id === threadA));
+  const fourth = await planned(n);
+  assert.deepEqual(fourth.assigned, ['F-1', 'F-3', 'F-4']);
+  assert.deepEqual(fourth.plan.skipped, [onPr('F-2', threadB)]);
+  assert.deepEqual(fourth.plan.comments.map(c => [c.findingId, c.marker]), [['F-1', a0], ['F-3', a1], ['F-4', c0]]);
+  n.review.plan = fourth.plan;
+  await publish(n.review);
+  assert.deepEqual([n.review.publication.get(a0).state, n.review.publication.get(a1).state, holding(a0), holding(a1).length], ['DELETED', 'ALREADY_PRESENT', [], 1]);
+  // What was sent is the summary of a plan with other comments, as for any review whose plan changed: no comment.
+  assert.deepEqual(azure.callsTo('createThread').slice(6).map(call => Boolean(call.body.threadContext)), [false]);
 });

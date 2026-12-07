@@ -722,6 +722,112 @@ the same marker. The record, and with it this protection, lasts 90 days from
 when AZPR created or first found the comment; a comment deleted before this
 machine's AZPR recorded it can be posted again.
 
+## Comments of a review made with `--since`
+
+A review made with `/pr-review <PR URL> --since` holds the findings it carried
+from the review it builds on beside the ones reported new (see the
+[README](../README.md#after-a-push-review-what-changed---since)). Its comments
+are planned, numbered and published like any review's, with these
+differences.
+
+**A posted comment is not posted again.** When the review is made, it is
+given what the earlier review's publication record says of the inline
+comments that are on the PR (each comment's marker, its thread and its
+finding), and what that review was given in the same way by the one before
+it. Before the comments are planned, AZPR reads the PR's threads. Where a
+recorded comment is still there, in the thread the record names, the finding
+it stands for is skipped by the runtime: no planner session is given it, and
+the preview lists it among the skipped findings with that thread. What became
+of the comment's text does not matter (an edit that kept the marker, replies,
+a resolved thread). A finding whose comment is gone from the PR, one that was
+never posted and every new finding are planned as usual. Where a review was
+given such records and the PR's threads cannot be read, nothing is planned,
+and the command can be run again; a review that was given none is planned
+like any review, with a warning that the discussions could not be read.
+
+**No new comment takes a posted comment's marker.** A [marker](#markers) is
+made of the PR, the path, the quoted lines and an ordinal. A new finding on
+the lines that a posted comment quotes would count as the first comment there
+and take that comment's marker, and publication would then take it for
+posted. So a comment that would take the marker of a recorded comment that is
+on the PR takes the next free ordinal; every other comment keeps the marker
+it has in any plan.
+
+**Adjustments carry over.** `--exclude` and `--severity` made on the earlier
+review apply to the findings the new one carries; the preview says where they
+are from, and `/pr-comment --reset` lifts them. An adjustment of a finding
+that the new review retires is not taken over. A review that took adjustments
+over, or that a person adjusted itself, is never posted by itself: with
+`afterReview: publish`, or `--publish` after the URL, its step plans the
+preview, posts nothing and says that the preview waits for a person.
+`/pr-comment --publish` posts it.
+
+**Nothing new, nothing posted by itself.** Automatic publication of a review
+made with `--since` that nobody adjusted ends `NOTHING_TO_POST` where its plan
+has no inline comment and no finding was reported new, so a push that brought
+nothing adds no summary to the PR. Its receipt says that it found nothing new
+to post and names the command that posts the plan's summary all the same,
+`/pr-comment --publish`; so does its receipt where every finding is discussed
+on the PR already. Where a summary for the reviewed commit and this set of
+inline comments is on the PR already, that command finds it and posts none. A
+preview that is held (see the name of a finding the review no longer holds,
+below) is no such case: it ends as a held preview does, and that command is
+held too.
+
+**The summary** stays one per posted plan and lists every finding the review
+holds, as a person adjusted them. Under the line that names the reviewed
+commit, a paragraph names the commit the earlier review reviewed and the
+findings reported new since, or says that there are none. Nothing posted is
+changed: the PR keeps the earlier review's summary.
+
+**The disclosure line** of such a review's comments has words of its own
+(findings checked by their reviewer against the source, in this review or in
+an earlier review of this PR that it builds on; no separate verification). It
+names the models of this run's stages that did not fail, as every review's
+line does, and those the reviews it builds on named, and a comment model only
+where a planner session ran.
+
+**The name of a finding the review no longer holds** (retired in this review
+or earlier along the chain) is treated like the name of an excluded finding: a
+comment text that names one is sent back to the planner, and text the runtime
+renders that names one holds the preview. Excluding every finding whose text
+names it lifts the hold; `--reset` does not. A name that stands in text no
+finding wrote (a model's name in the disclosure line, say) holds the preview
+too, and there may be no finding whose exclusion lifts that; a review of the
+whole PR holds no retired finding.
+
+Limits:
+
+- A publication record knows a comment by its marker, and a marker is not
+  made of the finding. Where the comments of two findings quote the same
+  lines and the review was planned again in another order between two
+  publications, the later publication records the other finding under the
+  marker that is on the PR. A review made with `--since` goes by that record:
+  the finding it names is skipped although no comment of its own was posted
+  (it stays in the summary), and the finding whose comment is on the PR is
+  planned and, quoted on the same lines, posted once more. No later review
+  ends that state by itself, made with `--since` or not: every publication
+  knows the comments on the PR by their markers, so it can record the other
+  finding under the marker on the PR again.
+- What is posted for the earlier review after the new one was made, the new
+  one does not know: such a finding is planned like any other. An item with
+  the same marker is found on the PR; one that quotes other lines is posted
+  beside it, as with two full reviews of one PR.
+- A comment that was deleted on the PR is planned again. Its attempt record
+  keeps it from being sent again under the same marker for as long as that
+  record lasts; under another marker it is posted again. Where only the
+  opening comment was deleted and replies stand, the recorded comment no
+  longer counts, unless a reply quotes the comment with its marker: then the
+  thread still holds the marker, and the finding is skipped as before.
+- A comment whose creation was never recorded (a process that ended, a save
+  that failed) is not known, and its finding is planned as usual.
+- The step that follows such a review by itself is prepared as a command that
+  may plan: it reads OpenCode's model catalog also where it then only posts a
+  saved preview, so a catalog that cannot be read fails that step where
+  `/pr-comment --publish` would post.
+- The PR gets one summary per posted plan: a review whose comments were
+  planned again with other inline comments posts another, as before.
+
 ## Retention
 
 Plans and publication ledgers are saved with the review under

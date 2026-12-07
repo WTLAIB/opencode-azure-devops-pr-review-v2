@@ -34,16 +34,58 @@ test('one flag right after the PR URL sets afterReview for that run; anything el
   assert.equal(plain.userContext, 'please check --publish handling');
   assert.equal(parseReviewRequest(`${url} - focus on retries`).userContext, '- focus on retries', 'A lone dash starts a list item, not an option.');
   for (const raw of [`${url} --no-coment`, `${url} --pubish focus`, `${url} -p`, `${url} \u2014publish`, `${url} \u2013preview`, `${url} --Preview`]) {
-    assert.throws(() => parseReviewRequest(raw), /Unknown option after the PR URL\. Use --preview, --publish or --no-comment/, raw);
+    assert.throws(() => parseReviewRequest(raw), /Unknown option after the PR URL\. Use --since and at most one of --preview, --publish or --no-comment/, raw);
   }
   for (const raw of [`${url} --preview --publish`, `${url} --publish --no-comment`, `${url} --preview --typo context`]) {
     assert.throws(() => parseReviewRequest(raw), /at most one of --preview, --publish or --no-comment/, raw);
   }
-  assert.throws(() => parseReviewRequest(`--publish ${url}`), /Put the PR URL first, then at most one of/);
+  assert.throws(() => parseReviewRequest(`--publish ${url}`), /Put the PR URL first, then --since and at most one of/);
   // A command that makes no comments takes no option.
   assert.throws(() => parseReviewRequest(`${url} --preview`, { flags: false }), /makes no comments and takes no option after the PR URL/);
   assert.throws(() => parseReviewRequest(`${url} --typo`, { flags: false }), /takes no option/);
   assert.equal(parseReviewRequest(`${url} check --preview later`, { flags: false }).userContext, 'check --preview later');
+});
+
+test('--since follows the PR URL with at most one comment flag, in either order, and alone it names no PR', () => {
+  const url = 'https://dev.azure.com/org/project/_git/repo/pullrequest/12';
+  const plain = parseReviewRequest(`${url} --since`);
+  assert.deepEqual({ since: plain.since, flag: plain.flag, afterReview: plain.afterReview, userContext: plain.userContext, prUrl: plain.prUrl, current: plain.current },
+    { since: true, flag: undefined, afterReview: undefined, userContext: '', prUrl: url, current: undefined });
+  assert.equal(parseReviewRequest(url).since, undefined, 'A command without the option says nothing of it.');
+  assert.equal(Object.hasOwn(parseReviewRequest(`${url} --preview focus`), 'since'), false);
+  for (const [flag, mode] of [['--preview', 'preview'], ['--publish', 'publish'], ['--no-comment', 'none']]) {
+    for (const options of [`--since ${flag}`, `${flag} --since`, `--since\n${flag}`]) {
+      const parsed = parseReviewRequest(`${url} ${options} 重點檢查 --since 與 --publish 的行為\n第二行`);
+      assert.deepEqual([parsed.since, parsed.flag, parsed.afterReview], [true, flag, mode], options);
+      assert.equal(parsed.userContext, '重點檢查 --since 與 --publish 的行為\n第二行', 'Context starts after the options and keeps later dashes literal.');
+      assert.equal(parsed.target.pullRequestId, 12);
+    }
+  }
+  // Words of the context that look like options are context once it began with a word.
+  assert.equal(parseReviewRequest(`${url} --since check --since --publish later`).userContext, 'check --since --publish later');
+  assert.equal(parseReviewRequest(`${url} look at --since`).since, undefined, 'Only right after the URL is it the option.');
+  for (const raw of [`${url} --since --since`, `${url} --since --preview --since`, `${url} --preview --since --since x`]) assert.throws(() => parseReviewRequest(raw), /--since was given twice/, raw);
+  for (const raw of [`${url} --since --preview --publish`, `${url} --preview --since --no-comment`]) assert.throws(() => parseReviewRequest(raw), /at most one of --preview, --publish or --no-comment/, raw);
+  for (const raw of [`${url} --since --typo`, `${url} --Since`, `${url} --since=abc12345`, `${url} —since`, `${url} --since --preview -x`]) assert.throws(() => parseReviewRequest(raw), /Unknown option after the PR URL/, raw);
+  // A command that makes no comments reviews nothing either: it takes no option.
+  for (const raw of [`${url} --since`, '--since', `--since ${url}`]) assert.throws(() => parseReviewRequest(raw, { flags: false }), /takes no option|Put the PR URL first\.$/, raw);
+
+  // Without a URL: the arguments begin with --since, and the runtime takes the PR of the conversation's current review.
+  const current = parseReviewRequest('--since');
+  assert.deepEqual(current, { request: '--since', current: true, userContext: '', since: true });
+  assert.deepEqual(parseReviewRequest('  --since --publish  check the retry path\n'), { request: '  --since --publish  check the retry path\n', current: true, userContext: 'check the retry path\n', since: true, flag: '--publish', afterReview: 'publish' });
+  assert.equal(parseReviewRequest('--since the --preview flag is context here').flag, undefined);
+  assert.throws(() => parseReviewRequest('--since --since'), /--since was given twice/);
+  assert.throws(() => parseReviewRequest('--since --preview --no-comment'), /at most one of/);
+  assert.throws(() => parseReviewRequest('--since --typo'), /Unknown option/);
+  // A comment flag first is no such form: the URL comes first, as always.
+  assert.throws(() => parseReviewRequest('--preview --since'), /Put the PR URL first, then --since and at most one of/);
+  // A URL a person typed is the PR and comes first; after --since it would be context for another PR's review.
+  for (const raw of [`--since ${url}`, `--since --preview ${url} focus`, '--since https://dev.azure.com/org/project/_git/repo/pullrequest/abc', '--since http://team.visualstudio.com/P/_git/R/pullrequest/7', `--since\n${url}`]) {
+    assert.throws(() => parseReviewRequest(raw), /Put the PR URL first, then --since/, raw);
+  }
+  assert.equal(parseReviewRequest(`--since see ${url} for the earlier discussion`).userContext, `see ${url} for the earlier discussion`, 'A URL inside the context stays context.');
+  assert.equal(parseReviewRequest('--since https://example.com/notes').userContext, 'https://example.com/notes');
 });
 
 test('URL identity separates organization, project and repository and rejects unsupported layouts', () => {

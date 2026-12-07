@@ -801,6 +801,88 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   assert.equal(opensPanel(receipt), true);
 });
 
+test('the panel reads the receipt of a review made with --since as any review\'s: the review it builds on is neither the run shown nor one of its sessions', () => {
+  const stage = (role, sessionID, label) => ({ role, label, status: 'COMPLETE', sessionID, model: 'fixture/model', attempt: 1 });
+  const stages = [stage('azpr-review-reviewer', F1, 'reviewer 1 of 2'), { ...stage('azpr-review-rating', V), reportQueued: true }];
+  // The review it builds on is an earlier run of this conversation, whose report session is still there.
+  const EARLIER = COMMENT_RUN, kept = privateSession(R1, 'Severity rating', 'azpr-review-rating', EARLIER);
+  const earlier = reviewReceipt({ run: EARLIER, stages: [['azpr-review-rating', R1]] }).replace(`session=${V}.`, `session=${R1}.`);
+  const since = { method: { kind: 'reviewers', version: 2, since: { review: EARLIER, commit: 'c'.repeat(40), files: { reviewed: 1, carried: 1 }, findings: { carried: 2, retired: 0, new: 2 } } }, head: 'e'.repeat(40) };
+  const settings = { returnReport: 'receipt', outputLanguage: 'en', debug: { enabled: false } };
+  const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, since };
+  const sessions = [kept, privateSession(V, 'Severity rating', 'azpr-review-rating'), privateSession(F1, 'Review (reviewer 1 of 2)', 'azpr-review-reviewer')];
+  // `own`: whether the run created sessions; without them the earlier review's session is the only one there.
+  const read = (notices, inboxes = {}, own = true) => buildPanel(host({ notices: [earlier, ...notices], sessions: own ? sessions : [kept], inboxes: { [R1]: [queuedReport(EARLIER)], ...inboxes } }), CONVERSATION);
+  const banner = `**This review builds on review ${EARLIER}: that review describes \`cccccccccccc\`, this one \`eeeeeeeeeeee\`. Files: 1 reviewed now, 1 carried. Findings: 2 carried and not reviewed again, 0 of that review retired, 2 reported new.**`;
+
+  // Its start and its progress are those of a run under way, whatever else the notice says.
+  const begun = `${started(RUN, 'pr-review', ' (2 passes: fixture/a, fixture/b)')} It reviews what changed since the latest saved review of PR #4 (Repository) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
+  const word = `Since review ${EARLIER} of cccccccccc: 1 file(s) are reviewed now and 1 are carried; 2 finding(s) of that review are carried and 0 retired.`;
+  assert.equal(opensPanel(begun), true);
+  for (const [notices, said] of [[[begun], undefined], [[begun, progress(RUN, word)], word]]) {
+    const under = read(notices);
+    assert.deepEqual([under.run, under.status, under.progress, under.markdown], [RUN, 'RUNNING', said, ''], 'The earlier review\'s report does not stand under a run that is under way.');
+  }
+
+  // The notice names the PR's repository, which is text of the PR's address: whatever it reads like, the run stands
+  // alone. The words that name the review a comment run acts on count only where the runtime writes them, in a
+  // comment run's own notice right after its fixed sentence.
+  const named = repository => `[AZPR ${RUN}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #4 (${repository}) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
+  for (const repository of [`SDK It acts on review ${EARLIER} demo`, `x. It acts on review ${EARLIER} (/pr-review) of PR #4`, `conversation. It acts on review ${EARLIER} `]) {
+    const hostile = read([named(repository)]);
+    assert.deepEqual([hostile.run, hostile.status, hostile.rows.map(row => row.id).sort(), hostile.markdown], [RUN, 'RUNNING', [V, F1].sort(), ''], repository);
+  }
+  // A comment run's notice names its review as before, whatever label the runtime gave the run.
+  for (const label of ['', ` (automatic preview after review ${EARLIER} completed; afterReview: preview in the settings)`, ` (adjusting the findings of review ${EARLIER})`]) {
+    const acting = buildPanel(host({ notices: [earlier, started(RUN, 'pr-comment', label).replace(`review ${RUN} (`, `review ${EARLIER} (`)], sessions: [kept], inboxes: { [R1]: [queuedReport(EARLIER)] } }), CONVERSATION);
+    assert.deepEqual([acting.run, acting.status, acting.rows.map(row => [row.id, row.report]), acting.markdown], [RUN, 'RUNNING', [[R1, true]], queuedReport(EARLIER)], label);
+  }
+  // The same words in another command's notice, or anywhere but after the fixed sentence, name no review.
+  for (const text of [started(RUN, 'pr-review').replace(' Stop with', ` It acts on review ${EARLIER} (/pr-review) of PR #4 in Project/Repository. Stop with`),
+    started(RUN, 'pr-comment').replace(`. It acts on review ${RUN} (`, `. Then: It acts on review ${EARLIER} (`)]) {
+    const other = read([text], {}, false);
+    assert.deepEqual([other.run, other.status, other.rows, other.markdown], [RUN, 'RUNNING', [], ''], text);
+  }
+
+  // Its receipt: one more notice line and one more paragraph on the status, neither of which names a session or a run.
+  const receipt = renderReceipt(run, `${banner}\n\n## PR Review Summary`, 'COMPLETE', undefined, settings);
+  assert.match(receipt, new RegExp(`\\nSince notice: this review builds on review ${EARLIER} \\(cccccccccccc → eeeeeeeeeeee\\): 1 file\\(s\\) reviewed now, 1 carried; findings: 2 carried, 0 retired, 2 new\\.\\n`));
+  assert.match(receipt, new RegExp(`\\nFor this review, made with --since: COMPLETE means [^\\n]+ carried from review ${EARLIER} were not reviewed again: `));
+  const panel = read([begun, receipt], { [V]: [queuedReport(RUN, `${banner}\n\n## PR Review Summary`)] });
+  assert.deepEqual([panel.run, panel.status, panel.progress], [RUN, 'COMPLETE', undefined]);
+  assert.deepEqual(panel.rows.map(row => [row.id, row.state, row.report]), [[V, 'complete', true], [F1, 'complete', false]], 'The earlier review\'s session is no session of this run.');
+  assert.equal(panel.markdown, queuedReport(RUN, `${banner}\n\n## PR Review Summary`));
+  assert.equal(opensPanel(receipt), true);
+
+  // No file to review, so no session: the receipt encloses the report, and the panel shows it without a session.
+  const alone = renderReceipt({ ...run, stages: [], reportStage: undefined }, `${banner}\n\n## PR Review Summary`, 'COMPLETE', undefined, settings);
+  assert.doesNotMatch(alone, /Report delivery|session=/);
+  const bare = read([begun, alone], {}, false);
+  assert.deepEqual([bare.run, bare.status, bare.rows, bare.markdown, bare.documentHead], [RUN, 'COMPLETE', [], `${banner}\n\n## PR Review Summary`, `[AZPR ${RUN}] COMPLETE; verification none`]);
+  assert.equal(opensPanel(alone), true);
+
+  // A source that moved while the review ran: both notices, and a report that opens with the move.
+  const move = { reviewed: 'e'.repeat(40), current: 'f'.repeat(40), files: ['/src/b.ts'], complete: true, findings: ['F-3'] };
+  const report = `**${movedBanner(move, 'en')}**\n\n${banner}\n\n## PR Review Summary`;
+  const later = renderReceipt({ ...run, sourceMoved: move }, report, 'COMPLETE', undefined, { ...settings, returnReport: 'full' });
+  assert.match(later, new RegExp(`\\nSource notice: the PR source moved during the review \\(eeeeeeeeeeee → ffffffffffff\\); the report describes eeeeeeeeeeee\\.\\n\\nSince notice: this review builds on review ${EARLIER} \\(cccccccccccc → eeeeeeeeeeee\\): `));
+  const moved = read([begun, later]);
+  assert.deepEqual([moved.run, moved.status, moved.markdown], [RUN, 'COMPLETE', report]);
+  assert.deepEqual(moved.rows.map(row => row.id), [V, F1]);
+
+  // A review that could not be built on: the run ended without a review, and nothing of the earlier one stands under it.
+  const refusal = renderReceipt({ id: RUN, mode: 'review', phase: 'review', stages: [], debug: { warnings: [] } }, '', 'INCOMPLETE',
+    `--since reviewed nothing: nothing changed since review ${EARLIER} (the PR is still at cccccccccccc), and that review reviewed every file in every pass. Review ${EARLIER} stays as it is. To review the whole PR: /pr-review https://dev.azure.com/Organization/Project/_git/Repository/pullrequest/4`, settings);
+  assert.ok(refusal.startsWith(`[AZPR ${RUN}] INCOMPLETE; verification none\nReason (review): --since reviewed nothing: `), refusal.slice(0, 200));
+  assert.doesNotMatch(refusal, /Since notice|made with --since/);
+  const refused = read([begun, refusal], {}, false);
+  assert.deepEqual([refused.run, refused.status, refused.rows, refused.markdown, refused.next], [RUN, 'INCOMPLETE', [], '', undefined]);
+  assert.equal(opensPanel(refusal), false);
+  // Before that run, the conversation showed the earlier review, which is what the next command acts on.
+  const before = read([]);
+  assert.deepEqual([before.run, before.status, before.rows.map(row => [row.id, row.report]), before.markdown], [EARLIER, 'COMPLETE', [[R1, true]], queuedReport(EARLIER)]);
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // The reader: what the panel asks the server of other sessions. Its requests are answered here when the test says so.
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };

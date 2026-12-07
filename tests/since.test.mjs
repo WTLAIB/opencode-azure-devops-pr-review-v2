@@ -1,0 +1,929 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { AzureError, buildSnapshot, changedFiles, listedFiles, namedPaths, renamedPaths } from '../src/azure.mjs';
+import { rangeMapper } from '../src/diff.mjs';
+import { SinceRefusal, carryFindings, earlierCopy, earlierReview, prepareSince, replacedFiles, reviewScope, sameFingerprint, sameList } from '../src/since.mjs';
+
+const hex = text => createHash('sha1').update(String(text)).digest('hex');
+// Azure DevOps writes a change entry's blob IDs in upper case (measured on a test PR); commits are compared in lower case.
+const blob = text => hex(`blob ${text}`).toUpperCase();
+const commit = text => hex(`commit ${text}`);
+
+/**
+ * An entry of a change list as Azure DevOps writes it (measured): an edit has both blob IDs, an add only the one at
+ * the source commit, a rename both and the earlier path, and a delete no path of its own: the file's path as
+ * `originalPath` and the blob at the common commit alone. `item` sets fields of the entry's item as they are given
+ * (`undefined` takes one away).
+ */
+function entry(path, { type = 'edit', head = `${path} head`, base = `${path} base`, from, item = {} } = {}) {
+  const types = type.split(/[\s,]+/).filter(Boolean);
+  if (types.length === 1 && types[0] === 'delete') return { changeType: type, item: { gitObjectType: 'blob', originalObjectId: blob(base), ...item }, originalPath: path };
+  return { changeType: type, item: { gitObjectType: 'blob', path, objectId: blob(head), ...(types.includes('add') ? {} : { originalObjectId: blob(base) }), ...item }, ...(from ? { originalPath: from } : {}) };
+}
+const only = (path, options) => listedFiles([entry(path, options)]).get(path);
+
+// ------------------------------------------------------------------ fingerprints and lists
+
+test('a fingerprint is the path, the change types, the earlier path and the blob IDs of the sides an entry has', () => {
+  const same = (a, b) => sameFingerprint(a, b) && sameFingerprint(b, a);
+  const differ = (a, b, what) => { assert.equal(sameFingerprint(a, b), false, what); assert.equal(sameFingerprint(b, a), false, what); };
+  const a = '/src/a.js', renamed = { type: 'edit, rename', from: '/src/old.js' };
+  assert.ok(same(only(a), only(a)));
+  assert.ok(same(only(a, renamed), only(a, { ...renamed, type: 'rename, edit' })), 'The change types are a set.');
+  // Exactly one part differs.
+  differ(only(a), only(a, { head: 'another' }), 'the blob at the source commit');
+  differ(only(a), only(a, { base: 'another' }), 'the blob at the common commit');
+  differ(only(a, renamed), only(a, { ...renamed, type: 'rename' }), 'the change types');
+  differ(only(a, renamed), only(a, { ...renamed, from: '/src/older.js' }), 'the earlier path');
+  differ(only(a, renamed), only(a, { type: 'edit, rename' }), 'an earlier path in one entry alone');
+  differ(only(a), only('/src/A.js', { head: `${a} head`, base: `${a} base` }), 'the path, compared exactly');
+  // The sides an entry has by its types: an added file has none at the common commit, a deleted one none at the source commit.
+  assert.ok(same(only(a, { type: 'add' }), only(a, { type: 'add' })));
+  assert.ok(same(only(a, { type: 'delete' }), only(a, { type: 'delete' })));
+  assert.deepEqual(only(a, { type: 'delete' }), { path: a, changeType: ['delete'], base: blob(`${a} base`) }, 'A deleted file is listed under its own path, with the blob it had.');
+  differ(only(a, { type: 'add' }), only(a, { type: 'add', head: 'another' }), 'an added file with other content');
+  differ(only(a, { type: 'delete' }), only(a, { type: 'delete', base: 'another' }), 'a deleted file that had other content');
+  const extra = only(a, { type: 'add', item: { originalObjectId: blob('x') } });
+  differ(extra, extra, 'an ID on a side the entry lacks by its types');
+  const neither = only(a, { type: 'add, delete', item: { objectId: undefined } });
+  differ(neither, neither, 'an entry that has no side');
+  // An ID that is missing, or is no blob ID, is never read as equal.
+  for (const [what, item] of [['no ID at the source commit', { objectId: undefined }], ['no ID at the common commit', { originalObjectId: undefined }],
+    ['an ID of 39 digits', { objectId: blob('x').slice(1) }], ['an ID of 41 digits', { originalObjectId: `${blob('x')}0` }],
+    ['an ID that is no hexadecimal number', { objectId: `G${blob('x').slice(1)}` }], ['an ID that is no text', { objectId: 7 }]]) {
+    differ(only(a, { item }), only(a, { item }), what);
+  }
+  // IDs are equal as written: nothing is concluded from the same digits in another case.
+  const lower = { objectId: blob(`${a} head`).toLowerCase(), originalObjectId: blob(`${a} base`).toLowerCase() };
+  assert.ok(same(only(a, { item: lower }), only(a, { item: lower })));
+  differ(only(a), only(a, { item: lower }), 'the same ID in another case');
+  // A type beyond add, edit, delete and rename, and an entry without a type.
+  differ(only(a, { type: 'edit, encoding' }), only(a, { type: 'edit, encoding' }), 'a type that is none of the four');
+  differ(only(a, { type: '' }), only(a, { type: '' }), 'no type');
+  // A path that a list gives twice has no fingerprint in that list.
+  const twice = listedFiles([entry(a), entry(a)]).get(a);
+  assert.equal(twice.repeated, true);
+  differ(twice, only(a), 'a path listed twice');
+  for (const none of [undefined, null]) differ(only(a), none, 'no entry');
+});
+
+test('the list a review saved is the list as Azure DevOps gives it now where the same paths have the same types and earlier paths, in any order', () => {
+  const entries = [entry('/a.js'), entry('/b.js', { type: 'add' }), entry('/c.js', { type: 'edit, rename', from: '/old/c.js' }), entry('/d.js', { type: 'delete' })];
+  const saved = [...changedFiles(entries).values()];
+  assert.deepEqual(saved.map(file => file.path), ['/a.js', '/b.js', '/c.js', '/d.js']);
+  assert.equal(sameList(saved, listedFiles(entries)), true);
+  assert.equal(sameList(saved, listedFiles([...entries].reverse())), true, 'A list read in pages comes in another order than the same list read at once.');
+  assert.equal(sameList(saved, listedFiles([entry('/a.js', { head: 'another', base: 'another' }), ...entries.slice(1)])), true, 'A saved list holds no blob IDs: the fingerprints compare those.');
+  assert.equal(sameList(saved, listedFiles(entries.slice(1))), false, 'one entry fewer');
+  assert.equal(sameList(saved, listedFiles([...entries, entry('/e.js')])), false, 'one entry more');
+  assert.equal(sameList(saved, listedFiles([entry('/a.js', { type: 'add' }), ...entries.slice(1)])), false, 'another type');
+  assert.equal(sameList(saved, listedFiles([...entries.slice(0, 2), entry('/c.js', { type: 'edit, rename', from: '/older/c.js' }), entries[3]])), false, 'another earlier path');
+  assert.equal(sameList(saved, listedFiles([...entries.slice(0, 2), entry('/c.js', { type: 'edit, rename' }), entries[3]])), false, 'no earlier path where the saved list has one');
+  assert.equal(sameList(saved, listedFiles([entry('/A.js'), ...entries.slice(1)])), false, 'a path in another case');
+  assert.equal(sameList([...saved, saved[0]], listedFiles([...entries, entry('/e.js')])), false, 'a saved list that gives a path twice');
+  for (const none of [null, undefined, {}, 'list']) {
+    assert.equal(sameList(none, listedFiles(entries)), false);
+    assert.equal(sameList(saved, none), false);
+  }
+  assert.equal(sameList(saved, [...listedFiles(entries).values()]), false, 'The list now is asked by path.');
+  assert.equal(sameList([], new Map()), true);
+});
+
+// ------------------------------------------------------------------ which files are reviewed now
+
+const scopeOf = (x, y, { between = null, covered = () => true } = {}) => reviewScope({ listX: listedFiles(x), listY: listedFiles(y),
+  named: between ? new Set(namedPaths(between)) : null, renames: between ? renamedPaths(between) : [], covered });
+
+test('a file is carried only where its fingerprint is the earlier one, the comparison of the iterations does not name it, no other file stands at its path and every pass covered it', () => {
+  const a = entry('/a.js'), b = entry('/b.js', { type: 'add' }), c = entry('/c.js', { type: 'edit, rename', from: '/old/c.js' });
+  // Each case gives the whole set that is reviewed now; every other file of the later list is carried.
+  const check = (what, x, y, reviewed, options) => {
+    const all = [...listedFiles(y).keys()];
+    assert.deepEqual(scopeOf(x, y, options), { reviewed, carried: all.filter(path => !reviewed.includes(path)) }, what);
+  };
+  check('every file qualifies', [a, b, c], [a, b, c], []);
+  check('every file qualifies, with a comparison that names none of them', [a, b, c], [a, b, c], [], { between: [entry('/elsewhere.js')] });
+  assert.deepEqual(scopeOf([a, b, c], [c, a, b]), { reviewed: [], carried: ['/c.js', '/a.js', '/b.js'] }, 'Both lists follow the order of the later list.');
+  // Exactly one part of a fingerprint differs.
+  check('the blob at the source commit', [a, b, c], [entry('/a.js', { head: 'new' }), b, c], ['/a.js']);
+  check('the blob at the common commit', [a, b, c], [entry('/a.js', { base: 'new' }), b, c], ['/a.js']);
+  check('the change types', [a, b, c], [a, b, entry('/c.js', { type: 'rename', from: '/old/c.js' })], ['/c.js']);
+  check('the earlier path', [a, b, c], [a, b, entry('/c.js', { type: 'edit, rename', from: '/older/c.js' })], ['/c.js']);
+  const noId = entry('/a.js', { item: { objectId: undefined } }), odd = entry('/a.js', { type: 'edit, encoding' });
+  check('an ID is missing in both lists', [noId, b, c], [noId, b, c], ['/a.js']);
+  check('a type that is none of the four, in both lists', [odd, b, c], [odd, b, c], ['/a.js']);
+  check('a path the later list gives twice', [a, b, c], [a, a, b, c], ['/a.js']);
+  check('a path the earlier list gives twice', [a, a, b, c], [a, b, c], ['/a.js']);
+  check('a path in another case', [entry('/A.js', { head: '/a.js head', base: '/a.js base' }), b, c], [a, b, c], ['/a.js']);
+  check('a path that is new', [a, b], [a, b, c], ['/c.js']);
+  // The comparison of the two iterations is a second witness: a file it names is reviewed now, whatever the fingerprints say.
+  check('only the comparison lists the file', [a, b, c], [a, b, c], ['/a.js'], { between: [entry('/a.js', { head: 'h', base: 'b' })] });
+  check('the comparison names the file\'s earlier path', [a, b, c], [a, b, c], ['/c.js'], { between: [entry('/x.js', { type: 'rename', from: '/old/c.js' })] });
+  for (const [what, named] of [['as an entry\'s path', { changeType: 'edit', item: { path: '/b.js' } }], ['as an entry\'s earlier path', { changeType: 'rename', item: { path: '/z.js' }, originalPath: '/b.js' }],
+    ['as the earlier path of an entry\'s item', { changeType: 'rename', item: { path: '/z.js', originalPath: '/b.js' } }], ['as the path of a deleted file', { changeType: 'delete', item: {}, originalPath: '/b.js' }]]) {
+    check(`the comparison names the file ${what}`, [a, b, c], [a, b, c], ['/b.js'], { between: [named] });
+  }
+  // Coverage: one pass that did not cover a file, and an answer that is not exactly yes.
+  check('one pass did not cover it', [a, b, c], [a, b, c], ['/b.js'], { covered: path => path !== '/b.js' });
+  check('coverage that is not said', [a, b, c], [a, b, c], ['/a.js', '/b.js', '/c.js'], { covered: () => 1 });
+  // Another file at the path.
+  check('a rename whose old path another entry took', [a], [entry('/n.js', { type: 'rename', from: '/a.js', head: '/a.js head', base: '/a.js base' }), entry('/a.js', { type: 'add', head: 'fresh' })], ['/n.js', '/a.js']);
+  check('the same fingerprint, and the later list alone gives the path as another entry\'s earlier path', [a, b], [a, b, entry('/copy.js', { type: 'rename', from: '/a.js' })], ['/a.js', '/copy.js']);
+  check('the same fingerprint, and both lists give the path as another entry\'s earlier path', [a, entry('/copy.js', { type: 'rename', from: '/a.js' })], [a, entry('/copy.js', { type: 'rename', from: '/a.js' })], []);
+  check('the same fingerprint, and the comparison names a rename from the path', [a, b], [a, b], ['/a.js'], { between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }] });
+  // Without a comparison (the same iteration) the fingerprints and the coverage decide alone.
+  assert.deepEqual(reviewScope({ listX: listedFiles([a, b]), listY: listedFiles([a, entry('/b.js', { type: 'add', head: 'new' })]), covered: () => true }), { reviewed: ['/b.js'], carried: ['/a.js'] });
+});
+
+test('the scope of random pairs of lists is what the rule gives when it is written out over the raw entries', () => {
+  // The rule of F once more, in plain steps over Azure DevOps' entries, without the module's own helpers.
+  const DIGITS = '0123456789abcdefABCDEF';
+  const isId = value => typeof value === 'string' && value.length === 40 && [...value].every(digit => DIGITS.includes(digit));
+  const pathOf = e => e.item.path ?? e.originalPath;
+  const earlierOf = e => { const earlier = e.originalPath ?? e.item.originalPath; return earlier && earlier !== pathOf(e) ? earlier : null; };
+  const typesOf = e => [...new Set(String(e.changeType).split(/[\s,]+/).filter(Boolean))].sort();
+  const sameEntry = (p, q) => {
+    const types = typesOf(p);
+    if (!types.length || types.join() !== typesOf(q).join() || types.some(type => !['add', 'edit', 'delete', 'rename'].includes(type))) return false;
+    if (earlierOf(p) !== earlierOf(q)) return false;
+    const head = !types.includes('delete'), base = !types.includes('add');
+    if (!head && !base) return false;
+    const side = (has, key) => (has ? isId(p.item[key]) && p.item[key] === q.item[key] : typeof p.item[key] !== 'string' && typeof q.item[key] !== 'string');
+    return side(head, 'objectId') && side(base, 'originalObjectId');
+  };
+  const plain = (x, y, between, covered) => {
+    const reviewed = [], carried = [];
+    const names = e => [...new Set([e.item.path, e.originalPath, e.item.originalPath].filter(Boolean))];
+    const earlierPaths = (list, path) => { const found = list.filter(e => pathOf(e) === path).map(earlierOf); return [...new Set(found.length ? found : [null])].sort().join('|'); };
+    const leftFrom = (list, path) => list.some(e => earlierOf(e) === path);
+    for (const path of [...new Set(y.map(pathOf))]) {
+      const was = x.filter(e => pathOf(e) === path), is = y.filter(e => pathOf(e) === path);
+      const unchanged = was.length === 1 && is.length === 1 && sameEntry(was[0], is[0]);
+      const witnessed = (between ?? []).some(e => names(e).includes(path) || (earlierOf(is[0]) !== null && names(e).includes(earlierOf(is[0]))));
+      const replaced = earlierPaths(x, path) !== earlierPaths(y, path) || (leftFrom(y, path) && !leftFrom(x, path))
+        || (between ?? []).some(e => names(e).length > 1 && names(e).includes(path));
+      (unchanged && !witnessed && !replaced && covered.has(path) ? carried : reviewed).push(path);
+    }
+    return { reviewed, carried };
+  };
+
+  let seed = 20261207;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = list => list[Math.floor(random() * list.length)];
+  const PATHS = ['/a', '/b', '/c', '/d', '/e'];
+  const TYPES = ['edit', 'edit', 'edit', 'edit', 'add', 'delete', 'rename', 'edit, rename', 'edit, encoding'];
+  const generated = () => {
+    const path = pick(PATHS), type = pick(TYPES), renames = type.includes('rename');
+    const made = entry(path, { type, head: pick(['1', '2']), base: pick(['1', '2']), ...(renames || random() < 0.1 ? { from: pick(PATHS) } : {}) });
+    if (random() < 0.06) delete made.item.objectId;
+    if (random() < 0.06) delete made.item.originalObjectId;
+    if (random() < 0.04 && made.originalPath && made.item.path) { made.item.originalPath = made.originalPath; delete made.originalPath; }
+    return made;
+  };
+  let carriedFiles = 0, reviewedFiles = 0, witnessedRounds = 0;
+  for (let round = 0; round < 6000; round++) {
+    const x = Array.from({ length: 1 + Math.floor(random() * 4) }, generated);
+    // The later list keeps most entries as they are, so that the rule's other conditions are reached.
+    const y = [...x.filter(() => random() < 0.85).map(e => (random() < 0.8 ? structuredClone(e) : generated())), ...Array.from({ length: Math.floor(random() * 2) }, generated)];
+    if (!y.length) continue;
+    const between = random() < 0.4 ? null : Array.from({ length: Math.floor(random() * 2.4) }, generated);
+    const covered = new Set(PATHS.filter(() => random() < 0.85));
+    const expected = plain(x, y, between, covered);
+    const got = reviewScope({ listX: listedFiles(x), listY: listedFiles(y), named: between ? new Set(namedPaths(between)) : null, renames: between ? renamedPaths(between) : [], covered: path => covered.has(path) });
+    assert.deepEqual(got, expected, JSON.stringify({ x, y, between, covered: [...covered] }));
+    carriedFiles += expected.carried.length; reviewedFiles += expected.reviewed.length; witnessedRounds += between?.length ? 1 : 0;
+  }
+  assert.ok(carriedFiles > 1500 && reviewedFiles > 1500 && witnessedRounds > 1000, `The lists reach both outcomes (${carriedFiles} carried, ${reviewedFiles} reviewed, ${witnessedRounds} rounds with a comparison).`);
+});
+
+test('the lists give a reason to doubt which file a path holds in three ways, and a rename that both list alike is none of them', () => {
+  const replaced = (x, y, between = []) => replacedFiles({ listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between) });
+  const a = entry('/a.js'), moved = entry('/b.js', { type: 'rename', from: '/a.js' });
+  // The entries of the path do not agree on an earlier path.
+  assert.equal(replaced([a], [entry('/a.js', { type: 'edit, rename', from: '/z.js' })])('/a.js'), true, 'a file was renamed onto the path');
+  assert.equal(replaced([moved], [entry('/c.js', { type: 'rename', from: '/a.js' }), entry('/b.js', { type: 'add' })])('/b.js'), true, 'the renamed file moved on and another took its place');
+  assert.equal(replaced([moved], [entry('/b.js', { type: 'rename', from: '/other.js' })])('/b.js'), true, 'another earlier path');
+  assert.equal(replaced([moved], [])('/b.js'), true, 'a path the later list no longer holds names no earlier path there');
+  // The path is, in the later list alone, the earlier path of an entry of another path.
+  assert.equal(replaced([a], [a, moved])('/a.js'), true, 'the file went elsewhere');
+  assert.equal(replaced([], [entry('/lib/v.js', { type: 'rename', from: '/lib/u.js' })])('/lib/u.js'), true, 'a file that no list held before went elsewhere');
+  assert.equal(replaced([a, moved], [a, moved])('/a.js'), false, 'both lists say that it went elsewhere: nothing happened since');
+  // An entry of the comparison names the path and another path.
+  assert.equal(replaced([a], [a], [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }])('/a.js'), true, 'a rename from the path');
+  assert.equal(replaced([a], [a], [{ changeType: 'rename', item: { path: '/a.js' }, originalPath: '/q.js' }])('/a.js'), true, 'a rename onto the path');
+  assert.equal(replaced([a], [a], [{ changeType: 'edit', item: { path: '/a.js' }, originalPath: '/a.js' }])('/a.js'), false, 'an entry that names the path alone is an edit of the file');
+  for (const named of [[['/a.js']], [['/a.js', '/a.js']], [[]]]) assert.equal(replacedFiles({ listX: listedFiles([a]), listY: listedFiles([a]), renames: named })('/a.js'), false, 'an entry that names one path, however often');
+  assert.equal(replacedFiles({ listX: listedFiles([a]), listY: listedFiles([a]), renames: [['/a.js'], ['/q.js', '/a.js']] })('/a.js'), true);
+  // Where the lists say nothing of the kind, the path is the file.
+  assert.equal(replaced([a], [entry('/a.js', { head: 'new' })])('/a.js'), false);
+  assert.equal(replaced([moved], [entry('/b.js', { type: 'edit, rename', from: '/a.js', head: 'new' })])('/b.js'), false, 'a rename that both lists give alike');
+  assert.equal(replaced([], [])('/outside.js'), false, 'a file outside both lists');
+  // A path that a list gives twice: the earlier paths of all its entries count.
+  assert.equal(replaced([a, entry('/a.js', { type: 'rename', from: '/z.js' })], [a])('/a.js'), true);
+  assert.equal(replaced([a, entry('/a.js', { type: 'rename', from: '/z.js' })], [entry('/a.js', { type: 'rename', from: '/z.js' }), a])('/a.js'), false);
+});
+
+// ------------------------------------------------------------------ the earlier review
+
+const settingsNow = (change = () => {}) => {
+  const settings = { outputLanguage: 'en', models: { review: { reviewers: ['p/a', 'p/b#high'], rater: '' }, deep: { reviewers: ['p/d'], rater: 'p/r' }, quick: { reviewers: ['p/q'], rater: false } } };
+  change(settings);
+  return settings;
+};
+const prNow = { organization: 'org', repositoryId: 'repo-1', prId: 7 };
+function savedReview(id, change = () => {}) {
+  const review = { id, status: 'COMPLETE', profile: 'review', verification: 'none', completedAt: '2026-12-01T00:00:00.000Z', outputLanguage: 'en',
+    method: { kind: 'reviewers', version: 1, requested: ['p/a', 'p/b#high'], rating: { state: 'first', model: 'p/a' } },
+    snapshot: { organization: 'org', repositoryId: 'repo-1', prId: 7, files: [], changes: [] }, final: { dispositions: [] } };
+  change(review);
+  return review;
+}
+const chosen = (reviews, { profile = 'review', settings = settingsNow(), snapshot = prNow } = {}) => earlierReview(reviews, { snapshot, profile, settings })?.id ?? null;
+
+test('the earlier review is of this pipeline, PR and mode, made with the reviewer list, the rating and the language the settings give now', () => {
+  assert.equal(chosen([savedReview('aaaaaaaa')]), 'aaaaaaaa');
+  const refused = [
+    ['another mode', r => { r.profile = 'deep'; }],
+    ['a reviewer list that differs in one entry', r => { r.method.requested = ['p/a', 'p/c#high']; }],
+    ['a reviewer list in another order', r => { r.method.requested = ['p/b#high', 'p/a']; }],
+    ['a reviewer list that differs in a variant', r => { r.method.requested = ['p/a', 'p/b']; }],
+    ['a shorter reviewer list', r => { r.method.requested = ['p/a']; }],
+    ['a longer reviewer list', r => { r.method.requested = ['p/a', 'p/b#high', 'p/a']; }],
+    ['another rater', r => { r.method.rating = { state: 'named', model: 'p/x' }; }],
+    ['a rating that was off', r => { r.method.rating = { state: 'off' }; }],
+    ['another output language', r => { r.outputLanguage = 'zh-TW'; }],
+    ['a PR of the same number in another repository', r => { r.snapshot.repositoryId = 'repo-2'; }],
+    ['a PR of the same number in another organization', r => { r.snapshot.organization = 'other'; }],
+    ['another PR of the repository', r => { r.snapshot.prId = 8; }],
+    ['a review that is not complete', r => { r.status = 'PARTIAL'; }],
+    ['a review whose findings a verifier confirmed (0.4.x)', r => { delete r.method; r.verification = 'independent'; }],
+    ['a quick review of 0.4.x', r => { delete r.method; r.profile = 'quick'; }],
+    ['a method of a later version', r => { r.method.version = 3; }],
+    ['a version-2 record that does not say what it builds on', r => { r.method.version = 2; }],
+    // A record that lacks one of the facts is no candidate.
+    ['no reviewer list', r => { delete r.method.requested; }],
+    ['no record of the rating', r => { delete r.method.rating; }],
+    ['a rating without its model', r => { r.method.rating = { state: 'first' }; }],
+    ['a rating of an unknown state', r => { r.method.rating = { state: 'later', model: 'p/a' }; }],
+    ['no output language', r => { delete r.outputLanguage; }],
+    ['no time of completion', r => { delete r.completedAt; }],
+    ['no ID', r => { delete r.id; }],
+    ['no snapshot', r => { delete r.snapshot; }],
+    ['no repository ID', r => { delete r.snapshot.repositoryId; }],
+    ['no PR number', r => { r.snapshot.prId = '7'; }],
+  ];
+  for (const [what, change] of refused) assert.equal(chosen([savedReview('aaaaaaaa', change)]), null, what);
+  assert.equal(chosen([savedReview('aaaaaaaa')], { settings: settingsNow(s => { s.models.review.rater = false; }) }), null, 'the rating switched off since');
+  assert.equal(chosen([savedReview('aaaaaaaa', r => { r.method.rating = { state: 'off' }; })], { settings: settingsNow(s => { s.models.review.rater = false; }) }), 'aaaaaaaa', 'off in both');
+  assert.equal(chosen([savedReview('aaaaaaaa')], { settings: settingsNow(s => { s.models.review.rater = 'p/r'; }) }), null, 'a rater named since');
+  assert.equal(chosen([savedReview('aaaaaaaa')], { settings: settingsNow(s => { s.models.review.reviewers = ['p/b#high', 'p/a']; }) }), null, 'the reviewer list changed since, and with it the model that rates by default');
+  assert.equal(chosen([savedReview('aaaaaaaa')], { snapshot: { ...prNow, repositoryId: undefined } }), null, 'a snapshot without a repository ID');
+  // The same rater, named in one and taken by default in the other.
+  assert.equal(chosen([savedReview('aaaaaaaa', r => { r.method.rating = { state: 'named', model: 'p/a' }; })]), 'aaaaaaaa');
+  assert.equal(chosen([savedReview('aaaaaaaa')], { settings: settingsNow(s => { s.models.review.rater = 'p/a'; }) }), 'aaaaaaaa');
+  // Organization and repository ID are compared as Azure DevOps compares them, without case.
+  assert.equal(chosen([savedReview('aaaaaaaa', r => { r.snapshot.organization = 'ORG'; r.snapshot.repositoryId = 'REPO-1'; })]), 'aaaaaaaa');
+  // A review made with --since is a review to build on like any other: one whose record names the review it builds
+  // on and that review's commit, each by its form. Any other version-2 record is of no known kind.
+  const built = since => savedReview('aaaaaaaa', r => { r.method.version = 2; r.method.since = since; });
+  assert.equal(chosen([built({ review: 'bbbbbbbb', commit: 'c'.repeat(40) })]), 'aaaaaaaa');
+  for (const since of [{}, { review: 'bbbbbbbb' }, { commit: 'c'.repeat(40) }, { review: 'bbbbbbbb', commit: 'c'.repeat(12) }, { review: 12345678, commit: 'c'.repeat(40) }, { review: 'bbbbbbbb', commit: ['c'.repeat(40)] },
+    { review: 'BBBBBBBB', commit: 'c'.repeat(40) }, [{ review: 'bbbbbbbb', commit: 'c'.repeat(40) }], 'bbbbbbbb', null]) {
+    assert.equal(chosen([built(since)]), null, JSON.stringify(since));
+  }
+  // Each mode has its own reviews.
+  const deep = savedReview('dddddddd', r => { r.profile = 'deep'; r.method.requested = ['p/d']; r.method.rating = { state: 'named', model: 'p/r' }; });
+  const quick = savedReview('eeeeeeee', r => { r.profile = 'quick'; r.method.requested = ['p/q']; r.method.rating = { state: 'off' }; });
+  assert.equal(chosen([savedReview('aaaaaaaa'), deep, quick], { profile: 'deep' }), 'dddddddd');
+  assert.equal(chosen([savedReview('aaaaaaaa'), deep, quick], { profile: 'quick' }), 'eeeeeeee');
+  assert.equal(chosen([], {}), null);
+});
+
+test('the earlier review is the one completed last among those that qualify; one that does not qualify is passed over, and an older one is never tried for another reason', () => {
+  const at = (id, time, change = () => {}) => savedReview(id, r => { r.completedAt = time; change(r); });
+  const first = at('aaaaaaaa', '2026-12-01T00:00:00.000Z'), second = at('bbbbbbbb', '2026-12-02T00:00:00.000Z'), third = at('cccccccc', '2026-12-03T00:00:00.000Z');
+  assert.equal(chosen([first, second, third]), 'cccccccc');
+  assert.equal(chosen([third, first, second]), 'cccccccc', 'The order in which a process holds its reviews decides nothing.');
+  assert.equal(chosen([at('aaaaaaaa', '2026-12-02T00:00:00.000Z'), second]), 'bbbbbbbb', 'Equal times: the greater ID.');
+  assert.equal(chosen([second, at('aaaaaaaa', '2026-12-02T00:00:00.000Z')]), 'bbbbbbbb');
+  // A newer review that does not qualify stands before an older one that does: the older one is chosen.
+  assert.equal(chosen([first, second, at('cccccccc', '2026-12-03T00:00:00.000Z', r => { r.profile = 'deep'; })]), 'bbbbbbbb');
+  assert.equal(chosen([first, at('bbbbbbbb', '2026-12-02T00:00:00.000Z', r => { r.outputLanguage = 'zh-TW'; }), at('cccccccc', '2026-12-03T00:00:00.000Z', r => { r.status = 'PARTIAL'; })]), 'aaaaaaaa');
+  // Whether the chosen one can be built on is asked afterwards: its own state does not send the choice to an older review.
+  assert.equal(chosen([first, at('cccccccc', '2026-12-03T00:00:00.000Z', r => { r.snapshot.filesComplete = false; r.snapshot.baseKind = 'target'; })]), 'cccccccc');
+  // Also a record that does not hold its files or its findings: it is the latest review of its kind, and it is
+  // refused as such (`prepareSince`), never passed over for an older one.
+  for (const [what, change] of [['no list of files', r => { delete r.snapshot.files; }], ['no change list', r => { delete r.snapshot.changes; }], ['no findings on record', r => { delete r.final.dispositions; }], ['no result on record', r => { delete r.final; }]]) {
+    assert.equal(chosen([first, second, at('cccccccc', '2026-12-03T00:00:00.000Z', change)]), 'cccccccc', what);
+    assert.equal(chosen([at('cccccccc', '2026-12-03T00:00:00.000Z', change)]), 'cccccccc', what);
+  }
+});
+
+test('what a run takes of the earlier review is a copy: nothing that happens to the review afterwards reaches it', () => {
+  const review = savedReview('aaaaaaaa', r => {
+    r.final = { dispositions: [{ id: 'F-1', status: 'REPORTED', finding: { location: '/a.js:1' } }], coverageSummary: { complete: true }, fileCoverage: { passes: [{ pass: 1, files: ['/a.js'] }], gaps: [] }, report: 'not taken' };
+    r.adjustments = { excluded: ['F-1'], severity: {} };
+    r.provenance = { stages: [{ model: 'p/a' }, { model: '' }, {}, { model: 'p/b#high' }] };
+    r.plan = { comments: [] };
+  });
+  const copy = earlierCopy(review, [{ marker: 'm', thread: 3, findings: ['F-1'] }]);
+  assert.deepEqual(Object.keys(copy).sort(), ['adjustments', 'comments', 'completedAt', 'final', 'id', 'method', 'models', 'profile', 'snapshot']);
+  assert.deepEqual(Object.keys(copy.final).sort(), ['coverageSummary', 'dispositions', 'fileCoverage']);
+  assert.deepEqual(copy.models, ['p/a', 'p/b#high']);
+  const before = structuredClone(copy);
+  review.final.dispositions[0].finding.location = '/other.js:9';
+  review.final.dispositions.push({ id: 'F-2' });
+  review.adjustments.excluded.push('F-2');
+  review.snapshot.files.push('/later.js');
+  review.method.requested.push('p/later');
+  assert.deepEqual(copy, before);
+  // A review without adjustments, coverage lists or stages gives none.
+  const bare = earlierCopy(savedReview('bbbbbbbb'), undefined);
+  assert.deepEqual([bare.adjustments, bare.final.coverageSummary, bare.final.fileCoverage, bare.models, bare.comments], [null, null, null, [], null]);
+});
+
+// ------------------------------------------------------------------ carried findings
+
+const X = commit('X'), Y = commit('Y');
+const lines = (...rows) => `${rows.join('\n')}\n`;
+const numbered = (count, change = {}) => Array.from({ length: count }, (_, index) => change[index + 1] ?? `line ${index + 1}`);
+const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.`, ...more.finding } });
+
+/** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y; `reads` names every file read. */
+async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa' }) {
+  const reads = [];
+  const read = async (path, version) => {
+    const where = version === X ? 'X' : version === Y ? 'Y' : version;
+    reads.push(`${where} ${path}`);
+    const file = at[where]?.[path];
+    if (file instanceof Error) throw file;
+    if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
+    return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
+  };
+  const result = await carryFindings({ earlier: { id, snapshot: { head: X }, final: { dispositions: rows } }, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
+    changes: [...changedFiles(y).values()], map: rangeMapper(read, X, Y) });
+  return { ...result, reads };
+}
+/** Each row's fate in a word: where it is carried, or why it was retired. */
+const fates = result => Object.fromEntries([
+  ...result.rows.map(row => [row.id, row.status === 'REPORTED' ? `carried ${row.finding.location}${row.carried.location ? `, was ${row.carried.location}` : ''}` : `alias of ${row.mergedInto}`]),
+  ...result.retired.map(row => [row.id, `retired: ${row.reason}`]),
+]);
+
+test('a finding on a file with the earlier fingerprint is carried as it is, on either side, without a read', async () => {
+  const a = entry('/a.js'), renamed = entry('/new.js', { type: 'edit, rename', from: '/old.js' }), gone = entry('/gone.js', { type: 'delete' });
+  const rows = [reported('F-1', '/a.js:3-4'), reported('F-2', 'base:/a.js:9', { inline: false }), reported('F-3', 'base:/old.js:2', { inline: false }), reported('F-4', '/new.js:7'),
+    reported('F-5', 'base:/gone.js:1-3', { inline: false }), reported('F-6', 'head:/a.js:12'), reported('F-7', '/gone.js:1')];
+  const result = await carry({ x: [a, renamed, gone], y: [gone, renamed, a], rows });
+  assert.deepEqual(fates(result), { 'F-1': 'carried /a.js:3-4', 'F-2': 'carried base:/a.js:9', 'F-3': 'carried base:/old.js:2', 'F-4': 'carried /new.js:7', 'F-5': 'carried base:/gone.js:1-3', 'F-6': 'carried head:/a.js:12', 'F-7': 'carried /gone.js:1' });
+  assert.deepEqual(result.reads, []);
+  assert.deepEqual(result.retired, []);
+  assert.deepEqual(result.rows.map(row => row.id), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5', 'F-6', 'F-7'], 'In the earlier review\'s order.');
+  // A carried row is the earlier row with where it came from; its text, level and sessions are untouched.
+  assert.deepEqual(result.rows[0], { ...rows[0], inline: true, carried: { review: 'aaaaaaaa', commit: X } });
+  assert.notEqual(result.rows[0], rows[0]);
+  // Whether a comment can stand inline is decided anew: a HEAD finding on a file of the later list that is not deleted.
+  assert.deepEqual(result.rows.map(row => row.inline), [true, false, false, true, false, true, false]);
+});
+
+test('a HEAD finding on a file that changed is carried with the lines it has now where each of its lines is unchanged, and retired with the reason otherwise', async () => {
+  const file = numbered(40);
+  const at = {
+    X: { '/a.js': lines(...file), '/crlf.js': lines(...file), '/bom.js': lines(...file), '/twice.js': lines('a', 'unique', 'b', 'same', 'c'), '/less.js': lines('same', 'a', 'same', 'b'),
+      '/big.js': lines(...numbered(2600)), '/bin.js': lines(...file), '/large.js': lines(...file), '/left.js': lines(...file), '/short.js': lines('one', 'two') },
+    Y: { '/a.js': lines('new 1', 'new 2', ...numbered(40, { 20: 'line 20 changed' })), '/crlf.js': `${file.join('\r\n')}\r\n`, '/bom.js': `ï»¿${lines(...file)}`,
+      '/twice.js': lines('a', 'unique', 'b', 'same', 'c', 'same'), '/less.js': lines('a', 'same', 'b'),
+      '/big.js': lines(...numbered(2600).map((line, index) => (index >= 100 && index < 2400 ? `rewritten ${index}` : line))), '/bin.js': { binary: true }, '/large.js': { tooLarge: true }, '/short.js': lines('one', 'two') },
+  };
+  const changed = path => [entry(path), entry(path, { head: `${path} new` })];
+  const paths = ['/a.js', '/crlf.js', '/bom.js', '/twice.js', '/less.js', '/big.js', '/bin.js', '/large.js', '/left.js', '/short.js'];
+  const rows = [
+    reported('F-1', '/a.js:3-4'), reported('F-2', '/a.js:19-21'), reported('F-3', '/a.js:20'), reported('F-4', '/a.js:30'),
+    reported('F-5', '/crlf.js:5-6'), reported('F-6', '/bom.js:1'), reported('F-7', '/bom.js:2-3'),
+    reported('F-8', '/twice.js:4'), reported('F-9', '/twice.js:2'), reported('F-10', '/less.js:3'),
+    reported('F-11', '/big.js:400-401'), reported('F-12', '/big.js:5'), reported('F-13', '/big.js:2500'),
+    reported('F-14', '/bin.js:2'), reported('F-15', '/large.js:2'), reported('F-16', '/left.js:2'), reported('F-17', '/short.js:2-3'), reported('F-18', '/short.js:2'),
+  ];
+  const result = await carry({ x: paths.map(path => changed(path)[0]), y: paths.filter(path => path !== '/left.js').map(path => changed(path)[1]).concat(entry('/left.js', { type: 'delete' })), rows, at });
+  assert.deepEqual(fates(result), {
+    'F-1': 'carried /a.js:5-6, was /a.js:3-4', // two lines were added above it
+    'F-2': 'retired: changed', // a line inside its range changed
+    'F-3': 'retired: changed',
+    'F-4': 'carried /a.js:32, was /a.js:30',
+    'F-5': 'carried /crlf.js:5-6', // another line ending does not make a line differ
+    'F-6': 'retired: changed', // a byte order mark does
+    'F-7': 'carried /bom.js:2-3',
+    'F-8': 'retired: repeated', // its text stands once more elsewhere
+    'F-9': 'carried /twice.js:2',
+    'F-10': 'retired: repeated', // its text stands once less
+    'F-11': 'retired: limit', // inside an edit beyond the diff's limit (2,300 lines rewritten): unknown, not changed
+    'F-12': 'carried /big.js:5', // before it
+    'F-13': 'carried /big.js:2500', // and after it
+    'F-14': 'retired: binary',
+    'F-15': 'retired: too-large',
+    'F-16': 'retired: gone', // the file is deleted at Y
+    'F-17': 'retired: range', // lines the file never had
+    'F-18': 'carried /short.js:2',
+  });
+  // A file is read once per commit, the earlier commit first; the later one only where the earlier gave lines.
+  assert.deepEqual(result.reads, paths.flatMap(path => [`X ${path}`, `Y ${path}`]));
+  // A carried finding that moved keeps its text and says where it stood; its own fields are the earlier ones.
+  const moved = result.rows.find(row => row.id === 'F-1');
+  assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
+  // A retired row says what it was: its ID, its review, its status, the reason and, for a reported one, its level, place and summary.
+  assert.deepEqual(result.retired[0], { id: 'F-2', review: 'aaaaaaaa', status: 'REPORTED', reason: 'changed', severity: 'medium', location: '/a.js:19-21', summary: 'Summary of F-2.' });
+  assert.deepEqual(result.rows.find(row => row.id === 'F-13').inline, true);
+});
+
+test('a finding written with its side keeps the side when its lines move', async () => {
+  const result = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', 'head:/a.js:2-3'), reported('F-2', 'head:/a.js:3')],
+    at: { X: { '/a.js': lines('a', 'b', 'c') }, Y: { '/a.js': lines('new', 'a', 'b', 'c') } } });
+  assert.deepEqual(fates(result), { 'F-1': 'carried head:/a.js:3-4, was head:/a.js:2-3', 'F-2': 'carried head:/a.js:4, was head:/a.js:3' });
+});
+
+test('a BASE finding is carried only with the earlier fingerprint; a finding on a file outside the lists is decided by the file\'s bytes', async () => {
+  const text = lines(...numbered(12));
+  const result = await carry({
+    x: [entry('/a.js'), entry('/new.js', { type: 'edit, rename', from: '/old.js' }), entry('/only-x.js')],
+    y: [entry('/a.js', { head: 'new' }), entry('/new.js', { type: 'edit, rename', from: '/old.js', base: 'moved' }), entry('/only-y.js')],
+    rows: [reported('F-1', 'base:/a.js:3', { inline: false }), reported('F-2', 'base:/old.js:3', { inline: false }), reported('F-3', 'base:/only-x.js:1', { inline: false }), reported('F-4', 'base:/nowhere.js:1', { inline: false }),
+      reported('F-5', '/lib/same.js:4', { inline: false }), reported('F-6', '/lib/moved.js:4', { inline: false }), reported('F-7', '/lib/changed.js:4', { inline: false }), reported('F-8', '/only-y.js:2', { inline: false })],
+    at: { X: { '/lib/same.js': text, '/lib/moved.js': text, '/lib/changed.js': text, '/only-y.js': text },
+      Y: { '/lib/same.js': text, '/lib/moved.js': `// header\n${text}`, '/lib/changed.js': lines(...numbered(12, { 4: 'other' })), '/only-y.js': text } },
+  });
+  assert.deepEqual(fates(result), {
+    'F-1': 'retired: base', // the file's entry differs, if only at the source commit: nothing read at the later commit checks lines of the base
+    'F-2': 'retired: base', // the renamed file's blob at the common commit is another one
+    'F-3': 'retired: base', // its file is in the earlier list alone
+    'F-4': 'retired: base', // in neither list: no reading of the later side checks its lines
+    'F-5': 'carried /lib/same.js:4', // outside both lists and unchanged
+    'F-6': 'carried /lib/moved.js:5, was /lib/moved.js:4', // outside both lists, the base moved
+    'F-7': 'retired: changed',
+    'F-8': 'carried /only-y.js:2', // in the later list alone
+  });
+  assert.deepEqual(result.rows.map(row => [row.id, row.inline]), [['F-5', false], ['F-6', false], ['F-8', true]], 'A comment stands inline on a HEAD finding of a file the later list holds.');
+});
+
+test('the file of a BASE finding is the one entry whose path at the common commit is the finding\'s', async () => {
+  const base = [reported('F-1', 'base:/a.js:1', { inline: false })];
+  // An added file has no side at the common commit: a file of that path there is not the entry's.
+  let lists = [entry('/a.js', { type: 'add' })];
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' });
+  // Two entries give the path at the common commit (the file was edited and also renamed elsewhere): neither is taken.
+  lists = [entry('/a.js'), entry('/copy.js', { type: 'rename', from: '/a.js' })];
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' });
+  // A path that two entries give stands for both of them, in whichever order the list gives them: a rename of the
+  // file to /q.js beside another entry of /q.js makes /q.js one more entry of the finding's path there.
+  const renamed = entry('/q.js', { type: 'rename', from: '/a.js' });
+  for (const other of [entry('/q.js'), entry('/q.js', { type: 'add' })]) {
+    for (const two of [[other, renamed], [renamed, other]]) {
+      lists = [entry('/a.js'), ...two];
+      assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+    }
+  }
+  // An entry of such a path that names no earlier path stands for the path itself: with a rename from it elsewhere, two entries give it.
+  for (const two of [[entry('/q.js'), renamed], [renamed, entry('/q.js')]]) {
+    lists = [...two, entry('/r.js', { type: 'rename', from: '/q.js' })];
+    assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+  }
+  // Such a path is no one file at the common commit either, also where an added file comes first.
+  for (const two of [[entry('/q.js', { type: 'add' }), entry('/q.js')], [entry('/q.js'), entry('/q.js', { type: 'add' })]]) {
+    assert.deepEqual(fates(await carry({ x: two, y: two, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+  }
+  // One entry gives it: under its own path, or as its earlier path.
+  for (const one of [[entry('/a.js')], [entry('/b.js', { type: 'edit, rename', from: '/a.js' })], [entry('/a.js', { type: 'delete' })]]) {
+    assert.deepEqual(fates(await carry({ x: one, y: one, rows: base })), { 'F-1': 'carried base:/a.js:1' });
+  }
+  // The path a renamed file has now is not its path at the common commit.
+  lists = [entry('/b.js', { type: 'edit, rename', from: '/a.js' })];
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/b.js:1', { inline: false })] })), { 'F-1': 'retired: base' });
+});
+
+test('a finding on a path that the lists do not show to hold the same file is retired as renamed, whatever the bytes there say', async () => {
+  const text = lines('one', 'two', 'three');
+  const everywhere = paths => Object.fromEntries(paths.map(path => [path, text]));
+  const a = entry('/a.js'), finding = [reported('F-1', '/a.js:2')];
+  // The file was renamed since and another file took its path, holding the finding's lines unchanged.
+  let result = await carry({ x: [a], y: [entry('/n.js', { type: 'rename', from: '/a.js', head: '/a.js head', base: '/a.js base' }), entry('/a.js', { type: 'add', head: 'fresh' })], rows: finding, at: { X: everywhere(['/a.js']), Y: everywhere(['/a.js', '/n.js']) } });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  assert.deepEqual(result.reads, [], 'Which file a path holds is asked of the lists before any byte is read.');
+  assert.deepEqual(result.retired, [{ id: 'F-1', review: 'aaaaaaaa', status: 'REPORTED', reason: 'renamed', severity: 'medium', location: '/a.js:2', summary: 'Summary of F-1.' }]);
+  // A file was renamed onto the finding's path since, with those lines.
+  result = await carry({ x: [a], y: [entry('/a.js', { type: 'edit, rename', from: '/z.js' })], rows: finding, at: { X: everywhere(['/a.js']), Y: everywhere(['/a.js']) } });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  // A path that a rename had reached before holds a new file now, while the renamed file moved on.
+  result = await carry({ x: [entry('/b.js', { type: 'rename', from: '/a.js' })], y: [entry('/c.js', { type: 'rename', from: '/a.js' }), entry('/b.js', { type: 'add' })], rows: [reported('F-1', '/b.js:2')], at: { X: everywhere(['/b.js']), Y: everywhere(['/b.js', '/c.js']) } });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  // A rename from the finding's path that only the comparison of the iterations names: the fingerprints are equal.
+  result = await carry({ x: [a], y: [a], between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }], rows: finding });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  // A finding on a file outside the earlier list that was renamed since.
+  result = await carry({ x: [a], y: [a, entry('/lib/v.js', { type: 'rename', from: '/lib/u.js' })], rows: [reported('F-1', '/lib/u.js:2'), reported('F-2', '/a.js:1')], at: { X: everywhere(['/lib/u.js']), Y: everywhere(['/lib/u.js', '/lib/v.js']) } });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed', 'F-2': 'carried /a.js:1' });
+  // A BASE finding is not asked this: its file is the one at the common commit, and its fingerprint decides.
+  result = await carry({ x: [a], y: [a], between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }], rows: [reported('F-1', 'base:/a.js:2', { inline: false })] });
+  assert.deepEqual(fates(result), { 'F-1': 'carried base:/a.js:2' });
+  // A rename that both lists give alike is no change of file: the finding is mapped as on any other file.
+  const renamed = options => entry('/b.js', { type: 'edit, rename', from: '/a.js', ...options });
+  result = await carry({ x: [renamed()], y: [renamed({ head: 'new' })], rows: [reported('F-1', '/b.js:2')], at: { X: everywhere(['/b.js']), Y: { '/b.js': `zero\n${text}` } } });
+  assert.deepEqual(fates(result), { 'F-1': 'carried /b.js:3, was /b.js:2' });
+});
+
+test('a merged row stays an alias where its finding is carried and is retired with it otherwise; a row that needs information and one without a readable place are retired', async () => {
+  const rows = [
+    reported('F-1', '/a.js:2'), { id: 'F-2', status: 'MERGED', mergedInto: 'F-1', finding: { id: 'F-2', location: '/a.js:2' } },
+    reported('F-3', '/b.js:2'), { id: 'F-4', status: 'MERGED', mergedInto: 'F-3', finding: { id: 'F-4', location: '/b.js:2' } },
+    { id: 'F-5', status: 'NEEDS_INFO', finding: { id: 'F-5', severity: 'high', location: '/a.js:9', summary: 'Unclear.' } },
+    reported('F-6', '/a.js'), reported('F-7', 'somewhere in the parser'), reported('F-8', 'HEAD:/a.js:2'), { id: 'F-9', status: 'REPORTED', finding: null },
+    { id: 'F-10', status: 'MERGED', finding: { id: 'F-10' } }, { id: 'F-11', status: 'MERGED', mergedInto: 'F-5', finding: { id: 'F-11' } },
+  ];
+  const result = await carry({ x: [entry('/a.js'), entry('/b.js')], y: [entry('/a.js'), entry('/b.js', { head: 'new' })], rows, at: { X: { '/b.js': lines('a', 'b') }, Y: { '/b.js': lines('a', 'B') } } });
+  assert.deepEqual(fates(result), {
+    'F-1': 'carried /a.js:2', 'F-2': 'alias of F-1',
+    'F-3': 'retired: changed', 'F-4': 'retired: merged',
+    'F-5': 'retired: needs-info',
+    'F-6': 'retired: location', 'F-7': 'retired: location', 'F-8': 'retired: location', 'F-9': 'retired: location',
+    'F-10': 'retired: merged', 'F-11': 'retired: merged',
+  });
+  // An alias is the earlier row as it was; a retired alias names the finding it stood for; a retired row that was not reported carries no place or level.
+  assert.deepEqual(result.rows[1], rows[1]);
+  const retired = Object.fromEntries(result.retired.map(row => [row.id, row]));
+  assert.deepEqual(retired['F-4'], { id: 'F-4', review: 'aaaaaaaa', status: 'MERGED', reason: 'merged', into: 'F-3' });
+  assert.deepEqual(retired['F-10'], { id: 'F-10', review: 'aaaaaaaa', status: 'MERGED', reason: 'merged' });
+  assert.deepEqual(retired['F-5'], { id: 'F-5', review: 'aaaaaaaa', status: 'NEEDS_INFO', reason: 'needs-info' });
+  assert.deepEqual(retired['F-6'], { id: 'F-6', review: 'aaaaaaaa', status: 'REPORTED', reason: 'location', severity: 'medium', location: '/a.js', summary: 'Summary of F-6.' });
+  assert.deepEqual(retired['F-9'], { id: 'F-9', review: 'aaaaaaaa', status: 'REPORTED', reason: 'location' });
+  // Every row of the earlier review is in the outcome exactly once.
+  assert.deepEqual([...result.rows, ...result.retired].map(row => row.id).sort(), rows.map(row => row.id).sort());
+});
+
+test('a read that fails for another reason than a missing, binary or too large file ends the decision: no finding is dropped for it', async () => {
+  const timeout = new AzureError('Azure DevOps did not answer in time.', { kind: 'timeout', transient: true });
+  await assert.rejects(carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { X: { '/a.js': 'a\n' }, Y: { '/a.js': timeout } } }), error => error === timeout);
+  await assert.rejects(carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { X: { '/a.js': timeout } } }), error => error === timeout);
+  // A file that is missing at the earlier commit is a reason of its own.
+  const result = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { Y: { '/a.js': 'a\n' } } });
+  assert.deepEqual(fates(result), { 'F-1': 'retired: unreadable' });
+});
+
+// ------------------------------------------------------------------ one run
+
+const TARGET = { organization: 'org', project: 'proj', repository: 'repo', pullRequestId: 7 };
+const REQUEST = { prUrl: 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7' };
+const B = commit('B');
+
+/** The snapshot of a PR whose iterations are given, the last one being the latest: each with its source commit, its common commit and its entries. */
+function snapshotOf(iterations, { targetRef = 'refs/heads/main', pr = {}, complete = true, plain = true } = {}) {
+  return buildSnapshot({
+    pr: { pullRequestId: 7, title: 'Title', description: '', status: 'active', sourceRefName: 'refs/heads/topic', targetRefName: targetRef, repository: { id: 'repo-1', name: 'repo', project: { id: 'proj-1', name: 'proj' } }, ...pr },
+    iterations: iterations.map(item => ({ id: item.id, ...(item.source ? { sourceRefCommit: { commitId: item.source } } : {}), ...(item.common ? { commonRefCommit: { commitId: item.common } } : {}),
+      ...(item.target ? { targetRefCommit: { commitId: item.target } } : {}) })),
+    changes: iterations.at(-1).entries, complete, plain, commits: [],
+  }, TARGET, { listing: true });
+}
+
+/**
+ * A saved review of a snapshot as a run copies it: two passes that covered every file, unless `uncovered` names files
+ * per pass. `comments` are the rows of comments the runtime copies with it (`postedRows` in comments.mjs).
+ */
+function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, stages = ['p/a', 'p/b'], comments = null } = {}) {
+  const count = snapshot.files.length;
+  return earlierCopy({ id, profile: 'review', completedAt: '2026-12-01T00:00:00.000Z', snapshot,
+    method: { kind: 'reviewers', version: 1, requested: ['p/a', 'p/b'], rating: { state: 'first', model: 'p/a' }, ...method },
+    final: { dispositions: rows, coverageSummary: { complete: true, files: count, reviewedOnce: count, reviewedByAll: count },
+      fileCoverage: { passes: [1, 2].map(pass => ({ pass, files: snapshot.files.filter(path => !(uncovered[pass] ?? []).includes(path)) })), gaps }, ...final },
+    adjustments, provenance: { stages: stages.map(model => ({ model })) } }, comments);
+}
+
+/**
+ * Azure DevOps as a `--since` run asks it: the list of an iteration, the comparison of two iterations, the comparison
+ * of two commits and a file's bytes. Each answer can be replaced (an Error is thrown); `calls` names every request.
+ */
+function service(iterations, { lists = {}, between, compared, at = {} } = {}) {
+  const calls = [];
+  const answer = value => { if (value instanceof Error) throw value; return value; };
+  const azure = {
+    async commitsCompared(run, snapshot, base, target) {
+      calls.push('commits');
+      return answer(typeof compared === 'function' ? compared(base, target) : compared) ?? { base, target, common: base, behind: 0 };
+    },
+    async iterationList(run, snapshot, id) {
+      calls.push(`list ${id}`);
+      const given = answer(lists[id]) ?? {};
+      return { files: listedFiles(given.entries ?? iterations.find(item => item.id === id).entries), plain: given.plain ?? true };
+    },
+    async changesBetween(run, snapshot, from, to) {
+      calls.push(`between ${from}..${to}`);
+      const given = answer(between) ?? {}, entries = Array.isArray(given) ? given : given.entries ?? [];
+      return { files: [...changedFiles(entries).values()], complete: given.complete ?? true, named: namedPaths(entries), renames: renamedPaths(entries), plain: given.plain ?? true };
+    },
+    async fileBytes(run, snapshot, path, version) {
+      calls.push(`file ${path}`);
+      const file = answer(at[version]?.[path]);
+      // As the client says a file that is not there: Azure DevOps' own 404 for an item.
+      if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found', status: 404, code: 'GitItemNotFoundException' });
+      return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
+    },
+  };
+  return { azure, calls };
+}
+
+// One PR at two moments: iteration 1 (X against B) was reviewed; iteration 2 (Y against B) is the latest.
+const A = entry('/a.js'), BB = entry('/b.js', { type: 'add' }), C = entry('/c.js');
+const first = { id: 1, source: X, common: B, entries: [A, BB, C] };
+const second = (entries = [A, BB, entry('/c.js', { head: 'new' })], more = {}) => ({ id: 2, source: Y, common: B, entries, ...more });
+const prepare = ({ azure }, input) => prepareSince({ azure }, { id: 'run' }, { request: REQUEST, mode: 'review', ...input });
+/** The refusal a run ends with: its case, and that its text names the earlier review and the command for the whole PR. */
+async function refusal(world, input) {
+  let error;
+  try { await prepare(world, input); } catch (thrown) { error = thrown; }
+  assert.ok(error instanceof SinceRefusal, `A refusal, not ${error ? `${error.name}: ${error.message}` : 'a result'}.`);
+  const request = input.request ?? REQUEST, mode = input.mode ?? 'review';
+  assert.ok(error.message.startsWith('--since reviewed nothing: '), error.message);
+  assert.ok(error.message.endsWith(` To review the whole PR: /pr-${mode} ${request.prUrl}${request.flag ? ` ${request.flag}` : ''}`), error.message);
+  if (input.earlier) assert.ok(error.message.includes(` Review ${input.earlier.id} stays as it is. `), error.message);
+  assert.doesNotMatch(error.message, /undefined|null|NaN|\[object/, 'The reason holds only what was validated.');
+  return error;
+}
+
+test('--since settles which files are reviewed now and what becomes of every earlier finding, before any session', async () => {
+  const text = lines(...numbered(10));
+  const iterations = [first, second([entry('/c.js', { head: 'new' }), A, BB, entry('/d.js', { type: 'add' })])];
+  const world = service(iterations, { between: [entry('/c.js', { head: 'new', base: '/c.js head' })], at: { [X]: { '/c.js': text }, [Y]: { '/c.js': `added\n${lines(...numbered(10, { 8: 'line 8 changed' }))}` } } });
+  const earlier = reviewOf(snapshotOf([first]), {
+    rows: [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:3'), { id: 'F-3', status: 'MERGED', mergedInto: 'F-2', finding: { id: 'F-3' } }, { id: 'F-7', status: 'NEEDS_INFO', finding: { id: 'F-7' } }, reported('F-4', '/c.js:7-9')],
+    gaps: [{ pass: 1, session: 's1', files: ['/a.js', '/c.js'], gaps: ['The retry path was not traced.'] }, { pass: 2, session: 's2', files: ['/c.js'], gaps: ['Gone with its file.'] }, { pass: 2, session: 's3', files: ['/b.js'], gaps: [] }],
+    adjustments: { excluded: ['F-1', 'F-3', 'F-4', 'F-9'], severity: { 'F-2': 'low', 'F-3': 'high', 'F-4': 'high', 'F-7': 'low' } },
+  });
+  const result = await prepare(world, { snapshot: snapshotOf(iterations), earlier });
+  assert.deepEqual(world.calls, ['commits', 'list 1', 'between 1..2', 'file /c.js', 'file /c.js']);
+  assert.deepEqual([result.review, result.commit, result.iteration], ['aaaaaaaa', X, 1]);
+  assert.deepEqual(result.reviewed, ['/c.js', '/d.js'], 'In the order of the PR\'s list now.');
+  assert.deepEqual(result.carried, ['/a.js', '/b.js']);
+  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'alias of F-2', 'F-7': 'retired: needs-info', 'F-4': 'retired: changed' });
+  assert.deepEqual(result.retired, result.retiredNow, 'An earlier review made without --since holds no retired findings.');
+  assert.equal(result.lastId, 7, 'The highest number among all rows, whatever their status.');
+  // A gap stands for the files of its answer that are still carried, and names the review that held it.
+  assert.deepEqual(result.gaps, [{ pass: 1, session: 's1', files: ['/a.js'], gaps: ['The retry path was not traced.'], review: 'aaaaaaaa' }]);
+  // A person's adjustments stay with the reported findings that are carried: not with an alias, a retired finding or an unknown ID.
+  assert.deepEqual(result.adjustments, { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: 'aaaaaaaa' });
+  assert.deepEqual(result.models, ['p/a', 'p/b']);
+});
+
+test('--since builds on a review that was itself made with --since: the chain\'s numbers, retired findings, gaps and models go on', async () => {
+  const iterations = [first, second()];
+  const earlier = reviewOf(snapshotOf([first]), {
+    id: 'bbbbbbbb', rows: [reported('F-2', '/a.js:2'), reported('F-12', '/c.js:1')],
+    method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, models: ['p/old', 'p/a'],
+      retired: [{ id: 'F-1', review: 'aaaaaaaa', status: 'REPORTED', reason: 'changed', severity: 'high', location: '/a.js:9', summary: 'Earlier.' }, { id: 'F-41', review: '99999999', status: 'MERGED', reason: 'merged', into: 'F-1' }] } },
+    gaps: [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }],
+    adjustments: { excluded: ['F-12'], severity: {}, carried: 'aaaaaaaa' },
+  });
+  const result = await prepare(service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } }), { snapshot: snapshotOf(iterations), earlier });
+  assert.equal(result.lastId, 41, 'The highest number the chain has used: of a row, of what the earlier review says, or of a finding retired along the chain.');
+  assert.deepEqual(result.retired.map(row => [row.id, row.review, row.reason]), [['F-1', 'aaaaaaaa', 'changed'], ['F-41', '99999999', 'merged'], ['F-12', 'bbbbbbbb', 'changed']]);
+  assert.deepEqual(result.retiredNow.map(row => row.id), ['F-12']);
+  assert.deepEqual(result.gaps, [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }], 'A gap keeps the review that named it.');
+  assert.equal(result.adjustments, null, 'Adjustments of findings that are no longer carried are none.');
+  assert.deepEqual(result.models, ['p/a', 'p/b', 'p/old']);
+  // Its own highest number counts where it is the highest.
+  const higher = reviewOf(snapshotOf([first]), { rows: [reported('F-50', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [] } } });
+  assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: higher })).lastId, 50);
+  const said = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [] } } });
+  assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: said })).lastId, 30, 'A review that added no finding passes the number on.');
+  // A number of the chain is that of an ID, and an ID is a text: a value that only reads like one counts for nothing.
+  const listed = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [{ id: ['F-900'], review: '99999999', status: 'REPORTED', reason: 'changed' }] } } });
+  assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: listed })).lastId, 30, 'A list that holds an ID is no ID.');
+  // Only a review made with --since says anything of a chain: what a version-1 record holds under that name is not read.
+  const stray = { review: 'aaaaaaaa', lastId: 30, models: ['p/old'], retired: [{ id: 'F-41', review: '99999999', status: 'REPORTED', reason: 'changed' }] };
+  const plain = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 1, since: stray } }) });
+  assert.deepEqual([plain.lastId, plain.retired, plain.models], [5, [], ['p/a', 'p/b']]);
+  // Each value of the record is taken by its form: lists that are none hold nothing, and a number that is none counts for nothing.
+  for (const since of [{ review: 'aaaaaaaa', commit: commit('W'), lastId: '30', retired: {}, models: 'p/old' }, { review: 'aaaaaaaa', commit: commit('W'), lastId: -4, retired: 'F-41', models: { 0: 'p/old' } }, { review: 'aaaaaaaa', commit: commit('W'), lastId: 2.5, retired: null }]) {
+    const odd = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since } }) });
+    assert.deepEqual([odd.lastId, odd.retired, odd.models], [5, [], ['p/a', 'p/b']], JSON.stringify(since));
+  }
+  // A number below one is no number of a finding, also where the review holds no row that says more.
+  const none = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: -4, retired: [] } } }) });
+  assert.equal(none.lastId, 0);
+  // A chain of any length: the numbers are read one by one (as arguments of one call, this many would be refused by the engine).
+  const many = Array.from({ length: 200_000 }, (_, index) => ({ id: `F-${index + 1}`, review: '99999999', status: 'NEEDS_INFO', reason: 'needs-info' }));
+  const long = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 7, retired: many } } }) });
+  assert.deepEqual([long.lastId, long.retired.length], [200_000, 200_000]);
+});
+
+test('--since hands on every row of comments the earlier review knew, once: also of a finding that is not carried', async () => {
+  const iterations = [first, second()];
+  const world = () => service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } });
+  const rowsOf = async comments => (await prepare(world(), { snapshot: snapshotOf(iterations),
+    earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:1'), { id: 'F-3', status: 'NEEDS_INFO', finding: { id: 'F-3' } }], comments }) })).comments;
+  const row = (marker, thread, ...findings) => ({ marker, thread, findings });
+  // F-1 is carried and F-2 retired (its line changed); F-3 was never reported and F-9 is no finding of the review.
+  // The comment of each may still be on the PR: every row goes on, in the order it was given, with the names that are names.
+  const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', '', 7, 'F-2')];
+  assert.deepEqual(await rowsOf(rows), [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')]);
+  // The same row twice (given to the earlier review and found in its own ledger) goes on once; rows that differ in
+  // their thread or in what they name are different rows.
+  assert.deepEqual(await rowsOf([row('m1', 11, 'F-1'), row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2'), row('m1', 11, 'F-1', '')]),
+    [row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2')]);
+  // What is no row is left out: a marker, a thread and a list of names make one.
+  assert.deepEqual(await rowsOf([row('', 11, 'F-1'), row(7, 11, 'F-1'), row('m1', '11', 'F-1'), row('m1', 1.5, 'F-1'), { marker: 'm1', thread: 11, findings: 'F-1' }, { marker: 'm1', thread: 11 }, null, 'm1', row('m6', 16, 'F-1')]),
+    [row('m6', 16, 'F-1')]);
+  for (const none of [null, undefined, [], 'rows', { 0: row('m1', 11, 'F-1') }]) assert.deepEqual(await rowsOf(none), [], JSON.stringify(none) ?? 'undefined');
+});
+
+test('--since at the commit that was reviewed reviews the files a pass did not cover, with no request for lists or history', async () => {
+  const earlier = reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/b.js:2'), reported('F-2', '/a.js:1')], uncovered: { 2: ['/b.js'] } });
+  const world = service([first]);
+  const result = await prepare(world, { snapshot: snapshotOf([first]), earlier });
+  assert.deepEqual(world.calls, [], 'The lists are the snapshot\'s own, and the two commits are one.');
+  assert.deepEqual([result.reviewed, result.carried], [['/b.js'], ['/a.js', '/c.js']]);
+  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /b.js:2', 'F-2': 'carried /a.js:1' }, 'A finding on a file that is reviewed again stays where its file did not change.');
+  // A review saved before 0.5.11 says no files per pass: it serves where its coverage is whole, and then every file was covered.
+  const old = reviewOf(snapshotOf([first]), { final: { fileCoverage: undefined } });
+  const iterations = [first, second()];
+  const later = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: old });
+  assert.deepEqual([later.reviewed, later.carried], [['/c.js'], ['/a.js', '/b.js']]);
+  // A record whose passes are not the reviewers it asked for says of no file that every pass covered it.
+  const fewer = reviewOf(snapshotOf([first]), { method: { requested: ['p/a', 'p/b', 'p/c'] } });
+  assert.deepEqual((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: fewer })).carried, []);
+});
+
+test('a later commit that changed no file of the PR leaves nothing to review, and a file the comparison alone names is reviewed', async () => {
+  // A merge of the target that touched no file of the PR: a new source commit and a new common commit, the same entries.
+  const merged = [first, { id: 2, source: Y, common: commit('B2'), entries: [A, BB, C] }];
+  const earlier = reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2')] });
+  const world = service(merged);
+  const result = await prepare(world, { snapshot: snapshotOf(merged), earlier });
+  assert.deepEqual([result.reviewed, result.carried], [[], ['/a.js', '/b.js', '/c.js']], 'The run is made of what is carried: it is no refusal.');
+  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /a.js:2' });
+  assert.deepEqual(world.calls, ['commits', 'list 1', 'between 1..2']);
+  // The same lists, and a comparison that names one file as edited: the second witness alone sends it to the reviewers.
+  const witnessed = await prepare(service(merged, { between: [entry('/b.js', { head: '/b.js head', base: 'earlier' })] }), { snapshot: snapshotOf(merged), earlier });
+  assert.deepEqual([witnessed.reviewed, witnessed.carried], [['/b.js'], ['/a.js', '/c.js']]);
+  assert.deepEqual(fates({ rows: witnessed.rows, retired: witnessed.retiredNow }), { 'F-1': 'carried /a.js:2' });
+});
+
+test('every finding retired as renamed stands on a file that is reviewed now, where the PR still lists its path', async () => {
+  const iterations = [first, second([A, BB, C, entry('/moved.js', { type: 'rename', from: '/a.js' })])];
+  const earlier = reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/b.js:1')] });
+  const result = await prepare(service(iterations, { between: [entry('/moved.js', { type: 'rename', from: '/a.js' })] }), { snapshot: snapshotOf(iterations), earlier });
+  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'retired: renamed', 'F-2': 'carried /b.js:1' });
+  assert.deepEqual([result.reviewed, result.carried], [['/a.js', '/moved.js'], ['/b.js', '/c.js']]);
+  // The same where the comparison alone names the rename and the fingerprints are equal.
+  const quiet = [first, second([A, BB, C])];
+  const other = await prepare(service(quiet, { between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }] }), { snapshot: snapshotOf(quiet), earlier });
+  assert.deepEqual(fates({ rows: other.rows, retired: other.retiredNow }), { 'F-1': 'retired: renamed', 'F-2': 'carried /b.js:1' });
+  assert.deepEqual([other.reviewed, other.carried], [['/a.js'], ['/b.js', '/c.js']]);
+});
+
+// ------------------------------------------------------------------ where no review is made
+
+test('each case in which --since reviews nothing is told apart, names the earlier review and gives the command for the whole PR', async () => {
+  const iterations = [first, second()], now = () => snapshotOf(iterations), then = snapshotOf([first]);
+  const good = () => reviewOf(then);
+  const with_ = (change, options) => { const snapshot = structuredClone(then); change(snapshot); return reviewOf(snapshot, options); };
+  const cases = [];
+  const expect = (code, what, world, input, words) => cases.push({ code, what, world, input, words });
+
+  // 1. No review as the settings ask for.
+  expect('no-review', 'no earlier review', service(iterations), { snapshot: now(), earlier: null }, /this OpenCode process holds no saved \/pr-review review of this PR that was made with the reviewer models, the rating and the output language the settings name now\./);
+  // 2. The earlier review cannot serve.
+  expect('earlier', 'its file list was incomplete', service(iterations), { snapshot: now(), earlier: with_(s => { s.filesComplete = false; }) }, /review aaaaaaaa cannot be built on: its list of the changed files was incomplete\./);
+  expect('earlier', 'its base was no merge base', service(iterations), { snapshot: now(), earlier: with_(s => { s.baseKind = 'target'; }) }, /Azure DevOps reported no merge base for it/);
+  expect('earlier', 'it names no target branch', service(iterations), { snapshot: now(), earlier: with_(s => { s.targetRef = ''; }) }, /its record names no target branch\./);
+  for (const [what, summary] of [['incomplete coverage', { complete: false, files: 3, reviewedOnce: 3, reviewedByAll: 3 }], ['a file no pass reviewed', { complete: true, files: 3, reviewedOnce: 2, reviewedByAll: 2 }], ['fewer files reviewed once than it has', { complete: true, files: 3, reviewedOnce: 2, reviewedByAll: 3 }],
+    ['a file one pass did not review', { complete: true, files: 3, reviewedOnce: 3, reviewedByAll: 2 }], ['another number of files than its list has', { complete: true, files: 2, reviewedOnce: 3, reviewedByAll: 3 }], ['no coverage on record', undefined]]) {
+    expect('earlier', `saved before 0.5.11 with ${what}`, service(iterations), { snapshot: now(), earlier: reviewOf(then, { final: { fileCoverage: undefined, coverageSummary: summary } }) }, /saved by an AZPR before 0\.5\.11, which did not record which files each pass reviewed, and it does not say that every pass reviewed every file\./);
+  }
+  // A record that does not hold its files or its findings is refused as the review it is, before anything of it is read.
+  for (const [what, change] of [['no list of files', e => { delete e.snapshot.files; }], ['a list of files that is no list', e => { e.snapshot.files = '/a.js'; }], ['no change list', e => { delete e.snapshot.changes; }],
+    ['a change list that is no list', e => { e.snapshot.changes = {}; }], ['no findings on record', e => { delete e.final.dispositions; }], ['findings that are no list', e => { e.final.dispositions = { 'F-1': {} }; }]]) {
+    const earlier = good();
+    change(earlier);
+    expect('earlier', what, service(iterations), { snapshot: now(), earlier }, /review aaaaaaaa cannot be built on: its record does not hold its changed files and its findings\. Review aaaaaaaa stays as it is\./);
+  }
+  // 3. The target branch.
+  expect('target', 'the PR names no target branch', service(iterations), { snapshot: snapshotOf(iterations, { targetRef: '' }), earlier: good() }, /the PR names no target branch\./);
+  expect('target', 'another target branch', service(iterations), { snapshot: snapshotOf(iterations, { targetRef: 'refs/heads/release' }), earlier: good() }, /the PR's target branch is not the one review aaaaaaaa was made against\./);
+  // 4. The snapshot cannot be built on.
+  expect('snapshot', 'an incomplete file list', service(iterations), { snapshot: snapshotOf(iterations, { complete: false }), earlier: good() }, /list of the PR's changed files is not complete/);
+  expect('snapshot', 'a list whose last page does not end it plainly', service(iterations), { snapshot: snapshotOf(iterations, { plain: false }), earlier: good() }, /list of the PR's changed files is not complete/);
+  expect('snapshot', 'a snapshot that is not the runtime\'s own', service(iterations), { snapshot: structuredClone(now()), earlier: good() }, /list of the PR's changed files is not complete/);
+  // A path that the PR's list gives in two entries, in either order: nothing later is asked of such a list.
+  const TWICE = [entry('/q.js'), entry('/q.js', { type: 'rename', from: '/a.js' })];
+  for (const two of [TWICE, [TWICE[1], TWICE[0]]]) {
+    const twice = [first, second([...second().entries, ...two])];
+    expect('snapshot', `a path listed twice now, the ${two[0].changeType} first`, service(twice), { snapshot: snapshotOf(twice), earlier: good() }, /Azure DevOps lists a path twice among the PR's changed files/);
+  }
+  expect('snapshot', 'no merge base', service(iterations), { snapshot: snapshotOf([first, { id: 2, source: Y, target: commit('T'), entries: second().entries }]), earlier: good() }, /Azure DevOps reports no merge base for the PR\./);
+  expect('snapshot', 'a head taken from the PR\'s record', service(iterations), { snapshot: snapshotOf([first, { id: 2, common: B, entries: second().entries }], { pr: { lastMergeSourceCommit: { commitId: Y } } }), earlier: good() },
+    /the PR's latest iteration does not name the commit the PR is at/);
+  // 5. The iterations do not fit.
+  expect('iterations', 'an earlier iteration than the one reviewed', service([first]), { snapshot: snapshotOf([first]), earlier: reviewOf(snapshotOf(iterations)) }, /review aaaaaaaa reviewed iteration 2 of the PR, which is later than its latest one now \(1\)\./);
+  expect('iterations', 'the same iteration with another source commit', service([first]), { snapshot: snapshotOf([{ ...first, source: Y }]), earlier: good() }, new RegExp(`iteration 1 of the PR no longer has the commits review aaaaaaaa reviewed \\(${X.slice(0, 12)} against ${B.slice(0, 12)}\\)\\.`));
+  expect('iterations', 'the same iteration with another common commit', service([first]), { snapshot: snapshotOf([{ ...first, common: commit('B2') }]), earlier: good() }, /iteration 1 of the PR no longer has the commits review aaaaaaaa reviewed/);
+  expect('iterations', 'no iteration of that ID any more', service([second()]), { snapshot: snapshotOf([second()]), earlier: good() }, /Azure DevOps no longer lists iteration 1 of the PR with the commits review aaaaaaaa reviewed/);
+  expect('iterations', 'that iteration with another source commit', service(iterations), { snapshot: snapshotOf([{ ...first, source: commit('X2') }, second()]), earlier: good() }, /Azure DevOps no longer lists iteration 1/);
+  expect('iterations', 'that iteration with another common commit', service(iterations), { snapshot: snapshotOf([{ ...first, common: commit('B2') }, second()]), earlier: good() }, /Azure DevOps no longer lists iteration 1/);
+  expect('iterations', 'a record that names no iteration', service(iterations), { snapshot: now(), earlier: with_(s => { delete s.iteration; }) }, /review aaaaaaaa reviewed no iteration that its record names\./);
+  // 6. The reviewed commit is not shown to be in the history.
+  for (const [what, compared] of [['another common commit', (base, target) => ({ base, target, common: commit('M'), behind: 0 })], ['a target that is behind', (base, target) => ({ base, target, common: base, behind: 2 })],
+    ['a commit that does not exist', { missing: true }], ['an answer without those fields', { base: null, target: null, common: null, behind: null }],
+    ['an answer about another base', (base, target) => ({ base: commit('other'), target, common: base, behind: 0 })], ['an answer that names another target', base => ({ base, target: commit('other'), common: base, behind: 0 })],
+    ['an answer without a count', (base, target) => ({ base, target, common: base, behind: null })]]) {
+    expect('history', what, service(iterations, { compared }), { snapshot: now(), earlier: good() }, new RegExp(`the commit review aaaaaaaa reviewed \\(${X.slice(0, 12)}\\) is not shown to be in the history of the PR's source now \\(${Y.slice(0, 12)}\\), as after a rebase or a force push\\.`));
+  }
+  // 7. The earlier list as Azure DevOps gives it now.
+  expect('list', 'the earlier list does not end plainly now', service(iterations, { lists: { 1: { plain: false } } }), { snapshot: now(), earlier: good() }, /list of the files of iteration 1, which review aaaaaaaa reviewed, is not complete now\./);
+  expect('list', 'the earlier list holds another entry now', service(iterations, { lists: { 1: { entries: [A, BB, C, entry('/z.js')] } } }), { snapshot: now(), earlier: good() }, /Azure DevOps lists other changed files for iteration 1 now than review aaaaaaaa saved\./);
+  for (const two of [TWICE, [TWICE[1], TWICE[0]]]) {
+    expect('list', `the earlier list gives a path twice now, the ${two[0].changeType} first`, service(iterations, { lists: { 1: { entries: [A, BB, C, ...two] } } }), { snapshot: now(), earlier: good() }, /lists a path twice among the files of iteration 1, which review aaaaaaaa reviewed/);
+  }
+  expect('list', 'the earlier list gives another type now', service(iterations, { lists: { 1: { entries: [A, entry('/b.js'), C] } } }), { snapshot: now(), earlier: good() }, /lists other changed files for iteration 1 now/);
+  // 8. A file left the PR.
+  expect('left', 'a change that was taken back', service([first, second([A, BB])]), { snapshot: snapshotOf([first, second([A, BB])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among the PR's changed files/);
+  expect('left', 'a file renamed since', service([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), { snapshot: snapshotOf([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among/);
+  expect('left', 'two files', service([first, second([A])]), { snapshot: snapshotOf([first, second([A])]), earlier: good() }, /2 of the changed files of review aaaaaaaa are no longer among/);
+  // 9. The comparison of the two iterations.
+  expect('comparison', 'a comparison cut at its limit', service(iterations, { between: { complete: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);
+  expect('comparison', 'a comparison that does not end plainly', service(iterations, { between: { plain: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);
+  // 10. Nothing to review at the same commit.
+  expect('nothing', 'the same commit, every file covered', service([first]), { snapshot: snapshotOf([first]), earlier: good() }, new RegExp(`nothing changed since review aaaaaaaa \\(the PR is still at ${X.slice(0, 12)}\\), and that review reviewed every file in every pass\\.`));
+
+  for (const { code, what, world, input, words } of cases) {
+    const error = await refusal(world, input);
+    assert.equal(error.since, code, what);
+    assert.match(error.message, words, what);
+    assert.ok(!world.calls.some(call => call.startsWith('file ')), `${what}: no file is read for a review that is not made.`);
+  }
+  assert.deepEqual([...new Set(cases.map(item => item.code))], ['no-review', 'earlier', 'target', 'snapshot', 'iterations', 'history', 'list', 'left', 'comparison', 'nothing']);
+});
+
+test('the command a refusal gives is the one the person typed, with its mode and comment flag', async () => {
+  const input = { snapshot: snapshotOf([first]), earlier: reviewOf(snapshotOf([first])) };
+  for (const mode of ['review', 'deep', 'quick']) {
+    for (const flag of [undefined, '--preview', '--publish', '--no-comment']) {
+      const error = await refusal(service([first]), { ...input, mode, request: { ...REQUEST, ...(flag ? { flag } : {}) } });
+      assert.ok(error.message.endsWith(`To review the whole PR: /pr-${mode} ${REQUEST.prUrl}${flag ? ` ${flag}` : ''}`), error.message);
+      assert.doesNotMatch(error.message, /--since[^ ]* \S*pullrequest/, 'The command for the whole PR has no --since.');
+    }
+  }
+  const none = await refusal(service([first]), { snapshot: input.snapshot, earlier: null, mode: 'deep' });
+  assert.match(none.message, /no saved \/pr-deep review of this PR/);
+  assert.doesNotMatch(none.message, /stays as it is/, 'No earlier review is named where none was found.');
+});
+
+test('where several cases apply, the first in order is the reason, and no request is made beyond it', async () => {
+  const unfit = change => { const snapshot = structuredClone(snapshotOf([first])); change(snapshot); return reviewOf(snapshot); };
+  const order = async (world, input) => { const error = await refusal(world, input); return [error.since, world.calls]; };
+  const rebased = { compared: (base, target) => ({ base, target, common: commit('M'), behind: 0 }) };
+  const shrunk = [first, second([A, BB])];
+  // 2 before 3 and 4: the earlier review's own state comes before the PR's.
+  assert.deepEqual(await order(service(shrunk), { snapshot: snapshotOf(shrunk, { targetRef: 'refs/heads/release', complete: false }), earlier: unfit(s => { s.filesComplete = false; }) }), ['earlier', []]);
+  // 3 before 4.
+  assert.deepEqual(await order(service(shrunk), { snapshot: snapshotOf(shrunk, { targetRef: 'refs/heads/release', complete: false }), earlier: reviewOf(snapshotOf([first])) }), ['target', []]);
+  // 4 before 5: an incomplete list, in a PR whose iteration 1 is no longer the one reviewed.
+  const other = [{ ...first, source: commit('X2') }, second()];
+  assert.deepEqual(await order(service(other), { snapshot: snapshotOf(other, { plain: false }), earlier: reviewOf(snapshotOf([first])) }), ['snapshot', []]);
+  // 5 before 6: no request about the history of commits that are not the iteration's.
+  assert.deepEqual(await order(service(other, rebased), { snapshot: snapshotOf(other), earlier: reviewOf(snapshotOf([first])) }), ['iterations', []]);
+  // 6 before 7 and 8: after a rebase nothing is asked of the lists.
+  assert.deepEqual(await order(service(shrunk, { ...rebased, lists: { 1: { plain: false } } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['history', ['commits']]);
+  // 7 before 8.
+  assert.deepEqual(await order(service(shrunk, { lists: { 1: { entries: [A, BB] } } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['list', ['commits', 'list 1']]);
+  // 8 before 9: the comparison is not asked for a PR that a file left.
+  assert.deepEqual(await order(service(shrunk, { between: { complete: false } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['left', ['commits', 'list 1']]);
+  // 9 is asked last, and nothing is read after it.
+  const iterations = [first, second()];
+  assert.deepEqual(await order(service(iterations, { between: { plain: false } }), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) }), ['comparison', ['commits', 'list 1', 'between 1..2']]);
+});
+
+test('a request that fails is none of the cases: the run fails with that failure and can be run again', async () => {
+  const iterations = [first, second()], input = () => ({ snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) });
+  const failure = new AzureError('Azure DevOps throttled the request.', { kind: 'throttled', transient: true });
+  for (const world of [service(iterations, { compared: failure }), service(iterations, { lists: { 1: failure } }), service(iterations, { between: failure }), service(iterations, { at: { [X]: { '/c.js': failure } } })]) {
+    await assert.rejects(prepare(world, input()), error => error === failure && !(error instanceof SinceRefusal));
+  }
+});
+
+test('only a file that Azure DevOps says is not there is gone: a 404 for the repository, the commit or nothing named ends the run and retires no finding', async () => {
+  // F-1 stands on a file outside the PR's changed files, so its lines are read at both commits.
+  const iterations = [first, second()], text = lines('a', 'b');
+  const input = () => ({ snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/lib/support.js:1', { inline: false })] }) });
+  const notFound = code => new AzureError('Azure DevOps could not find it (HTTP 404).', { kind: 'not-found', status: 404, ...(code ? { code } : {}) });
+  for (const code of ['GitRepositoryNotFoundException', 'GitCommitDoesNotExistException', 'ProjectDoesNotExistWithNameException', '']) {
+    for (const at of [{ [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': notFound(code) } }, { [X]: { '/lib/support.js': notFound(code) } }]) {
+      const failure = Object.values(Object.values(at).at(-1))[0];
+      await assert.rejects(prepare(service(iterations, { at }), input()), error => error === failure && !(error instanceof SinceRefusal), code || 'a 404 that names nothing');
+    }
+  }
+  // Azure DevOps' word for an item that is not there retires the finding, with the commit it was missing at.
+  const gone = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual(gone.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'gone']]);
+  const unreadable = await prepare(service(iterations, { at: { [Y]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual(unreadable.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'unreadable']]);
+  const there = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': text } } }), input());
+  assert.deepEqual([there.retiredNow, there.rows.map(row => row.id)], [[], ['F-1']]);
+});

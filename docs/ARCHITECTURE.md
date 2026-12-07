@@ -24,6 +24,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/diff.mjs` | Line diffs (Myers) with both line numbers, more context before a change than after, the enclosing block's start, and folding of repeated changes. |
 | `src/search.mjs` | Content search: reads the repository zip of one commit once per run (stored or deflated entries; bounded inflation; ZIP64 and encrypted archives refused), keeps its text files in memory and finds literal text, bounded per file and in total. An archive it cannot search is remembered for the run, which states the limit in the review's warnings and the receipt. |
 | `src/review-work.mjs` | The review of every mode: sharded reviewer passes, overflow splitting, the checks of each finding's location and source, the review's finding IDs, the duplicate check across reviewer sessions, the severity rating and the final version recheck. |
+| `src/since.mjs` | A review made with `--since`: which saved review it builds on, the cases in which none is made, which files are carried and which are reviewed now, and which findings are carried on which lines or retired. Pure rules over the change lists and the files' bytes; the requests are `azure.mjs`'s. |
 | `src/output.mjs` | Strict model JSON extraction, the acceptance of reviewer, duplicate-check and rating answers with per-item degradation, and repair prompts. |
 | `src/comments.mjs` | How a saved review's findings were produced (`reviewMethod`) and which of them may be published, comment-plan validation, title/anchor normalization, stable markers, plan assembly and the safeguards of automatic publication. |
 | `src/comment-work.mjs` | Comment planning pages and deterministic, idempotent publication. |
@@ -389,42 +390,152 @@ A review states its status, its coverage and its method separately:
 - **Coverage.** `coverageSummary` has two numbers of the changed files Azure
   listed: those a usable answer reported as reviewed in at least one pass
   (`reviewedOnce`) and in every pass (`reviewedByAll`). Retries, follow-ups
-  and the parts of a split shard belong to their pass. A pass that fails
-  costs depth, which the second number and a warning show; only a file that
-  no pass reviewed is unreviewed. Coverage is complete when no file is
-  unreviewed and no fixed reason applies: a failed session that left files
-  unreviewed, a partial change list, reviewer-reported gaps. Zero findings
-  never hide unreviewed files. From 0.5.11 the saved review also keeps the
-  lists those numbers count (`fileCoverage`): for each pass the changed
-  files it reviewed, in the order Azure DevOps listed them, and an entry for
-  each session whose answer stands (its latest usable one) and names
-  unfinished work: its pass, its session, the files that session was given
-  and the gaps as the report words them. The entries are what those answers
-  named, not a history of the review: an answer that left a file out without
-  naming a gap makes none, and neither does an answer that a follow-up turn
-  replaced or one that was not usable. So an empty list does not say that
-  every session finished its files; which files count for a pass is what
-  that pass's list says. Nothing shown to a person or a model is made of
-  that record, and a review saved by an earlier version has none.
-- **Method.** Every review records `verification: "none"` and `method`
-  (`kind: "reviewers"`, `version: 1`): the models asked for (`requested`),
-  for each pass its model, its sessions and how many of them failed
-  (`passes`: the shard sessions whose answers the pass's coverage rests on,
-  so a shard split in two counts its two halves and not the session that
-  overflowed, and a session retried after a transient failure counts once),
-  how many duplicate checks ran, failed (also by giving no usable answer),
-  merged and were refused
-  (`duplicateCheck`), and of the rating its state (`first`, `named` or
-  `off`), its model, its sessions and how many findings it rated or left
-  (`rating`). A result that does not state both is not saved as a review.
-  The report, the receipt and the disclosure line of comments are written
-  from this record, and none of them says that a finding was verified.
+  and the parts of a split shard belong to their pass. A pass that fails costs
+  depth, which the second number and a warning show; only a file that no pass
+  reviewed is unreviewed. Coverage is complete when no file is unreviewed and
+  no fixed reason applies: a failed session that left files unreviewed, a
+  partial change list, reviewer-reported gaps. Zero findings never hide
+  unreviewed files. From 0.5.11 the saved review also keeps the lists those
+  numbers count (`fileCoverage`): for each pass the changed files it reviewed,
+  in the order Azure DevOps listed them, and an entry for each session whose
+  answer stands (its latest usable one) and names unfinished work: its pass,
+  its session, the files that session was given and the gaps as the report
+  words them. The entries are what those answers named, not a history of the
+  review: an answer that left a file out without naming a gap makes none, and
+  neither does an answer that a follow-up turn replaced or one that was not
+  usable. So an empty list does not say that every session finished its files;
+  which files count for a pass is what that pass's list says. Nothing that the
+  review which holds that record shows to a person or a model is made of it;
+  only a later review made with `--since` reads it: for the files it carries,
+  the coverage it counts for those and the gaps it names for them (below). A
+  review saved by an earlier version has none.
+- **Method.** Every review records `verification: "none"` and `method` (`kind:
+  "reviewers"`; `version` 1, or 2 with `since` for a review made with
+  `--since`, below): the models asked for (`requested`), for each pass its
+  model, its sessions and how many of them failed (`passes`: the shard
+  sessions whose answers the pass's coverage rests on, so a shard split in two
+  counts its two halves and not the session that overflowed, and a session
+  retried after a transient failure counts once), how many duplicate checks
+  ran, failed (also by giving no usable answer), merged and were refused
+  (`duplicateCheck`), and of the rating its state (`first`, `named` or `off`),
+  its model, its sessions and how many findings it rated or left (`rating`). A
+  result that does not state both is not saved as a review. The report, the
+  receipt and the disclosure line of comments are written from this record,
+  and none of them says that a finding was verified.
 
 A location on a changed HEAD file may carry an inline comment; a BASE location
 or unchanged code stays in the summary index. Session reports are joined by
 the runtime. COMPLETE reviews are cached (newest 20) and persisted with the
 source the reviewers read, so `/pr-comment` works after a restart in the same
 conversation.
+
+### A review made with `--since`
+
+`/pr-review <PR URL> --since` (and the other two modes) makes a review N of
+the PR's commit Y that builds on a saved review R of a commit X: an earlier
+one, or Y itself where the PR is at that commit. The stages, prompts, tools
+and the model snapshot are those of any review; what differs is decided by
+code before a session starts (`since.mjs`), and a command without the flag
+takes none of these paths.
+
+1. **The snapshot** at Y is read as for any review. For a run with the flag,
+   the entries of its change list, with the object IDs Azure DevOps gives,
+   are kept beside the snapshot where no model input is made from
+   (`listingOf` in `azure.mjs`); a run without the flag is given none.
+2. **R is chosen** (`earlierReview`): the COMPLETE review completed last among
+   those this process holds, in any conversation, that are of this pipeline,
+   PR and mode and were made with the reviewer list, the rating and the output
+   language the settings give now. It is the latest of that kind whatever
+   else its record holds: whether it can be built on is step 3's question,
+   and an older review is never tried in its place. What the run needs of it
+   is copied at once (`earlierCopy`): findings, coverage, retired findings,
+   adjustments, the models of its stages and what it knows of posted
+   comments. R's record is never written and nothing of R is read afterwards.
+3. **Whether N can be made** (`prepareSince`): the checks run in a fixed order
+   and the first that applies ends the run as `INCOMPLETE`, before any model
+   session, with the reason and the command for the whole PR (`SinceRefusal`).
+   No review as step 2 asks for; an R that cannot serve (a record without its
+   changed files and its findings, an incomplete file list, no merge base, no
+   target branch, or coverage that is neither on record per pass nor whole);
+   another target branch; a snapshot whose list is incomplete or gives a path
+   in two entries, that has no merge base or whose head is not its iteration's
+   source commit; iterations that do not fit (an earlier one now, or the same
+   one with other commits, or R's iteration no longer listed as R saw it); X
+   not shown to be an ancestor of Y by Azure DevOps' commit comparison; a
+   change list of R's iteration that is incomplete now, gives a path in two
+   entries or is not the one R saved; a file of R's list that is no longer in
+   the PR's; an incomplete comparison of the two iterations; and Y equal to X
+   with no file left to review. A request that `--since` needs to decide these
+   and that fails is none of them and fails the run as any Azure DevOps
+   failure before the sessions does. One limit: the PR and its iterations are
+   two requests, and a change of the PR's target branch between them is not
+   seen by this run. Its files are still decided by the two witnesses of step
+   4, its record names the target it read, and the next `--since` finds
+   another target and refuses.
+4. **Which files are reviewed now** (`reviewScope`): a file is carried where
+   its entries in both lists have the same fingerprint (`sameFingerprint`),
+   Azure DevOps' comparison of the two iterations names it in neither path
+   field, the lists give no reason to doubt which file its path holds
+   (`replacedFiles`: the two lists agree on its earlier path, the later one
+   alone does not name it as the earlier path of another file, and the
+   comparison names no rename with it), and every pass of R covered it
+   (`fileCoverage`). Every other file is assigned to every pass, in shards of
+   these files alone. With no file left and Y later than X, N is made of what
+   is carried: no reviewer, duplicate-check or rating session runs.
+5. **Which findings are carried** (`carryFindings`), for every REPORTED
+   finding of R: a HEAD finding is retired as `renamed` where `replacedFiles`
+   names its path; otherwise a finding of either side is carried as it is
+   where its file has the same fingerprint; otherwise a HEAD finding's file is
+   read at X and at Y as bytes and its range mapped with publication's mapper
+   (`rangeMapper` in `diff.mjs`), carried on the lines it has at Y where every
+   line is unchanged, the lines stay consecutive and the text is the same
+   occurrence, and retired with the mapper's reason where not. A BASE finding
+   on a file whose fingerprint is not shown to be the same (a file that
+   neither list holds among them) is retired (`base`): lines on that side are
+   not followed. A MERGED row follows the finding it was merged into; a
+   NEEDS_INFO row is retired. A file counts as gone at a commit only where
+   Azure DevOps says that no item is at that path there (`noSuchFile` in
+   `azure.mjs`: its own error for an item, not a 404 for the commit or the
+   repository); every other read that fails ends the run. A stated limit:
+   where a folder stands at the path now, Azure DevOps answers the read with a
+   listing, which is compared like a file's text: the finding gets the
+   mapper's outcome for that text, never the reason of a file that is gone.
+6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
+   numbered after the highest number the chain has used (`since.lastId`);
+   carried findings enter the duplicate check as the findings of one source,
+   under a label no session of the run has (part 1 of a pass one beyond the
+   run's passes), so none is merged away and where one is merged with new
+   findings it stays; a new record that equals exactly one carried finding in
+   every field, with no finding ID in its text where a reference could stand,
+   is merged into it by the runtime; the rating is given the new findings
+   alone. Coverage counts a carried file as R covered it, per pass, and a gap
+   entry of R stays with the files of it that N carries. The record's count of
+   files reviewed now is of the files a pass of this run reviewed, not of
+   those the run was to review.
+7. **The record**: `method.version` 2 with `method.since` (R's ID, X and its
+   iteration, the counts of files and findings, `lastId`, the retired findings
+   of the chain, the models of the reviews it builds on, the rows of posted
+   comments it was given). Each carried REPORTED row says where it came from
+   (`carried`); a row that was merged into one stays with it, as it was.
+   `reviewMethod` (`comments.mjs`) takes version 2 only with such a record,
+   and `sinceRecord` (`attribution.mjs`) reads it by the form of each value;
+   both ask one rule whether a record names the review it builds on and its
+   commit (`namesEarlier`), so a record is such a review for every rule and
+   every text or for none. The texts: the method statement, the report's
+   opening, carried marks and section of retired findings (a carried mark is
+   the row's own word, never a field of the finding a model wrote), the
+   receipt's `Since notice:` line and its paragraph on what COMPLETE means,
+   and the disclosure line of comments. N stands alone once saved.
+8. **Comments** ([commenting](COMMENTING.md#comments-of-a-review-made-with---since)):
+   the rows N was given (`givenRows`, `postedRows`) count where the PR has
+   their marker in the thread they name (`postedCover`); a finding a counting
+   row names is skipped by the runtime before any planner session, and
+   `assemblePlan` passes over the markers of counting rows (`reserved`). The
+   step that follows the review by itself asks under the comment lock whether
+   a person ever adjusted it (`everAdjusted`), and then only previews it.
+
+The terminal panel has no step of its own for such a review: it reads the
+notices and the receipt as any review's.
 
 ### Reviews saved by 0.4.x
 
@@ -435,7 +546,7 @@ of a saved review goes through it:
 
 | Kind | The record | Findings that may become comments | Disclosure line of its comments |
 | --- | --- | --- | --- |
-| `reviewers` | `method.kind: "reviewers"`, `method.version: 1` and `verification: "none"`; both must be there | REPORTED findings that were not merged | The method: findings checked by their reviewer against the source, no separate verification; in the summary also incomplete coverage |
+| `reviewers` | `method.kind: "reviewers"` with `method.version: 1`, or with version 2 and a `method.since` that names the review it builds on and its commit, and `verification: "none"`; both must be there | REPORTED findings that were not merged | The method: findings checked by their reviewer against the source, no separate verification; in the summary also incomplete coverage. A review made with `--since` has a wording of its own for it |
 | `verified` | Profile review or deep, no `method`, `verification: "independent"` or no such field | The verifier's CONFIRMED findings and its additions | The line 0.4.x wrote: AI-generated review and the models |
 | `quick` | Profile quick, no `method`, `verification: "none"` | Its REPORTED findings | The line 0.4.x wrote for a quick review: quick review, not independently verified |
 | none | Anything else: a method this version does not know, or fields that contradict each other | None | — |

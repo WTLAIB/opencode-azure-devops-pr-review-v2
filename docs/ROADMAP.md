@@ -286,6 +286,20 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   them one comment at the clearest place, and AZPR lists every other place
   under it from the findings' own locations. The review still has one finding
   per place.
+- **A review of what changed since an earlier one (0.6.0).** After a push, a
+  review of the whole PR read every file again, reported the standing
+  findings again under new IDs, and its comments had to be told apart from
+  those already on the PR. `/pr-review <PR URL> --since` builds on the latest
+  saved review of the PR: files that Azure DevOps lists unchanged, that its
+  comparison of the two pushes does not name and that every pass of that
+  review covered are not reviewed again; findings whose lines are shown
+  unchanged are carried with their IDs and marked as not reviewed again, the
+  others are listed as retired with the reason; a carried finding whose
+  comment the earlier review had posted, and that is still on the PR in the
+  thread that review recorded, gets no second one. Where it cannot build on
+  that review it reviews nothing and names the command for the whole PR. A
+  command without the flag does what it did (see
+  [Deferred](#more-for---since) for what was left out).
 
 ## Planned
 
@@ -302,6 +316,34 @@ and are not planned; see
 [Deferred](#three-changes-the-martian-benchmark-run-pointed-to).
 
 ## Deferred
+
+### More for `--since`
+
+Left out of 0.6.0 on purpose; each would need a measurement or a design of
+its own.
+
+- **After a rebase or a force push.** Where the reviewed commit is no longer
+  in the source's history, nothing shows which lines a finding's file kept;
+  `--since` refuses, reviews nothing and names the command that reviews the
+  whole PR. Mapping findings across a rewritten history would have to
+  compare contents without Azure DevOps' word on what moved.
+- **Reviewing changed hunks only.** A changed file is reviewed whole, as in
+  a full review: a reviewer that sees only the changed lines of a file
+  misses what the change does to the rest of it.
+- **Choosing the earlier review by ID, or trying older ones.** The latest
+  review made with the current models is the one built on; a choice adds an
+  ID to type and a way to build on a review that no longer fits.
+- **Deciding that a finding was fixed.** A finding whose lines are not found
+  unchanged is listed as retired with the reason, and nothing says that it
+  was fixed:
+  that is a judgment about code, which no stage makes for a carried finding.
+- **A publication record that knows a comment's finding.** The record knows
+  a posted comment by its marker, which is made of the place and not of the
+  finding. Recording the finding with each comment would close the narrow
+  case [commenting](COMMENTING.md#comments-of-a-review-made-with---since)
+  lists first among its limits; it changes the publication of every review.
+- **Running `--since` by itself after a push.** Only a command a person
+  types starts a review.
 
 ### A verifier as an optional stage
 
