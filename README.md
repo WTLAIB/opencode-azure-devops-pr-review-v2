@@ -272,9 +272,9 @@ command, models and output language, and builds the new review on it:
   severity, on the lines they have now, and the report marks each as carried:
   it was not reviewed again. Lines are followed on the PR's own side of a
   file. A finding whose lines are not found unchanged and together, or whose
-  file was renamed, is listed as retired with the reason, and so is a finding
-  on the target branch's side of a file that Azure DevOps does not list with
-  the same content for both commits. Nothing
+  path a rename touches, is listed as retired with the reason, and so is a
+  finding on the target branch's side of a file that Azure DevOps does not
+  list with the same content for both commits. Nothing
   says that a retired finding was fixed; a defect that still stands can be
   reported again under a new ID. New findings take the next IDs, so an ID
   names one finding along the whole chain of reviews.

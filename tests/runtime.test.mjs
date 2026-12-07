@@ -8121,8 +8121,8 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.equal(f.azure.callsTo('createThread').length, 0);
   }
 
-  // The same stop where the step found nothing new to post (no session had to plan: every finding is low). Its
-  // receipt says what the step found and names no command: only the receipt that is held to its preview, the one of
+  // The same stop where the step found nothing new to post (every finding is low, so the plan holds no inline
+  // comment). Its receipt says what the step found and names no command: only the receipt that is held to its preview, the one of
   // the status NOTHING_TO_POST, names the command that posts the summary.
   {
     let armed = true, entered, release, f;

@@ -467,11 +467,13 @@ settings, backups and failure records. Never upload `.local/`.
   in a report is the row's own word, given only for a record that reads as
   such a review; a field of that name that a model wrote in a finding is
   printed like any other field. The section of retired findings lists the
-  reported findings this run retired and every other retired row that a text
-  of the review names: what the report shows of what a model wrote, the
-  reason of a merge among it, followed through the rows it lists (a row's
-  summary and the finding it was merged into are such texts). Its method
-  statement, report, receipt and comment disclosure have words of their own:
+  reported findings this run retired and every other retired row that the
+  report names. It reads the report as it is shown, its own rows among it
+  (`renderRetired` is given the rest of the report), so that nothing shown
+  goes unread and nothing is read that is not shown: never keep a list of
+  fields for it. A place that holds an ID names it too, which lists one row
+  more. The method statement, the report, the receipt and the comment
+  disclosure of such a review have words of their own:
   what this run did, and that the rest comes from R and was not reviewed
   again; never that something checked a carried finding in this run. The
   disclosure line of its comments is one more fixed wording that
@@ -494,8 +496,9 @@ settings, backups and failure records. Never upload `.local/`.
   R's adjustments are taken over for the findings N carries. A review a person
   ever adjusted (`everAdjusted`, asked when its step takes the comment lock)
   is never posted by itself: the step only previews it. Automatic publication
-  of such a review also ends `NOTHING_TO_POST` where no finding is new and no
-  inline comment is planned (`automaticPublicationNothingNew`); its receipt
+  of a review made with `--since`, where it is attempted, also ends
+  `NOTHING_TO_POST` where no finding is new and no inline comment is planned
+  (`automaticPublicationNothingNew`); its receipt
   names the command that posts the summary whichever rule gave the reason
   (`summaryWaits`), and a receipt that names that command is held to its
   preview like a preview's own (`REPLACED`): only a receipt of that status
@@ -511,8 +514,10 @@ settings, backups and failure records. Never upload `.local/`.
   ID, which prefers a false alarm (an ID at the beginning of a longer name
   counts). No adjustment gives a retired finding back, as `--reset` gives
   back an excluded one: only excluding the finding whose text names it lifts
-  that hold. So it reads the rows of the summary's index as they are shown,
-  the cells' escapes taken off, so that an escape never makes a name.
+  that hold, and no adjustment lifts it where the name stands in text that
+  no finding wrote (a model's name in the disclosure, say): a stated limit. So
+  it reads the rows of the summary's index as they are shown, the cells'
+  escapes taken off, so that an escape never makes a name.
 - Say its limits where it is described. A publication ledger knows a comment
   by its marker, and a marker is made of the path, the quoted lines and an
   ordinal, not of the finding: where the comments of two findings quote the

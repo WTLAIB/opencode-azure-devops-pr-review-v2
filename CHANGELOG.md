@@ -27,10 +27,10 @@ has the numbers). The prompt files, the settings and the tested host
   lines is carried with its ID, text and severity on the lines it has now,
   marked as carried and not reviewed again; lines are followed on the PR's
   own side of a file. A finding whose lines are not found unchanged and
-  together, or whose file was renamed, is listed as retired with the reason,
-  as is one on the target branch's side of a file that Azure DevOps does not
-  list with the same content for both commits, and nothing says that it was
-  fixed. New findings take the next
+  together, or whose path a rename touches, is listed as retired with the
+  reason, as is one on the target branch's side of a file that Azure DevOps
+  does not list with the same content for both commits, and nothing says that
+  it was fixed. New findings take the next
   IDs, so an ID names one finding along a chain of reviews. Carried findings
   are one source in the duplicate check, where none of them is merged away,
   and are not rated again. No model is told that a review builds on another.

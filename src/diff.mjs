@@ -49,7 +49,8 @@ function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
  * commits: `{ start, end }` where every one of those lines is unchanged and they stay consecutive, and their text
  * occurs as often in `after` as in `before` with the range being the same occurrence (counted from the top), so that
  * repeated text never stands in for the lines that were quoted. Otherwise `{ problem }`: `range` (not a range of
- * `before`), `changed` (a line of it changed, or lines came in between), `limit` (the diff stopped at its limit of
+ * `before`), `changed` (the comparison keeps no line for one of them, as for a line that changed or moved, or the
+ * lines it keeps are no longer consecutive), `limit` (the diff stopped at its limit of
  * edits, so the middle of the file cannot be mapped) or `repeated` (the occurrences of its text changed).
  */
 export function mapRange(before, after, start, end) {

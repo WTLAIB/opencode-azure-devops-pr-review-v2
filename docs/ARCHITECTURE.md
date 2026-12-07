@@ -477,8 +477,8 @@ command without the flag takes none of these paths.
    With no file left and Y later than X, N is made of what is carried: no
    reviewer, duplicate-check or rating session runs.
 5. **Which findings are carried** (`carryFindings`), for every REPORTED
-   finding of R: retired as `renamed` where the lists say that another file
-   stands at its path; carried as it is where its file has the same
+   finding of R: retired as `renamed` where the lists give other renames for
+   its path than R saw; carried as it is where its file has the same
    fingerprint; otherwise its file is read at X and at Y as bytes and its
    range mapped with publication's mapper (`rangeMapper` in `diff.mjs`),
    carried on the lines it has at Y where every line is unchanged, the lines
@@ -492,8 +492,8 @@ command without the flag takes none of these paths.
    item, not a 404 for the commit or the repository); every other read that
    fails ends the run. A stated limit: where a folder stands at the path
    now, Azure DevOps answers the read with a listing, which is compared like
-   a file's text, so the finding is retired as one whose lines are not shown
-   unchanged, not as one whose file is gone.
+   a file's text: the finding gets the mapper's outcome for that text, never
+   the reason of a file that is gone.
 6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
    numbered after the highest number the chain has used (`since.lastId`);
    carried findings enter the duplicate check as the findings of one source,

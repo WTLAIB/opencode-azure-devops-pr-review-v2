@@ -330,7 +330,7 @@ const reportVocabulary = {
       earlier: ' (retired before this run; a text of this review still names it)',
       reasons: { changed: 'the comparison of its file at the two commits does not show its lines unchanged and still together', repeated: 'the text of its lines stands more than once in the file, at the earlier commit or at this one, and it is not shown to be the same occurrence', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
-        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
+        gone: 'its file is gone', renamed: 'the renames Azure DevOps lists for its path are not the ones the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: into => `it was merged into ${into}, which is retired`, 'needs-info': 'it needed more information and was never reported' } } },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
@@ -345,7 +345,7 @@ const reportVocabulary = {
       earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
       reasons: { changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
+        gone: '它的檔案不在了', renamed: 'Azure DevOps 對它的路徑列出的重新命名，已經不是先前那份審查看到的那些', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: into => `它被併入 ${into}，而 ${into} 已作廢`, 'needs-info': '它需要更多資訊，從未回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
@@ -360,7 +360,7 @@ const reportVocabulary = {
       earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
       reasons: { changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
+        gone: '它的文件不在了', renamed: 'Azure DevOps 对它的路径列出的重命名，已经不是先前那份审查看到的那些', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
         merged: into => `它被并入 ${into}，而 ${into} 已作废`, 'needs-info': '它需要更多信息，从未报告' } } },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
@@ -602,41 +602,20 @@ function renderCoverage(final, w) {
 /**
  * The section of a report that lists what a review made with `--since` no longer holds of the reviews it builds on:
  * the findings the earlier review reported and this run retired, each with its reason, and any other retired
- * finding (one that review held without reporting it, or one retired earlier along the chain) that a text of this
- * review still names (a reader meets that ID and finds no finding for it).
- * The texts are those the report shows of what models wrote: the reviewers' report, the fields of the findings it
- * lists (reported, those that need information, and the observations of a review that did not complete, with the
- * answers that could not be read as findings), the reason of every decision that is not a report (a merge's reason is
- * the duplicate check's) and the gaps its coverage names; and what this section shows of the rows it lists (a row's
- * summary, and the finding a row was merged into).
+ * finding (one that review held without reporting it, or one retired earlier along the chain) that this report still
+ * names (a reader meets that ID and finds no finding for it).
+ * What names is the report as it is shown: every other section (`shown`) and this one's own text. Nothing is read
+ * that the report does not show, and nothing it shows goes unread, whichever field it came from. A place or the
+ * PR's own words that hold an ID name it too, which lists one row more.
  * A place is literal text, a summary one line as its review wrote it. '' where there is nothing to list.
  */
-function renderRetired(final, since, w) {
-  const listed = d => (d.status === 'REPORTED' ? d.finding : d.status === 'NEEDS_INFO' ? d.partialFinding : null);
-  const prose = finding => ['summary', 'evidence', 'counterevidence', 'suggestion'].map(key => finding?.[key] ?? '');
-  const texts = [final.report ?? '', ...final.dispositions.flatMap(d => [...prose(listed(d)), d.status === 'REPORTED' ? '' : d.reason ?? '']),
-    ...(final.initialObservations ?? []).flatMap(prose), ...(final.unstructuredInitials ?? []), ...Object.values(final.coverage ?? {}).flatMap(entry => (Array.isArray(entry?.gaps) ? entry.gaps : []))].map(String);
+function renderRetired(shown, since, w) {
   const names = (text, id) => new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`).test(text);
   const now = row => row.review === since.review;
   // A reason is one of the vocabulary's own words; `merged` names the finding the row was merged into.
   const word = row => (typeof row.reason === 'string' && Object.hasOwn(w.since.reasons, row.reason) ? w.since.reasons[row.reason] : null);
   const into = row => (typeof word(row) === 'function' && typeof row.into === 'string' && FINDING.test(row.into) ? row.into : '');
   const summaryOf = row => (typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '');
-  // What the earlier review reported and this run retired is listed, and so is every other retired finding that a
-  // text names. The section's own rows are such texts: the summary a row shows, and the finding its reason names.
-  // So the list grows until no row that is shown names a finding that is not.
-  const shown = new Set(since.retired.filter(row => now(row) && row.status === 'REPORTED'));
-  for (let grown = true; grown;) {
-    grown = false;
-    const all = [...texts, ...[...shown].flatMap(row => [summaryOf(row), into(row)])];
-    for (const row of since.retired) {
-      if (shown.has(row) || !all.some(text => names(text, row.id))) continue;
-      shown.add(row);
-      grown = true;
-    }
-  }
-  const rows = since.retired.filter(row => shown.has(row));
-  if (!rows.length) return '';
   const reason = row => {
     const known = word(row);
     return typeof known === 'function' ? known(into(row) || '—') : known ?? '—';
@@ -647,7 +626,24 @@ function renderRetired(final, since, w) {
     const summary = summaryOf(row);
     return `- **${row.id}**${about ? ` (${about})` : ''}${summary ? ` — ${summary}` : ''}: ${reason(row)}${now(row) ? '' : w.since.earlier}`;
   };
-  return `\n\n## ${w.since.retired}\n\n${w.since.retiredNote(since.review)}\n\n${rows.map(line).join('\n')}`;
+  // What the earlier review reported and this run retired is listed, and so is every other retired finding that
+  // the report names. The section is part of the report: a row it lists names too, in whatever the row shows (its
+  // summary, the finding its reason names). So the list grows until nothing shown names a finding that is not listed.
+  const listed = new Set(since.retired.filter(row => now(row) && row.status === 'REPORTED'));
+  const section = () => {
+    const rows = since.retired.filter(row => listed.has(row));
+    return rows.length ? `\n\n## ${w.since.retired}\n\n${w.since.retiredNote(since.review)}\n\n${rows.map(line).join('\n')}` : '';
+  };
+  for (let grown = true; grown;) {
+    grown = false;
+    const text = `${shown}${section()}`;
+    for (const row of since.retired) {
+      if (listed.has(row) || !names(text, row.id)) continue;
+      listed.add(row);
+      grown = true;
+    }
+  }
+  return section();
 }
 
 /**
@@ -684,7 +680,11 @@ export function renderFinalReport(final, language) {
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
   const reference = [...(final.initialObservations ?? []).map(f => renderFinding(f, w)), ...(final.unstructuredInitials ?? [])].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
-  return `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language, '', { verification: 'none' }) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}${since ? renderRetired(final, since, w) : ''}\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
+  // The report in two parts, around the section of retired findings of a review made with `--since`: that section
+  // lists what the rest of the report names, so it is given the rest as it is shown.
+  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language, '', { verification: 'none' }) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
+  const after = `\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
+  return `${before}${since ? renderRetired(`${before}${after}`, since, w) : ''}${after}`;
 }
 
 /** What the reviewers that answered wrote is kept when the review did not complete. */

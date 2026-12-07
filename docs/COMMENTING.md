@@ -783,7 +783,10 @@ where a planner session ran.
 or earlier along the chain) is treated like the name of an excluded finding:
 a comment text that names one is sent back to the planner, and text the
 runtime renders that names one holds the preview. Excluding the finding whose
-text names it lifts the hold; `--reset` does not.
+text names it lifts the hold; `--reset` does not. A name that stands in text
+no finding wrote (a model's name in the disclosure line, say) holds the
+preview too, and no adjustment lifts that; a review of the whole PR holds no
+retired finding.
 
 Limits:
 

@@ -675,7 +675,7 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   const said = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 30, retired: [] } } });
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: said })).lastId, 30, 'A review that added no finding passes the number on.');
   // A number of the chain is that of an ID, and an ID is a text: a value that only reads like one counts for nothing.
-  const listed = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 30, retired: [{ id: ['F-900'], review: '99999999', status: 'REPORTED', reason: 'changed' }] } } });
+  const listed = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [{ id: ['F-900'], review: '99999999', status: 'REPORTED', reason: 'changed' }] } } });
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: listed })).lastId, 30, 'A list that holds an ID is no ID.');
   // Only a review made with --since says anything of a chain: what a version-1 record holds under that name is not read.
   const stray = { review: 'aaaaaaaa', lastId: 30, models: ['p/old'], retired: [{ id: 'F-41', review: '99999999', status: 'REPORTED', reason: 'changed' }] };
