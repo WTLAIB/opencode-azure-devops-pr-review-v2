@@ -484,12 +484,16 @@ command without the flag takes none of these paths.
    carried on the lines it has at Y where every line is unchanged, the lines
    stay consecutive and the text is the same occurrence, and retired with
    the mapper's reason where not. A BASE finding on a file whose fingerprint
-   differs is retired (`base`): lines on that side are not followed. A MERGED
+   is not shown to be the same (a file that neither list holds among them) is
+   retired (`base`): lines on that side are not followed. A MERGED
    row follows the finding it was merged into; a NEEDS_INFO row is retired. A
    file counts as gone at a commit only where Azure DevOps says that no item
    is at that path there (`noSuchFile` in `azure.mjs`: its own error for an
    item, not a 404 for the commit or the repository); every other read that
-   fails ends the run.
+   fails ends the run. A stated limit: where a folder stands at the path
+   now, Azure DevOps answers the read with a listing, which is compared like
+   a file's text, so the finding is retired as one whose lines are not shown
+   unchanged, not as one whose file is gone.
 6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
    numbered after the highest number the chain has used (`since.lastId`);
    carried findings enter the duplicate check as the findings of one source,

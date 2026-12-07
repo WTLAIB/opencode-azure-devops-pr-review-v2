@@ -331,8 +331,9 @@ its own.
 - **Choosing the earlier review by ID, or trying older ones.** The latest
   review made with the current models is the one built on; a choice adds an
   ID to type and a way to build on a review that no longer fits.
-- **Deciding that a finding was fixed.** A finding whose lines changed is
-  listed as retired with the reason, and nothing says that it was fixed:
+- **Deciding that a finding was fixed.** A finding whose lines are not found
+  unchanged is listed as retired with the reason, and nothing says that it
+  was fixed:
   that is a judgment about code, which no stage makes for a carried finding.
 - **A publication record that knows a comment's finding.** The record knows
   a posted comment by its marker, which is made of the place and not of the

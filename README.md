@@ -271,9 +271,10 @@ command, models and output language, and builds the new review on it:
 - **Findings on unchanged lines are carried** with their IDs, text and
   severity, on the lines they have now, and the report marks each as carried:
   it was not reviewed again. Lines are followed on the PR's own side of a
-  file. A finding whose lines changed, or whose file was renamed, is listed
-  as retired with the reason, and so is a finding on the target branch's side
-  of a file whose change is no longer the one the earlier review saw. Nothing
+  file. A finding whose lines are not found unchanged and together, or whose
+  file was renamed, is listed as retired with the reason, and so is a finding
+  on the target branch's side of a file that Azure DevOps does not list with
+  the same content for both commits. Nothing
   says that a retired finding was fixed; a defect that still stands can be
   reported again under a new ID. New findings take the next IDs, so an ID
   names one finding along the whole chain of reviews.
@@ -305,10 +306,12 @@ is always the command without the flag.
 - Only reviews this OpenCode process holds count: the newest 20 on this
   machine, as loaded at start or completed since. Older saved reviews are not
   tried in place of the latest one.
-- It gives no second opinion: at the reviewed commit it reviews only the
-  files that a pass of the earlier review did not cover and those whose entry
-  in Azure DevOps' list cannot be compared (a path listed twice, say), and
-  otherwise reviews nothing.
+- It gives no second opinion: where nothing was pushed to the PR since the
+  earlier review, it reviews only the files that a pass of that review did
+  not cover and those whose entry in Azure DevOps' list cannot be compared (a
+  path listed twice, say), and otherwise reviews nothing. A source branch
+  that was pushed elsewhere and back to the reviewed commit counts as pushed:
+  its files are compared like any push's.
 - A push that touches every file reviews every file.
 - AZPR 0.5.0 to 0.5.11 list and show a review made with `--since` and cannot
   plan, adjust or publish it; going back to 0.4.x with such reviews on disk

@@ -930,9 +930,9 @@ test('the report of a --since review opens with what it builds on, marks each ca
       decision: '- **F-1, F-2 — REPORTED:** carried from review abcd1234: checked in the review that reported them, not in this run; no separate verification ran.',
       retired: '## Findings this review no longer holds\n\nThese are findings of review abcd1234, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.',
       earlier: ' (retired before this run; a text of this review still names it)',
-      reasons: { changed: 'a line it stood on changed, or its lines no longer stand together', repeated: 'the text of its lines is repeated in the file, and its place among the repeats is not shown to be the same', limit: 'its file changed too much for its lines to be followed',
+      reasons: { changed: 'the comparison of its file at the two commits does not show its lines unchanged and still together', repeated: 'the text of its lines stands more than once in the file, at the earlier commit or at this one, and it is not shown to be the same occurrence', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
-        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side of a file whose change is not the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
+        gone: 'its file is gone', renamed: 'another file stands at its path now', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which is retired', 'needs-info': 'it needed more information and was never reported' } },
     'zh-TW': { banner: '**這份審查沿用審查 abcd1234：那份審查描述的是 `cccccccccccc`，這份是 `eeeeeeeeeeee`。檔案：這次審查 2 個，沿用 3 個。發現：沿用 1 則（沒有重新審查），那份審查的發現作廢 1 則，新回報 2 則。**',
       checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
@@ -941,9 +941,9 @@ test('the report of a --since review opens with what it builds on, marks each ca
       decision: '- **F-1, F-2 — REPORTED:** 沿用自審查 abcd1234：查證是在回報它們的那次審查做的，這次沒有重做；沒有另外的驗證。',
       retired: '## 這份審查不再保留的發現\n\n這些是審查 abcd1234 或它之前的審查裡的發現，這份審查不再保留：這裡沒有說缺陷是否還在。',
       earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
-      reasons: { changed: '它所在的行有改動，或那幾行已經不相連', repeated: '它那幾行的文字在檔案裡重複出現，無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
+      reasons: { changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，而這個檔案的變更已經不是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
+        gone: '它的檔案不在了', renamed: '它的路徑現在是另一個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: '它被併入 F-3，而 F-3 已作廢', 'needs-info': '它需要更多資訊，從未回報' } },
     'zh-CN': { banner: '**这份审查沿用审查 abcd1234：那份审查描述的是 `cccccccccccc`，这份是 `eeeeeeeeeeee`。文件：这次审查 2 个，沿用 3 个。发现：沿用 1 则（没有重新审查），那份审查的发现作废 1 则，新报告 2 则。**',
       checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
@@ -952,9 +952,9 @@ test('the report of a --since review opens with what it builds on, marks each ca
       decision: '- **F-1, F-2 — REPORTED:** 沿用自审查 abcd1234：查证是在报告它们的那次审查做的，这次没有重做；没有另外的验证。',
       retired: '## 这份审查不再保留的发现\n\n这些是审查 abcd1234 或它之前的审查里的发现，这份审查不再保留：这里没有说缺陷是否还在。',
       earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
-      reasons: { changed: '它所在的行有改动，或那几行已经不相连', repeated: '它那几行的文字在文件里重复出现，无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
+      reasons: { changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，而这个文件的变更已经不是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
+        gone: '它的文件不在了', renamed: '它的路径现在是另一个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
         merged: '它被并入 F-3，而 F-3 已作废', 'needs-info': '它需要更多信息，从未报告' } },
   };
   const reasons = Object.keys(texts.en.reasons);
@@ -984,8 +984,8 @@ test('the report of a --since review opens with what it builds on, marks each ca
   assert.deepEqual(listed({ retired: [retired('F-20', 'later-reason'), retired('F-21', 'merged', { into: 'F-3 <b>' }), retired('F-22', 'changed', { severity: 'urgent', location: '', summary: undefined }),
     retired('F-23', 'gone', { summary: ' Two\n lines\tof it ', location: 'head:/src/x`y.ts:1' }), retired('F-24', 'changed', { severity: undefined, location: 7, summary: 7 }),
     retired('F-25', 'hasOwnProperty'), retired('F-26', 'toString'), retired('F-27', 'constructor', { into: 'F-3' }), retired('F-28', ['gone']), retired('F-29', undefined), retired('F-30', 'merged', { into: ['F-3'] })] }),
-  ['- **F-20** (high, `head:/src/old.ts:4-6`) — Old defect F-20: —', '- **F-21** (high, `head:/src/old.ts:4-6`) — Old defect F-21: it was merged into —, which is retired', '- **F-22**: a line it stood on changed, or its lines no longer stand together',
-    '- **F-23** (high, `` head:/src/x`y.ts:1 ``) — Two lines of it: its file is gone', '- **F-24**: a line it stood on changed, or its lines no longer stand together',
+  ['- **F-20** (high, `head:/src/old.ts:4-6`) — Old defect F-20: —', '- **F-21** (high, `head:/src/old.ts:4-6`) — Old defect F-21: it was merged into —, which is retired', '- **F-22**: the comparison of its file at the two commits does not show its lines unchanged and still together',
+    '- **F-23** (high, `` head:/src/x`y.ts:1 ``) — Two lines of it: its file is gone', '- **F-24**: the comparison of its file at the two commits does not show its lines unchanged and still together',
     ...['F-25', 'F-26', 'F-27', 'F-28', 'F-29'].map(id => `- **${id}** (high, \`head:/src/old.ts:4-6\`) — Old defect ${id}: —`), '- **F-30** (high, `head:/src/old.ts:4-6`) — Old defect F-30: it was merged into —, which is retired']);
   // A finding the earlier review held without reporting it (it needed information) is listed only where a text of
   // this review names it; one retired earlier along the chain likewise, with a word that says so. The texts are
@@ -998,12 +998,21 @@ test('the report of a --since review opens with what it builds on, marks each ca
       { id: 'F-9', status: 'NEEDS_INFO', reason: 'Not checked.', partialFinding: { ...body('F-9'), suggestion: 'Like F-6 and F-30.' } }],
     coverage: { 'azpr-review-reviewer': { assigned: 1, covered: 1, failedFiles: [], gaps: ['The caller of F-5 was not read.'] } } };
   const before = ' (retired before this run; a text of this review still names it)', old = id => `- **${id}** (high, \`head:/src/old.ts:4-6\`) — Old defect ${id}: `;
-  const changed = 'a line it stood on changed, or its lines no longer stand together';
+  const changed = 'the comparison of its file at the two commits does not show its lines unchanged and still together';
   assert.deepEqual(listed({ retired: chain }, naming), [`${old('F-30')}it needed more information and was never reported`, `${old('F-31')}it needed more information and was never reported`,
     `${old('F-4')}${changed}${before}`, `${old('F-5')}its file is gone${before}`, `${old('F-6')}${changed}${before}`]);
   // Each of those texts alone names its finding, and no other text does.
   for (const [part, ids] of [[{ report: naming.report }, ['F-31']], [{ dispositions: naming.dispositions.slice(0, 1) }, ['F-4']], [{ dispositions: naming.dispositions.slice(1) }, ['F-30', 'F-6']], [{ coverage: naming.coverage }, ['F-5']]]) {
     assert.deepEqual(listed({ retired: chain }, part).map(line => /^- \*\*(F-\d+)\*\*/.exec(line)[1]), ids, JSON.stringify(part));
+  }
+  // The reason of a decision that is not a report stands under the decisions, and a merge's reason is what the
+  // duplicate check wrote; the observations of a review that did not complete, and an answer that was read as no
+  // finding, are shown for reference. Each names its finding. A reported finding's decision is fixed words, whatever
+  // its row holds as a reason.
+  for (const [part, ids] of [[{ dispositions: [{ id: 'F-8', status: 'MERGED', mergedInto: 'F-1', reason: 'Same cause, distinct from F-7. [Runtime: merged by the duplicate check of independent reviewer sessions.]' }] }, ['F-7']],
+    [{ dispositions: [{ id: 'F-9', status: 'NEEDS_INFO', reason: 'The place of F-5 is not in the file.' }] }, ['F-5']], [{ dispositions: [{ ...reported('F-1'), reason: 'As F-7.' }] }, []],
+    [{ initialObservations: [{ id: 'F-2', ...body('F-2'), counterevidence: 'Not the case of F-4.' }] }, ['F-4']], [{ unstructuredInitials: ['An answer that names F-6.'] }, ['F-6']]]) {
+    assert.deepEqual((listed({ retired: chain }, part) ?? []).map(line => /^- \*\*(F-\d+)\*\*/.exec(line)[1]), ids, JSON.stringify(part));
   }
   assert.equal(listed({ retired: chain }), null, 'Nothing names them: there is no section.');
   assert.equal(listed({ retired: [] }), null);

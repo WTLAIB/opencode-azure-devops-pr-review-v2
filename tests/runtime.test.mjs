@@ -7817,7 +7817,7 @@ test('--since builds on the latest saved review of the PR, whichever conversatio
   // The report lists what this run retired, each with its reason.
   const report = g.notices.slice(from).find(n => n.sessionID === reportSession(third)).text;
   assert.ok(report.includes(`\n\n## Findings this review no longer holds\n\nThese are findings of review ${N}, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.\n\n` +
-    '- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1): a line it stood on changed, or its lines no longer stand together\n- **F-2** (high, `head:/src/A.java:1`) — Fixture defect (pass 2, shard 1/1): a line it stood on changed, or its lines no longer stand together\n'), report);
+    '- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1): the comparison of its file at the two commits does not show its lines unchanged and still together\n- **F-2** (high, `head:/src/A.java:1`) — Fixture defect (pass 2, shard 1/1): the comparison of its file at the two commits does not show its lines unchanged and still together\n'), report);
   assert.ok(report.includes(`\n- **F-3, F-4 — REPORTED:** carried from review ${N}: checked in the review that reported them, not in this run; no separate verification ran.\n`), report);
   assert.ok(report.includes('\n- **F-5, F-6 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.\n'), report);
   // A typed URL names the conversation, as any review does: also a run that reviews nothing.
@@ -8093,7 +8093,8 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   }
 
   // A step that is stopped while its preview is being saved ends CANCELLED: the action had its preview, and the
-  // receipt of a stopped run names no publication that was not attempted and no command that posts.
+  // receipt's own lines name no publication that was not attempted and no command that posts. What it encloses is
+  // the preview as the action returned it, its last sentence with it, as for a /pr-comment command stopped there.
   {
     let armed = false, entered, release;
     const saving = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
@@ -8112,8 +8113,38 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     release();
     const stopped = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text;
     assert.ok(stopped.startsWith(`[AZPR ${run}] CANCELLED; source review=${N}\nActed on ${describedAs(N)}.\nStarted automatically after review ${N} completed (--publish).\n`), stopped);
-    assert.doesNotMatch(stopped, /Automatic publication was not attempted|post it with \/pr-comment/, 'A stopped step says nothing of a publication, attempted or not.');
+    const cut = receiptParts(stopped);
+    assert.doesNotMatch(cut.head, /Automatic publication|\/pr-comment/, 'The lines of a stopped step say nothing of a publication, attempted or not, and name no command.');
     assert.ok(!stopped.includes(notAttempted(N, R)));
+    assert.ok(cut.document.endsWith(`\n\nNothing was posted. To post this exact preview: /pr-comment ${N} --publish`), cut.document);
+    assert.equal(cut.tail, GRANTS_REVOKED, 'No step is offered.');
+    assert.equal(f.azure.callsTo('createThread').length, 0);
+  }
+
+  // The same stop where the step found nothing new to post (no session had to plan: every finding is low). Its
+  // receipt says what the step found and names no command: only the receipt that is held to its preview, the one of
+  // the status NOTHING_TO_POST, names the command that posts the summary.
+  {
+    let armed = true, entered, release, f;
+    const saving = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
+    const made = await sinceFixture(t, { reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
+      : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: 'low', reason: 'Fixture rating.' })), report: '' }),
+      // The first save of a review after the step said that it started: the step saves the plan it made.
+      reviewSaveHook: async () => { if (!armed || !f?.notices.some(notice => /\] STARTED \/pr-comment /.test(notice.text))) return; armed = false; entered(); await held; } });
+    f = made.f;
+    const R = reviewId(await f.command());
+    f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
+    made.state.later = 'none';
+    const N = reviewId(await f.command('pr-review', `${made.url} --since --publish`));
+    await within(saving, 10000);
+    const run = reviewId(f.notices.findLast(notice => /\] STARTED \/pr-comment /.test(notice.text)).text);
+    assert.match(await f.command('pr-stop', run), /cancellation requested/);
+    release();
+    const stopped = receiptParts((await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text);
+    assert.ok(stopped.head.startsWith(`${stepHead(run, 'CANCELLED', N, '--publish')}Automatic publication found nothing new to post: no finding was reported new since review ${R} of bbbbbbbbbbbb, and the plan holds no inline comment. The plan is saved.\nReason: `), stopped.head);
+    assert.doesNotMatch(stopped.head, /\/pr-comment/, 'A stopped step names no command that posts.');
+    assert.ok(stopped.document.includes('\n\nNothing was reported new since the review of `bbbbbbbbbbbb`.\n\n') && !stopped.document.includes('/pr-comment'), stopped.document);
+    assert.equal(stopped.tail, GRANTS_REVOKED);
     assert.equal(f.azure.callsTo('createThread').length, 0);
   }
 

@@ -83,7 +83,8 @@ export function reviewScope({ listX, listY, named = null, renames = [], covered 
 
 // ------------------------------------------------------------------ the earlier review
 
-const idNumber = id => { const match = /^F-([1-9]\d*)$/.exec(String(id ?? '')); return match ? Number(match[1]) : 0; };
+// The number of an ID, which is a text of that form: 0 for anything else, also for a value that would read like one.
+const idNumber = id => { const match = typeof id === 'string' ? /^F-([1-9]\d*)$/.exec(id) : null; return match ? Number(match[1]) : 0; };
 
 /** What a mode's rating is by the settings: null where it is off, else the model that rates (named, or the first reviewer model). */
 const raterNow = (settings, mode) => (raterState(settings, mode) === 'off' ? null : stageModel(settings, roleFor(mode, 'rating')) || null);

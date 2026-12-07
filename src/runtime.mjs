@@ -2301,8 +2301,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const waiting = waited && status === 'PREVIEW' ? `Automatic publication was not attempted: ${carriedFrom ? `review ${review.id} carries a person's adjustments from review ${carriedFrom}` : `a person adjusted review ${review.id}`}, and such a review is posted only by a person, from a preview planned with them.${hold ? '' : ` After reading the preview, post it with /pr-comment ${review.id} --publish`}\n` : '';
     // Said only where this run made the plan and a save carried it: a plan that is not on disk is named by the save
     // notice instead, and of a plan another command made (the step found it saved, or kept in this process after a
-    // save that failed) this run knows no save.
-    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${planned && !unsavedOf(run).has('preview') ? ' The plan is saved.' : ''}${summaryWaits ? ` /pr-comment ${review.id} --publish posts its summary all the same.` : ''}\n` : '';
+    // save that failed) this run knows no save. The command that posts the summary is named only by the receipt that
+    // was held to its preview above (`offers`): a step that was stopped after it found nothing new says what it found
+    // and names no command.
+    const none = nothingNew ? `Automatic publication found nothing new to post: ${nothingNew}.${planned && !unsavedOf(run).has('preview') ? ' The plan is saved.' : ''}${summaryWaits && status === 'NOTHING_TO_POST' ? ` /pr-comment ${review.id} --publish posts its summary all the same.` : ''}\n` : '';
     const adjusted = changed.length ? `Adjusted by a person: ${changed.join('; ')}.${status === 'PREVIEW' ? ' The comments were planned again, so their wording may differ: read the whole preview before publishing.' : ''}\n` : '';
     // After a preview nothing is posted yet: say what a person can type next, without the review ID.
     const next = status === 'PREVIEW' ? `${previewNextSteps(review, { held: Boolean(hold) })}\n` : '';
