@@ -16,24 +16,26 @@ run side by side are recorded (the [validation record](docs/VALIDATION.md)
 has the numbers). The prompt files, the settings and the tested host
 (OpenCode 2.4.5) are those of 0.5.11.
 
-- **`--since`: a review that builds on the last one.** Also for `/pr-deep`
-  and `/pr-quick`; `/pr-review --since` without a URL takes the PR of the
-  conversation's current review. AZPR takes the latest saved review of the
-  PR that was made with the same command, reviewer models, rating and output
-  language. A file is not reviewed again only where Azure DevOps lists it
-  with the same content for both commits, its comparison of the two pushes
-  does not name the file, and every pass of the earlier review covered it;
-  every other file is reviewed as in a full review. A finding on unchanged
-  lines is carried with its ID, text and severity on the lines it has now,
-  marked as carried and not reviewed again; lines are followed on the PR's
-  own side of a file. A finding whose lines are not found unchanged and
-  together, or whose path a rename touches, is listed as retired with the
-  reason, as is one on the target branch's side of a file that Azure DevOps
-  does not list with the same content for both commits, and nothing says that
-  it was fixed. New findings take the next
-  IDs, so an ID names one finding along a chain of reviews. Carried findings
-  are one source in the duplicate check, where none of them is merged away,
-  and are not rated again. No model is told that a review builds on another.
+- **`--since`: a review that builds on the last one.** Also for `/pr-deep` and
+  `/pr-quick`; `/pr-review --since` without a URL takes the PR of the
+  conversation's current review. AZPR takes the latest saved review of the PR
+  that was made with the same command, reviewer models, rating and output
+  language. A file is not reviewed again only where Azure DevOps lists it the
+  same way for both commits (the same kind of change, earlier path and
+  content), its comparison of the two pushes does not name the file, and every
+  pass of the earlier review covered it; every other file is reviewed as in a
+  full review. A finding on unchanged lines is carried with its ID, text and
+  severity on the lines it has now, marked as carried and not reviewed again;
+  lines are followed on the PR's own side of a file. A finding there whose
+  lines are not found unchanged and together, or whose path is not shown to
+  hold the same file as before (a rename that the earlier review did not see
+  is listed with it, say), is listed as retired with the reason, as is one on
+  the target branch's side of a file that Azure DevOps does not list the same
+  way for both commits, and nothing says that it was fixed. New findings take
+  the next IDs, so an ID names one finding along a chain of reviews. Carried
+  findings are one source in the duplicate check, where none of them is merged
+  away, and are not rated again. No model is told that a review builds on
+  another.
 - **Where it cannot build on the earlier review, it reviews nothing** and
   names the command that reviews the whole PR: no saved review made with the
   current models, rating and language; a rebase or a force push that left

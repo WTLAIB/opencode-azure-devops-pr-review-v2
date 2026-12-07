@@ -764,7 +764,10 @@ preview, posts nothing and says that the preview waits for a person.
 **Nothing new, nothing posted by itself.** Automatic publication of such a
 review ends `NOTHING_TO_POST` where its plan has no inline comment and no
 finding was reported new, so a push that brought nothing adds no summary to
-the PR. `/pr-comment --publish` posts the plan's summary all the same.
+the PR. `/pr-comment --publish` posts the plan's summary all the same. A
+preview that is held (see the name of a finding the review no longer holds,
+below) is no such case: it ends as a held preview does, and that command is
+held too.
 
 **The summary** stays one per posted plan and lists every finding the review
 holds, as a person adjusted them. Under the line that names the reviewed
@@ -785,8 +788,8 @@ a comment text that names one is sent back to the planner, and text the
 runtime renders that names one holds the preview. Excluding the finding whose
 text names it lifts the hold; `--reset` does not. A name that stands in text
 no finding wrote (a model's name in the disclosure line, say) holds the
-preview too, and no adjustment lifts that; a review of the whole PR holds no
-retired finding.
+preview too, and there may be no finding whose exclusion lifts that; a review
+of the whole PR holds no retired finding.
 
 Limits:
 

@@ -670,9 +670,9 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   assert.equal(result.adjustments, null, 'Adjustments of findings that are no longer carried are none.');
   assert.deepEqual(result.models, ['p/a', 'p/b', 'p/old']);
   // Its own highest number counts where it is the highest.
-  const higher = reviewOf(snapshotOf([first]), { rows: [reported('F-50', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 30, retired: [] } } });
+  const higher = reviewOf(snapshotOf([first]), { rows: [reported('F-50', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [] } } });
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: higher })).lastId, 50);
-  const said = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 30, retired: [] } } });
+  const said = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [] } } });
   assert.equal((await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: said })).lastId, 30, 'A review that added no finding passes the number on.');
   // A number of the chain is that of an ID, and an ID is a text: a value that only reads like one counts for nothing.
   const listed = reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [{ id: ['F-900'], review: '99999999', status: 'REPORTED', reason: 'changed' }] } } });
@@ -687,11 +687,11 @@ test('--since builds on a review that was itself made with --since: the chain\'s
     assert.deepEqual([odd.lastId, odd.retired, odd.models], [5, [], ['p/a', 'p/b']], JSON.stringify(since));
   }
   // A number below one is no number of a finding, also where the review holds no row that says more.
-  const none = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [], method: { version: 2, since: { review: 'aaaaaaaa', lastId: -4, retired: [] } } }) });
+  const none = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: -4, retired: [] } } }) });
   assert.equal(none.lastId, 0);
   // A chain of any length: the numbers are read one by one (as arguments of one call, this many would be refused by the engine).
   const many = Array.from({ length: 200_000 }, (_, index) => ({ id: `F-${index + 1}`, review: '99999999', status: 'NEEDS_INFO', reason: 'needs-info' }));
-  const long = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', lastId: 7, retired: many } } }) });
+  const long = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-5', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 7, retired: many } } }) });
   assert.deepEqual([long.lastId, long.retired.length], [200_000, 200_000]);
 });
 

@@ -471,29 +471,31 @@ command without the flag takes none of these paths.
 4. **Which files are reviewed now** (`reviewScope`): a file is carried where
    its entries in both lists have the same fingerprint (`sameFingerprint`),
    Azure DevOps' comparison of the two iterations names it in neither path
-   field, the lists do not say that another file stands at its path
-   (`replacedFiles`), and every pass of R covered it (`fileCoverage`). Every
-   other file is assigned to every pass, in shards of these files alone.
-   With no file left and Y later than X, N is made of what is carried: no
-   reviewer, duplicate-check or rating session runs.
+   field, the lists give no reason to doubt which file its path holds
+   (`replacedFiles`: the two lists agree on its earlier path, the later one
+   alone does not name it as the earlier path of another file, and the
+   comparison names no rename with it), and every pass of R covered it
+   (`fileCoverage`). Every other file is assigned to every pass, in shards of
+   these files alone. With no file left and Y later than X, N is made of what
+   is carried: no reviewer, duplicate-check or rating session runs.
 5. **Which findings are carried** (`carryFindings`), for every REPORTED
-   finding of R: retired as `renamed` where the lists give other renames for
-   its path than R saw; carried as it is where its file has the same
-   fingerprint; otherwise its file is read at X and at Y as bytes and its
-   range mapped with publication's mapper (`rangeMapper` in `diff.mjs`),
-   carried on the lines it has at Y where every line is unchanged, the lines
-   stay consecutive and the text is the same occurrence, and retired with
-   the mapper's reason where not. A BASE finding on a file whose fingerprint
-   is not shown to be the same (a file that neither list holds among them) is
-   retired (`base`): lines on that side are not followed. A MERGED
-   row follows the finding it was merged into; a NEEDS_INFO row is retired. A
-   file counts as gone at a commit only where Azure DevOps says that no item
-   is at that path there (`noSuchFile` in `azure.mjs`: its own error for an
-   item, not a 404 for the commit or the repository); every other read that
-   fails ends the run. A stated limit: where a folder stands at the path
-   now, Azure DevOps answers the read with a listing, which is compared like
-   a file's text: the finding gets the mapper's outcome for that text, never
-   the reason of a file that is gone.
+   finding of R: a HEAD finding is retired as `renamed` where `replacedFiles`
+   names its path; otherwise a finding of either side is carried as it is
+   where its file has the same fingerprint; otherwise a HEAD finding's file is
+   read at X and at Y as bytes and its range mapped with publication's mapper
+   (`rangeMapper` in `diff.mjs`), carried on the lines it has at Y where every
+   line is unchanged, the lines stay consecutive and the text is the same
+   occurrence, and retired with the mapper's reason where not. A BASE finding
+   on a file whose fingerprint is not shown to be the same (a file that
+   neither list holds among them) is retired (`base`): lines on that side are
+   not followed. A MERGED row follows the finding it was merged into; a
+   NEEDS_INFO row is retired. A file counts as gone at a commit only where
+   Azure DevOps says that no item is at that path there (`noSuchFile` in
+   `azure.mjs`: its own error for an item, not a 404 for the commit or the
+   repository); every other read that fails ends the run. A stated limit:
+   where a folder stands at the path now, Azure DevOps answers the read with a
+   listing, which is compared like a file's text: the finding gets the
+   mapper's outcome for that text, never the reason of a file that is gone.
 6. **The review** (`runReview` with what steps 4 and 5 gave): new findings are
    numbered after the highest number the chain has used (`since.lastId`);
    carried findings enter the duplicate check as the findings of one source,

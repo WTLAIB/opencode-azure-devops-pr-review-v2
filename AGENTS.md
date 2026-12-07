@@ -415,21 +415,22 @@ settings, backups and failure records. Never upload `.local/`.
   ended plainly is taken for whole: a stated limit.
 - Every row of R is in N exactly once, decided before any session starts
   (`carryFindings`). Which file a finding is on is Azure DevOps' word: a
-  rename onto or from its path since R retires it (`renamed`), and that file
-  is reviewed now. On a file with the same fingerprint a finding is carried
-  as it is; otherwise its lines are mapped by publication's mapper
-  (`rangeMapper`) and it is carried only where every line is unchanged, the
-  lines stay consecutive and the text is the same occurrence. Lines are
+  finding on the PR's side is retired (`renamed`) where the lists give a
+  reason to doubt which file its path holds (`replacedFiles`: a rename onto or
+  from the path since R, or entries that do not agree on its earlier path),
+  and a file there is reviewed now. On a file with the same fingerprint a
+  finding is carried as it is; otherwise its lines are mapped by publication's
+  mapper (`rangeMapper`) and it is carried only where every line is unchanged,
+  the lines stay consecutive and the text is the same occurrence. Lines are
   followed on the PR's own side alone: a finding on the target's side of a
-  file whose fingerprint is not shown to be the same (a file that neither
-  list holds among them) is retired (`base`). Any other finding is retired
-  with its reason, in words that say no more than the mapper showed: that
-  the comparison did not show its lines unchanged and together, never that a
-  line was changed.
-  A read that fails ends the run: a finding is never dropped because a read
-  failed, so a file counts as gone at a commit only where Azure DevOps says
-  that no item is at that path there (`noSuchFile` in `azure.mjs`, the word
-  `--since` gives the mapper), never for a 404 of the commit or the
+  file whose fingerprint is not shown to be the same (a file that neither list
+  holds among them) is retired (`base`). Any other finding is retired with its
+  reason, in words that say no more than the mapper showed: that the
+  comparison did not show its lines unchanged and together, never that a line
+  was changed. A read that fails ends the run: a finding is never dropped
+  because a read failed, so a file counts as gone at a commit only where Azure
+  DevOps says that no item is at that path there (`noSuchFile` in `azure.mjs`,
+  the word `--since` gives the mapper), never for a 404 of the commit or the
   repository; and nothing ever says that a retired finding was fixed. A
   carried finding keeps its ID, its text and its levels and says where it came
   from (`carried`); it was not reviewed again, and every text of the review
@@ -468,12 +469,14 @@ settings, backups and failure records. Never upload `.local/`.
   such a review; a field of that name that a model wrote in a finding is
   printed like any other field. The section of retired findings lists the
   reported findings this run retired and every other retired row that the
-  report names. It reads the report as it is shown, its own rows among it
-  (`renderRetired` is given the rest of the report), so that nothing shown
-  goes unread and nothing is read that is not shown: never keep a list of
-  fields for it. A place that holds an ID names it too, which lists one row
-  more. The method statement, the report, the receipt and the comment
-  disclosure of such a review have words of their own:
+  review's report names. It reads that report as `renderFinalReport` renders
+  it, its own rows among it (`renderRetired` is given the rest of the text),
+  so that nothing of it goes unread and nothing is read that it does not show:
+  never keep a list of fields for it. A place that holds an ID names it too,
+  which can list rows that nothing refers to. What the runtime puts under the
+  report in the document it delivers (how the review was made, the comment
+  commands) is not read. The method statement, the report, the receipt and the
+  comment disclosure of such a review have words of their own:
   what this run did, and that the rest comes from R and was not reviewed
   again; never that something checked a carried finding in this run. The
   disclosure line of its comments is one more fixed wording that
@@ -490,34 +493,34 @@ settings, backups and failure records. Never upload `.local/`.
   any review; N's own ledger is not looked at when N is planned; and where N
   was given rows and the PR's threads cannot be read, nothing is planned (a
   review that was given none is planned without them, as every review made
-  without the flag is; the disclosure of a review made without the flag is
-  set before that read, as it always was, and that of a review made with
-  `--since` after it, once it is known whether a planner session runs).
-  R's adjustments are taken over for the findings N carries. A review a person
-  ever adjusted (`everAdjusted`, asked when its step takes the comment lock)
-  is never posted by itself: the step only previews it. Automatic publication
-  of a review made with `--since`, where it is attempted, also ends
-  `NOTHING_TO_POST` where no finding is new and no inline comment is planned
-  (`automaticPublicationNothingNew`); its receipt
+  without the flag is; the disclosure of a review made without the flag is set
+  before that read, as it always was, and that of a review made with `--since`
+  after it, once it is known whether a planner session runs). R's adjustments
+  are taken over for the findings N carries. A review a person ever adjusted
+  (`everAdjusted`, asked when its step takes the comment lock) is never posted
+  by itself: the step only previews it. A preview that is held (below) ends as
+  a held publication does. Past both, automatic publication of a review made
+  with `--since` also ends `NOTHING_TO_POST` where no finding is new and no
+  inline comment is planned (`automaticPublicationNothingNew`); its receipt
   names the command that posts the summary whichever rule gave the reason
   (`summaryWaits`), and a receipt that names that command is held to its
   preview like a preview's own (`REPLACED`): only a receipt of that status
   names it, and a step that was stopped after it found nothing new says what
-  it found and names none. A receipt calls a plan saved
-  only where this run planned it and a save carried it, and adjustments saved
-  only where the review is on disk. The summary
-  stays one per plan and names the findings reported new since R's commit;
-  where the review reported new ones and the summary lists none of them (a
-  person excluded them), it says that of the findings it lists, not of the
-  review. A text that names a retired finding holds publication like one that
-  names an excluded finding (`retiredReferences`), by the same reading of an
-  ID, which prefers a false alarm (an ID at the beginning of a longer name
-  counts). No adjustment gives a retired finding back, as `--reset` gives
-  back an excluded one: only excluding the finding whose text names it lifts
-  that hold, and no adjustment lifts it where the name stands in text that
-  no finding wrote (a model's name in the disclosure, say): a stated limit. So
-  it reads the rows of the summary's index as they are shown, the cells'
-  escapes taken off, so that an escape never makes a name.
+  it found and names none. A receipt calls a plan saved only where this run
+  planned it and a save carried it, and adjustments saved only where the
+  review is on disk. The summary stays one per plan and names the findings
+  reported new since R's commit; where the review reported new ones and the
+  summary lists none of them (a person excluded them), it says that of the
+  findings it lists, not of the review. A text that names a retired finding
+  holds publication like one that names an excluded finding
+  (`retiredReferences`), by the same reading of an ID, which prefers a false
+  alarm (an ID at the beginning of a longer name counts). No adjustment gives
+  a retired finding back, as `--reset` gives back an excluded one: the hold
+  lasts while a text that names it is in the plan, which excluding the finding
+  that wrote the text ends; where no finding wrote it (a model's name in the
+  disclosure, say) there may be nothing to exclude: a stated limit. So it
+  reads the rows of the summary's index as they are shown, the cells' escapes
+  taken off, so that an escape never makes a name.
 - Say its limits where it is described. A publication ledger knows a comment
   by its marker, and a marker is made of the path, the quoted lines and an
   ordinal, not of the finding: where the comments of two findings quote the

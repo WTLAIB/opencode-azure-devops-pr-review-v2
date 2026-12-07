@@ -932,7 +932,7 @@ test('the report of a --since review opens with what it builds on, marks each ca
       earlier: ' (retired before this run; a text of this review still names it)',
       reasons: { changed: 'the comparison of its file at the two commits does not show its lines unchanged and still together', repeated: 'the text of its lines stands more than once in the file, at the earlier commit or at this one, and it is not shown to be the same occurrence', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
-        gone: 'its file is gone', renamed: 'the renames Azure DevOps lists for its path are not the ones the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
+        gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which is retired', 'needs-info': 'it needed more information and was never reported' } },
     'zh-TW': { banner: '**這份審查沿用審查 abcd1234：那份審查描述的是 `cccccccccccc`，這份是 `eeeeeeeeeeee`。檔案：這次審查 2 個，沿用 3 個。發現：沿用 1 則（沒有重新審查），那份審查的發現作廢 1 則，新回報 2 則。**',
       checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
@@ -943,7 +943,7 @@ test('the report of a --since review opens with what it builds on, marks each ca
       earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
       reasons: { changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: 'Azure DevOps 對它的路徑列出的重新命名，已經不是先前那份審查看到的那些', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
+        gone: '它的檔案不在了', renamed: 'Azure DevOps 列出了牽涉到它路徑的重新命名，無法確認這個路徑上還是先前那份審查看到的那個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: '它被併入 F-3，而 F-3 已作廢', 'needs-info': '它需要更多資訊，從未回報' } },
     'zh-CN': { banner: '**这份审查沿用审查 abcd1234：那份审查描述的是 `cccccccccccc`，这份是 `eeeeeeeeeeee`。文件：这次审查 2 个，沿用 3 个。发现：沿用 1 则（没有重新审查），那份审查的发现作废 1 则，新报告 2 则。**',
       checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
@@ -954,7 +954,7 @@ test('the report of a --since review opens with what it builds on, marks each ca
       earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
       reasons: { changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: 'Azure DevOps 对它的路径列出的重命名，已经不是先前那份审查看到的那些', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
+        gone: '它的文件不在了', renamed: 'Azure DevOps 列出了牵涉到它路径的重命名，无法确认这个路径上还是先前那份审查看到的那个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
         merged: '它被并入 F-3，而 F-3 已作废', 'needs-info': '它需要更多信息，从未报告' } },
   };
   const reasons = Object.keys(texts.en.reasons);

@@ -64,7 +64,7 @@ export function sameList(saved, listed) {
  * Which files of L_Y a `--since` run assigns to its reviewers and which it carries. A file is carried where all of
  * this holds: it is in L_X with the same fingerprint; Azure DevOps' comparison of the two iterations, where there is
  * one (`named`: every path its entries name, in any path field), names neither its path nor its earlier path; the
- * lists do not say that another file stands at its path (`replacedFiles`, with the comparison's `renames`), so that
+ * lists give no reason to doubt which file its path holds (`replacedFiles`, with the comparison's `renames`), so that
  * a finding retired for that reason always stands on a file that is reviewed now; and the earlier review covered it
  * in every pass (`covered`). Every other file is reviewed now. Both lists in the order of `listY`.
  * @param {{listX: Map<string, object>, listY: Map<string, object>, named?: Set<string>|null, renames?: string[][], covered: (path: string) => boolean}} input
@@ -200,14 +200,14 @@ const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item))
 const NO_EARLIER_PATH = new Set([null]);
 
 /**
- * Whether Azure DevOps' lists say that the file at a path at Y is not the file that stood there at X, as a function
+ * Whether Azure DevOps' lists give a reason to doubt that a path holds at Y the file it held at X, as a function
  * of the path: the entries of that path in the two lists do not agree on an earlier path (a list without an entry
  * of it names none); the path is, in L_Y and not in L_X, the earlier path of an entry of another path; or an entry
  * of the comparison of the two iterations names the path in one of its path fields and another path in another
- * (`renames`: for each such entry, the paths it names). What stands at that path at Y is then another file: lines
- * there that happen to equal a finding's are not the finding's, and the file is reviewed now. This is asked before
- * the fingerprints and the line mapper, and neither undoes it: which file a path holds is Azure DevOps' word, and
- * where it says nothing of the kind, the path is the file.
+ * (`renames`: for each such entry, the paths it names). What stands at that path at Y, if anything does, is then
+ * not shown to be that file: lines there that happen to equal a finding's are not the finding's, and a file there
+ * is reviewed now. This is asked before the fingerprints and the line mapper, and neither undoes it: which file a
+ * path holds is Azure DevOps' word, and where it says nothing of the kind, the path is the file.
  */
 export function replacedFiles({ listX, listY, renames = [] }) {
   const fromX = renamedFrom(listX), fromY = renamedFrom(listY);
@@ -227,8 +227,8 @@ function baseEntry(list, path) {
 /**
  * What becomes of every row of the earlier review, decided before any reviewer session: each is in the new review
  * exactly once, carried or retired.
- * - A REPORTED finding on HEAD is retired (`renamed`) where the lists say that another file stands at its path
- *   (`replacedFiles`): that is decided first, and neither equal fingerprints nor the mapper undo it.
+ * - A REPORTED finding on HEAD is retired (`renamed`) where the lists give a reason to doubt which file its path
+ *   holds (`replacedFiles`): that is decided first, and neither equal fingerprints nor the mapper undo it.
  * - Otherwise a finding whose file is in L_X and in L_Y with the same fingerprint is carried as it is, on either
  *   side.
  * - Otherwise a HEAD finding's file is read at X and at Y under the saved path, as bytes, and its range mapped
