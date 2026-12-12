@@ -221,9 +221,9 @@ keeps OpenCode's updates of it from the model like every update. Private
 roles are not offered OpenCode's `request_secret` tool, which asks a person
 for a secret. AZPR does not read the secrets; a plugin in the same process
 can. Do not store the PAT there: AZPR reads it only from its own settings
-(`azure.pat`, or the file `azure.patFile` names). The database that the
-[0.6.1 release notes](releases/v0.6.1.md#upgrading-opencode) put aside when
-going back to OpenCode 2.4.5 can hold the stored secrets. This is read from
+(`azure.pat`, or the file `azure.patFile` names). The database that
+[going back to an earlier OpenCode](UPGRADING_OPENCODE.md#going-back) puts
+aside can hold the stored secrets. This is read from
 OpenCode's source, not exercised.
 
 **Managed policies.** Where your organization manages OpenCode's policies,

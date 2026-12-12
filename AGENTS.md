@@ -1550,19 +1550,24 @@ through fallbacks.
 - The tested host is one constant, `TESTED_HOST_VERSION`. CI, the installer and
   CONTRIBUTING read it; the README's badge and Compatibility row show it, and
   `tests/release.test.mjs` holds the README to it. Name the tested version
-  nowhere else outside dated records (the dated sections of VALIDATION, the
-  changelog, release notes, ROADMAP's done entries): refer to the constant or
-  link the Compatibility row.
+  nowhere else outside dated records (the dated sections of VALIDATION and
+  its history, the changelog, release notes): refer to the constant or link
+  the Compatibility row.
 - Date a host behaviour that AZPR relies on as "OpenCode A to the tested
   version": seen from A on and still there in the tested release. Every move of
   the tested version checks each such fact again on the new release, with a
-  source read or a probe that the study of that release lists; a behaviour
+  source read or a probe that VALIDATION's table of those facts names. It is
+  one table, changed in place: a row changes where its behaviour or its check
+  did, and the study of that release says which rows those were; a behaviour
   that ends gets a closed range then. Keep a measurement as measured ("measured
   on 2.3.0 and 2.4.1") and a change between two releases with both ("through
   2.4.1 …; from 2.4.2 …").
 - A study of a new host release starts from the last release studied, which is
   the tested one, and covers every release between the two; VALIDATION records
-  each study.
+  each study. A study says what was measured and what AZPR does about it. A
+  rule of the host's own on which no statement of AZPR's rests is named by
+  its place in the host's source and not retold: a retold rule is one more
+  statement that has to be right, in every document that repeats it.
 
 ## Verification and delivery
 
@@ -1637,6 +1642,17 @@ Fake-service fixtures and live Azure/model runs establish different claims;
 record exact versions, environment and limitations in `docs/VALIDATION.md`, and
 move superseded validation pages to `docs/VALIDATION_HISTORY.md` instead of
 rewriting earlier results.
+
+A release says each thing once. Its record in `docs/VALIDATION.md` says what
+was run, on what and with which result, and what was not verified; the
+changelog entry and the release notes say what changes for a person who uses
+AZPR and link the place that says the rest; a rule's conditions stand in one
+document, and the others link it. `docs/RELEASING.md` lists what a release
+writes and about how long each piece is. Nothing is listed a second time for
+being done: the roadmap holds what is planned, deferred and still to
+validate; the steps of an OpenCode upgrade are `docs/UPGRADING_OPENCODE.md`,
+which a release that moves the tested version runs again and links; and
+VALIDATION's summary changes only where a claim does.
 
 Do not start live models, publish PR comments, change personal settings,
 upgrade installed tools or publish a repository or package without authorization

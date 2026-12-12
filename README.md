@@ -507,10 +507,11 @@ If you need a second stage to re-check every finding before you see it, AZPR
 has none since 0.5.0: each reviewer checks its own findings against the
 source, and you read the preview before anything is posted.
 
-The [validation record](docs/VALIDATION.md) includes real model/Azure runs, a
+The [validation record](docs/VALIDATION.md) and its
+[history](docs/VALIDATION_HISTORY.md) include real model/Azure runs, a
 316-file test PR, isolated OpenCode host checks, and an offline test suite for
-runtime and packaging behavior. It also records missed defects and untested
-environments. Each of its sections names the version it was made with; runs
+runtime and packaging behavior. They also record missed defects and untested
+environments. Each section names the version it was made with; runs
 before 0.5.0 used the earlier pipeline, with two reviewers and a verifier. The
 demo shows the workflow; for review quality, see the
 [benchmark results](#benchmark-results), and expect findings to vary between
@@ -538,6 +539,7 @@ for `/pr-review` (two passes) and `/pr-quick` (one pass).
 | --- | --- |
 | Install AZPR and run a first review | [Step-by-step quickstart](docs/QUICKSTART.md) |
 | Upgrade an existing installation | [Upgrade instructions](#upgrading) |
+| Move OpenCode to the tested release, with a backup | [Upgrading OpenCode](docs/UPGRADING_OPENCODE.md) |
 | Choose models, language or settings | [Configuration](#configuration) |
 | Look up one setting | [All settings and defaults](#all-settings-and-defaults) |
 | Look up a command or a status | [Commands](#commands) |
@@ -1692,7 +1694,8 @@ after the reviewed commit, AZPR sends each inline comment for the lines its
 quoted code is on at the commit it read, and only where they are unchanged
 (on the maintainer's test PR, Azure DevOps showed such a comment on the update
 the publication read, at the lines sent; see
-[validation](docs/VALIDATION.md)): a comment whose quoted lines were
+[validation history](docs/VALIDATION_HISTORY.md#056-release-candidate-acceptance-2026-12-01)):
+a comment whose quoted lines were
 edited, moved apart or repeated, or whose file is gone at that path, is not
 posted (`CHANGED`, with the reason), and the receipt names both commits. A
 comment for several places is posted only where every place it lists is

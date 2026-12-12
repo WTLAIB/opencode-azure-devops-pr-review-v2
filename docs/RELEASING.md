@@ -43,6 +43,36 @@ Do not upgrade the personal host, use private credentials, run paid models or
 publish test comments as incidental release checks. Those actions need their own
 authorization and a designated test environment. Never distribute `.local/`.
 
+## What a release writes
+
+A release says each thing once, where this table puts it, and the other
+documents link that place. The lengths are bounds for a usual release, not
+targets.
+
+| Document | What it gets | About how long |
+| --- | --- | --- |
+| `CHANGELOG.md` | What changes for a person who uses AZPR, and a link to the release notes | 15 lines |
+| `docs/releases/vVERSION.md` | What changed and what to do about it; the install and upgrade commands with this version; limitations that are new; links for the rest | 60 lines, 120 with a new command or flag |
+| `docs/VALIDATION.md`: the release's record | What was run, on what and with which result, as a table where one fits; what was not verified; where a second model reviewed the change, its rounds and what they found in at most ten lines | 100 lines |
+| `docs/VALIDATION.md`: after publication | The tag, the package's integrity and provenance, the installations from the registry and from the tag | 20 lines |
+| `docs/VALIDATION.md`: its summary | A change only where a claim changes; the sentence on the latest live run is replaced, not added to | |
+| README and quickstart | The version in the install commands and links; other text only where behaviour changed | |
+| `docs/ARCHITECTURE.md` and `AGENTS.md` | Only what the change made different, a rule's conditions in one of the two | |
+| `docs/ROADMAP.md` | Only a change of plans; nothing for what was done | |
+
+A release that moves the tested OpenCode version also writes:
+
+| Document | What it gets | About how long |
+| --- | --- | --- |
+| `docs/VALIDATION.md`: the comparison of the two OpenCode releases | What was measured on the new one and what AZPR does about it; a rule of the host's own by its place in the host's source | 150 lines |
+| `docs/VALIDATION.md`: the table of dated host behaviour | Its rows changed in place, and the release in its opening | |
+| `docs/UPGRADING_OPENCODE.md` | Its commands run again as written, in a sandbox, between the two releases; "What was run" brought up to date | a few lines |
+| The release notes | What is particular to the two releases (the database, the order of upgrading) and a link to that page | 20 of the notes' lines |
+
+When `docs/VALIDATION.md` has grown past about 3,000 lines, move its oldest
+records to `docs/VALIDATION_HISTORY.md` in a commit that moves the text as it
+is and changes only links.
+
 ## Publish the tested tree
 
 Merge the reviewed release changes and verify the merged tree matches the

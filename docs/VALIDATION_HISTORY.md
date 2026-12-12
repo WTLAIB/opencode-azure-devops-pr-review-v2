@@ -10,18 +10,78 @@ Use [current validation](VALIDATION.md), [README](../README.md),
 maintained behavior. Later success does not rewrite an earlier failure, restore
 publication authorization, or establish model accuracy for other PRs.
 
-The target environment is `@opencode/cli@2.0.22`, official
-`@azure-devops/mcp@2.9.0`, and Ubuntu 22.04. This is a V2-only repository.
-Validate the installed package, actual binary, MCP process, resolved dependencies,
-permissions, and model services separately; a package label or passing mock suite
-is not a live compatibility certificate.
+The page has two parts. The first, down to
+[Host retries and stage inactivity](#host-retries-and-stage-inactivity-opencode-2022-debug-records),
+holds what the current page carried until 2026-12-13: the acceptance of each
+release from 0.5.11 back to 0.1.0, the comparisons of OpenCode releases up to
+2.4.5, and the live runs and measurements of those versions, newest first,
+as they were written there. Only links were changed, to name the page a
+section is on now. The second part, from
+[the archive as it stood before](#the-archive-as-it-stood-before-2026-12-13)
+on, is older.
 
-The initial rewrite was tested on Ubuntu 20.04. On 2026-10-04, installer
-regressions and installed-package host fixtures also passed on Ubuntu 22.04.5
-with Node.js 22.23.3 and OpenCode 2.0.22. No live Azure/model review or PR publication
-is implied by the source audit or offline checks. Record any later host smoke
-result with its exact scope instead of promoting it to full service acceptance.
+## Live runs by release, as the summary listed them through 0.6.1
 
+Until 2026-12-13 the summary of the current page listed the live runs of the
+releases in one paragraph, which grew with every release. The summary now
+names the kinds of run and the latest one. The list is kept here in the
+summary's words; it followed the sentences on the runs on OpenCode 2.1.4 and
+2.1.2, which the summary still has.
+
+On OpenCode 2.3.0 with AZPR 0.4.1, a gpt-6-luna review and its preview
+completed on the 1-file and the 35-file PR, and with the 0.4.2 candidate
+one more on the 35-file PR, with the terminal panel open. With AZPR 0.4.3,
+a first setup in the dialogs against the live organization, and a
+gpt-6-luna review and preview of the 1-file PR whose ten notices reached
+the conversation's own model together with one prompt, in one request.
+With AZPR 0.4.4, a gpt-6-luna review of the 1-file PR in the terminal UI,
+whose preview was adjusted (one finding lowered to low) and then posted: a
+summary and two inline comments, read back. With the 0.4.5 candidate, a
+gpt-6-luna review of the 35-file PR stopped from the terminal panel, and a
+second one to its preview. With the 0.4.6 candidate, 62 reviews of public
+pull requests with three models, each followed by its comment preview,
+against a local stand-in for Azure DevOps. With the 0.5.0 candidate, 24
+reviews of ReviewBench's test set with two passes of GPT-6.1 Terra, against
+the same kind of stand-in, after the
+[development runs](VALIDATION.md#one-pipeline-passes-instead-of-roles-2026-11-22-and-23)
+that the single pipeline rests on; with the release's review stages, the
+same 24 pull requests with one to four passes of GPT-6.2 Sol, all 96
+reviews COMPLETE. With the 0.5.2 candidate on OpenCode 2.4.2, a
+gpt-6-luna review of each of the three test PRs and its preview, all
+COMPLETE and nothing posted ([with a real model](#with-a-real-model-1)),
+and the same with the 0.5.3 candidate, where the review without findings
+started no preview ([with a real model](#with-a-real-model)). With the
+0.5.6 candidate, a gpt-6-luna review of the 1-file PR whose preview was
+posted after a push to the PR: the comments whose quoted lines had not
+changed went to the lines those were on then, and the one whose line had
+changed was left out
+([0.5.6 acceptance](#056-release-candidate-acceptance-2026-12-01)). With
+the 0.5.7 candidate, a gpt-6-luna review of the 35-file PR stopped from the
+terminal panel and a second one to its preview, and a review of the 1-file
+PR whose preview was adjusted in the panel and posted
+([0.5.7 acceptance](#057-release-candidate-acceptance-2026-12-02)). With
+the 0.5.8 candidate, a gpt-6-luna review of the 35-file PR stopped from the
+panel and a second one to its preview, which was scrolled with the panel's
+new scroll bar
+([0.5.8 acceptance](#058-release-candidate-acceptance-2026-12-05)). With
+the 0.5.9 candidate, a gpt-6-luna review of the 1-file PR whose preview
+was posted: the Overview listed the summary first and the comments under
+it in the order of its index
+([0.5.9 acceptance](#059-release-candidate-acceptance-2026-12-05)). With
+the 0.5.10 candidate, on an OpenCode service taken from 2.4.2 to 2.4.5 with
+the release notes' commands, a gpt-6-luna review of the 1-file PR and its
+preview, COMPLETE and nothing posted
+([0.5.10 acceptance](#0510-release-candidate-acceptance-2026-12-06)). With
+the 0.6.0 candidate, on a test PR made for it with a review that 0.5.11
+had made and published there: two gpt-6-luna reviews with `--since`, each
+after a push, the first one's comments posted and read back, and two
+refusals without a session (nothing changed; a rewritten history)
+([0.6.0 acceptance](VALIDATION.md#060-release-candidate-acceptance-2026-12-07)). With
+the 0.6.1 candidate, on an OpenCode service taken from 2.4.5 to 2.5.1 with
+the release notes' commands, a gpt-6-luna review of the test PR made for
+0.6.0 and its preview, COMPLETE and nothing posted, and right after it a
+`--since` refused without a session (nothing changed)
+([0.6.1 acceptance](VALIDATION.md#061-release-candidate-acceptance-2026-12-13)).
 
 ## 0.5.11 after publication (2026-12-07)
 
@@ -7582,6 +7642,23 @@ debug records of the live runs above and the exact-host fixture:
 So host retries needed no change. The watchdog's default of 600 s is four
 times the longest quiet stretch observed; a stopped stage is retried like a
 transient failure, and its error names the last activity.
+
+## The archive as it stood before 2026-12-13
+
+The sections from here on were archived by 2026-10-24, and this was the
+page's opening then:
+
+The target environment is `@opencode/cli@2.0.22`, official
+`@azure-devops/mcp@2.9.0`, and Ubuntu 22.04. This is a V2-only repository.
+Validate the installed package, actual binary, MCP process, resolved dependencies,
+permissions, and model services separately; a package label or passing mock suite
+is not a live compatibility certificate.
+
+The initial rewrite was tested on Ubuntu 20.04. On 2026-10-04, installer
+regressions and installed-package host fixtures also passed on Ubuntu 22.04.5
+with Node.js 22.23.3 and OpenCode 2.0.22. No live Azure/model review or PR publication
+is implied by the source audit or offline checks. Record any later host smoke
+result with its exact scope instead of promoting it to full service acceptance.
 
 ## Open items as of 2026-10-23 (archived 2026-10-24)
 
