@@ -145,7 +145,8 @@ publication after a review:
    markdown-it then reads earlier backticks differently). Otherwise the
    text is checked as written, so `![` in such code still holds back. Fuzzing
    against commonmark.js and markdown-it found nothing skipped that renders
-   as markup (see [validation](VALIDATION.md)).
+   as markup (see
+   [validation history](VALIDATION_HISTORY.md#automatic-comments-after-a-review-020-development-2026-10-22-and-23)).
 
    The receipt says `Automatic
    publication held back N item(s) for a person: …` with each item and why;

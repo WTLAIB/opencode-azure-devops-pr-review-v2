@@ -1578,7 +1578,7 @@ Documentation:
   in `models.review` costs in issues found.
 - The instructions for reviewers and verifiers are unchanged, and an
   installation has the same set of files as 0.3.7. See
-  [validation](docs/VALIDATION.md#040-release-candidate-acceptance-2026-11-14).
+  [validation](docs/VALIDATION_HISTORY.md#040-release-candidate-acceptance-2026-11-14).
 
 ## 0.3.7 — 2026-11-12
 
