@@ -214,7 +214,8 @@ export function usageTotals(requests) {
  * quota (`provider.quota`); through 2.5.0 it arrived as an error of no type
  * of its own, which OpenCode classified by its text (an unknown failure of
  * the provider, or a rate limit) and retried: AZPR allowed those retries,
- * and then started a new session as for any transient failure.
+ * and tried a stage that failed after them once more in a new session, as
+ * for any transient failure.
  */
 export const USED_UP_LIMITS = Object.freeze({
   'provider.quota': 'The provider reports the usage quota as used up',
