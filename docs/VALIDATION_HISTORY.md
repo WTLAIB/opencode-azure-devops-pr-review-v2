@@ -16,7 +16,10 @@ holds what the current page carried until 2026-12-13: the acceptance of each
 release from 0.5.11 back to 0.1.0, the comparisons of OpenCode releases up to
 2.4.5, and the live runs and measurements of those versions, newest first,
 as they were written there. Only links were changed, to name the page a
-section is on now. The second part, from
+section is on now. It begins with two summaries that were carried elsewhere
+until then, each in the words it had: the live runs that the current page's
+summary listed, and the README's summary of 0.3.5 to 0.3.7 on ReviewBench.
+The second part, from
 [the archive as it stood before](#the-archive-as-it-stood-before-2026-12-13)
 on, is older.
 
@@ -82,6 +85,57 @@ the release notes' commands, a gpt-6-luna review of the test PR made for
 0.6.0 and its preview, COMPLETE and nothing posted, and right after it a
 `--since` refused without a session (nothing changed)
 ([0.6.1 acceptance](VALIDATION.md#061-release-candidate-acceptance-2026-12-13)).
+
+## 0.3.5 to 0.3.7 on ReviewBench's test set, as the README summarized them
+
+Until 2026-12-13 the README carried this summary under "Earlier releases on
+ReviewBench". It is kept here in the README's words; the two records it cites
+are on the [current page](VALIDATION.md).
+
+Two releases of the earlier pipeline, with two reviewers and a verifier, were
+checked on ReviewBench's test set, which was not used to write their changes:
+recall stayed within the run-to-run variation, and agreement with the judge on
+which findings deserve an inline comment rose from 70.0 (0.3.5) to 83.0
+(0.3.7).
+
+0.3.6 changed two reviewer instructions because of issues 0.3.5's run on
+Martian's benchmark missed:
+defects in code a pull request moves unchanged, and findings dropped because
+the behavior might be intended. They were written after reading three of the
+benchmark's expected issues, and in a local scoring run they raised its recall
+by 2.5 points. To see whether they help only there, 0.3.5 and 0.3.6 also
+reviewed the 25 pull requests of the
+[ReviewBench](https://github.com/review-bench/ReviewBench) test set, which was
+not used to write them, once each with `/pr-deep` and Claude Opus 5.5 at
+medium effort. Both were scored with ReviewBench's own judging pipeline and
+Claude Sonnet 5, the model that judges its leaderboard. We ran the pipeline
+ourselves, so this is not a leaderboard result.
+
+| ReviewBench test set | Issues found (recall) | Findings judged valid | High and medium found | Inline decisions (F1) |
+| :--- | ---: | ---: | ---: | ---: |
+| 0.3.5 | 35.5% | 95.6% | 55.3% | 70.0 |
+| 0.3.6 | 39.5% | 96.5% | 55.3% | 65.5 |
+| 0.3.7 | 37.5% | 97.4% | 54.7% | 83.0 |
+
+For 0.3.6, none of the four measures fell by more than the run-to-run
+variation allowed for in advance. The last one is agreement with the judge on
+which findings deserve an inline comment; it fell because more findings the
+judge rated medium or high were labeled low, 8 of them questions about intent,
+which that release's rule rates low. Our local judge scored these runs and a pair with GPT-6.1
+Sol. With Sol all four measures rose slightly; with Claude Opus 5.5 it rated
+2.4 points fewer of 0.3.6's findings valid, more than allowed. The criteria,
+both judges' results and the limits are in the
+[validation record](VALIDATION.md#defects-in-moved-code-and-unknown-intent-2026-11-09).
+
+0.3.7 changes how severity is set for that reason: a change that breaks what
+worked before is at least medium, and the verifier sets each level without
+seeing the reviewer's label. It reviewed the same pull requests once, with the
+same setup, and was scored the same way. Agreement on inline comments rose
+from 65.5 to 83.0: 27% of the findings the judge rated medium or high were
+labeled low, against 51% for 0.3.6. Recall fell by 2.0 points and the high and
+medium issues found by 0.6, both within the variation allowed for 0.3.6. The
+runs and their limits are under
+[severity from verified harm](VALIDATION.md#severity-from-verified-harm-2026-11-11-and-12).
 
 ## 0.5.11 after publication (2026-12-07)
 

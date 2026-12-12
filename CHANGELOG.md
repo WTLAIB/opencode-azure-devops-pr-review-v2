@@ -844,6 +844,24 @@ This release changes how findings are produced, what reports and comments say
 about them, and the layout of the settings file: the settings of 0.4.x are not
 used until you confirm an update that `/pr-setup` shows first (see Upgrading).
 
+For those who used 0.4.x, the change at a glance (the README carried this
+table as "What changed in 0.5.0" until 2026-12-13):
+
+| | 0.4.x | 0.5.0 |
+| :--- | :--- | :--- |
+| Who reviews | `/pr-review` and `/pr-deep`: a functional and a risk reviewer, each with a prompt of its own. `/pr-quick`: one reviewer. | Every mode: one reviewer prompt that covers both, run once per model you list (one to four passes). Each pass reviews every changed file on its own. |
+| Checking findings | A verifier checked every finding with tools and could reject, merge, rewrite or add findings. | Each reviewer checks its own findings against the source before it answers. No stage checks them afterwards, and the report, the receipt and every comment say so. |
+| Repeated findings | Merged by the verifier, with a short duplicate check after it. | Merged by a duplicate check where different passes reported the same defect. |
+| Severity | Set by the verifier; a separate rating ran only with a named `rater`. | Set by a rating that sees only each finding's text, on by default; `"rater": false` keeps the reviewers' levels. |
+| Modes | Different stages per mode. | The same stages in every mode; the modes differ only in their models. |
+| Settings | A `functional`, a `risk` and a `verifier` model per mode; one reviewer model for `/pr-quick`. | `models.<mode>.reviewers`, a list, and `rater`. `/pr-setup` shows the update of a 0.4.x file and writes it only when you confirm ([upgrading](README.md#upgrading-from-04x)). |
+| Finding IDs | `F-`, `R-` and `V-` by role. | `F-1 … F-n` for the whole review. |
+
+Reviews that 0.4.x saved can still be shown, previewed and published. What
+the change does to findings, cost and time is measured in the README's
+[benchmark results](README.md#benchmark-results): on ReviewBench with its own
+judge, and on Martian's Code Review Bench with Martian's.
+
 Why: measured on ReviewBench's test set with two model strengths, a verifier
 of the reviewers' own strength rejected 0 of 280 and 3 of 1,185 candidate
 findings and added few of its own, for 30% and 54% of a review's cost; two
