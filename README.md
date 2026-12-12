@@ -11,7 +11,7 @@ Use your own OpenCode models to review code, inspect the proposed comments,
 and choose what gets published. No MCP server or CI pipeline setup is required.
 
 0.5.0 reviews with independent passes in place of two reviewers and a
-verifier ([what changed](#what-changed-in-050)). Its default two passes found
+verifier ([what changed](CHANGELOG.md#050--2026-11-24)). Its default two passes found
 about as many issues as 0.4.6 on two public benchmarks, at 58% to 83% of the
 cost depending on the model, and on Martian's open
 [Code Review Bench](#martians-code-review-bench) more of the listed issues in
@@ -178,25 +178,6 @@ search downloads a bounded repository archive into memory, source context goes
 to your selected model providers, and review records are saved locally. See
 [team setup and data handling](docs/ENTERPRISE.md) and
 [content-search limits](docs/AZURE_DEVOPS.md#who-calls-what).
-
-## What changed in 0.5.0
-
-0.5.0 changes how a review is made, not only its options. If you used 0.4.x:
-
-| | 0.4.x | 0.5.0 |
-| :--- | :--- | :--- |
-| Who reviews | `/pr-review` and `/pr-deep`: a functional and a risk reviewer, each with a prompt of its own. `/pr-quick`: one reviewer. | Every mode: one reviewer prompt that covers both, run once per model you list (one to four passes). Each pass reviews every changed file on its own. |
-| Checking findings | A verifier checked every finding with tools and could reject, merge, rewrite or add findings. | Each reviewer checks its own findings against the source before it answers. No stage checks them afterwards, and the report, the receipt and every comment say so. |
-| Repeated findings | Merged by the verifier, with a short duplicate check after it. | Merged by a duplicate check where different passes reported the same defect. |
-| Severity | Set by the verifier; a separate rating ran only with a named `rater`. | Set by a rating that sees only each finding's text, on by default; `"rater": false` keeps the reviewers' levels. |
-| Modes | Different stages per mode. | The same stages in every mode; the modes differ only in their models. |
-| Settings | A `functional`, a `risk` and a `verifier` model per mode; one reviewer model for `/pr-quick`. | `models.<mode>.reviewers`, a list, and `rater`. `/pr-setup` shows the update of a 0.4.x file and writes it only when you confirm ([upgrading](#upgrading-from-04x)). |
-| Finding IDs | `F-`, `R-` and `V-` by role. | `F-1 … F-n` for the whole review. |
-
-Reviews that 0.4.x saved can still be shown, previewed and published. What
-the change does to findings, cost and time is measured
-[below](#benchmark-results): on ReviewBench with its own judge, and on
-Martian's Code Review Bench with Martian's.
 
 ## Choose a review
 
@@ -443,55 +424,14 @@ The benchmark's precision also counts accurate comments it does not list:
 
 ### Earlier releases on ReviewBench
 
-<details>
-<summary>0.3.5, 0.3.6 and 0.3.7 on ReviewBench's test set</summary>
-
-Two releases of the earlier pipeline, with two reviewers and a verifier, were
-checked on ReviewBench's test set, which was not used to write their changes:
-recall stayed within the run-to-run variation, and agreement with the judge on
-which findings deserve an inline comment rose from 70.0 (0.3.5) to 83.0
-(0.3.7).
-
-0.3.6 changed two reviewer instructions because of issues 0.3.5's run on
-Martian's benchmark missed:
-defects in code a pull request moves unchanged, and findings dropped because
-the behavior might be intended. They were written after reading three of the
-benchmark's expected issues, and in a local scoring run they raised its recall
-by 2.5 points. To see whether they help only there, 0.3.5 and 0.3.6 also
-reviewed the 25 pull requests of the
-[ReviewBench](https://github.com/review-bench/ReviewBench) test set, which was
-not used to write them, once each with `/pr-deep` and Claude Opus 5.5 at
-medium effort. Both were scored with ReviewBench's own judging pipeline and
-Claude Sonnet 5, the model that judges its leaderboard. We ran the pipeline
-ourselves, so this is not a leaderboard result.
-
-| ReviewBench test set | Issues found (recall) | Findings judged valid | High and medium found | Inline decisions (F1) |
-| :--- | ---: | ---: | ---: | ---: |
-| 0.3.5 | 35.5% | 95.6% | 55.3% | 70.0 |
-| 0.3.6 | 39.5% | 96.5% | 55.3% | 65.5 |
-| 0.3.7 | 37.5% | 97.4% | 54.7% | 83.0 |
-
-For 0.3.6, none of the four measures fell by more than the run-to-run
-variation allowed for in advance. The last one is agreement with the judge on
-which findings deserve an inline comment; it fell because more findings the
-judge rated medium or high were labeled low, 8 of them questions about intent,
-which that release's rule rates low. Our local judge scored these runs and a pair with GPT-6.1
-Sol. With Sol all four measures rose slightly; with Claude Opus 5.5 it rated
-2.4 points fewer of 0.3.6's findings valid, more than allowed. The criteria,
-both judges' results and the limits are in the
-[validation record](docs/VALIDATION.md#defects-in-moved-code-and-unknown-intent-2026-11-09).
-
-0.3.7 changes how severity is set for that reason: a change that breaks what
-worked before is at least medium, and the verifier sets each level without
-seeing the reviewer's label. It reviewed the same pull requests once, with the
-same setup, and was scored the same way. Agreement on inline comments rose
-from 65.5 to 83.0: 27% of the findings the judge rated medium or high were
-labeled low, against 51% for 0.3.6. Recall fell by 2.0 points and the high and
-medium issues found by 0.6, both within the variation allowed for 0.3.6. The
-runs and their limits are under
-[severity from verified harm](docs/VALIDATION.md#severity-from-verified-harm-2026-11-11-and-12).
-
-</details>
+0.3.5, 0.3.6 and 0.3.7, releases of the earlier pipeline with two reviewers
+and a verifier, were scored on ReviewBench's test set with its own judging
+pipeline, which we ran ourselves, so those are no leaderboard results either.
+The
+[summary of the three](docs/VALIDATION_HISTORY.md#035-to-037-on-reviewbenchs-test-set-as-the-readme-summarized-them)
+is in the validation history; the records are those of
+[0.3.6's instruction changes](docs/VALIDATION.md#defects-in-moved-code-and-unknown-intent-2026-11-09)
+and of [0.3.7's severity changes](docs/VALIDATION.md#severity-from-verified-harm-2026-11-11-and-12).
 
 ## Is this the right workflow?
 
