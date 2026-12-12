@@ -630,7 +630,7 @@ record of those versions; what was measured with 0.5.0 is in
    on a real host. Still open with real models: how often the planner
    combines the right findings, combines different defects or leaves repeats
    apart, and a later plan of a PR that already carries such a comment (see
-   [validation](VALIDATION.md#limits-of-this-candidate)).
+   [validation](VALIDATION_HISTORY.md#limits-of-this-candidate)).
 8. The pipeline of 0.5.0 (passes, the duplicate check, the blind rating) was
    measured with our own judge, not with the benchmarks' judges (see
    [validation](VALIDATION.md)). Open: the benchmarks' own judges, and models
