@@ -159,7 +159,7 @@ const failureKey = message => `${message.id}\u0000${message.time.completed}`;
  * What a session's message shows, while a request of its turn is prepared, of a step the host retries: an errored
  * step that carries the host's retry mark names that failure (a key, `retriedSteps` below), and anything else
  * nothing (null). OpenCode prepares the retried attempt's request (its `context` hook) before that attempt's step
- * starts, and 2.4.5 clears the mark only when it does.
+ * starts, and from 2.4.5 the host clears the mark only when it does.
  */
 export function retryEvidence(message) {
   return erroredStep(message) && retryMarked(message) && typeof message.id === 'string' && message.id.length > 0 ? failureKey(message) : null;
@@ -169,10 +169,11 @@ export function retryEvidence(message) {
  * Errored assistant messages of steps the host retried by itself after an
  * interrupted stream (OpenCode 2.3.0 and later): each is directly followed by
  * the assistant message of the retried step, and carries the host's retry mark.
- * OpenCode 2.3.0 through 2.4.4 keep that mark; 2.4.5 clears it once the retried
- * step starts. So a message without the mark counts only where the caller saw
- * that very failure marked (`failures`: keys of `retryEvidence`, which the caller
- * records while it prepares a request of this turn after a retry it allowed).
+ * OpenCode 2.3.0 through 2.4.4 keep that mark; from 2.4.5 the host clears it once
+ * the retried step starts. So a message without the mark counts only where the
+ * caller saw that very failure marked (`failures`: keys of `retryEvidence`, which
+ * the caller records while it prepares a request of this turn after a retry it
+ * allowed).
  * The retry is sent with what the step had finished (its tool calls that ran and
  * what came before them) and without the output the interruption cut off, so the
  * answer is the final message alone and nothing of these messages is joined to it.

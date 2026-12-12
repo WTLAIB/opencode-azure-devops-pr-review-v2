@@ -647,7 +647,7 @@ can post into a session, so it is taken for the host's only on a host whose
 version names a release of that protocol (2.0.x to 2.2.x): on OpenCode 2.3.0
 and later, and on a host that does not say its version or says what is no
 release, such a message is someone else's and fails the turn. Either way an
-errored message is excused only when the host marked it for retry (or, on
+errored message is excused only when the host marked it for retry (or, from
 2.4.5, AZPR saw it marked as above) and the turn still ends with a complete,
 successful final answer on the granted agent and model.
 

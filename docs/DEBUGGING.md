@@ -191,8 +191,8 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    `requestObservations.retries` lists OpenCode's own retries of a provider
    request (attempt, whether AZPR allowed it, the announced delay), and
    `retriedMarks` the messages of the steps a request of their turn saw marked
-   for such a retry (OpenCode 2.4.5 clears the mark once the retried step
-   starts, so a step counts by that record).
+   for such a retry (from OpenCode 2.4.5 the host clears the mark once the
+   retried step starts, so a step counts by that record).
    Receipt counters show interrupted provider streams that OpenCode recovered
    in the same session: `step-retries` (OpenCode 2.3.0 and later retried the step),
    `stream-continuations` and `continuation-restarts` (earlier hosts asked the

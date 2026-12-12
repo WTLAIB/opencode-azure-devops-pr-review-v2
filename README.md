@@ -3,7 +3,7 @@
 [![CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/workflows/ci.yml?query=branch%3Amain)
 [![npm](https://img.shields.io/npm/v/opencode-azure-devops-pr-review)](https://www.npmjs.com/package/opencode-azure-devops-pr-review)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Tested with OpenCode 2.4.5](https://img.shields.io/badge/OpenCode-2.4.5%20tested-blue)](docs/VALIDATION.md)
+[![Tested with OpenCode 2.5.1](https://img.shields.io/badge/OpenCode-2.5.1%20tested-blue)](docs/VALIDATION.md)
 
 **Review Azure DevOps pull requests from a URL. No checkout required.**
 
@@ -520,7 +520,7 @@ models and runs.
 
 | Component | Tested target |
 | --- | --- |
-| OpenCode | **OpenCode CLI 2.4.5** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. On another OpenCode 2.x, `/pr-check` notes the tested release in its OpenCode row and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). OpenCode 1.x is not supported. |
+| OpenCode | **OpenCode CLI 2.5.1** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. On another OpenCode 2.x, `/pr-check` notes the tested release in its OpenCode row and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). OpenCode 1.x is not supported. |
 | Operating system | **Ubuntu 22.04** (validation environment: WSL2). Other operating systems are not yet validated. |
 | Azure | **Azure DevOps Services**, REST API **7.1**. Azure DevOps Server is not supported by the current URL handling. |
 | Installation | OpenCode's plugin manager with the npm package or the versioned Git package, or the source installer with POSIX `sh` and Python 3; no plugin build step or npm dependencies. |

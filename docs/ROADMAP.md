@@ -427,7 +427,7 @@ same file as before.
 
 ### Questions as OpenCode forms
 
-OpenCode 2.4.5 lets a plugin put a form to a person in a session
+From OpenCode 2.4.5 a plugin can put a form to a person in a session
 (`session.form`), which a client that supports forms shows and answers.
 AZPR asks its questions (whether to post a preview, the dialogs of
 `/pr-setup`) in dialogs of its terminal part, so another client has the

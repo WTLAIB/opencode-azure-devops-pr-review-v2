@@ -16,7 +16,7 @@ import { types } from 'node:util';
  */
 // The one OpenCode release AZPR is tested with. CI, the installer and CONTRIBUTING read it from here, and the
 // README shows it (tests/release.test.mjs holds the two together).
-export const TESTED_HOST_VERSION = '2.4.5';
+export const TESTED_HOST_VERSION = '2.5.1';
 
 // Text OpenCode 2.0.32 through 2.2.7 queue after resuming an interrupted text stream. OpenCode 2.3.0 retries the
 // interrupted step instead and queues nothing (see `retriedSteps` in session.mjs).
@@ -209,7 +209,12 @@ export function usageTotals(requests) {
  * ChatGPT and OpenCode Go usage limits and 2.4.0 the limit a ChatGPT
  * workspace's admin sets for a member; before, a ChatGPT limit arrived as a
  * rate limit (the workspace limit as a rate limit or, where its text speaks
- * of a usage limit, as a used-up quota).
+ * of a usage limit, as a used-up quota). From 2.5.1 the Claude Code provider
+ * reports a limit of the subscription plan that is used up as a used-up
+ * quota (`provider.quota`); through 2.5.0 it arrived as an error of no type
+ * of its own, which OpenCode classified by its text (an unknown failure of
+ * the provider, or a rate limit) and retried: AZPR allowed those retries,
+ * and then started a new session as for any transient failure.
  */
 export const USED_UP_LIMITS = Object.freeze({
   'provider.quota': 'The provider reports the usage quota as used up',
@@ -333,7 +338,7 @@ export function withPart(system, part) {
  * model. That provider does not send a request's system parts. Its own `context` hook, which runs before any
  * plugin's and before the built-in hooks that add parts of their own, leaves there what it made of the
  * instructions part: the texts of its sources but the date and the environment, which Claude Code writes itself,
- * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1, 2.4.2 and 2.4.5).
+ * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1, 2.4.2, 2.4.5 and 2.5.1).
  */
 export const CLAUDE_PROVIDER = 'claude-agent';
 export const CLAUDE_INSTRUCTIONS_OPTION = 'claudeCodeInstructions';
