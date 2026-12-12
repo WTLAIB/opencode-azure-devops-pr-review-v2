@@ -598,8 +598,9 @@ test('a retried step cannot excuse a missing retry mark, a failed final answer, 
     await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: true }), undefined, mutate.toString());
   }
 });
-// OpenCode 2.4.5 clears the retry mark of the errored message once the retried step starts: the caller's record of
-// that very failure, seen marked while a request of the turn was prepared (`retryEvidence`), stands for the mark.
+// From OpenCode 2.4.5 the host clears the retry mark of the errored message once the retried step starts: the
+// caller's record of that very failure, seen marked while a request of the turn was prepared (`retryEvidence`),
+// stands for the mark.
 test('a retried step without the host\'s mark counts only for the failure the caller saw marked', async () => {
   const unmarked = () => { const turn = retriedTurn(); delete turn[0].retry; return turn; };
   const seen = (...messages) => new Set(messages.map(retryEvidence));

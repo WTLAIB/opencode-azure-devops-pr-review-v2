@@ -62,6 +62,21 @@ with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
   fails its pass where shell is allowed, a private session runs only while a
   turn of it is open, and one of AZPR's commands that reaches OpenCode as an
   ordinary prompt is stopped before a model gets it.
+- **OpenCode 2.5.1 as the tested host (0.6.1).** No change to how a review
+  runs: the code is 0.6.0's but for the version it names as tested, and in
+  the three smoke runs 2.5.1 sends private sessions the same requests as
+  2.4.5, the same number of times, once IDs, times, ports, paths and version
+  numbers are set aside. Some outcomes are reported another way by the newer
+  host: a response that OpenAI's protocols mark as a refusal fails its turn,
+  and a stage that fails so is tried once more in a new session; and a
+  used-up Claude Code plan is not tried again. A stated limitation: from
+  2.4.6 a request that the provider rejects for its size, and from 2.5.0
+  GitHub Copilot's 408 for a request it received too slowly, is an `overflow`
+  wherever OpenCode attempts a compaction for it, which AZPR tries in no new
+  session ([known limitations](VALIDATION.md#known-limitations)). The team
+  guide adds managed `plugin.use` policies and the experiment `env_secrets`,
+  and corrects what it said of interrupting another session
+  ([comparison](VALIDATION.md#opencode-251-compared-with-245-2026-12-12)).
 - **OpenCode 2.4.5 as the tested host (0.5.10).** In the three smoke runs,
   2.4.5 sends private sessions what 2.4.2 sent, request by request, once
   paths, IDs and times are set aside. A step that OpenCode retried counts
@@ -427,7 +442,7 @@ same file as before.
 
 ### Questions as OpenCode forms
 
-OpenCode 2.4.5 lets a plugin put a form to a person in a session
+From OpenCode 2.4.5 a plugin can put a form to a person in a session
 (`session.form`), which a client that supports forms shows and answers.
 AZPR asks its questions (whether to post a preview, the dialogs of
 `/pr-setup`) in dialogs of its terminal part, so another client has the

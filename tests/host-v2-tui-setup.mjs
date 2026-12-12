@@ -201,11 +201,39 @@ assert.ok(socketRoot, 'No temporary directory with a path short enough for tmux\
 const socketDirectory = await mkdtemp(join(socketRoot, 'azpr-tui-'));
 const socket = join(socketDirectory, 's'), tmuxConfig = join(fixture, 'tmux.conf');
 await writeFile(tmuxConfig, ['set -g default-terminal "tmux-256color"', 'set -as terminal-features ",*:RGB"', 'set -g escape-time 0', 'set -g mouse off', 'set -g status off', 'set -g history-limit 0'].join('\n') + '\n');
-const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000 });
+// A tmux command that outlasts its time is killed outright: one that ignored SIGTERM would hold the fixture, its last
+// cleanup included, and with it the failure being reported.
+const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000, killSignal: 'SIGKILL' });
 // Every screen the fixture looked at, to search for the token afterwards.
 const screens = [];
 const screen = () => { const shown = tmux('capture-pane', '-p', '-t', 'azpr').stdout ?? ''; screens.push(shown); return shown; };
 const sleep = ms => new Promise(done => setTimeout(done, ms));
+/**
+ * End the terminal where another one follows on this socket. tmux stops its server after `kill-server` has returned,
+ * and a session that is started on the socket meanwhile ends with that server ("server exited unexpectedly"). The
+ * server is gone when `has-session` fails with tmux's word that no server runs on this socket, or that there is
+ * nothing to connect to (the two answers of tmux 3.2a, each matched whole); any other answer is not that. One
+ * deadline holds for the commands and the waits between them: each command is given only the time it leaves and is
+ * killed when that runs out, and a server that is still there then fails the fixture here, with what tmux answered
+ * (a command the deadline cut is no answer).
+ * What `kill-server` itself answers is not judged, since that command can end with the server it stops; and that
+ * the server is gone does not say whether the terminal before was still there.
+ */
+async function closeTerminal() {
+  const until = performance.now() + 5000, left = () => Math.max(1, Math.ceil(until - performance.now()));
+  const within = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: left(), killSignal: 'SIGKILL' });
+  const gone = [`no server running on ${socket}`, `error connecting to ${socket} (No such file or directory)`];
+  const killed = within('kill-server');
+  let polled = null, answered = null;
+  while (performance.now() < until) {
+    polled = within('has-session');
+    if (!polled.error) answered = polled;
+    if (answered === polled && polled.status === 1 && gone.includes((polled.stderr ?? '').trimEnd())) return;
+    await sleep(Math.min(20, left()));
+  }
+  const told = said => said && { status: said.status, signal: said.signal, stderr: said.stderr, error: said.error?.message };
+  assert.fail(`tmux's server was still there 5 s after kill-server. kill-server: ${JSON.stringify(told(killed))}; the last has-session that answered: ${JSON.stringify(told(answered ?? polled))}`);
+}
 /** Wait until the screen matches; the failure shows the screen as it was last. */
 async function see(pattern, what, timeout = 60000) {
   const deadline = Date.now() + timeout;
@@ -572,7 +600,7 @@ try {
     result.list = 'settings listed with their values and what the models are for; a model row is edited as a list of passes (a pass added, of the same model and of another one, and taken away, between one and four; saved only when accepted), and left with Escape it saves nothing; changes saved at once, marked as waiting for a restart; the settings file names the README\'s section';
 
     // 9. After the restart the changes are in use: no hint, and /pr-check is READY again, with the edited passes.
-    tmux('kill-server');
+    await closeTerminal();
     await stopServer();
     url = await serve();
     assert.deepEqual((await loaded())?.features, { server: true, tui: true });

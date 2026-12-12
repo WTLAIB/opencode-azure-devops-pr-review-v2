@@ -1061,7 +1061,7 @@ try {
   assert.deepEqual(cutStage.requestObservations.retries.map(({ attempt, proposed, allowed, usedUp }) => ({ attempt, proposed, allowed, usedUp })), [{ attempt: 2, proposed: true, allowed: true, usedUp: undefined }],
     'AZPR allowed the host\'s one retry of the step: ' + JSON.stringify(cutStage.requestObservations.retries));
   // The request of the retried attempt saw the failure it retries marked, before the retried step started; OpenCode
-  // cleared that mark once the step started (2.4.5), and the step counts by what AZPR saw.
+  // cleared that mark once the step started (from 2.4.5), and the step counts by what AZPR saw.
   // The session's one errored step is that message, wherever OpenCode put something of its own beside it (an update
   // of its date instruction after midnight, say).
   const cutMessages = (await rawApi(`/api/session/${cutStage.sessionID}/context`)).data ?? [];

@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.6.1 — 2026-12-13
+
+AZPR is tested with OpenCode 2.5.1 instead of 2.4.5. OpenCode 2.5.1 was
+compared with 2.4.5, the last version studied, through 2.4.6 and 2.5.0: the
+host fixtures pass on all four with 0.6.0's code, in copies whose constant
+named the release under test, and the same counts, and in the three smoke
+runs private sessions were sent the same requests on 2.5.1 as on 2.4.5, the
+same number of times, once what differs between any two runs (IDs, times,
+ports, paths, version numbers) is set aside. None of the forms of the host
+that AZPR tells things apart by changed, so a review runs as with 0.6.0: the
+code is 0.6.0's but for the version it names as tested, the prompt files are
+those of 0.6.0, no setting is new, and settings and saved reviews are used as
+they are.
+
+- **What OpenCode 2.4.6 to 2.5.1 change around a review, now documented.**
+  With AZPR's rules as they are, the newer host reports some outcomes another
+  way: a response that OpenAI's chat or Responses protocol marks as a refusal
+  fails its turn (2.5.1); OpenCode tries by itself to recover from more of
+  the rejections that a provider gives for a request's size (2.4.6), GitHub
+  Copilot's 408 for a request it received too slowly among them (2.5.0); a
+  used-up Claude Code plan is a used-up quota, which nothing tries again
+  (2.5.1); and OpenCode Go's refusal of a workspace has a type of its own
+  (2.4.6). The
+  [release notes](docs/releases/v0.6.1.md#what-opencode-246-to-251-change-around-a-review)
+  give each with its conditions and what was measured.
+- **A stated limitation.** From 2.4.6 a request that the provider rejects for
+  its size, and from 2.5.0 also GitHub Copilot's 408 for a request it
+  received too slowly, is an `overflow` for AZPR wherever OpenCode attempts a
+  compaction for it, and AZPR tries no `overflow` again in a new session.
+  Where such a rejection reached AZPR with its status before, this changes
+  what follows (for a bare HTTP 413 nothing changes: it was an `overflow` by
+  its status already). In short: no stage is given a new session for such a
+  rejection any more, and a reviewer's shard of several files is split, also
+  where its session already had a usable answer. The
+  [comparison](docs/VALIDATION.md#a-limitation) says what changes for each
+  stage and turn.
+- **The [team guide](docs/ENTERPRISE.md) adds managed `plugin.use` policies
+  and the experiment `env_secrets`.** From OpenCode 2.5.0 an allow rule of
+  such a policy admits AZPR's Git package only where it names the package's
+  whole source, tag included, or is a bare `*`; the npm package is matched by
+  its name on every release. With `env_secrets` (2.5.1, off unless switched
+  on), the secrets stored in OpenCode go into the environment of every shell
+  command, a reviewer's included where `shell` lets it run one. The guide
+  also corrects what it said of interrupting another session: from 2.4.6
+  the model of an ordinary conversation is offered that tool by default, and
+  can interrupt one of a review's sessions whose ID it is given.
+- **The terminal UI's host fixtures hand a tmux socket on only once its
+  server is gone.** Where they end a terminal and start another on the same
+  socket, they wait until tmux says that no server runs there, and fail at
+  that place where the server is still there after five seconds. Every
+  command they send to a tmux server is killed outright when its time runs
+  out, so that a tmux that stops answering cannot hold their cleanup, and
+  with it the failure.
+- Tested with OpenCode 2.5.1 (was 2.4.5).
+
+OpenCode 2.4.6 and 2.5.1 add five database migrations, and 2.4.6 moves the
+records of artifacts out of the table where 2.4.5 keeps them. 2.4.5 does not
+refuse a database that 2.5.1 migrated, but nothing shows that it works there,
+so going back to 2.4.5 needs a backup made before the upgrade. The
+[release notes](docs/releases/v0.6.1.md#upgrading-opencode) give the
+commands, tried in a sandbox with both releases. AZPR 0.6.1 runs on OpenCode
+2.4.5 as well, and 0.6.0 on 2.5.1: upgrade in either order.
+
 ## 0.6.0 — 2026-12-08
 
 After a push, `/pr-review <PR URL> --since` reviews what changed since the

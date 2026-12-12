@@ -1107,9 +1107,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     g.primaryPrepared = false;
     const before = { admitted: g.admitted, calls: g.calls };
     // The failures of steps the host retried in this turn with AZPR's consent, as the `context` hook saw them
-    // marked (OpenCode 2.4.5 clears the mark once the retried step starts); retries allowed before this turn
-    // are no consent of it. Only a host that retries the step keeps such a record: one of the earlier protocol
-    // (before OpenCode 2.3.0) recovers a stream by a continuation message, and keeps its mark.
+    // marked (from OpenCode 2.4.5 the host clears the mark once the retried step starts); retries allowed before
+    // this turn are no consent of it. Only a host that retries the step keeps such a record: one of the earlier
+    // protocol (before OpenCode 2.3.0) recovers a stream by a continuation message, and keeps its mark.
     g.retriedFailures = capabilities.stepRetries ? new Set() : null;
     g.retriesSeen = g.retryEvents.length;
     touch(g, 'the prompt was sent');
@@ -2592,8 +2592,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       }
       // A step the host retries: where AZPR allowed a retry of this turn since the turn's last request, this
       // request is the retried attempt's, prepared before that attempt's step starts, so the turn's latest
-      // assistant message still carries the mark the host gave the failure it retries (OpenCode 2.4.5 clears it
-      // once that step starts). The failure is kept for the turn, and the retries are used up by this request.
+      // assistant message still carries the mark the host gave the failure it retries (from OpenCode 2.4.5 the
+      // host clears it once that step starts). The failure is kept for the turn, and the retries are used up by
+      // this request.
       const retriedNow = g.retryEvents.slice(g.retriesSeen).some(event => event.allowed);
       g.retriesSeen = g.retryEvents.length;
       if (retriedNow && g.retriedFailures) {

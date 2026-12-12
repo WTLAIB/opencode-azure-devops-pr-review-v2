@@ -232,7 +232,7 @@ async function fixture(t, opts = {}) {
             }
             let result = await opts.answer?.({ role, packet, turn, text: input.text, session }) ?? defaultAnswer({ role, packet });
             const model = clone(session.model);
-            // Like OpenCode 2.3.0 to the tested version: a person declined one of the step's tool calls without a
+            // Like OpenCode 2.3.0 through 2.4.4: a person declined one of the step's tool calls without a
             // message. The host gives the step its error and records the end of the execution as a shutdown, which
             // leaves no marker. `declined` is what the host does in the session afterwards while the wait for it
             // lasts (where something woke the session meanwhile, it starts another execution at once).
@@ -246,14 +246,14 @@ async function fixture(t, opts = {}) {
               return;
             }
             // Like OpenCode 2.3.0 to 2.4.4: a step whose stream broke stays as an errored message marked for retry, and
-            // the retried step answers in a new assistant message. With `$unmarked`, like OpenCode 2.4.5: for each cut the
-            // host asks the `retry` hook first (`hook: false` leaves that out; `decision` is the host's own proposal and
-            // `retryError` the error it names), marks the errored message (`mark` is another mark, and `false` none: a step
-            // that erred and was followed by another without a retry), prepares the retried attempt's request with the
-            // mark in view, and clears the mark when the retried step starts. `sameId` is a retry before any output: the
-            // host keeps the step's message unfinished (no error, no end), marks it, and the attempt after it answers
-            // under that message's own ID (`carried`), so that no errored message stays. `$cuts` lists the cuts;
-            // `$retried` alone is that many cuts as above.
+            // the retried step answers in a new assistant message. With `$unmarked`, like OpenCode 2.4.5 and later: for
+            // each cut the host asks the `retry` hook first (`hook: false` leaves that out; `decision` is the host's
+            // own proposal and `retryError` the error it names), marks the errored message (`mark` is another mark, and
+            // `false` none: a step that erred and was followed by another without a retry), prepares the retried
+            // attempt's request with the mark in view, and clears the mark when the retried step starts. `sameId` is a
+            // retry before any output: the host keeps the step's message unfinished (no error, no end), marks it, and
+            // the attempt after it answers under that message's own ID (`carried`), so that no errored message stays.
+            // `$cuts` lists the cuts; `$retried` alone is that many cuts as above.
             const cuts = result?.$cuts ?? Array.from({ length: result?.$retried ?? 0 }, () => ({}));
             let carried = null;
             const idOf = fresh => {
@@ -2886,10 +2886,11 @@ test('a step OpenCode retried after an interrupted stream is counted on its stag
   assert.doesNotMatch(response.text, /^\{"status":"COM\{/, 'The interrupted text is not part of the answer.');
 });
 
-// OpenCode 2.4.5 clears the retry mark of a step it retried once the retried step starts. Such a step counts where a
-// request of its turn, prepared after a retry that AZPR's `retry` hook allowed in that turn, saw that very failure
-// marked: the retried attempt's request is prepared before its step starts. Nothing else counts: no retry of an
-// earlier turn, no retry the hook refused or the host did not propose, and no retry that left no errored message.
+// From OpenCode 2.4.5 the host clears the retry mark of a step it retried once the retried step starts. Such a step
+// counts where a request of its turn, prepared after a retry that AZPR's `retry` hook allowed in that turn, saw that
+// very failure marked: the retried attempt's request is prepared before its step starts. Nothing else counts: no
+// retry of an earlier turn, no retry the hook refused or the host did not propose, and no retry that left no errored
+// message.
 test('a step OpenCode retried without its mark counts only where its turn saw it marked after a retry AZPR allowed', async t => {
   const unplacedAnswer = input => {
     const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);

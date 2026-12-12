@@ -162,10 +162,8 @@ runtime starts late (after a first `/pr-setup` in a running OpenCode). So
 install only plugins you trust with what a review reads.
 
 **Experiments of OpenCode that reach these sessions.** Four opt-in
-experiments of OpenCode 2.4 concern AZPR's private sessions; all are off
-unless you turn them on. With `full_codemode`, the model of any ordinary
-conversation can interrupt another session, a running review's included (its
-stage ends as interrupted and is not retried). With `codemode_agents`
+experiments of OpenCode concern AZPR's private sessions; all are off unless
+you turn them on. With `codemode_agents`
 (OpenCode 2.4.3 and later) and Code Mode on, the model of an ordinary
 conversation can start a session with any agent that is not a primary one.
 AZPR's private agents are primary ones, which OpenCode refuses there, and
@@ -177,8 +175,56 @@ them the session that keeps a review's report (every session of a run while
 recent conversations: through OpenCode 2.4.3 those under your home
 directory, from 2.4.4 those of every directory, which can include what AZPR's
 private sessions hold (a review's prompts, its reviewers' answers, the
-session that keeps its report). This is read from OpenCode's source, not
+session that keeps its report). With `env_secrets` (OpenCode 2.5.1 and
+later), the secrets stored in OpenCode reach every shell command (below).
+`full_codemode` concerned them through OpenCode 2.4.5, since only it let the
+model of an ordinary conversation interrupt another session; from 2.4.6 that
+needs no experiment (below). This is read from OpenCode's source, not
 exercised.
+
+**Interrupting a review's sessions.** OpenCode has a tool with which a model
+interrupts another session. Through OpenCode 2.4.5 the model of an ordinary
+conversation is offered it only with the experiment `full_codemode`; from
+2.4.6 it is offered by default, through Code Mode's `execute`, or as a tool
+of its own where `execute` is denied to that model. The tool asks no
+permission for the session it stops, so only a permission rule that denies
+the tool as a whole takes it away. It takes the ID of any session but the
+caller's own and those above it, and stops that session's background jobs
+and its child sessions too. A running review's private sessions are no
+children of your conversation: interrupting the conversation does not reach
+them, but its model can interrupt one whose ID it is given. That session's
+turn then ends as interrupted and is not tried in a new session: a
+reviewer's first turn fails its pass, and after a correction or follow-up
+turn the latest usable answer stands, as for a person's interrupt. AZPR's
+private roles cannot call the tool: it is on none of their tool lists, and
+its call is refused where it is made. This is read from OpenCode's source,
+not exercised.
+
+**Environment secrets.** OpenCode's experiment `env_secrets` (OpenCode 2.5.1
+and later) is off unless it is switched on by its name
+(`experimental.env_secrets: true`, or `env_secrets` in `OPENCODE_FLAGS`; a
+switch for all experiments leaves it off). With it, the secrets stored in
+OpenCode for the project and the global ones (a project's secret in place of
+a global one of the same name) go into the environment of every shell
+command: also of a command that one of AZPR's private roles runs where the
+`shell` setting lets it. Where OpenCode finds a secret's value, or one of
+some encoded forms of it (none of fewer than six characters), in the text,
+structured output, metadata or errors of a tool's result, AZPR's repository
+tools included, it puts `[REDACTED:<NAME>]` in its place, so a reviewer can
+be shown source in which a text equal to a secret is replaced, the secret's
+name included. It does not look in media, in a tool's input, or in text that
+reaches a model another way, as a PR's title and description do: this is
+OpenCode's best effort, not confidentiality. OpenCode also tells the model
+the secrets' names: AZPR leaves that list out of its private sessions'
+requests where it can tell the parts of a request apart (see above), and
+keeps OpenCode's updates of it from the model like every update. Private
+roles are not offered OpenCode's `request_secret` tool, which asks a person
+for a secret. AZPR does not read the secrets; a plugin in the same process
+can. Do not store the PAT there: AZPR reads it only from its own settings
+(`azure.pat`, or the file `azure.patFile` names). The database that the
+[0.6.1 release notes](releases/v0.6.1.md#upgrading-opencode) put aside when
+going back to OpenCode 2.4.5 can hold the stored secrets. This is read from
+OpenCode's source, not exercised.
 
 **Managed policies.** Where your organization manages OpenCode's policies,
 they decide on the permission requests of OpenCode's own tools (a reviewer's
@@ -197,6 +243,33 @@ until the stage's inactivity watchdog (`workflow.stageIdleSeconds`) stops the
 stage as `idle`; the new session it is tried in once more meets the same
 question. What the managed policies do is read from OpenCode's source, not
 exercised.
+
+A managed `plugin.use` policy decides whether OpenCode loads a plugin. From
+OpenCode 2.5.0 it decides on what npm would install: a package of the npm
+registry by its name, and a Git or URL source as npm records it, tag
+included. An allow rule admits such a source only where it names it exactly
+or is a bare `*`: a wildcard no longer admits a source with a scheme. A deny
+rule also matches the entry as it is written. The last matching rule
+decides, and without a matching rule the policy lets the plugin load. Through
+OpenCode 2.4.6 the entry as written, less what follows its last `@` (a
+registry version; AZPR's `github:` entry below holds no `@` and was matched
+whole, tag included, while a source that holds one, such as
+`git+ssh://git@…`, was cut there), was matched by wildcard. For AZPR's two
+entries under `deny *`: the npm entry
+(`opencode-azure-devops-pr-review@<version>`) is admitted by its name on
+every release, by `allow opencode-azure-devops-pr-review` or
+`allow opencode-*`; the Git entry
+(`github:WTLAIB/opencode-azure-devops-pr-review-v2#v<version>`) is admitted
+by `allow github:WTLAIB/*` through 2.4.6 and not from 2.5.0, and on every
+release by a rule that names it exactly, tag included, which therefore has to
+change with each upgrade of AZPR; a rule that names another tag or no tag
+admits it on none. `deny opencode-azure-devops-pr-review` blocks the npm
+entry and not the Git entry, and an allow rule followed by `deny *` admits
+neither. An entry that the policy blocks is left out, so AZPR's commands are
+not there through it. This was read from OpenCode's source, and each
+release's rule, copied as written, was run on the two entries with the
+parser that OpenCode 2.5.1 uses (`npm-package-arg` 13.0.2); no OpenCode was
+started with a managed policy.
 
 ## Preview, cost and publication
 
