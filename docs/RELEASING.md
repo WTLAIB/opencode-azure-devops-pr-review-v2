@@ -51,8 +51,8 @@ targets.
 
 | Document | What it gets | About how long |
 | --- | --- | --- |
-| `CHANGELOG.md` | What changes for a person who uses AZPR, and a link to the release notes | 15 lines |
-| `docs/releases/vVERSION.md` | What changed and what to do about it; the install and upgrade commands with this version; limitations that are new; links for the rest | 60 lines, 120 with a new command or flag |
+| `CHANGELOG.md` | What changes for a person who uses AZPR, and a link to the release notes | 15 lines, 30 with a new command or flag |
+| `docs/releases/vVERSION.md` | What changed and what to do about it, and limitations that are new; then the sections every release has (installation, upgrading AZPR, compatibility and validation) with this version; links for the rest | 50 lines above those sections, 100 with a new command or flag; the sections are about 70 |
 | `docs/VALIDATION.md`: the release's record | What was run, on what and with which result, as a table where one fits; what was not verified; where a second model reviewed the change, its rounds and what they found in at most ten lines | 100 lines |
 | `docs/VALIDATION.md`: after publication | The tag, the package's integrity and provenance, the installations from the registry and from the tag | 20 lines |
 | `docs/VALIDATION.md`: its summary | A change only where a claim changes; the sentence on the latest live run is replaced, not added to | |
