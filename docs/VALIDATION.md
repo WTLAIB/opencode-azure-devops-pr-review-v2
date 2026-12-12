@@ -141,7 +141,8 @@ documents. No prompt changed (the hash test holds them), no setting is new,
 and the package has the files of 0.6.0. The runs below are of the candidate
 at `4514e34`, which holds the code, the tests and the fixtures of this
 release at version 0.6.0, unless they say otherwise; the commits after it
-changed documents and the version.
+changed documents, the version and the words of one comment in
+`src/host.mjs`.
 
 ### Before the change
 
