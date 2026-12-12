@@ -252,8 +252,10 @@ or is a bare `*`: a wildcard no longer admits a source with a scheme. A deny
 rule also matches the entry as it is written. The last matching rule
 decides, and without a matching rule the policy lets the plugin load. Through
 OpenCode 2.4.6 the entry as written, less what follows its last `@` (a
-registry version; a Git entry has none and keeps its tag), was matched by
-wildcard. For AZPR's two entries under `deny *`: the npm entry
+registry version; AZPR's `github:` entry below holds no `@` and was matched
+whole, tag included, while a source that holds one, such as
+`git+ssh://git@…`, was cut there), was matched by wildcard. For AZPR's two
+entries under `deny *`: the npm entry
 (`opencode-azure-devops-pr-review@<version>`) is admitted by its name on
 every release, by `allow opencode-azure-devops-pr-review` or
 `allow opencode-*`; the Git entry

@@ -49,9 +49,10 @@ they are.
 - **The terminal UI's host fixtures hand a tmux socket on only once its
   server is gone.** Where they end a terminal and start another on the same
   socket, they wait until tmux says that no server runs there, and fail at
-  that place where the server is still there after five seconds. Every tmux
-  call of theirs is killed outright when its time runs out, so that a tmux
-  that stops answering cannot hold their cleanup, and with it the failure.
+  that place where the server is still there after five seconds. Every
+  command they send to a tmux server is killed outright when its time runs
+  out, so that a tmux that stops answering cannot hold their cleanup, and
+  with it the failure.
 - Tested with OpenCode 2.5.1 (was 2.4.5).
 
 OpenCode 2.4.6 and 2.5.1 add five database migrations, and 2.4.6 moves the

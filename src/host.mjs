@@ -212,10 +212,10 @@ export function usageTotals(requests) {
  * of a usage limit, as a used-up quota). From 2.5.1 the Claude Code provider
  * reports a limit of the subscription plan that is used up as a used-up
  * quota (`provider.quota`); through 2.5.0 it arrived as an error of no type
- * of its own, which OpenCode classified by its text (an unknown failure of
- * the provider, or a rate limit) and retried: AZPR allowed those retries,
- * and tried a stage that failed after them once more in a new session, as
- * for any transient failure.
+ * of its own. OpenCode sent such a turn again neither then nor now (its
+ * Claude Code provider lets the host replay none of its turns: Claude Code
+ * retries by itself), and AZPR took that error for a transient failure, so
+ * a stage that failed with it was tried once more in a new session.
  */
 export const USED_UP_LIMITS = Object.freeze({
   'provider.quota': 'The provider reports the usage quota as used up',
