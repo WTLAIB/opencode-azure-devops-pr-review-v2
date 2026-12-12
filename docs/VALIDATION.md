@@ -2,7 +2,7 @@
 
 This page records validation of the Azure DevOps REST implementation, the
 0.1.0 through 0.3.4 distributions, the release candidates from 0.3.5 to
-0.6.0, the moves to OpenCode 2.3.0, 2.3.2, 2.4.1, 2.4.2, 2.4.5 and 2.5.1, runs of Martian's public code
+0.6.1, the moves to OpenCode 2.3.0, 2.3.2, 2.4.1, 2.4.2, 2.4.5 and 2.5.1, runs of Martian's public code
 review benchmark, the instruction
 changes of 0.3.6 measured on it and on ReviewBench, the severity changes
 of 0.3.7 run on ReviewBench's test set, the runs behind the single
@@ -122,6 +122,201 @@ The test-PR runs show that the workflow works and what it found on those PRs;
 the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
+
+## 0.6.1 release candidate acceptance (2026-12-13)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.5.1 and 2.4.5 installed from npm into disposable
+prefixes, as CI installs them, with isolated OpenCode profiles and the fake
+model and Azure DevOps services throughout. 0.6.1 is one pull request on
+`6eae143` (0.6.0 and its record).
+
+0.6.1 moves the tested host to OpenCode 2.5.1 after the
+[comparison with 2.4.5](#opencode-251-compared-with-245-2026-12-12). Its
+code is 0.6.0's but for the value of `TESTED_HOST_VERSION`, which
+`/pr-check`, the installer and CI read; beyond that it changes comments, how
+the two terminal UI fixtures hand a tmux socket from one terminal to the
+next and end a tmux call that runs out of time, and documents. No prompt
+changed (the hash test holds them), no setting is new, and the package has
+the files of 0.6.0. The runs below are of the candidate at `4514e34`, which
+holds the code, the tests and the fixtures of this release at version 0.6.0,
+unless they say otherwise; the commits after it changed documents and the
+version.
+
+### Before the change
+
+0.6.0's code, in copies whose constant named the release under test, passed
+the sixteen host fixture runs on 2.4.6, 2.5.0 and 2.5.1 with the counts of
+its acceptance on 2.4.5, and its private sessions were sent the same
+requests on 2.5.1 as on 2.4.5 (see the comparison).
+
+### Offline
+
+- `npm run check` passes, and `npm test` runs 1028 tests, as for 0.6.0, all
+  passing.
+- **The code compared with 0.6.0.** The candidate was compared with
+  `6eae143`, to whose two terminal UI fixtures this release's changes were
+  applied as recorded data (the handoff's helper, its four calls and the
+  signal that ends the fixtures' own tmux calls, nothing else). No file's
+  code differs:
+  `server.js` and every JavaScript file of `src/`, `tests/` and `scripts/`
+  give the same tokens, comments left out, each compared by its exact source
+  text (the text of every string and of every piece of a template literal,
+  so the prompt texts with their blank lines, and every receipt's text) and
+  by whether a line break stands before it; 90 files were compared, 64 of
+  them as code. The one token that differs is the
+  value of `TESTED_HOST_VERSION`, 2.4.5 against 2.5.1, whose declaration is
+  in both one line of exactly the form the installer reads. `src/tui.js`,
+  `src/prompts/`, `config/`, `install.sh`, `uninstall.sh` and the workflows
+  are byte for byte the same, and the package files are equal but for the
+  package's own version. The comparison is given the values it must find
+  (the constant's two values and the two versions), and a wrong one fails
+  it. On copies of 0.6.0 with one change each, it reported a changed
+  operator, a line break moved after a `return`, a blank added on the
+  declaration's line, a blank line taken out of a prompt text and a changed
+  string, and accepted a change of the constant's value alone. A changed
+  comment it leaves out by design.
+
+### On real hosts
+
+- **The tested host.** The sixteen host fixture runs that CI makes passed on
+  OpenCode 2.5.1, with the counts of 0.6.0 on 2.4.5: smoke fresh 145 model
+  requests and 260 Azure DevOps calls, replacement 124 and 230, native 151
+  and 276; comment scale 36 and 125, with debug off 36 and 121; background
+  summary 6 model requests, with debug off 12; output limit 13 and decline
+  13; the terminal panel 47 and 82 in both runs; setup none and 16 in both
+  runs, the update of 0.4.x settings none and 7 in both runs; the restart
+  fixture reports neither count. CI ran the sixteen on that commit as well,
+  in the pull request's run and in the push's, and all passed.
+- **OpenCode 2.4.5.** In a copy whose constant names 2.4.5 (the smoke
+  fixture requires the host to be the tested one), the sixteen passed on
+  2.4.5 with the same counts. As it ships, with the constant naming 2.5.1,
+  the candidate ran the smoke fixture on 2.4.5 in a copy where the fixture's
+  requirement that the host be the tested one was replaced by a check that
+  the host says it is 2.4.5 and one of `/pr-check`: READY, its OpenCode row
+  noting that AZPR is tested with 2.5.1. Every other step passed unchanged, a
+  review among them, with 145 model requests and 260 Azure DevOps calls.
+- **0.6.0 on OpenCode 2.5.1.** 0.6.0 as it shipped (`6eae143`, its constant
+  naming 2.4.5) ran the smoke fixture on OpenCode 2.5.1, in a copy with the
+  same replacement of the fixture's requirement as the candidate's run on
+  2.4.5: `/pr-check` READY, its OpenCode row noting that AZPR is tested with
+  2.4.5. Every other step passed unchanged, a review among them, with 145
+  model requests and 260 Azure DevOps calls.
+- **What private sessions are sent.** The candidate's three smokes on 2.5.1
+  recorded every request body the fake model received, and these were
+  compared with those of 0.6.0's code on 2.4.5 as in the
+  [comparison](#what-was-run): whole, within each group (the run, the kind
+  of payload and the model), as sets of bodies with the number of times each
+  occurs, after IDs were renumbered per body and times, version-like
+  strings, eight-digit hex strings, ports and paths were replaced, also
+  inside payload text. The 143, 122 and 149 requests of private sessions
+  were the same on both; the ordinary conversation's two requests
+  in each smoke differed in OpenCode's own text, as in the comparison. Not
+  shown: the order of a group's requests, which session a request is of,
+  and a change that the normalisation covers (a version-like or eight-digit
+  hex text inside a payload).
+- **The handoff between two terminals.** tmux stops a server after
+  `kill-server` has returned, and a session started on that socket meanwhile
+  fails (measured in the comparison). Where the two terminal UI fixtures end
+  a terminal and start another on the same socket (three places in the panel
+  fixture, one in the setup fixture), they now run `kill-server` and then
+  `has-session` every 20 ms until tmux answers, with status 1, that no
+  server runs on that socket (`no server running on <socket>`) or that
+  nothing is there to connect to (`error connecting to <socket> (No such
+  file or directory)`), within one deadline of five seconds on a steady
+  clock. Each command is given only the time the deadline leaves and is
+  killed (SIGKILL) when it runs out; anything else tmux answers is not taken
+  for gone, and a server still there at the deadline fails the fixture at
+  that handoff, with what `kill-server` and the last `has-session` answered.
+  The last cleanup of each fixture stays a bare `kill-server`. The fixtures'
+  own tmux calls (15 s each, the last cleanup's among them) are now killed
+  outright (SIGKILL) when their time runs out as well, so that a tmux that
+  does not answer cannot hold the cleanup, and with it the failure. The
+  helper alone, with the fixtures' text of it, on tmux 3.2a: 200 terminals
+  in a row, none failing; a server that stays, a socket that cannot be
+  reached and a tmux that does not answer and ignores SIGTERM each failed at
+  the deadline with what tmux answered; and a tmux call with a time of 2 s,
+  to a tmux that ignores SIGTERM, ended after 2 s when it was killed
+  outright, where with Node's default signal (SIGTERM) it ended only when
+  that tmux ended by itself, after 8 s. In isolated copies of the fixtures on
+  2.5.1: with the helper's `kill-server` made a command that stops nothing
+  (held), the panel and the setup fixture each failed at their first handoff
+  with that message; with an assertion planted after a handoff (planted),
+  the planted assertion was the failure reported; and with tmux, from the
+  first handoff on and through the fixture's cleanup, a stand-in that does
+  not answer and ignores SIGTERM (stalled), each fixture still ended, with
+  the helper's message. That the server is gone says that the socket can be
+  used again, not whether the terminal before was still there; the fixtures'
+  checks of a terminal are what they see on its screen, as before.
+- **The controls and the probes.** These ran with 0.6.0's code, which the
+  comparison of code above shows equal to the candidate's but for the
+  constant, here naming 2.5.1. In each of nine isolated copies one of
+  AZPR's rules was taken out, and the unchanged fixture failed on 2.5.1 at
+  the step that holds that rule, with that step's message; each probe showed
+  on 2.5.1 what it is for ([what was run](#what-was-run)).
+- **The upgrade's copy of OpenCode's data.** The release notes' two command
+  blocks, byte for byte as they are written there, ran with `bash` and with
+  `dash` in the sandbox of 0.5.10 moved to these versions: a home directory
+  of its own, managed services on ports of their own, the real OpenCode
+  2.4.5 and 2.5.1, and an `npm` that only switched which of them `opencode`
+  ran. With each shell the run passed whole: the 25 entries of its record,
+  the controls among them. A 2.4.5
+  profile with a session and a stored file went up: the backup (mode 700)
+  held the database with the files SQLite keeps beside it, in its `db`
+  directory, and the `blobs` directory; 2.5.1 ran on a database of 75
+  migrations with the artifact record moved out of the key-value table,
+  served the session and the file, and left the files of `blobs` as they
+  were; `opencode --version` of either release left the database byte for
+  byte as it was. Going back moved the database of 2.5.1, with a session made
+  on it, into a directory of its own (mode 700), and 2.4.5 started on its
+  restored database (70 migrations, the artifact record back in the
+  key-value table, no table of artifacts) with its own session, and served
+  the file again; a file stored on 2.5.1 answered 404. As for 0.5.10:
+  `OPENCODE_DB` in the shell, and in the service's own environment with the
+  same value in the shell, was backed up and restored, and a database at the
+  default place kept its bytes; a database that is a link went up and back
+  with the files SQLite had left beside the file it names, a session in the
+  WAL alone among them; a `blobs` link, also one of a relative target, was
+  put aside as a link to its place, with the copy in its place; a database
+  named `blobs`, and one kept inside that directory, went up and back; and
+  with colours forced (`FORCE_COLOR=1`) both went through. Without a
+  database the upgrade made no backup and installed nothing; without the
+  backup, going back moved nothing and the service still answered; a failed
+  install, and a copy that failed (before the install), left the service
+  stopped, and `opencode service start` brought 2.4.5 back; where npm
+  installed elsewhere, the upgrade ended at its check after the install and
+  the way back at its check, with nothing moved. The controls failed where
+  they should: without the lines for `blobs`, 2.4.5 still served its file
+  (2.4.5 and 2.5.1 name a stored file by its content, and 2.5.1 left the
+  files alone), but the restored directory kept the file of one stored on
+  2.5.1, which the restored database does not know; a backup made with
+  `cp -pR` (no `-H`) held a link alone; and the commands of 0.5.10 before its
+  second and third reviews (`1daeb34`, `3d293cd`) failed as they did then.
+  In one of them, under `FORCE_COLOR=1`, the way back stopped at its version
+  check with 2.4.5 installed and nothing moved, and 2.4.5, started there on
+  the database of 2.5.1 (75 migrations), no longer found the artifact record
+  in its key-value table. No process or port of the sandbox was left. This
+  holds for a backup that completed, with every OpenCode closed, the paths
+  the service really uses and an npm installation.
+
+### Not verified
+
+- No live model and no real Azure DevOps organization ran for this record;
+  the live review with the released code is recorded after publication.
+- Read from OpenCode's source and not run: the Claude Code provider's plan
+  limit as `provider.quota`, and the switch to another account before it
+  (the `ca` probe's stand-in for the Claude Code program reaches no limit);
+  OpenCode Go's 403; `env_secrets`; the interrupt tool used on a private
+  session; and a managed `plugin.use` policy on a real host, of which only
+  OpenCode's rule, copied, was run on the two entries.
+- The upgrade commands: a way back that fails after its moves, a service
+  that does not start, and a downgrade in place that works (2.4.5 on a
+  database that 2.5.1 migrated was only started). The commands ran in the
+  sandbox only.
+- The handoff between two terminals on another tmux than 3.2a: where its
+  words differ, the fixtures fail at the handoff.
+- The Responses protocol: the fake model speaks the chat protocol, so the
+  request comparison holds for that protocol alone.
 
 ## OpenCode 2.5.1 compared with 2.4.5 (2026-12-12)
 
@@ -9509,8 +9704,9 @@ transient failure, and its error names the last activity.
   the OpenCode row of `/pr-check` (a WARNING row until 0.5.1) and are not
   validated, apart from what the records of 0.4.1 (2.2.4), of
   [0.5.1](#051-release-candidate-acceptance-2026-11-26) (2.3.0 to 2.4.0), of
-  [0.5.2](#052-release-candidate-acceptance-2026-11-27) (2.3.0 to 2.4.1) and of
-  [0.5.10](#0510-release-candidate-acceptance-2026-12-06) (2.4.2) say was run
+  [0.5.2](#052-release-candidate-acceptance-2026-11-27) (2.3.0 to 2.4.1), of
+  [0.5.10](#0510-release-candidate-acceptance-2026-12-06) (2.4.2) and of
+  [0.6.1](#061-release-candidate-acceptance-2026-12-13) (2.4.5) say was run
   there; OpenCode 1.x is not supported. Other operating systems are
   not validated yet.
 - **Phone notifications, from OpenCode 2.4.2 on.** OpenCode's mobile app can
@@ -9611,6 +9807,25 @@ transient failure, and its error names the last activity.
   its answer and its prompt; a model that allows longer answers can help
   with the first cause, and one with a larger context window with the
   second.
+- **A request that the provider rejects for its size, from OpenCode 2.4.6.**
+  From 2.4.6 a request that the provider rejects for its size, and from 2.5.0
+  also GitHub Copilot's 408 for a request it received too slowly, is an
+  `overflow` for AZPR wherever OpenCode attempts a compaction for it, and
+  AZPR tries no `overflow` again in a new session. Where such a rejection
+  reached AZPR with its status before, this changes what follows (for a bare
+  HTTP 413 nothing changes: it was an `overflow` by its status already). In
+  short: no stage is given a new session for such a rejection any more, and
+  a reviewer's shard of several files is split, also where its session
+  already had a usable answer. [The comparison](#a-limitation) says what
+  changes for each stage and turn. The receipt's line for the session that
+  met such a rejection says `failure=overflow`, and its error names no HTTP
+  status. Where OpenCode attempts no compaction
+  (`compaction.auto: false`, say), what reaches AZPR decides as before.
+  OpenCode's resend of the 408 on 2.4.5 and 2.4.6 and the split from 2.5.0
+  were measured, for a shard of two files
+  ([comparison](#opencode-251-compared-with-245-2026-12-12)); the rest is
+  read from OpenCode's source and AZPR's rules. 0.6.1 changes none of AZPR's
+  rules for it, so this stays.
 - **A note that does not reach `claude-agent` models.** When a comment
   planning session has made twelve requests or read much, AZPR takes its
   tools away for the next request and adds a note to the request's system
