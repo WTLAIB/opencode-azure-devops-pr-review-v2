@@ -201,7 +201,9 @@ assert.ok(socketRoot, 'No temporary directory with a path short enough for tmux\
 const socketDirectory = await mkdtemp(join(socketRoot, 'azpr-tui-'));
 const socket = join(socketDirectory, 's'), tmuxConfig = join(fixture, 'tmux.conf');
 await writeFile(tmuxConfig, ['set -g default-terminal "tmux-256color"', 'set -as terminal-features ",*:RGB"', 'set -g escape-time 0', 'set -g mouse off', 'set -g status off', 'set -g history-limit 0'].join('\n') + '\n');
-const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000 });
+// A tmux command that outlasts its time is killed outright: one that ignored SIGTERM would hold the fixture, its last
+// cleanup included, and with it the failure being reported.
+const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000, killSignal: 'SIGKILL' });
 // Every screen the fixture looked at, to search for the token afterwards.
 const screens = [];
 const screen = () => { const shown = tmux('capture-pane', '-p', '-t', 'azpr').stdout ?? ''; screens.push(shown); return shown; };
