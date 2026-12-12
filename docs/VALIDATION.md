@@ -89,7 +89,12 @@ acceptance runs, including the MCP-based runs, are preserved in
   had made and published there: two gpt-6-luna reviews with `--since`, each
   after a push, the first one's comments posted and read back, and two
   refusals without a session (nothing changed; a rewritten history)
-  ([0.6.0 acceptance](#060-release-candidate-acceptance-2026-12-07)).
+  ([0.6.0 acceptance](#060-release-candidate-acceptance-2026-12-07)). With
+  the 0.6.1 candidate, on an OpenCode service taken from 2.4.5 to 2.5.1 with
+  the release notes' commands, a gpt-6-luna review of the test PR made for
+  0.6.0 and its preview, COMPLETE and nothing posted, and right after it a
+  `--since` refused without a session (nothing changed)
+  ([0.6.1 acceptance](#061-release-candidate-acceptance-2026-12-13)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -123,13 +128,65 @@ the benchmark measures how much of a published reference set it finds.
 Findings still vary between models and runs; see
 [known limitations](#known-limitations).
 
+## 0.6.1 after publication (2026-12-13)
+
+- **The tag and the release.** The annotated tag `v0.6.1` points at the merge
+  commit `ec81dc6`, whose tree is the candidate `a63c44c` that passed the
+  review. The GitHub Release carries the release notes, the source archive
+  and `SHA256SUMS`. The downloaded archive matches its checksum and is
+  byte-identical to the archive GitHub makes of the tag; it is also
+  byte-identical to the archive made of the merge commit before the tag, and
+  that archive installed with the installer. The CI of `main` and of the tag
+  passed.
+- **Published by the workflow.** Pushing the tag started the `Publish`
+  workflow in the `AZPR` environment. It found the tag naming the package
+  version and a commit on `main`; a run of `ci.yml` that a push of that
+  commit started (the push to `main`, five minutes before the tag) had
+  passed already when it asked, so it went on at its first look. It ran
+  `npm run check` and the 1028 tests, and published a clean export of the tag
+  with npm 11.21.3 through trusted publishing: no npm token was stored or
+  used. The registry's integrity is the one the workflow's own pack of that
+  export printed, and a pack of the tag's export on the maintainer's machine
+  gave the same; the tarball downloaded from the registry has it too, its 36
+  files are those of the tag's export, the same list of files as 0.6.0's,
+  and `latest` names 0.6.1. Its provenance statement, also in the public
+  transparency log, names this repository, `.github/workflows/publish.yml`
+  at `refs/tags/v0.6.1`, the tag's commit, the workflow run and the package's
+  SHA-512. The registry did not show the version at once: `npm view` of it
+  answered that there was no such version one and a half and two minutes
+  after the workflow had published it, and showed it three minutes after.
+- **Installed from the registry and from the tag.** On OpenCode 2.5.1 the
+  package from the registry passed the native smoke (151 model requests, 269
+  Azure DevOps calls), the panel (47, 82), the setup (0, 16) and the
+  confirmed update of settings of 0.4.x (0, 7); installed from the Git tag,
+  the same four with the same counts. Before the tag, the merge commit
+  `ec81dc6`, installed from GitHub, passed the same four with the same
+  counts, its source archive installed with the installer (the runtime, the
+  prompts and the license as in the archive, the settings kept byte for byte
+  by `--replace`), and a clean export of it passed `npm ci`, `npm run check`
+  and the 1028 tests. The native smoke that CI runs installs a local pack and
+  also runs a `/pr-check` with a second AZPR entry, 7 calls more: 276, as for
+  0.6.0.
+- **On one real machine.** The maintainer's machine went from
+  `opencode-azure-devops-pr-review@0.6.0`, through the commit that passed the
+  review for the live run of the acceptance below, to
+  `opencode-azure-devops-pr-review@0.6.1`, each time with the two plugin
+  commands and without a restart of its OpenCode service, which the release
+  notes' upgrade commands had taken from 2.4.5 to 2.5.1 before the first of
+  them; its installed files are those of the tag, 36 the same and none
+  different. One `/pr-check` there, against Azure DevOps Services, was READY
+  in 3 s with every row `ok`, among them "OpenCode 2.5.1, the tested
+  version." and "Running opencode-azure-devops-pr-review@0.6.1."; it ran no
+  model and wrote nothing to Azure DevOps.
+
 ## 0.6.1 release candidate acceptance (2026-12-13)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
 3.2a; OpenCode CLI 2.5.1 and 2.4.5 installed from npm into disposable
 prefixes, as CI installs them, with isolated OpenCode profiles and the fake
-model and Azure DevOps services throughout. 0.6.1 is one pull request on
-`6eae143` (0.6.0 and its record).
+model and Azure DevOps services; for the live runs, Azure DevOps Services
+(REST api-version 7.1) and the maintainer's OpenCode 2.5.1 service with
+gpt-6-luna. 0.6.1 is one pull request on `6eae143` (0.6.0 and its record).
 
 0.6.1 moves the tested host to OpenCode 2.5.1 after the
 [comparison with 2.4.5](#opencode-251-compared-with-245-2026-12-12). Its
@@ -142,7 +199,8 @@ and the package has the files of 0.6.0. The runs below are of the candidate
 at `4514e34`, which holds the code, the tests and the fixtures of this
 release at version 0.6.0, unless they say otherwise; the commits after it
 changed documents, the version and the words of one comment in
-`src/host.mjs`.
+`src/host.mjs`. The commit that passed the review is `a63c44c`, and the
+merge commit `ec81dc6` has its tree.
 
 ### Before the change
 
@@ -303,10 +361,117 @@ requests on 2.5.1 as on 2.4.5 (see the comparison).
   holds for a backup that completed, with every OpenCode closed, the paths
   the service really uses and an npm installation.
 
+### Live, on Azure DevOps Services
+
+- **The upgrade on a real machine.** The maintainer's OpenCode service went
+  from 2.4.5 to 2.5.1 with the release notes' upgrade commands as written
+  there (with `sudo` before `npm`): they backed up its database (171 MB; the
+  profile has no `blobs` directory), installed 2.5.1, checked it and started
+  the service on it; the database then held 75 migrations. Before AZPR was
+  changed, 0.6.0 from npm ran on that service, the other order of the upgrade
+  (the fixture's run of it is above): one `/pr-check` was READY with every
+  row `ok`, its OpenCode row saying "OpenCode 2.5.1. Note: AZPR is tested
+  with 2.4.5."
+- **The candidate.** The commit that passed the review, `a63c44c`, was
+  installed through the plugin manager from GitHub with the two plugin
+  commands and without a restart of the service; its 36 installed files are
+  byte for byte those of that commit. `/pr-check` was READY in 3 s with every
+  row `ok`, among them "OpenCode 2.5.1, the tested version." and the row that
+  names the commit it runs.
+- **A review, its preview and `--since`.** `/pr-review <URL> --preview` on
+  the test PR of 7 files made for 0.6.0, with gpt-6-luna twice and output
+  language zh-TW, was COMPLETE in 69 s, each of the 7 files reviewed in every
+  pass. The two reviewer sessions reported nine findings; the duplicate check
+  (three sessions, one for each file with findings of both sessions) merged
+  three, and one rating session rated the six that stayed: one high, four
+  medium and one low. None was NEEDS_INFO, and there was no warning. Its
+  automatic preview was PREVIEW in 57 s, after the grouping pass and two
+  planning pages: the summary and five inline comments, for the high and the
+  four medium findings; the low finding stands in the summary's index only.
+  Nothing was posted: the PR's threads, read before and after the run, are
+  identical (14 threads, 14 comments). `/pr-review <URL> --since` right after
+  it was INCOMPLETE in 3 s without a session: nothing had changed since that
+  review, which reviewed every file in every pass, with the command for the
+  whole PR.
+- **The stages' records.** Every primary model request was authorized and
+  checked against its turn, 14 for the review (4 and 4 for the two reviewers,
+  1, 1 and 3 for the three duplicate checks and 1 for the rating) and 6 for
+  the preview (2 for the grouping pass, 1 and 3 for the two pages), and none
+  was rejected or retried; the instructions part was told apart in every
+  session, and no compaction, generate or title request was made. The review
+  had no correction or follow-up turn. In the preview, the grouping pass
+  proposed one group of two findings on the same lines, which the runtime
+  refused, since findings on the same lines are not another place; after one
+  correction turn in the same session it proposed no group. The second page's
+  comment for the high finding quoted text that was not found in the file at
+  the reviewed commit; two correction turns in the same session were both for
+  that quote, and after the second it was found: the comment is one of the
+  five. The three sessions of the preview stayed within the budget of
+  correction turns, and each ended with a usable answer. Requests to Azure
+  DevOps: 26 for the review and 5 for the preview, all of them reads; two of
+  the 26 were answered 404 for a file at a commit where it does not exist,
+  which the read tool handed to the model as its result. Nothing was written
+  to Azure DevOps.
+
+Not shown by this run: publication; `/pr-deep` and `/pr-quick`; the host's
+changes around a review that this release describes (a provider's size
+rejection, a refusal, a used-up plan), which the fixtures and the reading of
+the source cover; and the terminal UI.
+
+### Reviews by a second model
+
+The pull request was reviewed by a second model (GPT-6.2 Astra at its
+highest reasoning effort through the Codex CLI 0.171.0, in a read-only
+sandbox on a clean clone each time), after three reviews of the design
+summary before any code. The materials were the sources of OpenCode 2.4.5,
+2.4.6, 2.5.0 and 2.5.1, the settled design summary, and the candidate's
+measured records: the host fixtures on 2.5.1 and 2.4.5, the comparison of
+requests, the comparison of code, the controls, the probes, the sandbox of
+the upgrade commands and the `plugin.use` matrix.
+
+The three design reviews made 30, 19 and 20 points once per cause; I judged
+27, 16 and 17 of them must-fix, each checked first in the four releases'
+sources or in the records. All were statements of the summary, its
+acceptance criteria or the design of the fixtures' handoff helper; none
+asked for a change of AZPR's review rules, and the third said that the plan
+of one pull request stood.
+
+Round 1, two independent sessions on the same commit, `fad2fda` (the
+constant, the comments, the fixtures' helper and the study): 8 points once
+per cause; the reviewers named 6 must-fix and I judged the same 6. One was
+in the tests: a tmux that ignores SIGTERM could hold a fixture's last
+cleanup, and with it the failure being reported, so the fixtures' own
+commands to a tmux server are now killed outright at their timeout, with a
+third control for it. Five were in the study's text, one of them also in a
+comment of `src/host.mjs`: audio and video as media from 2.4.6; what a size
+rejection was before 2.4.6; "nothing is lost", which was false for a later
+turn of a shard of several files, so that the limitation became cases; that
+the receipt names a used-up limit only for a failed stage; and a path and a
+symbol for each source check of the dated table. None was runtime
+behaviour. They were fixed in `044a92e`, `4514e34` and `2232d2f`.
+
+The one full review, of the whole release at `3677e20` (the version and the
+documents included), found the only change of runtime behaviour to be the
+constant and reported 7 points, all in documents; it named 5 must-fix and I
+judged the same 5. OpenCode never sent a turn of its Claude Code provider
+again, before 2.5.1 or after, so what changed with the plan limit is AZPR's
+new session alone (also in a comment of `src/host.mjs`). The cases of the
+size limitation are told apart by whether the session has a usable answer,
+since a correction after an answer that could not be used fails the stage
+like a first turn. A refusal gets a new session only where it fails the
+stage. A failed stage's line of the receipt says `failure=overflow`, while a
+failed correction or follow-up says `repair=` or `follow-up=`. And through
+2.4.6 a `plugin.use` policy cut an entry at its last `@`, a Git source's
+too. The two other points were worded with them: the fixtures' check of
+tmux's version has no timeout, so the documents speak of commands to a tmux
+server; and one sentence of the `plugin.use` row. With the runtime's
+conditions unchanged and only documents and one comment to fix, the review
+passed at `a63c44c` without another round.
+
 ### Not verified
 
-- No live model and no real Azure DevOps organization ran for this record;
-  the live review with the released code is recorded after publication.
+- The live run above was one review with one model on one PR, and it went no
+  further than its preview.
 - Read from OpenCode's source and not run: the Claude Code provider's plan
   limit as `provider.quota`, and the switch to another account before it
   (the `ca` probe's stand-in for the Claude Code program reaches no limit);
@@ -315,8 +480,8 @@ requests on 2.5.1 as on 2.4.5 (see the comparison).
   OpenCode's rule, copied, was run on the two entries.
 - The upgrade commands: a way back that fails after its moves, a service
   that does not start, and a downgrade in place that works (2.4.5 on a
-  database that 2.5.1 migrated was only started). The commands ran in the
-  sandbox only.
+  database that 2.5.1 migrated was only started). The way back ran in the
+  sandbox only; the upgrade ran on the maintainer's machine as well (above).
 - The handoff between two terminals on another tmux than 3.2a: where its
   words differ, the fixtures fail at the handoff.
 - The Responses protocol: the fake model speaks the chat protocol, so the
