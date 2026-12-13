@@ -797,7 +797,12 @@ that is not active is named in the receipt). Where the head moved after the
 reviewed commit, automatic publication sends nothing, and a publication a
 person starts looks at the markers on the PR and the earlier attempts first,
 as always, and then places each inline item that is still to be sent on that
-head (`placeComments`: unchanged lines only, else `CHANGED`; see
+head (`placeComments`: unchanged lines
+(`rangeMapper` in `diff.mjs`, which reads a file once per commit, the reviewed
+one first, and maps a range with `mapRange`; lines are compared as the bytes
+the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes that
+are no UTF-8 among them)
+only, else `CHANGED`; see
 [commenting](COMMENTING.md#publication)). It lists every
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
@@ -1305,8 +1310,12 @@ that holds exactly an update's text. That is asked of the whole message:
 OpenCode gives a load its ID, its role, its content and the stored message's
 metadata, and an update its role and its content, and a text part its type
 and its text, all of it plain data (a plain object for a load, an ordinary
-array for a content, plain objects and arrays of strings for the metadata;
-seen on OpenCode 2.3.0 and 2.4.1). A message or a part that carries anything
+array
+of one plain text part
+for a content, plain objects and arrays of strings for the metadata;
+seen on OpenCode 2.3.0 and 2.4.1).
+`host.mjs` says what plain data is.
+A message or a part that carries anything
 more holds what the host did not write, and stays: a field of another
 hook's, also one that is not listed or stands under a symbol, a value behind
 an accessor, an array or an object of another class, an object that answers
@@ -1651,7 +1660,9 @@ that save does it, and a later save of the same setup tries again when
 loading them failed, as long as the settings file and the token file it
 names have held nothing but what this setup wrote (remembered from what each
 save wrote, the token as a digest, not from a later look at the files): both
-are compared with that before the load (one save has the turn at a time,
+are compared with that
+(`pairWith`)
+before the load (one save has the turn at a time,
 through the RPC or `/pr-setup` with options, until the load that follows it
 has ended), and afterwards the runtime must have read what the
 files hold and they must hold what was saved (settings that were switched
@@ -1660,7 +1671,8 @@ meanwhile, except under a name that another plugin has taken by then, which
 is looked up again at that moment (adding a command would replace that
 plugin's); where the host cannot list the commands, none is registered
 until the next `/pr-setup` can. A load and this putting back run one after
-another, never interleaved.
+another, never interleaved
+(`inLane` in `setup.mjs`).
 Another OpenCode process, or another project directory
 of the same one, that had found no settings reads none either when they
 appear, whoever wrote them: its review commands answer `RESTART REQUIRED`,
