@@ -563,10 +563,10 @@ one there, not here.
   grouping or planning page that parsed). A turn after the first that fails,
   a correction turn or a follow-up, leaves the latest usable answer
   standing, and so does a correction turn whose answer is not usable; the
-  items it would have repaired stay degraded. Only a stopped run, and
+  items it would have repaired stay degraded, and the stage record names the
+  turn (`repairFailure`, or the follow-up's outcome). Only a stopped run, and
   a context that overflowed where the handler can split its work
   (`splittable`: a reviewer shard of several files), keep their rules.
-  The conditions: [Review, "The runtime's checks"](docs/ARCHITECTURE.md#review).
 - A reviewer whose usable answer is PARTIAL with named unfinished work
   gets one follow-up turn in the same session, within the same budget; a
   follow-up that fails or gives no usable answer never replaces the answer it
@@ -842,7 +842,12 @@ one there, not here.
   the next, in an order of its own (`sendingOrder` in `comments.mjs`): the
   inline comments in the reverse of the order of the rows of the plan's
   summary index that their findings stand on, and the summary last, since the
-  Azure DevOps web Overview lists newer threads first. A
+  Azure DevOps web Overview lists newer threads first. The rows are the ones
+  the summary was rendered with (`summaryRows` in `attribution.mjs`: the
+  findings as a person adjusted them, one row for findings combined on the
+  same lines), the whole index's also where only some items are sent; a
+  comment's row is that of the finding it stands at (`findingId`), also for
+  one defect at several places, whose other places keep rows of their own. A
   comment with no row, and every comment of a plan without a summary, goes
   first. The order is the sending's alone: the plan, its ordinals and
   markers, the preview and each item's request stay as planned; a receipt
@@ -1110,9 +1115,10 @@ one there, not here.
   `closingSessions`, closed to commands also after a restart, and the run that
   asked for the deletion puts it on a retry record of its own (`<id>u`), which
   the pass after every run and at load tries again until OpenCode says it is
-  gone. Nothing else goes by what a review's record lists as closing but the
-  review's eviction, which takes all its sessions:
-  every process saves the whole review from its
+  gone; where that record cannot be written, the run's record stays, marked as
+  ended, and a later load deletes what the run chose to delete. Nothing else
+  goes by what a review's record lists as closing but the review's eviction,
+  which takes all its sessions: every process saves the whole review from its
   own copy, so the record on disk can be an older copy that names a session a
   cleanup gave back since. The conditions: [A run's sessions, and their
   deletion](docs/ARCHITECTURE.md#a-runs-sessions-and-their-deletion).
