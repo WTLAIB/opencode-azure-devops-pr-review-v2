@@ -16,6 +16,14 @@ settings, backups and failure records. Never upload `.local/`.
 
 ## Design rules
 
+A rule below that ends in "The conditions:" and one or more links is stated
+here in short. Each linked section holds conditions of the rule that this file
+leaves out: the cases it lists, its exceptions, the host versions it rests on,
+its stated limits and the reasons it gives. They are part of the rule: read
+each linked section before changing or reviewing anything the rule covers and
+before describing what it guarantees. Change a condition wherever it is
+written, and write a new one there, not here.
+
 **Deterministic facts are code; judgment is model work.**
 - PR identity, commit SHAs, the changed-file list, version rechecks, existing
   threads and all Azure DevOps writes go through `azure.mjs`, which calls the
@@ -46,9 +54,8 @@ settings, backups and failure records. Never upload `.local/`.
   the environment still names the directory, and a reviewer can read local
   files on purpose. Ordinary sessions are never touched.
 - The host's parts are told apart by a field it marks as experimental. Where
-  they cannot be (no such part, several, a text that is not its sources
-  joined), the system parts stay as they are and the stage record counts the
-  request (`placeInstructionsNotToldApart`); never tell them apart by their
+  they cannot be, the system parts stay as they are and the stage record counts
+  the request (`placeInstructionsNotToldApart`); never tell them apart by their
   text. OpenCode's Claude Code provider (`claude-agent`) does not send the
   parts: it hands the model a text it made of them before any plugin's hook
   ran, in the request's options, when the parts were not yet what a plugin
@@ -59,6 +66,8 @@ settings, backups and failure records. Never upload `.local/`.
   Claude Code program, and no more is claimed: what that program reads of
   the working directory by itself was not tried with the real one. An option of that name on another provider's
   request decides nothing. The messages below are taken out either way.
+  The conditions: [What a private session is not
+  told](docs/ARCHITECTURE.md#what-a-private-session-is-not-told).
 - What the host writes of instructions into a running private session by
   itself is kept from the model: the instruction files it loads beside a
   file the native read tool read (`isInstructionLoad`), and its updates of
@@ -76,11 +85,9 @@ settings, backups and failure records. Never upload `.local/`.
   exactly an update's text (another plugin's system message that is the
   same in form and text cannot be told from it). As the host builds it means
   the whole message, each field of it, and what the host builds is plain
-  data: a plain object for a load, an ordinary array of one plain text part
-  for a content, plain objects and arrays for a load's metadata (seen on
-  OpenCode 2.3.0 and 2.4.1; `host.mjs` says what plain data is). A message,
-  a part or metadata that carries anything the host did not give it holds
-  what a hook added, and taking it out would drop that. Ask it of an
+  data. A message, a part or metadata that carries anything the host did not
+  give it holds what a hook added, and
+  taking it out would drop that. Ask it of an
   object's own properties, each taken once from its descriptor, so that
   nothing of the object's own is ever called and looking changes nothing:
   every one of them is listed, has a string for its name and holds its
@@ -134,13 +141,10 @@ settings, backups and failure records. Never upload `.local/`.
   proves nothing more than its metadata: one of that form that someone
   posts after such a read is kept from the model like the host's, so its
   text reaches no answer.
+  The conditions: [What the host writes into a running
+  session](docs/ARCHITECTURE.md#what-the-host-writes-into-a-running-session).
 - What AZPR cannot identify in a request stays as it is, and no request is
-  refused for what it holds: a message with a load's ID that is not the
-  load as the host builds it goes out as it is, and the stage record counts
-  the request with those whose parts could not be told apart. AZPR does not
-  police other plugins. A plugin's hook may add to a request, so no check
-  of what a request holds could be complete, and a request refused for its
-  form would fail every review on a host that builds requests another way.
+  refused for what it holds. AZPR does not police other plugins.
   Say that and no more: AZPR's rules hold for a request as OpenCode builds
   it and for a tool's result as AZPR's tool returns it. What another
   plugin's hook makes of either, before or after AZPR's own, AZPR neither
@@ -148,6 +152,8 @@ settings, backups and failure records. Never upload `.local/`.
   `requestReview` asks for no proof of what a model saw: what the host
   wrote of instructions is no step of a turn and no one else's input,
   wherever it stands.
+  The conditions: [What the host writes into a running
+  session](docs/ARCHITECTURE.md#what-the-host-writes-into-a-running-session).
 - `requestReview` fails a turn that received anyone else's message, wherever
   the turn's model was sent it: after the prompt, and between the turn
   before and the prompt (`since`; before a session's first prompt too). A
@@ -161,15 +167,17 @@ settings, backups and failure records. Never upload `.local/`.
   by its marker alone, a later response that ended it otherwise (a provider's
   error, a broken stream) and a failure that the turn's marker records other
   than OpenCode's own for the limit (`OUTPUT_LIMIT_ERROR`; a request after the
-  cut response that was refused, say) decide as before. The error names the
-  cut response either way. A message of the host passes
-  only where it is
-  one of those above, or the late result of the session's own tool call:
+  cut response that was refused, say) decide as before. A message of the host
+  passes only where it is one of those above, or
+  the late result of the session's own tool call:
   the host's notice that a background command ended, which names a shell
   that a shell call of this same session reported as running, once for each
   such shell (`ownShellNotices`); that can only be with shell allowed, and
   it rests on the host's metadata, since nothing proves who wrote a message.
   Never accept a message that the model saw by its text or its form alone.
+  The conditions: [What the host writes into a running
+  session](docs/ARCHITECTURE.md#what-the-host-writes-into-a-running-session) and
+  [Review, "Overflow"](docs/ARCHITECTURE.md#review).
 - A turn is the admitted prompt up to the end of the execution that took
   it, and its answer is the last assistant message before that end. A prompt
   becomes a message of the session only in the execution that takes it, and
@@ -211,11 +219,7 @@ settings, backups and failure records. Never upload `.local/`.
   while the call that sent it still waits for that turn (`turn`): one the
   host admits after that call ended, as when the inactivity watchdog stopped
   the stage meanwhile, is refused. The end of the wait for the session
-  closes it. Neither end is the turn's own: the host may have begun an
-  execution by itself before the prompt was admitted, whose request does not
-  hold the prompt, and the wait also covers what the host starts in the
-  session right after the turn, as when a background command that ended
-  wakes it, whether the turn succeeded or failed. So before every request of
+  closes it. Neither end is the turn's own. So before every request of
   a private session, read the session's messages (`turnState`): the request
   is the turn's only while the turn's prompt is among them and nothing that
   ends its execution follows it (an idle marker, or a step the host
@@ -236,6 +240,8 @@ settings, backups and failure records. Never upload `.local/`.
   attempts beside the turn is none of its requests. What a hook reads of the host, it reads until the stage ends
   (`signal` on the grant), not the run: a stage that was stopped waits for
   its session to settle.
+  The conditions: [A turn, and what is open during
+  it](docs/ARCHITECTURE.md#a-turn-and-what-is-open-during-it).
 - What a session read is what its turns read, by the host's record and not
   by the time of a call: OpenCode names to a tool the assistant message that
   asked for the call, and a read counts for a finding only once the turn of
@@ -268,9 +274,7 @@ settings, backups and failure records. Never upload `.local/`.
   one set of IDs, each of a finding a person can see and exclude. Code stays
   as written: a fenced block (closed by a line of its fence character), an
   inline code span, and an ID written directly between quotes are quoted
-  text, not references; underscore emphasis is not a name. Exact duplicates
-  compare these texts with a finding's names of itself as itself, so copies
-  that name different findings go to the duplicate check. Nothing a later
+  text, not references; underscore emphasis is not a name. Nothing a later
   stage or a person sees may depend on
   which session finished first or on an ID a model wrote: also not the tool
   observations and limitations the planner is given, which follow the order
@@ -280,6 +284,8 @@ settings, backups and failure records. Never upload `.local/`.
   the pipeline (`stagesInOrder` in `attribution.mjs`). Only the sessions of
   one label keep the order they were recorded in: they ran one after another,
   and each continuation of a planning page counts its attempts anew.
+  The conditions: [Review, "The review's finding
+  IDs"](docs/ARCHITECTURE.md#review).
 - Add mode-specific or pass-specific instructions only with a measured
   benefit: deep-only prompt text and the split into a functional and a risk
   reviewer were both removed after runs showed no gain over repeating one
@@ -586,12 +592,10 @@ settings, backups and failure records. Never upload `.local/`.
   of the earlier hosts is known by its text alone, which anyone can post:
   accept it only on a host whose version names a release of that protocol
   (`retriesSteps` in `host.mjs`: 2.0.x to 2.2.x; a host that does not say
-  its version, or says what is no release, is taken for a current one). The
-  fragments of a continued answer belong to the answer that ended them:
-  where the model answered once more afterwards (the notice of its own
-  background command woke it), that later answer stands alone. A turn can
-  hold several continued answers; recognise each, wherever it stands, and
+  its version, or says what is no release, is taken for a current one). A turn
+  can hold several continued answers; recognise each, wherever it stands, and
   count every stream that was recovered (`continuedText`).
+  The conditions: [Stage attempts](docs/ARCHITECTURE.md#stage-attempts).
 - A changed source commit changes no status: a review is COMPLETE where an
   answer was usable and PARTIAL otherwise, whatever the PR did meanwhile, and
   stays a review of the commit it reviewed (its snapshot, findings, coverage
@@ -616,12 +620,10 @@ settings, backups and failure records. Never upload `.local/`.
   share (a file, a recursive listing, the repository archive) goes on.
 - Large PRs are handled by sharding, not by compaction: private sessions may not
   compact, and a compaction the host attempts in a reviewer's turn means "split
-  this shard". A refused background summary (OpenCode's `compaction.background`, on
-  by default from 2.3.1 on; `experimental.background_compaction` in earlier releases)
+  this shard". A refused background summary
   ends nothing, so the turn's own failure decides its class. An answer that
   reached the model's output limit is not whole: nothing of that turn is
-  taken, and where the turn fails as `output-limit` and the session has no
-  usable answer, a shard of several files is split.
+  taken. The conditions: [Review, "Overflow"](docs/ARCHITECTURE.md#review).
 - There is deliberately no default whole-run timeout and no per-stage step cap;
   see the roadmap's Deferred section before adding either.
 
@@ -655,9 +657,7 @@ settings, backups and failure records. Never upload `.local/`.
   AZPR's words that follows it may be the write that replaced it, so that
   name is written back: in doubt, the name that is not AZPR's stays. Write
   back the last name reported, after the host has reported no name of that
-  conversation for a moment, and never AZPR's own words: once AZPR has
-  written a name back, a report of its first words is that first write
-  reported late, or someone's choice, and neither is a name to restore. Keep
+  conversation for a moment, and never AZPR's own words. Keep
   the watch open for a while after the host answered AZPR's last write,
   never close it while a write is under way or due, bound the number of
   writes, let one watch name a conversation at a time, and let unloading end
@@ -665,12 +665,13 @@ settings, backups and failure records. Never upload `.local/`.
   handler: a feed that fails has ended. A host without that feed names
   nothing, and a name that is not AZPR's own is never recorded. Say this
   limit where the naming is described; never write "never replaced".
+  The conditions: [The name of a
+  conversation](docs/ARCHITECTURE.md#the-name-of-a-conversation).
 - One of AZPR's commands can reach an ordinary conversation as text: the
   terminal UI submits a startup prompt (`opencode --prompt`, from 2.4.5 also
   `-p`) before it has
   loaded the commands, with OpenCode 2.4.0 and 2.4.1 nearly always, and then
-  often to the host's built-in free model. No command ran, and a model would
-  be sent the PR URL and the person's context. The `prompt` hook refuses such
+  often to the host's built-in free model. The `prompt` hook refuses such
   a prompt and leaves a notice in the conversation that says what happened.
   Refuse only a prompt that begins with one of AZPR's own command names
   followed by a blank or the end, at its very first character as OpenCode's
@@ -689,6 +690,8 @@ settings, backups and failure records. Never upload `.local/`.
   refusal has a cost that the documentation states (the terminal UI tries
   again in new conversations, which stay empty); never widen it to anything
   else a person types.
+  The conditions: [A command that arrives as
+  text](docs/ARCHITECTURE.md#a-command-that-arrives-as-text).
 - Only explicit commands start private sessions, and the comment step a
   COMPLETE review hands on when `afterReview` or the review command's flag
   (`--preview`, `--publish`) asks for it; that step is a run of its own with a
@@ -708,13 +711,13 @@ settings, backups and failure records. Never upload `.local/`.
   that save replaced could not be used, it wrote something, and they can be
   used after it). It tries again with that setup's next save when loading
   them failed, but only what this setup wrote is its own to load, the
-  settings text and the token (as a digest, `pairWith`). What a save leaves
+  settings text and the token. What a save leaves
   is said from what it wrote, never from another look at the files, which
   could be at another writer's work; whether the settings could be used
   before it and which token went with them come from one look at the token
-  file. One save has the turn at a time, whichever way it comes in (the
-  RPC or `/pr-setup` with options), until the load that follows it has
-  ended. Compare both with the files before the load, and afterwards require that the runtime read what the files hold
+  file. One save has the turn at a time, whichever way it comes in, until the
+  load that follows it has ended. Compare both with the files before the load,
+  and afterwards require that the runtime read what the files hold
   and that they hold what was saved; give way when anything else has
   written either since. A load that answers nothing (settings switched off meanwhile) is
   no load. Settings
@@ -722,6 +725,8 @@ settings, backups and failure records. Never upload `.local/`.
   tool) are read after a restart, as always, also by a process that had
   none, whatever its own setup saves afterwards; and settings that are in
   use wait for the restart, which setup says where the change is made.
+  The conditions: [A first setup is loaded at
+  once](docs/ARCHITECTURE.md#a-first-setup-is-loaded-at-once).
 - Before that read, loading AZPR writes the settings a valid file leaves out
   into it, at the defaults validation assumes anyway (`SETTING_DEFAULTS` in
   `config.mjs`; the settings example and schema must match it), so a new
@@ -729,34 +734,31 @@ settings, backups and failure records. Never upload `.local/`.
   default there. The completion never changes how a file behaves, never
   touches a file that is invalid, disabled, a symbolic link or not safely
   replaceable, replaces the file as `/pr-setup` does (atomic, owner-only,
-  under the setup lock) and never fails a load: a file it cannot complete is
-  used as it is, and `/pr-check` says what it leaves out. The lock keeps
+  under the setup lock) and never fails a load. The lock keeps
   AZPR's own writers apart, not a person's editor: compare the file with the
   text that was read once more, right before the new text replaces it, and
   give way when it changed. Loads that happen together wait for the one that
   writes, so each reads the finished file; a load that stopped waiting accepts
-  the completed text when it appears later (the preflight compares with the
-  completion of what it loaded), so its commands are never refused over
-  defaults another load wrote. Any other difference still blocks new runs.
-- Settings of AZPR 0.4.x (`version: 2`) are no settings of this version: a
-  process that finds them has none, and its commands say so. Nothing rewrites
-  such a file but the update a person confirms in `/pr-setup`: in the terminal
-  UI in a list whose first row keeps the file, elsewhere with
+  the completed text when it appears later, so its commands are never refused
+  over defaults another load wrote. Any other difference still blocks new runs.
+  The conditions: [Settings a version
+  brings](docs/ARCHITECTURE.md#settings-a-version-brings).
+- Settings of AZPR 0.4.x (`version: 2`) are no settings of this version. Nothing
+  rewrites such a file but the update a person confirms in `/pr-setup`: in the
+  terminal UI in a list whose first row keeps the file, elsewhere with
   `/pr-setup --migrate <word>`. The word is a keyed digest of the text the
   update replaces and the text it writes (`migrationOf` in `setup.mjs`, with a
   key of the process), so a confirmation holds only for the change that was
   shown: a file that changed since, or a restart, needs another look. No
-  other option, save or load implies that consent: not the completion of
-  missing settings, not the options of a first setup, not the installer,
-  which carries such a file over byte for byte. What the update writes is
+  other option, save or load implies that consent. What the update writes is
   `migrateSettings` in `config.mjs`, a pure function that loses and invents no
   value and repairs nothing: a value 0.4.x refused in a slot that still
   exists stays where it goes now, and so does a key it does not know, for the
   settings check to name. What it shows names every change in behaviour, also those nobody
-  asked for (a rating that now runs, automatic publication that now posts
-  findings no verifier confirmed). A version-2 file with a fault is no
-  exception: the update comes first and the repair after it, since a repair
-  that rewrote the file in this version's layout would convert it unseen.
+  asked for. A version-2 file with a fault is no exception: the update comes
+  first and the repair after it. The conditions:
+  [Settings of 0.4.x are updated only on a
+  confirmation](docs/ARCHITECTURE.md#settings-of-04x-are-updated-only-on-a-confirmation).
 - The admission hooks treat as private every session that one of AZPR's
   roles runs, also a role of 0.4.x that no longer exists, and every session
   this process created or that a saved review, a session record or the
@@ -804,11 +806,7 @@ settings, backups and failure records. Never upload `.local/`.
   be sent on the head it read, after the markers on the PR and the earlier
   attempts were looked at (`placeComments` in `comment-work.mjs`): its file
   is read at both commits under the saved path, and its saved range is sent
-  on the lines it maps to (`rangeMapper` in `diff.mjs`, which reads a file
-  once per commit, the reviewed one first, and maps a range with `mapRange`;
-  lines are compared as the
-  bytes the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes
-  that are no UTF-8 among them) only where every line of
+  on the lines it maps to only where every line of
   it is unchanged, the lines stay consecutive and its text is the same
   occurrence of a text that occurs as often as before; a comment for several
   places also needs every place it lists unchanged on the same lines, since
@@ -833,6 +831,8 @@ settings, backups and failure records. Never upload `.local/`.
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.
+  The conditions: [Comments](docs/ARCHITECTURE.md#comments) and
+  [Publication](docs/COMMENTING.md#publication).
 - A publication first records, in the plan's order, what needs no request:
   an item whose marker is on the PR, one an earlier attempt created, and one
   whose earlier attempt has an outcome still unknown; and it saves that
@@ -858,12 +858,9 @@ settings, backups and failure records. Never upload `.local/`.
   order of its requests: the Overview follows it for the threads one
   publication creates where each create lands in the order it was sent (one
   whose outcome was unknown, `UNCERTAIN`, may land after the summary). A
-  comment that a later publication adds (a retry, a held item, a comment
-  placed after a move) stands above a summary that is already on the PR; a
-  publication that stops or halts before its summary posts none, and a later
-  one that sends the summary sends it after what is left. A thread
-  someone replies to or changes may move, and AZPR writes nothing to move a
-  thread.
+  thread someone replies to or changes may move, and AZPR writes nothing to move
+  a thread. The conditions: [Comments](docs/ARCHITECTURE.md#comments) and
+  [Publication](docs/COMMENTING.md#publication).
 - Automatic publication (`afterReview: publish` or `--publish` after the PR
   URL) follows only a COMPLETE review with findings to comment on that nothing
   stopped, and posts nothing, not even the summary, where the head it reads is
@@ -1025,17 +1022,16 @@ settings, backups and failure records. Never upload `.local/`.
   directory alone and never fails for one value. A file that a reviewer
   reads in several windows is one observation, known by its tool, commit
   and path, and saved once.
-- OpenCode lists every private session like a conversation. When a run ends,
-  delete its sessions except the one holding the report or draft (a comment
-  run keeps none; all stay while debugging or after an unconfirmed abort).
+- When a run ends, delete its sessions except the one holding the report or
+  draft (a comment run keeps none; all stay
+  while debugging or after an unconfirmed abort).
   Choose the sessions to delete the moment the run ends, before any await:
   from then on a command typed in one is refused. Put every session on record
-  before deleting it, those to delete apart from those kept (the review's
-  record with `closingSessions`; for an unfinished review the run's own
-  record and a retry record; a retry record for a session OpenCode creates
-  after its stage was cancelled), and remove a review's record only after
-  its sessions were dealt with, so that a process ending during a cleanup
-  forgets none and the next one knows which are still to go.
+  before deleting it, those to delete apart from those kept, and remove a
+  review's record only after its sessions were dealt with, so that a process
+  ending during a cleanup forgets none and the next one knows which are still to
+  go. The conditions: [A run's sessions, and their
+  deletion](docs/ARCHITECTURE.md#a-runs-sessions-and-their-deletion).
 - The private state directory is AZPR's own (`privateDirectory` in
   `store.mjs`): a directory of this user that no one else can write to, and
   so are the directories it keeps directly in it, none of them a link; the
@@ -1080,12 +1076,10 @@ settings, backups and failure records. Never upload `.local/`.
   sessions is read from disk then (the run's review and every record of
   sessions); where any of it cannot be read nothing is decided, and the claim
   is given back under the run's own name (never over a record of that name),
-  as it is wherever the run cannot be dealt with whole. A saved review found
-  so that the loader does not hold is the loader's from then on, within the
-  limit of saved reviews; one it holds stays as it is, since a command may
-  have changed it since the read. Sessions that the run's review keeps (its
-  report sessions) or another record owns are left to them; the others, with
-  what an earlier recovery of the run left on its records (`<id>i`, which a
+  as it is wherever the run cannot be dealt with whole. Sessions that the run's
+  review keeps (its report sessions) or another record owns are left to them;
+  the others, with what an earlier recovery of
+  the run left on its records (`<id>i`, which a
   pass leaves alone while it sees the run claimed), go on those records by the loader's
   settings, closed to commands before they are written, like those of a run
   that saved no review. What the run chose to delete (a session of the run
@@ -1098,6 +1092,8 @@ settings, backups and failure records. Never upload `.local/`.
   ID, sessions as gone or as still there. A state directory shared by
   machines, by profiles with other databases or across PID namespaces is not
   told apart, and a record that a machine lost with its power is not there.
+  The conditions: [A run whose process
+  ended](docs/ARCHITECTURE.md#a-run-whose-process-ended).
 - A receipt names what its run could not save, as it stands when the receipt
   goes out (`unsavedOf` in `runtime.mjs`): each change of the run to a review
   (the review itself, its preview, its publication record, its use as the
@@ -1124,8 +1120,8 @@ settings, backups and failure records. Never upload `.local/`.
   goes by what a review's record lists as closing but the review's eviction,
   which takes all its sessions: every process saves the whole review from its
   own copy, so the record on disk can be an older copy that names a session a
-  cleanup gave back since. A session that a version before 0.5.5 left there
-  waits for its review's eviction.
+  cleanup gave back since. The conditions: [A run's sessions, and their
+  deletion](docs/ARCHITECTURE.md#a-runs-sessions-and-their-deletion).
 - Never evict a review, or an unfinished run's record of kept sessions, before
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
@@ -1176,10 +1172,8 @@ settings, backups and failure records. Never upload `.local/`.
 - An offer belongs to the document its notice encloses: it is true of the
   review as that document was rendered. Read both before anything is
   awaited, or check first that the review's preview is still the one that
-  was rendered (`previewState` in `runtime.mjs`: the plan, the adjustments,
-  and what publication has recorded, which every publication writes anew)
-  and await nothing between that check and the receipt's text and offer:
-  whatever is saved then is saved after them.
+  was rendered and await nothing between that check and the receipt's text and
+  offer: whatever is saved then is saved after them.
   Under a report a preview is planned, never posted,
   and only while nothing has acted on that review since; a preview offers
   what is done with that preview. The command locks are released before a
@@ -1195,6 +1189,8 @@ settings, backups and failure records. Never upload `.local/`.
   that it started), it is what the panel shows. A run's status is its last
   receipt other than `INTERRUPTED`, and `INTERRUPTED` only where it has no
   other. `buildPanel` holds an offer to its kind of document as well.
+  The conditions: [What can be done
+  next](docs/ARCHITECTURE.md#what-can-be-done-next).
 - A step's command names its review and, with `--seen`, what that review's
   comments were when the step was offered (`commentToken` in `comments.mjs`:
   the saved preview and the adjustments), so that what is on screen is what
@@ -1219,12 +1215,8 @@ settings, backups and failure records. Never upload `.local/`.
   row where the list has none, so that no other finding stands in for one
   that is not offered; anything else lists the rows whose title holds every
   word typed, compared in lower case with a Greek final sigma taken for a
-  sigma, in the order the findings are listed. The host's search listed F-11 first for `F-1` among twelve
-  findings, and Enter took it. OpenCode 2.3.0 to the tested version show a
-  list with a search of its own as that search returns it, without category
-  headings, and show a row's category in place of its footer, so those rows
-  carry none. An adjustment gives both lists in full, since each replaces the
-  saved one.
+  sigma, in the order the findings are listed. An adjustment gives both lists in
+  full, since each replaces the saved one.
   One action runs at a time, and after `stop()` nothing is asked or sent,
   whatever answer arrives. An answer counts only for what the panel still
   offers (`still`): the same panel, drawn and the one the host shows in that
@@ -1233,6 +1225,8 @@ settings, backups and failure records. Never upload `.local/`.
   before another one is opened, and right before a command is sent; say
   when nothing was sent, and never post a preview that was planned again
   while its question was open.
+  The conditions: [What can be done
+  next](docs/ARCHITECTURE.md#what-can-be-done-next).
 - The steps are one row at the panel's foot, on the panel's own ground under
   a line, in place while the text scrolls: where reading ends. A label that
   ends in "…" asks before anything is sent, and one that does not is sent at
@@ -1489,10 +1483,12 @@ settings, backups and failure records. Never upload `.local/`.
   during a save and after one that failed; a file a save made is removed
   when its settings are not written, and no other file is. A write that
   took place is not reported as failed for what could not be cleaned up
-  after it (a temporary file, the lock): a caller would undo what belongs
+  after it: a caller would undo what belongs
   to it. The earlier token's file is left to its
   person, who is told where it is. (The options of `/pr-setup` keep their
   behaviour: there the person keeps the PAT file.)
+  The conditions: [The server part knows the
+  settings](docs/ARCHITECTURE.md#the-server-part-knows-the-settings).
 - Several server parts share one settings file (one per project directory,
   and other processes). The token file and the settings that name it are
   therefore written under the setup lock, the token first, after the
@@ -1515,9 +1511,11 @@ settings, backups and failure records. Never upload `.local/`.
   before registering them, at startup as well; where the list cannot be
   read, register none (what was known earlier is no longer known) and try
   again with the next `/pr-setup` or save. A load and putting them back run
-  one after another, never interleaved (`inLane` in `setup.mjs`): a load
+  one after another, never interleaved: a load
   must not find them half back, and what was listed for putting them back
   must not be older than a load.
+  The conditions: [A first setup is loaded at
+  once](docs/ARCHITECTURE.md#a-first-setup-is-loaded-at-once).
 - A setup that is open when the terminal part is unloaded ends at its next
   step: after `stop()` it asks nothing of the server part or the person and
   saves nothing, whatever answer arrives.
@@ -1536,12 +1534,10 @@ settings, backups and failure records. Never upload `.local/`.
   again when the check cannot reach Azure DevOps.
 - A dangerous value is confirmed in a list whose first row keeps the current
   setting, never with the host's confirm dialog, whose default is to confirm.
-- OpenCode 2.3.0 to the tested version announce commands that change after
-  a plugin was loaded without their location, and the full-screen terminal
-  UI of 2.3.0 through 2.4.2 ignores that event (`opencode mini` does not;
-  from 2.4.3 the terminal UI reads its commands again too, measured on 2.4.3
-  and 2.4.5): when a first setup is loaded the server part publishes the RPC
+- When a first setup is loaded the server part publishes the RPC
   event `loaded`, and the terminal part reads the commands again.
+  The conditions: [A first setup is loaded at
+  once](docs/ARCHITECTURE.md#a-first-setup-is-loaded-at-once).
 
 **Compatibility.** Host response shapes and constants belong in `host.mjs`.
 Detect capabilities; do not assume them. The terminal part runs in the TUI's
