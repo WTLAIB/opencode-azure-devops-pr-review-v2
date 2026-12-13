@@ -62,7 +62,9 @@ key is named only when it looks like a setting name. A settings file of AZPR
 `SETTINGS UPDATE REQUIRED`, and `/pr-setup` shows its update, which comes
 before any repair (see [setup](#setup)).
 
-**Settings a version brings.** Every setting with a default is in
+### Settings a version brings
+
+Every setting with a default is in
 `SETTING_DEFAULTS` (`config.mjs`), which the settings example and the schema
 match (a test compares them). When OpenCode loads AZPR and the settings file
 is valid and enabled, `setup.mjs` writes the settings the file leaves out
@@ -95,6 +97,8 @@ and accepts it, so commands are not refused over AZPR's own completion; any
 other difference blocks new runs as before. A source installation's settings
 are completed by the installer as before (`scripts/merge-settings.py`), from
 the same example; a version-2 file is carried over exactly as it is.
+
+### Commands, notices and the preflight
 
 `ctx.command.transform` registers `/pr-check`, `/pr-review`, `/pr-deep`,
 `/pr-quick`, `/pr-stop` and `/pr-comment`. A command that starts a workflow (a
@@ -882,6 +886,8 @@ private session gets a grant with the run, role, model and a pending prompt
 the host itself resolved the configured entry to another model, as a routing
 entry such as GitHub Copilot's Auto does.
 
+### The name of a conversation
+
 A conversation that nobody named yet gets a name from the runtime when a
 check or a review starts in it: `AZPR: PR #<id> (<repository>)`, from the URL
 the person typed (`conversationTitle`; the PR's own title is text from the PR
@@ -938,6 +944,8 @@ records on, `conversation-name.json` says how the naming ended (`named`,
 `kept`, `restored`, `unconfirmed` when the host did not report a write in
 time, `failed` when it refused one), never with a name that is not AZPR's
 own. A host without the event feed names nothing.
+
+### A run's sessions, and their deletion
 
 A private session is a session of its own, never a child of the conversation.
 OpenCode 2.3.0 and later hand every answer of a child session to its parent as
@@ -1019,6 +1027,8 @@ no session is forgotten and none is taken from a command that needs it:
   stage gave up is known to no stage, so it is put on record and deleted when
   it arrives.
 
+### The record of a run
+
 A process can also end while a run is still under way (OpenCode is stopped,
 or the machine or the WSL distribution restarts), before the run has
 recorded its sessions anywhere else. So every run is on a record of its own
@@ -1041,6 +1051,8 @@ recorded its sessions anywhere else. So every run is on a record of its own
   says that it could not be kept on record; where a session was prompted while
   no write named it, the receipt says that of that session.
 
+### The state directory
+
 The state directory is AZPR's own: a directory of the user that no one else
 can write to, and so are the directories it keeps directly in it, none of
 them a link (the state directory itself may be reached through a link a
@@ -1052,6 +1064,8 @@ because its file is not loaded. A fallback directory of the predictable
 name that is someone else's gives way to a private one of the process. The
 records of runs have a directory of their own; where it cannot be made, the
 rest of the store works as before.
+
+### A run whose process ended
 
 The next AZPR that loads at the run's place deals with it, in the background,
 once that load has succeeded:
@@ -1133,6 +1147,8 @@ reports again; a file system that limits a file's name to fewer bytes than
 a claim's name takes (eCryptfs allows 143), where a run waits unclaimed; and
 a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
 identify such sessions.
+
+### The grant, and the hooks that enforce it
 
 A new review cannot be started from a session AZPR created, also after a
 restart, when the process no longer knows which sessions it created: the
@@ -1229,7 +1245,9 @@ Shell is denied by default. With `shell: "ask"` or `"inherit"` reviewers may run
 commands under host permissions; that is real host authority, not a sandbox.
 Reviewers have no Azure DevOps write tool at all; only the runtime writes.
 
-**What a private session is not told.** OpenCode builds the second system
+### What a private session is not told
+
+OpenCode builds the second system
 part of every request from sources: the date, the environment, the
 instruction files of the conversation's directory and above (`AGENTS.md`; from
 OpenCode 2.3.1 also `CLAUDE.md`, the user's own included; the files a
@@ -1259,6 +1277,8 @@ that provider the sources are left out only where the option holds exactly
 that, and the option is emptied with them; where it holds anything else, or
 is missing, the parts and the option both stay and the request is counted.
 An option of that name on another provider's request decides nothing.
+
+### What the host writes into a running session
 
 The host also writes into a running session. After a native `read` of a file
 it leaves instruction files of the directories above that file there (those
@@ -1364,7 +1384,9 @@ those marks fails the turn like any other message. Nothing proves who wrote a
 message, so this rests on the host's metadata; with `shell: "deny"`, the
 default, a private role has no shell call and no such notice is accepted.
 
-**A turn, and what is open during it.** A turn is the admitted prompt and
+### A turn, and what is open during it
+
+A turn is the admitted prompt and
 what follows it up to the end of the execution that took it; its answer is
 the last assistant message before that end, and the end says how the turn
 ended. This follows how OpenCode 2.3.0 to the tested version run a session. A
@@ -1469,7 +1491,9 @@ size costs: about 3 ms for each million characters of its messages, measured
 on OpenCode 2.4.1 (see the
 [validation record](VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26)).
 
-**A command that arrives as text.** OpenCode's terminal UI can submit a
+### A command that arrives as text
+
+OpenCode's terminal UI can submit a
 startup prompt before it has loaded the commands (`opencode --prompt`, from
 2.4.5 also `-p`; with
 2.4.0 and 2.4.1 nearly always, and then often to the built-in free model, see
@@ -1499,7 +1523,9 @@ with `metadata.azpr.setup`, and the package's terminal part, which sees the
 notice arrive in the session on screen, starts asking (the command palette's
 "AZPR: settings" starts it too). Other clients show the guidance.
 
-**The dialogs only ask.** `src/tui-setup.mjs` holds what is asked and in which
+### The dialogs only ask
+
+`src/tui-setup.mjs` holds what is asked and in which
 order, and imports nothing, so its order is tested with scripted answers. It
 uses the host's own dialogs (the ones of `/connect`, `/models` and OpenCode's
 settings) through the TUI plugin API, plus one field of AZPR's own for the
@@ -1517,7 +1543,9 @@ when another session comes on screen before they end. When the terminal
 part is unloaded, a setup that is open ends at its next step and saves
 nothing more.
 
-**The server part knows the settings.** One table in `src/setup.mjs` (`ROWS`)
+### The server part knows the settings
+
+One table in `src/setup.mjs` (`ROWS`)
 names what setup can set: organization, token, proxy, CA certificate file, the
 review, quick and deep models, output language, what follows a review, the
 report in the conversation, progress notices, the review panel and debug
@@ -1553,7 +1581,9 @@ A proxy that a dialog shows without its user name and password stands for
 the saved one when it comes back unchanged, so those never leave the server
 part.
 
-**What is asked, and when.** A first setup asks for what a review cannot run
+### What is asked, and when
+
+A first setup asks for what a review cannot run
 without: organization, token, model (one model, which the server part lists
 twice for `/pr-review` and once for `/pr-quick`). The proxy is asked before the token,
 because the token is checked over the network, and it can be skipped; the CA
@@ -1563,7 +1593,9 @@ the proxy or the CA file again before the same token is checked once more;
 the token can also be saved unchecked. Posting comments without a preview is
 confirmed in a list whose first row keeps the current setting.
 
-**Settings of 0.4.x are updated only on a confirmation.** A settings file
+### Settings of 0.4.x are updated only on a confirmation
+
+A settings file
 with `version: 2` is no settings file of this version: validation refuses it
 (`needsMigration`), so the process has no usable settings, its review
 commands answer `SETTINGS UPDATE REQUIRED`, and the completion of missing
@@ -1603,7 +1635,9 @@ model, an invalid value), the lines the update shows end with `After the
 update the settings still cannot be used: …`, and after the update
 `/pr-setup` sets what is missing.
 
-**A first setup is loaded at once.** A process that found no usable settings
+### A first setup is loaded at once
+
+A process that found no usable settings
 registered only `/pr-setup` and the commands that answer `SETUP REQUIRED`.
 The command list describes each of them as not ready here and names
 `/pr-setup`: words that also hold when the settings were saved elsewhere

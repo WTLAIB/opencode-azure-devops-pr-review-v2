@@ -16,6 +16,14 @@ settings, backups and failure records. Never upload `.local/`.
 
 ## Design rules
 
+A rule below that ends in "The conditions:" and a link is stated here in short.
+The linked section holds conditions of the rule that this file leaves out: the
+cases it lists, its exceptions, the host versions it rests on, its stated
+limits and the reasons it gives. They are part of the rule: read that section
+before changing or reviewing anything the rule covers and before describing
+what it guarantees. Change a condition wherever it is written, and write a new
+one there, not here.
+
 **Deterministic facts are code; judgment is model work.**
 - PR identity, commit SHAs, the changed-file list, version rechecks, existing
   threads and all Azure DevOps writes go through `azure.mjs`, which calls the
