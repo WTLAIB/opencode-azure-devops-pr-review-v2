@@ -3,9 +3,9 @@
 Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules
 that apply everywhere and lists the other areas' files: read it first.
 
-Read with it: [Authorization](authorization.md) for when settings are read,
-completed and updated (a first setup, the defaults a version brings, settings
-of 0.4.x); in [AGENTS.md](../../AGENTS.md), the rules on the PAT
+Read with it: [Authorization](authorization.md) for when settings are read
+and completed (a first setup, the defaults a version brings) and for settings
+of 0.4.x, which are refused; in [AGENTS.md](../../AGENTS.md), the rules on the PAT
 ("Deterministic facts are code") and on the shared queue ("Bounded,
 recoverable execution"), of which setup's token file and its own queue are the
 cases this file states.
@@ -133,6 +133,14 @@ written, and write a new one there, not here.
   again when the check cannot reach Azure DevOps.
 - A dangerous value is confirmed in a list whose first row keeps the current
   setting, never with the host's confirm dialog, whose default is to confirm.
+- Setup changes no settings file of 0.4.x: `/pr-setup` with options and the
+  RPC's `validate`, `check` and `save` answer with `EARLIER_SETTINGS` and
+  write nothing, `status` names it (`fileProblem`, `editable: false`), and
+  the dialogs show such a file as one that needs repair. A
+  `save` that carries `migrate`, which the terminal part of 0.5.0 to 0.6.1
+  sent to confirm an update, answers `EARLIER_UPDATE` whatever file is
+  there. The conditions: [Settings of 0.4.x are
+  refused](../ARCHITECTURE.md#settings-of-04x-are-refused).
 - When a first setup is loaded, nothing is told to the terminal part: the
   terminal UI reads the changed commands again by itself, and the setup
   fixture holds that on a real host.

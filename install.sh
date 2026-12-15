@@ -12,11 +12,11 @@ usage() {
   cat <<'TXT'
 Usage: sh install.sh [--settings FILE] [--replace] [--config-dir DIR]
   --settings    Select a trusted JSON profile in the current layout (settings version 3)
-                and add missing defaults. A version-2 profile of AZPR 0.4.x is installed
-                exactly as it is; /pr-setup then shows what an update changes.
+                and add missing defaults. A version-2 profile of AZPR 0.4.x is refused:
+                update it with AZPR 0.6.1 first.
   --replace     Replace this V2 integration without keeping an installation backup.
                 Preserve operational settings and add missing defaults (version-2
-                settings of AZPR 0.4.x stay as they are, for /pr-setup to update).
+                settings of AZPR 0.4.x are refused, and nothing is replaced).
   --config-dir  OpenCode configuration directory (default: XDG_CONFIG_HOME/opencode).
 Python 3 (standard library only) is required to merge JSON safely.
 No npm install, pip packages, jq, sudo, or network access is required.

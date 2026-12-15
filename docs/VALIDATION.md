@@ -18,7 +18,7 @@ again, its oldest records leave it unchanged and that page links them.
 ## Summary
 
 - **Every change, in CI.** `npm run check` and the offline test suite, then
-  sixteen runs on the real host of the tested OpenCode release (the README's
+  fourteen runs on the real host of the tested OpenCode release (the README's
   [Compatibility](../README.md#compatibility) row names it) with isolated profiles and
   fake model and Azure DevOps services: fresh, replacement and native
   installation (including an authenticating proxy, a custom CA certificate, a
@@ -30,10 +30,9 @@ again, its oldest records leave it unchanged and that page links them.
   without a message, a reviewer that a person stops while the notice of its
   background command waits, answers cut by the model's output limit, an OpenCode
   that ends while a review runs, as the managed service and as `opencode
-  serve`, and, in the real terminal UI, the review panel, a
-  setup from a profile without settings and the confirmed update of settings
-  of 0.4.x, each installed from source and as OpenCode's plugin manager
-  installs the package.
+  serve`, and, in the real terminal UI, the review panel and a setup from a
+  profile without settings, each installed from source and as OpenCode's
+  plugin manager installs the package.
 - **Live, with real models on Azure DevOps Services.** Reviews, comment
   previews and publication on three test PRs with 1, 35 and 316 changed
   files. On OpenCode 2.1.4 with gpt-6-luna, all six quick and review runs
@@ -2484,8 +2483,8 @@ token on OpenCode 2.0.32 with `e673889` installed.
 - **0.5.0 with real models.** The candidate's real-model runs reviewed public
   pull requests against a local stand-in for Azure DevOps (see
   [the record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#050-release-candidate-acceptance-2026-11-23)); no 0.5.0 review
-  has run against Azure DevOps Services or posted there, and no real settings
-  file of 0.4.x has been updated. Its review quality rests on one benchmark,
+  has run against Azure DevOps Services or posted there. Its review quality
+  rests on one benchmark,
   scored by our local judge.
 - **OpenCode 2.3.0 with real models.** On 2.3.0, AZPR 0.4.1 has reviewed and
   previewed the 1-file and the 35-file test PR with gpt-6-luna, once each
@@ -2629,9 +2628,10 @@ token on OpenCode 2.0.32 with `e673889` installed.
   `azure.verifyTls: false`. Trusting an inspecting proxy's root CA with
   `azure.caFile` is verified with a test proxy only, and proxies that require
   NTLM or Kerberos authentication are not supported directly.
-- **Quick reviews are not independently verified.** `/pr-quick` reports what
-  one reviewer per shard found and says so in its report and comments; use
-  `/pr-review` when findings need a second check.
+- **No review is independently verified.** Every mode reports what its
+  reviewer sessions found and says so in its report and comments; a mode with
+  more passes has more reviewers look, and none of them checks what another
+  found.
 - **Findings depend on the model.** Results vary between models and between
   runs of the same model, and so do severities: another run can label the same
   issue differently. On the 35-file test PR, gpt-6.1-sol found a defect

@@ -13,10 +13,10 @@ repository through AZPR's own read-only tools, which use the same client.
 | File | Responsibility |
 | --- | --- |
 | `src/plugin.js` | V2 plugin definition and setup entry. |
-| `src/setup.mjs` | Native package bootstrap, external settings selection, the completion of the settings file at load, and [setup](#setup): the `/pr-setup` command, the RPC of the terminal UI's dialogs, the access check, the only writers of the settings file and the token file, the update of a settings file of 0.4.x that a person confirms, and the loading of a first setup. |
+| `src/setup.mjs` | Native package bootstrap, external settings selection, the completion of the settings file at load, and [setup](#setup): the `/pr-setup` command, the RPC of the terminal UI's dialogs, the access check, the only writers of the settings file and the token file, and the loading of a first setup. |
 | `src/runtime.mjs` | Registration, hooks, grants, workflows, stage attempts (repair turns and retries), notices, cancellation and lifecycle. |
 | `src/host.mjs` | OpenCode compatibility layer: response-shape normalization, capability detection and host constants. |
-| `src/config.mjs` | Settings validation and defaults (`SETTING_DEFAULTS`), what a settings file of 0.4.x becomes (`migrateSettings`), roles (one reviewer role per position of a mode's model list), native tool rules, shared prompt policies, the two wordings of the comment prompts and agent compilation. |
+| `src/config.mjs` | Settings validation and defaults (`SETTING_DEFAULTS`), the refusal of a settings file of 0.4.x (`EARLIER_SETTINGS`), roles (one reviewer role per position of a mode's model list), native tool rules, shared prompt policies and agent compilation. |
 | `src/session.mjs` | Session create/admit/wait/correlate, steps the host retried, failure classification, interrupt and synthetic notices. |
 | `src/tool-queue.mjs` | Bounded Azure DevOps concurrency with per-call timeouts that abort the request, shared by reviewer tools and runtime calls. |
 | `src/azure.mjs` | PR URL parsing, the REST client (PR, iterations, changes, items, threads, thread creation, and setup's access check), error classification, retries, the per-run file cache and snapshot construction. The only place with REST paths and the api-version. |
@@ -57,9 +57,8 @@ unusable, the review commands answer `SETUP REQUIRED` and name the problem
 found at load (no file yet, an unreadable file's error code, invalid JSON, a
 validation error or an unusable PAT file), never a setting value; an unknown
 key is named only when it looks like a setting name. A settings file of AZPR
-0.4.x is another case, whatever else it holds: the review commands answer
-`SETTINGS UPDATE REQUIRED`, and `/pr-setup` shows its update, which comes
-before any repair (see [setup](#setup)).
+0.4.x is refused whatever else it holds, and the problem named says what to
+do (see [settings of 0.4.x are refused](#settings-of-04x-are-refused)).
 
 ### Settings a version brings
 
@@ -95,7 +94,8 @@ the defaults written in (it compares with the completion of what it loaded)
 and accepts it, so commands are not refused over AZPR's own completion; any
 other difference blocks new runs as before. A source installation's settings
 are completed by the installer as before (`scripts/merge-settings.py`), from
-the same example; a version-2 file is carried over exactly as it is.
+the same example; a version-2 file is refused, and nothing installed is
+replaced.
 
 ### Commands, notices and the preflight
 
@@ -540,32 +540,22 @@ takes none of these paths.
 The terminal panel has no step of its own for such a review: it reads the
 notices and the receipt as any review's.
 
-### Reviews saved by 0.4.x
+### The kind of a saved review
 
-A review that 0.4.x saved stays what it was: a review whose findings a
-verifier confirmed, or a quick review. `reviewMethod` (`comments.mjs`) is the
-one place that tells the kinds apart, from the record alone, and every reader
-of a saved review goes through it:
+`reviewMethod` (`comments.mjs`) is the one place that tells from the record
+alone how a saved review's findings were produced, and every reader of a
+saved review goes through it:
 
 | Kind | The record | Findings that may become comments | Disclosure line of its comments |
 | --- | --- | --- | --- |
 | `reviewers` | `method.kind: "reviewers"` with `method.version: 1`, or with version 2 and a `method.since` that names the review it builds on and its commit, and `verification: "none"`; both must be there | REPORTED findings that were not merged | The method: findings checked by their reviewer against the source, no separate verification; in the summary also incomplete coverage. A review made with `--since` has a wording of its own for it |
-| `verified` | Profile review or deep, no `method`, `verification: "independent"` or no such field | The verifier's CONFIRMED findings and its additions | The line 0.4.x wrote: AI-generated review and the models |
-| `quick` | Profile quick, no `method`, `verification: "none"` | Its REPORTED findings | The line 0.4.x wrote for a quick review: quick review, not independently verified |
-| none | Anything else: a method this version does not know, or fields that contradict each other | None | — |
+| none | Anything else: a method this version does not know, fields that contradict each other, or a review that 0.4.x saved (no `method`) | None | — |
 
 A record of no known kind can be listed and shown; it is never planned,
-adjusted or published. A verified review is planned by a role of its own,
-`azpr-<mode>-comment-plan-verified`, with the mode's first reviewer model.
-The comment prompts (`comment-policy.md`, `comment-plan.md`) are the only
-prompts that keep passages in two wordings, marked `<!-- azpr:verified -->`
-and `<!-- azpr:reviewers -->`: the `verified` wording is the text 0.4.6 had
-and speaks of the verifier's findings; the `reviewers` wording, which every
-other role gets, never says that findings were verified or confirmed. Only a
-quick review of 0.4.x is offered `mergeCandidates` in comment planning (see
-[Comments](#comments)). Posted comments are never edited, so a comment keeps
-the line it was posted with, and `listedPlaces` recognises all three
-wordings as AZPR's.
+adjusted or published, and the command says that a new review is needed.
+Posted comments are never edited, so a comment keeps the line it was posted
+with: `listedPlaces` also recognises the two lines that comments on reviews
+saved by 0.4.x carry, which nothing writes any more.
 
 The review system prompts are one set for every mode and every pass: a deep
 or quick agent's system prompt is the review agent's, and only its model
@@ -655,10 +645,9 @@ object.
 ### Comments
 
 `publishableFindings` supplies the findings by the review's kind (see
-[reviews saved by 0.4.x](#reviews-saved-by-04x)): for a review of this
-pipeline the REPORTED findings that were not merged; for a verified review of
-0.4.x the CONFIRMED ones and the verifier's additions; for a quick review of
-0.4.x its REPORTED ones; for a record of no known kind none. The first
+[the kind of a saved review](#the-kind-of-a-saved-review)): for a review of
+this pipeline the REPORTED findings that were not merged; for a record of no
+known kind none. The first
 reviewer model of the review's mode plans. `commentFindings` hands the findings to planning as a person adjusted them
 after a preview (see below); without adjustments they are exactly the
 publishable findings. Planning (model) uses pages of at most four findings (more only where
@@ -691,28 +680,19 @@ observed during the review; real problems get a repair turn; what remains is
 skipped with a reason. A planner skip names one cause, and the runtime checks
 the facts it states against the finding, the page's source excerpts and the
 live threads it read (a `cannot-anchor` skip whose lines the page showed goes
-back for correction). For a review of this pipeline, as for a quick review of
-0.4.x, an inline comment also needs a
+back for correction). An inline comment also needs a
 finding located on a changed HEAD file and an anchor found in the observed HEAD
 source; otherwise the finding stays in the summary index. The disclosure line
-of their comments names the review's method (and, in the summary, incomplete
-coverage). For a quick review of 0.4.x, which merged no duplicates, the
-runtime also groups findings of different
-sessions with the same severity on overlapping lines of one HEAD file into
-`mergeCandidates`, keeps each group on one page, and accepts a planner's
-combined comment (`findingIds`, `mergeReason`) only when its members are in one
-group, come from different sessions, share a severity and a line, and the
-anchor lies on the shared lines; a refused combination falls back to the valid
-single comments and reasoned skips. The summary index gives an accepted
-combination one row. A review of this pipeline is offered no such candidates:
-it had its duplicate check, and what that kept apart stays apart. The assembled plan stores exact content, offsets and markers.
+of the comments names the review's method (and, in the summary, incomplete
+coverage). Findings on the same lines stay apart: the review had its
+duplicate check, and what that kept apart stays apart. The assembled plan
+stores exact content, offsets and markers.
 
 One defect made at several places is several findings (a reviewer files one
 for each place that needs its own correction), and one comment may hold them.
 Before the pages are made, `prepareComments` settles which findings may be
 such repeats: `repeatEligible` takes the high and medium findings on lines of
-a changed HEAD file whose place a list can hold as it is (`listablePlace`; a
-finding of a 0.4.x quick review that is a merge candidate is left to that rule), and
+a changed HEAD file whose place a list can hold as it is (`listablePlace`), and
 `severitySets` the sets of one severity that lie at two places or more. Where
 there is such a set, the HEAD text of those findings' files is read, and only
 a finding whose lines the file has stays eligible: a place is listed as its
@@ -872,12 +852,12 @@ an `adjustments` field only while some are active. Two states matter:
 Private roles are hidden primary agents with explicit models (and variants,
 when configured): `azpr-<mode>-reviewer`, `-reviewerb`, `-reviewerc` and
 `-reviewerd`, one per entry of the mode's list; `-dedupe`; `-rating` unless
-`rater` is `false`; `-comment-plan`; and, for review and deep,
-`-comment-plan-verified`, which plans the comments of verified reviews saved
-by 0.4.x. A role is registered only where its mode has reviewers and the role
-has a model. The role names of 0.4.x
-(`azpr-<review|deep>-functional|risk|verifier`) stay reserved, so that
-sessions which saved reviews still name remain AZPR's private sessions. Every
+`rater` is `false`; and `-comment-plan`. A role is registered only where its
+mode has reviewers and the role has a model. The names of roles that no
+longer exist (`RETIRED_ROLES` in `config.mjs`:
+`azpr-<review|deep>-functional|risk|verifier|comment-plan-verified`) stay
+reserved, so that sessions which saved reviews still name remain AZPR's
+private sessions. Every
 private session gets a grant with the run, role, model and a pending prompt
 (text + nonce); a request on another model or variant is refused, also when
 the host itself resolved the configured entry to another model, as a routing
@@ -1194,10 +1174,10 @@ Hooks enforce the grant:
   and any tool call in a private session without an active grant, whatever
   agent the host names.
 
-The hooks treat as private every session of an AZPR role (also a role of
-0.4.x) and every session this process created or a saved review or a session
-record names. A process without usable settings, settings of 0.4.x waiting
-for their update among them, loads no runtime: it registers placeholder
+The hooks treat as private every session of an AZPR role (also a role that
+no longer exists) and every session this process created or a saved review or
+a session record names. A process without usable settings, settings of 0.4.x
+among them, loads no runtime: it registers placeholder
 commands, no agent, no tool, and one hook, which refuses one of AZPR's
 commands that arrives as text (see below). A session an earlier process
 created then runs as it would without AZPR installed, with nothing of AZPR's
@@ -1508,8 +1488,8 @@ its text (the other one it refuses names one of AZPR's private agents, which
 cannot be mentioned or delegated to); a prompt that only mentions a command,
 begins with another name, or shows a command after indentation or a blank
 line (an example) is the person's own. The rule needs no settings: a
-process without usable settings (before a first setup, or with settings of
-0.4.x that wait for their update) refuses such a prompt as well, in a hook
+process without usable settings (before a first setup, or with settings
+that cannot be used, those of 0.4.x among them) refuses such a prompt as well, in a hook
 that setup registers beside its placeholder commands and that stands aside
 once the runtime is loaded. With AZPR switched off (`enabled: false`) the
 server part registers nothing, also not this hook. The terminal UI answers a
@@ -1573,10 +1553,10 @@ quote the input.
 
 | Method | What it does |
 | --- | --- |
-| `status` | The rows with their values, the settings file, and `state`: `required` (there are no usable settings), `migrate` (the settings are of 0.4.x, with or without a fault: the answer then carries what the update changes, as lines, and the word that confirms it; the rows are shown as they will be and cannot be edited before), `ready`, or `restart`. For settings in use, `restart` is the loaded runtime's own answer, by the rule of its preflight: the settings text differs by more than the defaults a load wrote into it, or the PAT file holds another token, whoever changed them. For a process that found no usable settings, it means that there are usable ones now which it did not load. Never the token, and a proxy without its user name and password. |
+| `status` | The rows with their values, the settings file, and `state`: `required` (there are no usable settings), `ready`, or `restart`. For settings in use, `restart` is the loaded runtime's own answer, by the rule of its preflight: the settings text differs by more than the defaults a load wrote into it, or the PAT file holds another token, whoever changed them. For a process that found no usable settings, it means that there are usable ones now which it did not load. Never the token, and a proxy without its user name and password. |
 | `validate` | Whether answers can be used, their saved form and how they may be shown, without saving anything. For a proxy with a user name and password only how it may be shown comes back; the dialog keeps what was typed. |
 | `check` | Asks Azure DevOps once whether a token works for an organization (`access` in `azure.mjs`: at most one pull request of the organization; not repeated, since a person waits), with the token given or else the saved one, and the proxy and CA file given or else the saved ones. The saved token is the one the settings name (`azure.patFile`, else `azure.pat`), as the runtime reads it; the default PAT file is none unless they name it. It goes only where the saved settings send it: to the organization it was saved for, through the saved proxy and with the saved CA file; anything else needs the token entered with it. The answer says what was refused and which answer to ask for again: the token, the organization, the proxy or the CA file. |
-| `save` | Applies answers and, when one was given, the token. Organization and token change in one step, the write of the settings file. A token is saved with the organization it was checked for: the one this save sets, or the one the request names, which must still be the one in the settings; and the organization of settings that name a token (usable at the moment or not; also from no organization to one) changes only together with a token of the new one. Setup takes as a token one word of letters, digits, `-` and `_` of 20 to 1,024 characters, which is also what it requires of a token file before it replaces it, so that it can replace what it wrote. A token of the organization the settings named already replaces the token file they name. Every other token (a first setup's, another organization's, and one for settings that name the default PAT file of setup with options, which every settings file a person has may use) gets a file that did not exist: `pat-<organization>`, or that name with the first free number, beside the file the settings name or in AZPR's directory, taken in one step that refuses a name which exists; the settings name it in the same write. Setup thus overwrites no file but the one these settings name for this organization, whatever other settings files share the directory, and a reader of the settings and the file they name always has a pair that belongs together. A file a save made is removed again when its settings are not written, and only then: a settings file that is in place stays reported as written when a temporary file or the lock cannot be removed after it. Where the token these settings had before stays in its file, the answer says where. Both files are written under the setup lock, after the settings file was compared once more with what the answers were checked against: the token file first (created or replaced in one step, mode 600, in a directory no one else can write to; an existing file is replaced only when it is a regular file of the user's own that is empty or holds one such token, since settings can name any path), then the settings, through the same atomic, owner-only writer as before. A save that finds the lock held writes neither. A save with `migrate`, the word `status` gave, writes the update of settings of 0.4.x and nothing else: with anything else in the request, or with another word, nothing is written. While such settings wait for their update, every other `save`, and `validate` and `check`, answer that they need it. |
+| `save` | Applies answers and, when one was given, the token. Organization and token change in one step, the write of the settings file. A token is saved with the organization it was checked for: the one this save sets, or the one the request names, which must still be the one in the settings; and the organization of settings that name a token (usable at the moment or not; also from no organization to one) changes only together with a token of the new one. Setup takes as a token one word of letters, digits, `-` and `_` of 20 to 1,024 characters, which is also what it requires of a token file before it replaces it, so that it can replace what it wrote. A token of the organization the settings named already replaces the token file they name. Every other token (a first setup's, another organization's, and one for settings that name the default PAT file of setup with options, which every settings file a person has may use) gets a file that did not exist: `pat-<organization>`, or that name with the first free number, beside the file the settings name or in AZPR's directory, taken in one step that refuses a name which exists; the settings name it in the same write. Setup thus overwrites no file but the one these settings name for this organization, whatever other settings files share the directory, and a reader of the settings and the file they name always has a pair that belongs together. A file a save made is removed again when its settings are not written, and only then: a settings file that is in place stays reported as written when a temporary file or the lock cannot be removed after it. Where the token these settings had before stays in its file, the answer says where. Both files are written under the setup lock, after the settings file was compared once more with what the answers were checked against: the token file first (created or replaced in one step, mode 600, in a directory no one else can write to; an existing file is replaced only when it is a regular file of the user's own that is empty or holds one such token, since settings can name any path), then the settings, through the same atomic, owner-only writer as before. A save that finds the lock held writes neither. |
 
 A proxy that a dialog shows without its user name and password stands for
 the saved one when it comes back unchanged, so those never leave the server
@@ -1594,47 +1574,26 @@ the proxy or the CA file again before the same token is checked once more;
 the token can also be saved unchecked. Posting comments without a preview is
 confirmed in a list whose first row keeps the current setting.
 
-### Settings of 0.4.x are updated only on a confirmation
+### Settings of 0.4.x are refused
 
-A settings file
-with `version: 2` is no settings file of this version: validation refuses it
-(`needsMigration`), so the process has no usable settings, its review
-commands answer `SETTINGS UPDATE REQUIRED`, and the completion of missing
-settings leaves the file byte for byte. Nothing rewrites such a file but the
-update a person confirms. `/pr-setup` alone shows what the update changes
-(`migrationLines`): for each mode the models it had and the passes it gets,
-what becomes of the rating, the settings that are dropped, and every change
-in behaviour nobody asked for (a rating that now runs; automatic publication
-that now posts findings no verifier confirmed). In the terminal UI the
-dialogs show those lines and ask in a list whose first row keeps the file;
-other clients confirm with `/pr-setup --migrate <word>`. The word is a keyed
-digest of the text the update replaces and the text it writes, with a key of
-the process (`migrationOf`), so a confirmation holds only for the change that
-was shown: a file that changed since, or a restart, needs another look. No
-other option, save or load implies that consent: not the options of a first
-setup, not the completion of missing settings, not the installer, which
-carries such a file over byte for byte.
+A settings file with `version: 2` is one of AZPR 0.4.x, and this version
+neither reads nor changes it. Validation refuses it before it reads anything
+else of it, with one fixed text (`EARLIER_SETTINGS` in `config.mjs`): update
+the file with AZPR 0.6.1, whose `/pr-setup` shows that update and writes it,
+or move it away and run `/pr-setup` to set AZPR up anew. The process then has
+no usable settings, and every command that says so names that text: the
+review commands answer `SETUP REQUIRED`, and so does `/pr-setup` alone. The
+completion of missing settings leaves the file byte for byte, and the
+installer refuses it and replaces nothing. Only `enabled: false` is read
+before the version: such a file switches AZPR off like any other.
 
-What the update writes is `migrateSettings` in `config.mjs`, a pure function
-that loses and invents no value. The functional and the risk model of a mode
-become its two reviewer entries, in that order, where all three models of
-the mode were set; anything less was off and stays off. The verifier model is
-dropped, the quick reviewer becomes a list of one, a named rater stays (an
-empty one now lets the first reviewer model rate), `models._help` and
-`workflow.shardFindings` are dropped, and every other value keeps its place.
-The file is written by the same writer, under the same lock and comparison,
-as every save, and a process that had no usable settings loads it at once, by
-the rule of a first setup.
-
-A version-2 file with a fault, or one that was never completed, is no
-exception: the update comes first and the repair after it, since a repair
-that rewrote the file in this version's layout would convert it unseen.
-Validation refuses a version-2 file before it reads anything else of it, and
-every other option of `/pr-setup` answers that the settings need the update
-first. Where the updated file still cannot be used (a placeholder for a
-model, an invalid value), the lines the update shows end with `After the
-update the settings still cannot be used: …`, and after the update
-`/pr-setup` sets what is missing.
+`/pr-setup` with options answers with the text and writes nothing, whatever
+the options, those of a first setup with `--replace` included. The RPC's
+`status` names it as the settings file's problem (`fileProblem`,
+`editable: false`), so the dialogs show the file as one that needs repair,
+and `validate`, `check` and `save` answer with it. A `save` that carries
+`migrate`, which the terminal part of 0.5.0 to 0.6.1 sent to confirm an
+update, answers `EARLIER_UPDATE` and saves nothing, whatever file is there.
 
 ### A first setup is loaded at once
 
@@ -1753,16 +1712,14 @@ preview, is no document: the report of the review it acted on stays in view.
 - A session is a row, and a report is read from its inbox, only when the
   session's own `metadata.azpr` names this conversation and the run: one of
   the runs shown for a row, the run of the receipt that named it for a
-  report. A session that AZPR 0.4.0 or earlier created has no such metadata
-  and is a child of its conversation; that counts the same. A named session
+  report. A session without such metadata is not AZPR's. A named session
   the host has not loaded is looked up first, the session itself and nothing
   it holds, so that no inbox is read before its session proved to be ours.
 - In one of AZPR's own sessions the panel reads the conversation's notices
   and those of that session: the runtime answers a command typed there
   (`/pr-comment` in the session that holds the report) in that session, and a
   preview planned after the report takes the report's place. The conversation
-  is the one the session itself names (its metadata; for a session of 0.4.0
-  its parent, when it carries AZPR's title). Its notices are read from the
+  is the one the session itself names (its metadata). Its notices are read from the
   server, since the host has them only while the conversation is on screen
   or in a tab: what waits in its inbox and what was delivered since (a
   notice is delivered once the conversation's model runs). The inbox is read

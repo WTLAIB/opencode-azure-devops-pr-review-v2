@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   BLOCKED_NATIVE_TOOLS, NATIVE_TOOL_PERMISSIONS, PROMPTS, ROLES, allowedTools, buildAgents,
-  nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, migrateSettings, modeReady, privateAgent,
-  promptVariant, raterState, reviewerRoles, MAX_REVIEWERS, MIGRATION_NEEDED, MODES, SETTING_DEFAULTS, withMissingSettings,
+  nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
+  raterState, reviewerRoles, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
 
 const example = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
@@ -25,9 +25,13 @@ test('settings reject removed transports and unknown keys', () => {
     assert.throws(() => validateSettings({ ...input(), [key]: false }), /Unknown setting/, key);
   }
   for (const version of [1, 4, '3', undefined]) assert.throws(() => validateSettings({ ...input(), version }), error => /version must be 3/.test(error.message) && error.needsMigration === undefined, String(version));
-  // A file of AZPR 0.4.x is not read as it is. Its error says what to do, and a caller can tell it from a broken file.
-  assert.throws(() => validateSettings({ ...input(), version: 2 }), error => error.message === MIGRATION_NEEDED && error.needsMigration === true);
-  assert.match(MIGRATION_NEEDED, /settings version 2[\s\S]*run \/pr-setup[\s\S]*Nothing is changed until you confirm/);
+  // A file of AZPR 0.4.x is not read at all, whatever else it holds: its one message comes first, also before
+  // the faults of an otherwise broken file and before the refusal of mcp.
+  for (const changes of [{}, { models: 'p/m', azure: { organization: '' }, outputLanguage: 7 }, { mcp: { server: 'x' } }, { shell: 'always', workflow: { shardFindings: 15 } }]) {
+    assert.throws(() => validateSettings({ ...input(), ...changes, version: 2 }), error => error.message === EARLIER_SETTINGS, JSON.stringify(changes));
+  }
+  assert.throws(() => validateSettings({ version: 2 }), error => error.message === EARLIER_SETTINGS);
+  assert.match(EARLIER_SETTINGS, /^settings\.json is from AZPR 0\.4\.x \(settings version 2\), which this version does not read or change\. Update it with AZPR 0\.6\.1[\s\S]*run \/pr-setup to set AZPR up anew\.$/);
   // What the 0.4.x pipeline was set with is no setting any more.
   assert.throws(() => validateSettings({ ...input(), workflow: { shardFindings: 15 } }), /Unknown setting workflow\.shardFindings/);
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, _help: { reviewers: 'Documentation' } } }), /Unknown setting models\._help/);
@@ -255,105 +259,15 @@ test('models.<mode>.reviewers: one model per review pass, 1 to 4; only review ne
   assert.deepEqual(reviewerRoles(settings, 'deep'), []);
   assert.deepEqual(MODES.map(mode => [mode, modeReady(settings, mode), firstModel(settings, mode)]), [['review', true, 'p/a'], ['deep', false, ''], ['quick', true, 'q/fast']]);
   assert.equal(modeReady(settings, 'comment'), false, 'Only the three review modes have models.');
-  assert.deepEqual(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd', 'dedupe', 'rating', 'comment-plan', 'comment-plan-verified'].map(stage => stageModel(settings, `azpr-review-${stage}`)),
-    ['p/a', 'q/b#high', 'p/a', '', 'p/a', 'p/a', 'p/a', 'p/a']);
+  assert.deepEqual(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-review-${stage}`)),
+    ['p/a', 'q/b#high', 'p/a', '', 'p/a', 'p/a', 'p/a']);
   assert.deepEqual(['reviewer', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-deep-${stage}`)), ['', '', '', ''], 'A mode that is off has no model, and never another mode\'s.');
-});
-
-test('migrateSettings: what a settings file of 0.4.x becomes, with no value lost or invented', () => {
-  const old = { $schema: './settings.schema.json', version: 2,
-    models: { _help: { functional: 'What it reviews.' }, review: { functional: 'p/f#high', risk: 'q/r', verifier: 'p/v', rater: '' },
-      deep: { functional: 'p/df', risk: '', verifier: 'p/dv', rater: 'p/dx' }, quick: { reviewer: 'p/q' } },
-    enabled: true, outputLanguage: 'zh-TW', shell: 'ask', afterReview: { quick: 'preview', review: 'publish', deep: 'none' },
-    azure: { organization: 'org', pat: '', patFile: '/private/pat', proxy: 'http://user:word@proxy.example.com:8080', verifyTls: false },
-    workflow: { shardFiles: 10, shardFindings: 7, parallelSessions: 4 } };
-  const before = structuredClone(old);
-  const { settings, summary } = migrateSettings(old);
-  assert.deepEqual(old, before, 'The input is not changed.');
-  assert.deepEqual(settings, { $schema: './settings.schema.json', version: 3,
-    // The two reviewers in their order; the verifier's model is dropped. Deep was off without all three roles and stays off.
-    models: { review: { reviewers: ['p/f#high', 'q/r'], rater: '' }, deep: { reviewers: [], rater: 'p/dx' }, quick: { reviewers: ['p/q'], rater: '' } },
-    enabled: true, outputLanguage: 'zh-TW', shell: 'ask', afterReview: { quick: 'preview', review: 'publish', deep: 'none' },
-    azure: { organization: 'org', pat: '', patFile: '/private/pat', proxy: 'http://user:word@proxy.example.com:8080', verifyTls: false },
-    workflow: { shardFiles: 10, parallelSessions: 4 } });
-  assert.deepEqual(Object.keys(settings), Object.keys(old), 'Every name keeps its place.');
-  assert.deepEqual(Object.keys(settings.workflow), ['shardFiles', 'parallelSessions']);
-  const valid = validateSettings(settings);
-  assert.deepEqual(valid.models, settings.models);
-  assert.deepEqual([valid.afterReview.review, valid.shell, valid.azure.verifyTls, valid.workflow.shardFiles], ['publish', 'ask', false, 10], 'What a person had chosen stays chosen.');
-  assert.deepEqual(summary, { modes: {
-    review: { before: { functional: 'p/f#high', risk: 'q/r', verifier: 'p/v', rater: '' }, after: { reviewers: ['p/f#high', 'q/r'], rater: '' }, state: 'on' },
-    deep: { before: { functional: 'p/df', risk: '', verifier: 'p/dv', rater: 'p/dx' }, after: { reviewers: [], rater: 'p/dx' }, state: 'partial' },
-    quick: { before: { reviewer: 'p/q' }, after: { reviewers: ['p/q'], rater: '' }, state: 'on' },
-  }, shardFindings: 7, publish: ['review'] });
-  // Deep with its three roles becomes its two reviewers; modes that were off stay off.
-  const full = migrateSettings({ version: 2, models: { review: { functional: 'p/f', risk: 'p/f', verifier: 'p/v', rater: 'p/x' },
-    deep: { functional: 'p/df', risk: 'p/dr', verifier: 'p/dv' } }, azure: { organization: 'org', pat: PAT } });
-  assert.deepEqual(full.settings.models, { review: { reviewers: ['p/f', 'p/f'], rater: 'p/x' }, deep: { reviewers: ['p/df', 'p/dr'], rater: '' }, quick: { reviewers: [], rater: '' } });
-  assert.deepEqual([full.summary.modes.deep.state, full.summary.modes.quick.state, full.summary.shardFindings, full.summary.publish], ['on', 'off', undefined, []]);
-  assert.deepEqual(Object.keys(full.settings), ['version', 'models', 'azure'], 'Nothing is added: the completion of a settings file does that.');
-  validateSettings(full.settings);
-  // The update repairs nothing. A value 0.4.x refused in a slot that still exists stays where it goes now, and so
-  // does a key the update does not know: the file is no more usable than before, and the settings check names
-  // the fault. Only what no longer exists goes, whatever it held (a verifier, help texts 0.4.x could not read).
-  const odd = migrateSettings({ version: 2, models: { review: { functional: 7, risk: ['p/r'], verifier: { id: 'p/v' }, rater: null, ratr: 'p/x' }, quick: 'p/q', extra: 1, _help: 'Notes' } });
-  assert.deepEqual(odd.settings.models, { review: { reviewers: [7, ['p/r']], rater: null, ratr: 'p/x' }, deep: { reviewers: [], rater: '' }, quick: 'p/q', extra: 1, _help: 'Notes' });
-  assert.deepEqual(['review', 'deep', 'quick'].map(mode => odd.summary.modes[mode].state), ['kept', 'off', 'kept']);
-  assert.throws(() => validateSettings(odd.settings), /^Error: Unknown setting models\.extra; check for a typo\.$/);
-  const refused = changes => { try { validateSettings(withMissingSettings(migrateSettings({ version: 2, ...changes }).settings).settings); return ''; } catch (error) { return error.message; } };
-  const usable = { review: { functional: 'p/f', risk: 'p/r', verifier: 'p/v' } }, azure = { organization: 'org', pat: PAT };
-  assert.equal(refused({ models: usable, azure }), '', 'A file 0.4.x could use gives one this version can use.');
-  for (const [models, problem] of [
-    [{ review: { ...usable.review, rater: 12 } }, /^models\.review\.rater must be ""/],
-    [{ review: { ...usable.review, ratr: 'p/x' } }, /^Unknown setting models\.review\.ratr; check for a typo\.$/],
-    [{ review: { ...usable.review, rater: 'Some Model' } }, /^models\.review\.rater: select an actual provider\/model ID/],
-    [{ review: { ...usable.review, risk: 'REPLACE_PROVIDER/REPLACE_MODEL' } }, /^models\.review\.reviewers\[1\]: select an actual provider\/model ID/],
-    [{ review: { functional: 'p/f', risk: 'p/r' } }, /^models\.review\.reviewers needs at least one model/],
-    [{ ...usable, deep: { functional: 7 } }, /^models\.deep\.reviewers\[0\]: select an actual provider\/model ID/],
-    [{ ...usable, deep: 'p/d' }, /^models\.deep must be a JSON object\.$/],
-    [{ ...usable, quick: { reviewer: 'Fast Model' } }, /^models\.quick\.reviewers\[0\]: select an actual provider\/model ID/],
-    [{ ...usable, other: {} }, /^Unknown setting models\.other; check for a typo\.$/],
-    [{ ...usable, _help: { reviewer: 'notes' } }, /^Unknown setting models\._help; check for a typo\.$/],
-  ]) assert.match(refused({ models, azure }), problem, JSON.stringify(models));
-  assert.match(refused({ models: 'p/m', azure }), /^models must be a JSON object\.$/);
-  // What no longer exists goes, whatever it held: a verifier, readable help texts, shardFindings.
-  for (const models of [{ review: { ...usable.review, verifier: 7 } }, { ...usable, _help: { functional: 'notes' } }]) assert.equal(refused({ models, azure }), '', JSON.stringify(models));
-  assert.equal(refused({ models: usable, azure, workflow: { shardFindings: 'many' } }), '');
-  // A group that names reviewers already was written for neither version: 0.4.x refused that key. The group is
-  // kept as it is, whatever reviewers holds, so that its models are not mixed with the ones the update would map,
-  // and the settings check names it.
-  const clash = migrateSettings({ version: 2, models: { review: { functional: 'p/a', risk: 'p/b', verifier: 'p/v', reviewers: ['p/other'] },
-    deep: { functional: 'p/d', risk: 'p/e', verifier: 'p/v', reviewers: null }, quick: { reviewer: 'p/q', reviewers: ['p/r'] } } });
-  assert.deepEqual(clash.settings.models, { review: { functional: 'p/a', risk: 'p/b', verifier: 'p/v', reviewers: ['p/other'] },
-    deep: { functional: 'p/d', risk: 'p/e', verifier: 'p/v', reviewers: null }, quick: { reviewer: 'p/q', reviewers: ['p/r'] } });
-  assert.deepEqual(['review', 'deep', 'quick'].map(mode => [clash.summary.modes[mode].state, clash.summary.modes[mode].clash]), [['kept', true], ['kept', true], ['kept', true]]);
-  assert.match(refused({ models: { review: { ...usable.review, reviewers: ['p/other'] } }, azure }), /^Unknown setting models\.review\.(functional|risk|verifier); check for a typo\.$/);
-  // A group written wholly as this version writes one (reviewers as model IDs, a rater or none) runs as it is after
-  // the update, and the summary names what it runs: here a /pr-quick that 0.4.x could not use.
-  const written = migrateSettings({ version: 2, models: { ...usable, quick: { reviewers: ['other/model'] } }, azure });
-  assert.deepEqual([written.settings.models.quick, written.summary.modes.quick], [{ reviewers: ['other/model'] }, { before: {}, after: { reviewers: ['other/model'], rater: '' }, state: 'on', current: true }]);
-  assert.equal(refused({ models: { ...usable, quick: { reviewers: ['other/model'] } }, azure }), '');
-  assert.deepEqual(migrateSettings({ version: 2, models: { ...usable, deep: { reviewers: [], rater: false } } }).summary.modes.deep, { before: {}, after: { reviewers: [], rater: false }, state: 'off', current: true });
-  // Anything else that names reviewers is no group of this version, and the settings check names it.
-  for (const review of [{ reviewers: [] }, { reviewers: ['Some Model'] }, { reviewers: ['p/a'], extra: 1 }, { reviewers: Array(5).fill('p/a') }, { reviewers: 'p/a' }]) {
-    assert.deepEqual(migrateSettings({ version: 2, models: { review } }).summary.modes.review, { before: {}, after: { reviewers: [], rater: '' }, state: 'kept', clash: true }, JSON.stringify(review));
-    assert.notEqual(refused({ models: { review }, azure }), '', JSON.stringify(review));
-  }
-  // A key named __proto__ is a key like any other: it stays, and the settings check names it.
-  const proto = migrateSettings(JSON.parse('{"version":2,"models":{"review":{"functional":"p/f","risk":"p/r","verifier":"p/v"},"__proto__":"text"}}'));
-  assert.deepEqual([Object.keys(proto.settings.models), Object.getPrototypeOf(proto.settings.models) === Object.prototype], [['review', 'deep', 'quick', '__proto__'], true]);
-  assert.throws(() => validateSettings(withMissingSettings({ ...proto.settings, azure }).settings), /^Error: Unknown setting models\.__proto__; check for a typo\.$/);
-  // 0.4.x had no rater for /pr-quick; one the file names anyway is kept.
-  assert.deepEqual(migrateSettings({ version: 2, models: { ...usable, quick: { reviewer: 'p/q', rater: 'p/r' } } }).settings.models.quick, { reviewers: ['p/q'], rater: 'p/r' });
-  // A file without models gets the empty layout.
-  assert.deepEqual(migrateSettings({ version: 2, enabled: false }).settings, { version: 3, enabled: false, models: { review: { reviewers: [], rater: '' }, deep: { reviewers: [], rater: '' }, quick: { reviewers: [], rater: '' } } });
-  for (const raw of [null, [], 'text', {}, { version: 1 }, { version: 3 }, { version: '2' }]) assert.throws(() => migrateSettings(raw), /Only settings of version 2 are migrated/, JSON.stringify(raw));
 });
 
 test('agents: one per configured role, a reviewer role per entry of the list; a mode without reviewers has none', () => {
   const settings = validateSettings(input());
   const agents = buildAgents(settings, prompts);
-  assert.deepEqual(Object.keys(agents).sort(), ['azpr-review-comment-plan', 'azpr-review-comment-plan-verified', 'azpr-review-dedupe', 'azpr-review-rating',
+  assert.deepEqual(Object.keys(agents).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-rating',
     'azpr-review-reviewer', 'azpr-review-reviewerb']);
   for (const [id, agent] of Object.entries(agents)) {
     assert.equal(agent.id, id);
@@ -362,10 +276,10 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
     assert.deepEqual(agent.request, { settings: {}, headers: {}, body: {} });
     for (const key of ['prompt', 'permission', 'disable', 'steps']) assert.equal(Object.hasOwn(agent, key), false, key);
   }
-  // Pass i runs with entry i; the duplicate check, the rating and the planners run with the first entry.
+  // Pass i runs with entry i; the duplicate check, the rating and the planner run with the first entry.
   assert.deepEqual(agents['azpr-review-reviewer'].model, { providerID: 'provider', id: 'family/first' });
   assert.deepEqual(agents['azpr-review-reviewerb'].model, { providerID: 'provider', id: 'second' });
-  for (const stage of ['dedupe', 'rating', 'comment-plan', 'comment-plan-verified']) assert.deepEqual(agents[`azpr-review-${stage}`].model, agents['azpr-review-reviewer'].model, stage);
+  for (const stage of ['dedupe', 'rating', 'comment-plan']) assert.deepEqual(agents[`azpr-review-${stage}`].model, agents['azpr-review-reviewer'].model, stage);
   // A variant (reasoning effort) uses OpenCode's own provider/model#variant notation.
   const withVariant = input();
   withVariant.models.review.reviewers[1] = 'openai/gpt-6.1-sol#high';
@@ -378,30 +292,35 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
   // One pass: one reviewer role. The roles of positions the list does not have are not registered.
   const one = input();
   one.models.review.reviewers = ['provider/only'];
-  assert.deepEqual(Object.keys(buildAgents(validateSettings(one), prompts)).sort(), ['azpr-review-comment-plan', 'azpr-review-comment-plan-verified', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer']);
+  assert.deepEqual(Object.keys(buildAgents(validateSettings(one), prompts)).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer']);
   // Deep and quick have roles only with reviewers of their own, and the same stages as review.
   const full = input();
   full.models.deep = { reviewers: ['other/deep-a', 'other/deep-b', 'other/deep-c', 'other/deep-d'] };
   assert.equal(Object.keys(buildAgents(validateSettings(full), prompts)).some(role => role.startsWith('azpr-quick-')), false, 'Quick roles need models.quick.reviewers.');
   full.models.quick = { reviewers: ['other/quick#high'] };
   const fullAgents = buildAgents(validateSettings(full), prompts);
-  assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-deep-')).sort(), ['azpr-deep-comment-plan', 'azpr-deep-comment-plan-verified', 'azpr-deep-dedupe',
+  assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-deep-')).sort(), ['azpr-deep-comment-plan', 'azpr-deep-dedupe',
     'azpr-deep-rating', 'azpr-deep-reviewer', 'azpr-deep-reviewerb', 'azpr-deep-reviewerc', 'azpr-deep-reviewerd']);
   assert.deepEqual(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd'].map(stage => fullAgents[`azpr-deep-${stage}`].model.id), ['deep-a', 'deep-b', 'deep-c', 'deep-d']);
-  // Quick saved no review of the verified kind, so it has no planner for one.
   assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-quick-')).sort(), ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-reviewer']);
   for (const role of ['azpr-quick-reviewer', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-comment-plan']) assert.deepEqual(fullAgents[role].model, { providerID: 'other', id: 'quick', variant: 'high' }, role);
   const all = input();
   for (const mode of MODES) all.models[mode] = { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'] };
   assert.deepEqual(Object.keys(buildAgents(validateSettings(all), prompts)).sort(), Object.keys(ROLES).sort(), 'Every role exists once every mode has four reviewers.');
-  assert.equal(Object.keys(ROLES).length, 23);
+  assert.equal(Object.keys(ROLES).length, 21);
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, quick: { reviewers: ['YOUR_PROVIDER/YOUR_MODEL'] } } }), /models\.quick\.reviewers\[0\]: select an actual provider\/model ID/);
   assert.deepEqual(buildAgents(validateSettings({ ...input(), enabled: false }), prompts), {});
-  // The roles of the 0.4.x pipeline are no roles any more, and stay AZPR's own names: a session that a saved
-  // review still names is never taken for an ordinary one.
-  for (const name of ['azpr-review-functional', 'azpr-review-risk', 'azpr-review-verifier', 'azpr-deep-functional', 'azpr-deep-risk', 'azpr-deep-verifier']) {
+  // The roles of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified review saved by
+  // 0.4.x, are no roles any more, and stay AZPR's own names: a session that a saved review still names is never
+  // taken for an ordinary one, and no settings register them.
+  const every = input();
+  for (const mode of MODES) every.models[mode] = { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'] };
+  const registered = Object.keys(buildAgents(validateSettings(every), prompts));
+  for (const name of ['azpr-review-functional', 'azpr-review-risk', 'azpr-review-verifier', 'azpr-deep-functional', 'azpr-deep-risk', 'azpr-deep-verifier',
+    'azpr-review-comment-plan-verified', 'azpr-deep-comment-plan-verified']) {
     assert.equal(privateAgent(name), true, name);
     assert.equal(Object.hasOwn(ROLES, name), false, name);
+    assert.equal(registered.includes(name), false, name);
     assert.deepEqual(allowedTools(name, 'inherit'), [], `${name}: no tools`);
   }
   for (const name of Object.keys(ROLES)) assert.equal(privateAgent(name), true, name);
@@ -419,9 +338,7 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
   // findings that different sessions reported in one file on one side of the change, and learned that the
   // same kind of mistake at several places is several findings; the rating reads findings that their own
   // reviewer checked. The shared rules lost the passages that described the verifier. The comment planner
-  // has two wordings: "reviewers" for the reviews of this pipeline, and "verified"
-  // (azpr-<mode>-comment-plan-verified) for the reviews that 0.4.x saved with a verifier's findings, whose
-  // wording is the one 0.4.6 had: its two hashes below are those of 0.4.6's azpr-review-comment-plan.
+  // says that the findings come from this review's reviewers.
   // Changing a review prompt is a deliberate change: update these together with the validation notes.
   // Every reviewer position, and every mode, runs the same prompts with other models.
   const golden = {
@@ -429,12 +346,10 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
     'deny/en/azpr-review-dedupe': 'b61aa336297c11362a7b5f558d116dcdd630b9c3c83578186fc2debb808f1444',
     'deny/en/azpr-review-rating': '8ae16562ad909c05da4f9bc5e1645b6dadf4d7b50c7c3004045a6708b9e5f33a',
     'deny/en/azpr-review-comment-plan': '3f1ed96428f9d81c051540771ab8aa0ead219c917270847d667b7fc87407aa6f',
-    'deny/en/azpr-review-comment-plan-verified': 'd725b456618e26cc1140f8997f9db36cfb8e20add65c533151da54ba6b46fc15',
     'ask/zh-TW/azpr-review-reviewer': '2ab429cb47a2af7320ac64fd7de338fb01a3e58447b104ad6cf10efc81ca7fd5',
     'ask/zh-TW/azpr-review-dedupe': '030d6480e943afbdc752c011a9131b7a8d8ff58fceeddcacb19abd7434d4008c',
     'ask/zh-TW/azpr-review-rating': 'cc2d48da260a15d65df77d24f283f0cc31b280aaab29e261c73c8ff4ab9d70a8',
     'ask/zh-TW/azpr-review-comment-plan': 'a5614d5b7b902d31141466b755403e33de7b641bbccf851b83b4640d7beb2387',
-    'ask/zh-TW/azpr-review-comment-plan-verified': 'f0393eeddb2dd8fd54beea3adcb6dfa74c499922f24129487aa138abeeb552ea',
   };
   const models = { review: { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'], rater: 'p/x' }, deep: { reviewers: ['p/da', 'p/db', 'p/dc', 'p/dd'], rater: 'p/dx' },
     quick: { reviewers: ['p/qa', 'p/qb', 'p/qc', 'p/qd'], rater: 'p/qx' } };
@@ -445,12 +360,9 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
     assert.deepEqual(Object.keys(agents).filter(role => role.startsWith('azpr-review-') && !later.test(role)).map(role => `${shell}/${outputLanguage}/${role}`).sort(),
       Object.keys(golden).filter(key => key.startsWith(`${shell}/${outputLanguage}/`)).sort(), 'Every review role is hash-locked.');
     for (const [role, agent] of Object.entries(agents)) {
-      assert.doesNotMatch(agent.system, /<!-- azpr:/, `${role}: variant markers are removed`);
-      // Nothing verifies a finding after its reviewer, so no prompt says that something did. Only the planner of
-      // the reviews 0.4.x saved speaks of a verifier's findings.
-      if (ROLES[role].variant === 'verified') assert.match(agent.system, /The supplied findings are the verifier's corrected findings/, role);
-      else assert.doesNotMatch(agent.system, /\bverified\b|\bconfirmed\b|already merged|corrected findings|verifier's|verifier will|disposition reasons/i, role);
-      assert.equal(promptVariant(role), ROLES[role].stage === 'comment-plan-verified' ? 'verified' : 'reviewers', role);
+      assert.doesNotMatch(agent.system, /<!-- azpr:/, role);
+      // Nothing verifies a finding after its reviewer, so no prompt says that something did.
+      assert.doesNotMatch(agent.system, /\bverified\b|\bconfirmed\b|already merged|corrected findings|verifier's|verifier will|disposition reasons/i, role);
       if (later.test(role)) {
         // Every pass runs the first pass's prompt: the passes differ in their models only.
         const first = agents[role.replace(later, '-reviewer')];
@@ -480,14 +392,11 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
   // The duplicate check merges only across sessions, and keeps the same kind of mistake at several places apart.
   assert.match(agents['azpr-review-dedupe'].system, /The same kind of mistake made at several places,\s+each needing its own change, is several findings/);
   assert.match(agents['azpr-review-dedupe'].system, /Merge only findings of different sessions/);
-  // The planners say where their findings come from, each in its own wording.
+  // The planner says where its findings come from.
   assert.match(agents['azpr-review-comment-plan'].system, /no separate verification re-checked them/);
   assert.match(agents['azpr-review-comment-plan'].system, /A finding with\s+`"inline": false` has no location that can carry an inline comment/);
-  assert.doesNotMatch(agents['azpr-review-comment-plan-verified'].system, /no separate verification|has no location that can carry an inline comment/);
-  assert.match(agents['azpr-review-comment-plan-verified'].system, /The verifier already merged duplicate findings/);
-  // Combining what two sessions reported twice is offered only where the input lists candidates (reviews saved by a 0.4.x quick run).
+  // It is told how to combine what two sessions reported twice where the input lists candidates, a text that stays byte for byte.
   assert.match(agents['azpr-review-comment-plan'].system, /Where the input has `mergeCandidates`[\s\S]*findingIds[\s\S]*mergeReason[\s\S]*when unsure, comment on each finding separately/);
-  assert.doesNotMatch(agents['azpr-review-comment-plan-verified'].system, /mergeCandidates/);
 });
 
 test('models.<mode>.rater: "" lets the first reviewer model rate, a model names the rater, false turns the rating off', () => {
@@ -503,7 +412,7 @@ test('models.<mode>.rater: "" lets the first reviewer model rate, a model names 
   assert.equal(stageModel(settings, 'azpr-review-rating'), 'strong/rater#high');
   const agents = buildAgents(settings, prompts);
   assert.deepEqual(agents['azpr-review-rating'].model, { providerID: 'strong', id: 'rater', variant: 'high' });
-  for (const stage of ['reviewer', 'dedupe', 'comment-plan', 'comment-plan-verified']) assert.deepEqual(agents[`azpr-review-${stage}`].model, { providerID: 'provider', id: 'family/first' }, `${stage}: only the rating uses the rater.`);
+  for (const stage of ['reviewer', 'dedupe', 'comment-plan']) assert.deepEqual(agents[`azpr-review-${stage}`].model, { providerID: 'provider', id: 'family/first' }, `${stage}: only the rating uses the rater.`);
   // false: no rating session and no rating role; the other roles are as they were.
   const off = input();
   off.models.review.rater = false;
@@ -544,19 +453,8 @@ test('models.<mode>.rater: "" lets the first reviewer model rate, a model names 
   }
 });
 
-test('prompt variants keep shared lines and refuse malformed blocks', async () => {
-  const { selectVariant } = await import('../src/config.mjs');
-  const text = 'a\n<!-- azpr:verified -->\nv1\n<!-- azpr:reviewers -->\nr1\n<!-- azpr:end -->\nb\n';
-  assert.equal(selectVariant(text, 'verified'), 'a\nv1\nb\n');
-  assert.equal(selectVariant(text, 'reviewers'), 'a\nr1\nb\n');
-  assert.equal(selectVariant('<!-- azpr:reviewers -->\nonly reviewers\n<!-- azpr:end -->\nshared', 'verified'), 'shared');
-  // The marker of 0.4.x is no marker: a prompt that still carries it keeps the line, which the hash lock would show.
-  assert.equal(selectVariant('<!-- azpr:quick -->\nshared', 'reviewers'), '<!-- azpr:quick -->\nshared');
-  assert.throws(() => selectVariant('<!-- azpr:reviewers -->\nopen', 'reviewers', 'x'), /Unterminated variant block in x\.md/);
-  assert.throws(() => selectVariant('<!-- azpr:end -->', 'reviewers', 'x'), /end without a start/);
-  assert.throws(() => buildAgents(validateSettings(input()), { ...prompts, common: prompts.common + '\n<!-- azpr:reviewers -->\n' }), /Unterminated variant block in common\.md/);
-  // Only the two comment prompts have two wordings; a reviewer, the duplicate check and the rating have one.
-  for (const name of PROMPTS) assert.equal(/<!-- azpr:/.test(prompts[name]), ['comment-policy', 'comment-plan'].includes(name), name);
+test('the prompts have one wording: no variant markers are left, and the prompt files are these', () => {
+  for (const name of PROMPTS) assert.doesNotMatch(prompts[name], /<!-- azpr:/, name);
   assert.deepEqual([...PROMPTS].sort(), ['comment-plan', 'comment-policy', 'common', 'dedupe', 'rating', 'review']);
 });
 

@@ -9,9 +9,9 @@ import { createReviewStore } from '../src/store.mjs';
 import { buildPanel, nextOf, opensPanel } from '../src/tui-model.mjs';
 import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustments, stopCommand } from '../src/tui-actions.mjs';
 import {
-  COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, combinedAnswer, commentStep, completeAnswer, defaultAnswer, defect,
+  COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
   deferred, duplicateFixture, finding, findingPerFile, fixture, noCommentStep, offer, ownFinding, panelSource,
-  partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedQuickDuplicate, savedReview,
+  partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
   savedReviews, sleep, stageRecords, twoPullRequests, until, within
 } from './runtime-fixture.mjs';
 
@@ -471,19 +471,20 @@ test('a review whose mode has no models any more offers neither planning nor adj
   assert.match(await g.command('pr-comment', `${planned} --publish`), /\] POSTED; source review=/);
 });
 
-test('saved reviews are commented on after a restart as what they say they are: a review of this version, and the verified and the quick reviews that 0.4.x saved', async t => {
+test('saved reviews after a restart: a review of this version is commented on, and the reviews that 0.4.x saved are listed and shown but of no known kind', async t => {
   const f = await fixture(t, { settings: quickSettings });
   const quick = reviewId(await f.command('pr-quick'));
   const current = reviewId(await f.command('pr-review'));
   const deep = reviewId(await f.command('pr-deep'));
+  assert.match(await f.command('pr-comment', current), /\] PREVIEW; source review=/);
   await f.cleanup();
   const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: quickSettings });
   const preview = await g.command('pr-comment', quick);
   assert.match(preview, /\] PREVIEW; source review=/);
   assert.match(preview, /Review method: findings checked by their reviewer against the source, no separate verification\. Models: `fixture\/quick-reviewer`\n/);
   await g.cleanup();
-  // Records as 0.4.x saved them, records older than its `verification` field (known by their profile alone), and
-  // one that names a method this version does not know.
+  // Records as 0.4.x saved them (a verified review with the `verification` field 0.4.6 wrote, one older than that
+  // field, a quick review), one of them with a saved preview, and one that names a method this version does not know.
   const store = await createReviewStore({ root: join(f.directory, 'state') });
   const loaded = await store.load();
   const saved = id => loaded.find(review => review.id === id);
@@ -496,69 +497,47 @@ test('saved reviews are commented on after a restart as what they say they are: 
   await store.save(savedBy04(saved(current), 'aaaa0001', 'verified'));
   await store.save(savedBy04(saved(quick), 'aaaa0002', 'quick'));
   await store.save(withoutVerification(savedBy04(saved(current), 'aaaa0003', 'verified')));
-  await store.save(withoutVerification(savedBy04(saved(quick), 'aaaa0004', 'quick')));
   await store.save({ ...saved(current), id: 'aaaa0005', completedAt: new Date().toISOString(), method: { ...saved(current).method, version: 2 } });
-  await store.save(savedBy04(saved(deep), 'aaaa0006', 'verified'));
-  // A review of 0.4.x has no such record: these are planned and posted below without one.
-  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004', 'aaaa0006'];
-  assert.deepEqual((await store.load()).filter(review => legacy.includes(review.id)).map(review => [review.id, Object.hasOwn(review.final, 'fileCoverage')]).sort(), legacy.map(id => [id, false]));
+  await store.save({ ...savedBy04(saved(deep), 'aaaa0006', 'verified'), plan: saved(current).plan });
+  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0006'];
+  assert.deepEqual((await store.load()).filter(review => legacy.includes(review.id)).map(review => [review.id, Object.hasOwn(review, 'method'), review.verification ?? null]).sort(),
+    [['aaaa0001', false, 'independent'], ['aaaa0002', false, 'none'], ['aaaa0003', false, null], ['aaaa0006', false, 'independent']]);
   const h = await fixture(t, { directory: f.directory, azure: f.azure, settings: quickSettings });
   const planners = () => h.calls.filter(call => call.kind === 'create').map(call => call.agent);
   const refuse = (text, pattern) => assert.rejects(h.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text } }), pattern);
 
-  // A verified review of 0.4.x: planned by the role whose prompt speaks of a verifier, and its comments carry the
-  // line they always had, with the models that record names and the one that plans now.
-  const verified = await h.command('pr-comment', 'aaaa0001');
-  assert.match(verified, /\] PREVIEW; source review=aaaa0001\n/);
-  assert.deepEqual(planners(), ['azpr-review-comment-plan-verified']);
-  assert.deepEqual(h.sessionsFor('azpr-review-comment-plan-verified')[0].packet.findings.map(item => item.id), ['F-1', 'R-1'], 'The findings the verifier confirmed.');
-  assert.deepEqual(h.sessionsFor('azpr-review-comment-plan-verified')[0].model, { providerID: 'fixture', id: 'review-a', variant: 'default' }, 'The first reviewer model plans.');
-  const line = 'AI-generated review; not human review or approval. Models: `fixture/review-functional`, `fixture/review-risk`, `fixture/review-verifier`, `fixture/review-a`';
-  assert.ok(verified.includes(`\n🤖 ${line}\n\n## PR Review Summary\n`), verified);
-  assert.ok(verified.includes(`\n\n---\n${line}\n\n<!-- azpr-comment:`), verified);
-  assert.doesNotMatch(verified, /Review method:/);
-  assert.deepEqual(previewIds(verified), ['F-1', 'R-1']);
-  assert.match(h.agents.get('azpr-review-comment-plan-verified').system, /The supplied findings are the verifier's corrected findings/);
-  assert.doesNotMatch(h.agents.get('azpr-review-comment-plan-verified').system, /come from this review's reviewers/);
-  // Its findings are adjusted by the IDs that version gave them, and what is posted says what that version's comments said.
-  const adjusted = await h.command('pr-comment', 'aaaa0001 --severity r1=low');
-  assert.match(adjusted, /\nAdjusted by a person: R-1 severity high → low\. /);
-  assert.match(adjusted, /Inline comments prepared: 1\n/);
-  assert.match(await h.command('pr-comment', 'aaaa0001 --publish'), /\] POSTED; source review=aaaa0001\n/);
-  const onPr = h.azure.state.threads.map(thread => thread.comments[0].content);
-  assert.equal(onPr.length, 2, 'The summary and the comment for F-1.');
-  assert.ok(onPr.every(content => content.includes(line) && !content.includes('Review method:')));
-  // A record older than the field is a verified review by its profile.
-  assert.match(await h.command('pr-comment', 'aaaa0003'), /\] PREVIEW; source review=aaaa0003\n/);
-  assert.deepEqual(planners(), ['azpr-review-comment-plan-verified', 'azpr-review-comment-plan-verified', 'azpr-review-comment-plan-verified']);
-  // A verified /pr-deep of 0.4.x is planned by its own mode's role, with that mode's first model.
-  const deeper = await h.command('pr-comment', 'aaaa0006');
-  assert.equal(planners().at(-1), 'azpr-deep-comment-plan-verified');
-  assert.ok(deeper.includes('\n🤖 AI-generated review; not human review or approval. Models: `fixture/deep-functional`, `fixture/deep-risk`, `fixture/deep-verifier`, `fixture/deep-a`\n'), deeper);
-
-  // A quick review of 0.4.x keeps its own words.
-  const earlier = await h.command('pr-comment', 'aaaa0002');
-  assert.match(earlier, /\] PREVIEW; source review=aaaa0002\n/);
-  assert.match(earlier, /\n🤖 AI-generated review; not human review or approval\. Review method: quick review, not independently verified\. Models: `fixture\/quick-reviewer`\n/);
-  assert.equal(planners().at(-1), 'azpr-quick-comment-plan');
-  assert.deepEqual(h.sessionsFor('azpr-quick-comment-plan')[0].packet.findings.map(item => item.id), ['Q-1']);
+  // The reviews of 0.4.x are listed like any other, with their mode and without a word that is not there.
+  const listed = await h.command('pr-comment', '--list');
+  for (const [id, mode, state] of [['aaaa0001', 'pr-review', 'no preview yet'], ['aaaa0002', 'pr-quick', 'no preview yet'], ['aaaa0003', 'pr-review', 'no preview yet'],
+    ['aaaa0005', 'pr-review', 'preview saved'], ['aaaa0006', 'pr-deep', 'preview saved']]) {
+    assert.match(listed, new RegExp(`\\n- review ${id} \\(/${mode}\\) of PR #123 in proj/repo; [^\\n]*${state}`), id);
+  }
+  assert.doesNotMatch(listed, /undefined|null|NaN/);
+  // --show shows what there is and says that only a new review helps; it offers no step.
+  for (const id of ['aaaa0001', 'aaaa0002', 'aaaa0003']) {
+    const shown = await h.command('pr-comment', `${id} --show`);
+    assert.equal(shown, `[AZPR] Review ${id} has no saved preview, and it does not say how its findings were produced in a way this version knows, so it cannot be planned or posted; run a new review.`);
+    assert.equal(h.notices.findLast(notice => notice.text === shown).metadata?.azpr?.next, undefined, id);
+  }
+  const shown = await h.command('pr-comment', 'aaaa0006 --show');
+  assert.match(shown, /^\[AZPR\] Saved preview of review aaaa0006[^\n]*\nThis review does not say how its findings were produced in a way this version knows, so it cannot be posted; run a new review\.\n/);
+  assert.doesNotMatch(shown, /undefined|--publish/);
+  assert.equal(h.notices.findLast(notice => notice.text === shown).metadata?.azpr?.next, undefined);
+  // Planning, adjusting and posting are refused with that wording, which does not send a person to plan again; no
+  // model is asked and nothing is written.
+  for (const id of [...legacy, 'aaaa0005']) {
+    for (const text of [id, `${id} --exclude F-1`, `${id} --severity F-1=low`, `${id} --publish`]) {
+      await refuse(text, new RegExp(`^Error: \\[AZPR\\] Review ${id} does not say how its findings were produced in a way this version knows; run a new review before commenting\\.$`));
+    }
+  }
+  assert.deepEqual([planners(), h.prompts().length, h.azure.callsTo('createThread').length], [[], 0, 0]);
 
   // A review of this version: the ordinary planner, and the line that names its method.
   const fresh = await h.command('pr-comment', current);
   assert.match(fresh, /\n🤖 AI-generated review; not human review or approval\. Review method: findings checked by their reviewer against the source, no separate verification\. Models: `fixture\/review-a`, `fixture\/review-b`\n/);
-  assert.equal(planners().at(-1), 'azpr-review-comment-plan');
+  assert.deepEqual(planners(), ['azpr-review-comment-plan']);
   assert.match(h.agents.get('azpr-review-comment-plan').system, /come from this review's reviewers/);
-  assert.doesNotMatch(h.agents.get('azpr-review-comment-plan').system, /the verifier's corrected findings/);
-
-  // A record that does not say how its findings were produced in a way this version knows is listed, and never commented on.
-  const sessions = planners().length;
-  for (const unknown of ['aaaa0004', 'aaaa0005']) {
-    await refuse(unknown, new RegExp(`Review ${unknown} does not say how its findings were produced in a way this version knows; run a new review before commenting\\.`));
-    await refuse(`${unknown} --publish`, /does not say how its findings were produced in a way this version knows/);
-  }
-  assert.equal(planners().length, sessions);
-  const listed = await h.command('pr-comment', '--list');
-  for (const row of [/\n- review aaaa0004 \(\/pr-quick\) of PR #123 in proj\/repo; [^\n]*; no preview yet/, /\n- review aaaa0005 \(\/pr-review\) of PR #123 in proj\/repo; [^\n]*; no preview yet/]) assert.match(listed, row);
+  assert.equal(h.agents.has('azpr-review-comment-plan-verified'), false, 'No planner for a review of 0.4.x is registered.');
 
   // Once the settings name no quick model any more, the quick review's comments cannot be planned, and the message
   // says so; its saved preview is still posted, which needs neither a model nor the mode.
@@ -633,43 +612,6 @@ test('one defect that two shards reported is one finding once the duplicate chec
   assert.equal(Object.hasOwn(g.sessionsFor('azpr-quick-comment-plan')[0].packet, 'mergeCandidates'), false);
   assert.match(apart, /Inline comments prepared: 2\n/);
   assert.match(apart, /high: 2 · medium: 0 · low: 0/);
-});
-
-test('a quick review saved by 0.4.x combines one defect that two shards reported into one comment, idempotently and across modes', async t => {
-  const f = await savedQuickDuplicate(t, ({ packet }) => packet.mergeCandidates?.length ? combinedAnswer(packet) : undefined);
-  const saved = (await savedReviews(f)).find(review => review.id === 'aaaa0002');
-  assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.shard}`), ['Q-1:REPORTED:1/2', 'Q-1001:REPORTED:2/2'], 'Both findings are in the review as 0.4.x saved it.');
-  const preview = await f.command('pr-comment', 'aaaa0002');
-  assert.deepEqual(f.sessionsFor('azpr-quick-comment-plan').map(session => session.packet.mergeCandidates), [[['Q-1', 'Q-1001']]]);
-  assert.match(preview, /Inline comments prepared: 1/);
-  assert.match(preview, /### Q-1, Q-1001 — \/src\/A\.java:1-1\n\nCombined: Same root cause and correction\./);
-  assert.match(preview, /high: 1 · medium: 0 · low: 0/);
-  assert.ok(preview.includes(`| 🔴 high | Q-1, Q-1001 — ${defect(1, '1/2')} |`), preview);
-  assert.match(preview, /Review method: quick review, not independently verified\. Models: `fixture\/quick-reviewer`\n/);
-  const posted = await f.command('pr-comment', '--publish');
-  assert.match(posted, /Q-1, Q-1001 \(\/src\/A\.java:1\): VERIFIED/);
-  assert.equal(f.azure.state.threads.length, 2, 'One summary and one inline comment for the duplicate pair.');
-  // A refreshed preview and another publish post nothing new.
-  await f.command('pr-comment', '');
-  const again = await f.command('pr-comment', '--publish');
-  assert.match(again, /Q-1, Q-1001 \(\/src\/A\.java:1\): ALREADY_PRESENT/);
-  assert.match(again, /PR summary: ALREADY_PRESENT/);
-  assert.equal(f.azure.state.threads.length, 2);
-  // A later review of the same head: the same anchor with ordinal 0 is the combined comment.
-  await f.command('pr-review');
-  const review = await f.command('pr-comment', '--publish');
-  assert.match(review, /F-1 \(\/src\/A\.java:1\): ALREADY_PRESENT/);
-  assert.match(review, /F-2 \(\/src\/A\.java:1\): VERIFIED/);
-  assert.match(review, /PR summary: VERIFIED/);
-});
-
-test('a combination that never meets the rules keeps every finding accounted for in the summary index', async t => {
-  const f = await savedQuickDuplicate(t, ({ packet }) => packet.mergeCandidates?.length ? combinedAnswer(packet, { mergeReason: '' }) : undefined);
-  const preview = await f.command('pr-comment', 'aaaa0002');
-  assert.equal(f.sessionsFor('azpr-quick-comment-plan')[0].turns, 3, 'Both correction turns were used.');
-  assert.match(preview, /Inline comments prepared: 0/);
-  for (const id of ['Q-1', 'Q-1001']) assert.match(preview, new RegExp(`- ${id}: A combined comment for Q-1, Q-1001 did not meet the combination rules \\(a combined comment needs a mergeReason\\); the finding remains in the summary index\\.`));
-  assert.match(preview, /high: 2 · medium: 0 · low: 0/, 'Without an accepted combination both findings keep their rows.');
 });
 
 test('--preview after the PR URL previews the comments of a COMPLETE review in a run of its own; nothing is posted', async t => {

@@ -69,7 +69,7 @@ first ten host fixture runs below. Changes to package entry points,
 first-run setup or the settings path need the `--native` smoke run; changes
 to the terminal panel, or to the text of notices and receipts, which the
 panel reads, the two `host-v2-tui-panel` runs; and changes to setup, the
-terminal part or the settings path the four `host-v2-tui-setup` runs. Install the tested host into a disposable local directory
+terminal part or the settings path the two `host-v2-tui-setup` runs. Install the tested host into a disposable local directory
 without changing your everyday OpenCode installation:
 
 ```sh
@@ -91,8 +91,6 @@ node tests/host-v2-tui-panel.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-tui-panel.mjs "$AZPR_TEST_HOST" --native
 node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST"
 node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST" --native
-node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST" --migrate
-node tests/host-v2-tui-setup.mjs "$AZPR_TEST_HOST" --migrate --native
 ```
 
 The two `--cleanup` runs and the `opencode serve` scenario of
@@ -102,8 +100,7 @@ these runs exercise the deletion of a run's sessions on the host. The
 in a detached `tmux` session, read its screen and drive its keyboard and
 mouse; they need `tmux` (3.2 or later), each once installed from source and
 once as OpenCode's plugin manager installs the package. The setup runs start
-without usable settings and set AZPR up through its dialogs; with `--migrate`
-they start from settings of AZPR 0.4.x and confirm their update instead.
+without usable settings and set AZPR up through its dialogs.
 
 The fixtures need `openssl` and use isolated configuration, a fake model
 provider and fake Azure services. They do not need your PAT or provider account,

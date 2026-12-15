@@ -60,9 +60,8 @@ recording of the dialogs of a first setup.
   The other settings are in the settings file, which the list names together
   with the section that describes them all:
   [all settings and defaults](#all-settings-and-defaults).
-- **Settings of 0.4.x.** When the settings file is from 0.4.x, `/pr-setup`
-  first shows what the update to this version changes, then asks in a list
-  whose first row, **Not now**, keeps the file (see
+- **Settings of 0.4.x.** A settings file of 0.4.x is refused: `/pr-setup`
+  changes nothing in it and says what to do (see
   [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)).
 
 ![OpenCode's terminal UI with the list of AZPR's settings open: the organization, the access token, the proxy and the CA certificate file, then the review, quick and deep models, each with what it is for and its value.](assets/setup-settings.png)
@@ -236,7 +235,7 @@ restart the OpenCode service.
 
 | Setting | Default and meaning |
 | --- | --- |
-| `version` | `3`, the settings layout of 0.5.0 and later. A file with `2` (AZPR 0.4.x) is not used until `/pr-setup` has updated it; see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x). |
+| `version` | `3`, the settings layout of 0.5.0 and later. A file with `2` (AZPR 0.4.x) is refused; see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x). |
 | `models.review.reviewers` | Required: the review passes of `/pr-review`, in order, as a list of 1 to 4 models (`provider/model` or `provider/model#variant`; an entry may repeat). Each needs tool support. The first entry also checks duplicates and plans the comments. See [setup with options](#setup-with-options). |
 | `models.deep.reviewers` | `[]`: `/pr-deep` is off. Otherwise its passes, as for `/pr-review`: stronger models, a higher variant or more passes. |
 | `models.quick.reviewers` | `[]`: `/pr-quick` is off. Otherwise its passes, usually one fast model. |
@@ -272,7 +271,7 @@ are unsupported and rejected. `mcp` is retired: a file that still has it is
 refused, with what to move into `azure`. The model settings of 0.4.x
 (`models.<mode>.functional`, `risk` and `verifier`, `models.quick.reviewer`,
 `models._help`) and `workflow.shardFindings` are unknown settings in a
-version-3 file; `/pr-setup` updates a version-2 file that has them (see
+version-3 file, and a version-2 file is refused (see
 [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)). There is deliberately no
 per-stage step cap; see the
 [roadmap](ROADMAP.md#deferred) for why. The inactivity watchdog

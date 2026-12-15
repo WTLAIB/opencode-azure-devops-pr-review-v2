@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check settings and add defaults without exposing private values; settings of AZPR 0.4.x are carried over unchanged."""
+"""Check settings and add defaults without exposing private values; settings of AZPR 0.4.x are refused."""
 import json
 import math
 import sys
@@ -78,7 +78,7 @@ def current_settings(existing):
         if not isinstance(group, dict):
             raise ValueError("Model settings must use the current nested layout.")
         # A file that names no version and has the earlier model keys is of the earlier layout: stamping
-        # this version on it would hide it from the update that /pr-setup offers.
+        # this version on it would pass it off as settings of this version.
         if any(key in group for key in EARLIER_MODEL_KEYS):
             raise ValueError("Model settings of an earlier layout.")
         if "reviewers" in group and not isinstance(group["reviewers"], list):
@@ -98,26 +98,21 @@ def main():
         _, defaults = load(defaults_path)
         raw, existing = load(source_path)
         current_settings(defaults)
-        # Settings of AZPR 0.4.x are carried over byte for byte: this version does not use them until /pr-setup
-        # has updated them, which shows the change and needs the person's confirmation. Merging this version's
+        # Settings of AZPR 0.4.x are not installed: this version neither reads nor updates them, and merging its
         # defaults into them would leave a file of neither layout. Source files stay untouched in any case.
-        earlier = settings_version(existing) == 2
-        if earlier:
-            added, content = [], raw
-        else:
-            current_settings(existing)
-            added = merge(existing, defaults)
-            content = json.dumps(existing, ensure_ascii=False, indent=2, allow_nan=False) + "\n" if added else raw
+        if settings_version(existing) == 2:
+            print("ERROR: These settings are from AZPR 0.4.x (settings version 2), which this version does not read or change. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or install without them and set AZPR up anew with /pr-setup. No installed files were replaced.", file=sys.stderr)
+            return 1
+        current_settings(existing)
+        added = merge(existing, defaults)
+        content = json.dumps(existing, ensure_ascii=False, indent=2, allow_nan=False) + "\n" if added else raw
         with open(destination, "x", encoding="utf-8", newline="") as stream:
             stream.write(content)
     except (ValueError, OSError, UnicodeError, RecursionError):
         # Parser exceptions can contain secrets from the profile. Never print them.
-        print("ERROR: Settings must be readable, valid JSON objects with unique keys, finite numbers, and the current version-3 layout (a list of reviewer models per mode) without removed settings; a version-2 file of AZPR 0.4.x is kept as it is. No installed files were replaced. Fix the selected settings file or choose --settings FILE.", file=sys.stderr)
+        print("ERROR: Settings must be readable, valid JSON objects with unique keys, finite numbers, and the current version-3 layout (a list of reviewer models per mode) without removed settings. No installed files were replaced. Fix the selected settings file or choose --settings FILE.", file=sys.stderr)
         return 1
-    if earlier:
-        print("Settings of AZPR 0.4.x (settings version 2) were kept exactly as they are. This version does not use them until they are updated: restart OpenCode and run /pr-setup, which shows what changes and writes the new file after you confirm.")
-    else:
-        print("Settings defaults added: " + (", ".join(added) if added else "none."))
+    print("Settings defaults added: " + (", ".join(added) if added else "none."))
     return 0
 
 

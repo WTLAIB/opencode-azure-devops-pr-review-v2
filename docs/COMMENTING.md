@@ -252,47 +252,17 @@ found in the HEAD source the runtime read, in that finding's own file: a
 quote of another file is another place, and the planner is asked to correct
 it.
 
+Findings that different sessions reported on the same lines stay apart: the
+duplicate check already compared them, and what it kept apart stays apart in
+comment planning.
+
 ### Reviews saved by 0.4.x
 
-A review that 0.4.x saved can still be previewed, adjusted and published. Its
-comments say what was true of the pipeline that made it:
-
-- **A `/pr-review` or `/pr-deep` of 0.4.x**, whose findings a verifier
-  confirmed. Its comments are planned from the confirmed findings and the
-  verifier's additions, with the planner instructions of 0.4.6, and carry the
-  line 0.4.x wrote: `AI-generated review; not human review or approval.
-  Models: …`. Its finding IDs are those of its report (`F-1`, `R-2`, `V-1`).
-- **A `/pr-quick` of 0.4.x.** Its comments are planned from its REPORTED
-  findings (`Q-1`, `Q-1001`, …) and carry `Review method: quick review, not
-  independently verified`.
-- **A record of no known kind** (it does not say how its findings were
-  produced in a way this version knows) can be listed and shown. It is never
-  planned, adjusted or published; `/pr-comment` says so and asks for a new
-  review.
-
-A quick review of 0.4.x merged no duplicates, so two of its shards can have
-reported one defect, for
-example when a shard's tests led its reviewer into another shard's changed
-file. The runtime offers the planner such findings as `mergeCandidates`:
-inline-eligible high or medium findings of different review sessions (recorded
-by the runtime, not derived from IDs) with the same severity on overlapping
-lines of one HEAD file, kept on one planning page (a group that does not fit a
-page is not offered). The planner may then write one comment with `findingIds`
-and a `mergeReason`, only when the findings state the same root cause with
-compatible triggers and the same correction, and otherwise comments on each.
-The runtime accepts a combination only if every member is in one listed group,
-the members come from different sessions, share one severity and at least one
-line, and the anchor lies within the shared lines; otherwise it asks for a
-correction, and after the last one keeps the valid single comments and skips
-the rest with a reason (they stay in the summary index; it never splits one
-text into several). The summary index gives an accepted combination one row
-with all its IDs, and the counts follow the rows; the review keeps every
-finding. The runtime cannot tell a well-formed but wrong combination of two
-different defects, so the prompt says to keep findings apart when unsure.
-
-A review of 0.5.0 is offered no such candidates. Its duplicate check already
-compared what different sessions reported in one file, and what that kept
-apart stays apart in comment planning.
+A review that 0.4.x saved, like any record that does not say how its
+findings were produced in a way this version knows, can be listed and shown.
+It is never planned, adjusted or published; `/pr-comment` says so and asks
+for a new review. Comments that earlier versions posted for such reviews stay
+on the PR as they are.
 
 ### One defect at several places
 
@@ -532,9 +502,7 @@ change their severity, and plan the preview again:
   receipt names it. Every review has its own F-1, so a finding ID that the
   current review does not have refuses the command and names that review.
   IDs are those of the review report and the preview (`f1` reads as F-1). Only findings the review can publish
-  are accepted: its reported findings (for a review saved by 0.4.x, the
-  confirmed and verifier-added ones, or a quick review's reported ones). A
-  merged duplicate names the finding it was
+  are accepted: its reported findings. A merged duplicate names the finding it was
   merged into; any other ID refuses the whole command and changes nothing.
 - Each list is complete and replaces the saved one (`none` empties it): after
   `--exclude F-1`, a later `--exclude F-2` excludes only F-2 and restores F-1,
@@ -727,9 +695,8 @@ Each item ends with `<!-- azpr-comment:<32 hex> -->`:
   comment at several places, its own), so a new review of the same commit
   with the same comments does not post a second summary.
 
-A combined comment is one inline item, known by one marker: one that combines
-the findings of a 0.4.x quick review on the same lines by the marker of those
-lines, one for several places by its own. The publication ledger
+A comment for several places is one inline item, known by its own marker.
+The publication ledger
 records all finding IDs of a combined comment (`findingIds`), and ledgers and
 plans saved before that field existed are read as before.
 

@@ -510,11 +510,6 @@ test('only the runtime\'s own lines name sessions: text a model wrote in an encl
   const stolen = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt({ stages: [['azpr-review-verifier', V], ['azpr-review-risk', foreign]] })], sessions: [...sessions,
     { ...privateSession('ses_otherrun00000000000000009', 'Initial R', 'azpr-review-risk', '00000000') }] }), CONVERSATION);
   assert.deepEqual(stolen.rows.map(row => row.id), [V], 'A session without AZPR\'s metadata, or of another run, is not a row.');
-  // A review of AZPR 0.4.0 or earlier: its sessions are children of the conversation and carry no metadata.
-  const child = { id: V, title: `[AZPR ${RUN}] Verification`, parentID: CONVERSATION };
-  const legacy = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions: [child, { id: F1, title: 'A child of another conversation', parentID: 'ses_someoneelse000000000000001' }],
-    inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known: { [F2]: 'missing', [R1]: 'missing' } });
-  assert.deepEqual([legacy.rows.map(row => [row.id, row.label, row.report]), legacy.markdown], [[[V, 'Verification', true]], queuedReport()]);
   // A report is read only from a session of this conversation, whatever line named it.
   const theirs = { id: foreign, title: '[AZPR 12345678] Verification', metadata: { azpr: { run: '12345678', role: 'azpr-review-verifier', conversation: 'ses_someoneelse000000000000001' } } };
   const quoted = `[AZPR ${RUN}] INCOMPLETE\nReason: the provider answered "Report delivery: report queued to session=${foreign}."`;
@@ -540,9 +535,9 @@ test('a session counts as deleted only when the server said so; a lookup that fa
   assert.equal(lookupOutcome(failed(network), true), 'retry');
 });
 
-test('a session\'s conversation is what the session itself says: its metadata, or for a session of 0.4.0 its parent', () => {
+test('a session\'s conversation is what the session itself says: its metadata', () => {
   assert.equal(conversationOf(privateSession(V, 'Verification', 'azpr-review-verifier')), CONVERSATION);
-  assert.equal(conversationOf({ id: V, title: `[AZPR ${RUN}] Verification`, parentID: CONVERSATION }), CONVERSATION, 'A child that carries AZPR\'s title.');
+  assert.equal(conversationOf({ id: V, title: `[AZPR ${RUN}] Verification`, parentID: CONVERSATION }), undefined, 'A child without metadata is not AZPR\'s, whatever its title.');
   assert.equal(conversationOf({ id: V, title: 'Explore the repository', parentID: CONVERSATION }), undefined, 'Someone\'s own subagent session is not AZPR\'s.');
   assert.equal(conversationOf({ id: CONVERSATION, title: 'My conversation' }), undefined);
   assert.equal(conversationOf({ id: V, title: `[AZPR ${RUN}] Verification`, parentID: CONVERSATION, metadata: { azpr: { run: RUN } } }), undefined, 'Metadata that names no conversation is not completed from the parent.');
@@ -663,20 +658,7 @@ test('what was read of a session and what arrived meanwhile are one list, each n
   assert.deepEqual(mergeEntries(), []);
 });
 
-test('a session of AZPR 0.4.0 on screen shows its conversation\'s run and its own report', () => {
-  // Sessions of 0.4.0 and earlier are children of the conversation and carry no metadata.
-  const child = { id: V, title: `[AZPR ${RUN}] Verification`, parentID: CONVERSATION };
-  const known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' };
-  const panel = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions: [child], inboxes: { [V]: [queuedReport()] } }), V, { known, read: { [`${CONVERSATION}:notices`]: true } });
-  assert.deepEqual([panel.conversation, panel.run, panel.status, panel.markdown], [CONVERSATION, RUN, 'COMPLETE', queuedReport()]);
-  assert.deepEqual(panel.rows.map(row => [row.id, row.label, row.report]), [[V, 'Verification', true]]);
-  // Before the conversation's notices are read: its own report, and the request for them.
-  const before = buildPanel(host({ sessions: [child], inboxes: { [V]: [queuedReport()] } }), V);
-  assert.deepEqual([before.conversation, before.markdown, before.notices], [CONVERSATION, queuedReport(), { sessionID: CONVERSATION, token: 'notices' }]);
-  // Its title names its run: it is not the report session of another review of the conversation.
-  const NEWER = '22222222';
-  const other = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt(), started(NEWER, 'pr-review')], sessions: [child], inboxes: { [V]: [queuedReport()] } }), V, { known, read: { [`${CONVERSATION}:notices`]: true } });
-  assert.deepEqual([other.run, other.status, other.markdown, other.rows], [NEWER, 'RUNNING', '', []]);
+test('a child of the conversation without AZPR\'s metadata on screen is a conversation of its own to the panel', () => {
   // Someone's own subagent session is a conversation of its own to the panel.
   const subagent = { id: 'ses_subagent0000000000000001', title: 'Explore the repository', parentID: CONVERSATION };
   const plain = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions: [subagent] }), subagent.id);
@@ -1238,7 +1220,7 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   assert.deepEqual(h.calls.slice(1).map(call => [call.kind, call.sessionID]).sort(), [['list', 'page-2'], ['lookup', F1]].sort(), 'Its own session is looked up; another conversation\'s is not.');
   h.calls.find(call => call.kind === 'list' && call.sessionID === 'page-2').resolve({ data: [legacy, mine(F2)] });
   await found; await settle();
-  assert.deepEqual(h.calls.filter(call => call.kind === 'lookup').map(call => call.sessionID).sort(), [F1, F2, legacy.id].sort(), 'A session of 0.4.0 counts by its parent and title.');
+  assert.deepEqual(h.calls.filter(call => call.kind === 'lookup').map(call => call.sessionID).sort(), [F1, F2].sort(), 'A child without AZPR\'s metadata is not looked up, whatever its title.');
   assert.equal(h.calls.filter(call => call.kind === 'list').length, 2, 'No cursor, no further page.');
   // At most five pages, however many the server offers.
   const many = readerHost();

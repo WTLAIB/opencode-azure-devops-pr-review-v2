@@ -7,9 +7,9 @@ terminal UI (the desktop app, a script), set AZPR up as
 [without the terminal UI](#without-the-terminal-ui) shows instead of step 3.
 
 Already using an earlier version? Follow [upgrading](INSTALLING.md#upgrading)
-instead, to keep your configuration and one AZPR installation. Coming from
-0.4.x, your settings need one update, which `/pr-setup` shows before it
-writes anything: see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x).
+instead, to keep your configuration and one AZPR installation. This version
+refuses settings of 0.4.x: see
+[upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x).
 
 ## 1. Check the prerequisites (terminal)
 
@@ -369,8 +369,7 @@ background service.
 
 For an existing source installation, keep using `install.sh --replace`, or
 follow the migration notes in [installation](INSTALLING.md#native-package-npm-or-git).
-The installer carries a settings file of 0.4.x over exactly as it is;
-`/pr-setup` then shows its update.
+The installer refuses a settings file of 0.4.x and replaces nothing.
 Do not load both copies in the same OpenCode profile.
 
 Prefer a source archive? Download and extract the

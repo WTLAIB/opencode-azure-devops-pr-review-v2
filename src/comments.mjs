@@ -14,15 +14,6 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const markerTag = fingerprint => `<!-- azpr-comment:${fingerprint} -->`;
 const escapeComments = value => value.replaceAll('<!--', '&lt;!--').replaceAll('-->', '--&gt;');
 
-/** The findings of a verified review saved by 0.4.x: what its verifier confirmed, and what it added. */
-export function confirmedFindings(review) {
-  // Initial candidates remain audit data. Only verifier-corrected claims count;
-  // a moved finding's initial location stays in the report, not in the claim.
-  const confirmed = review.final.dispositions.filter(d => d.status === 'CONFIRMED' && isObject(d.verifiedFinding))
-    .map(({ id, verifiedFinding: { movedFrom: _initial, ...finding } }) => ({ ...finding, id }));
-  return [...confirmed, ...(review.final.newFindings ?? [])];
-}
-
 /**
  * How a saved review's findings were produced, which decides what of it may
  * become comments and what its comments say about it:
@@ -33,13 +24,10 @@ export function confirmedFindings(review) {
  *   then says what it builds on (`method.since`: that review and its commit,
  *   each by its form, `namesEarlier`); versions of AZPR before 0.6.0 take a
  *   version-2 record for one of no known kind.
- * - 'verified': a /pr-review or /pr-deep saved by 0.4.x, whose findings a
- *   verifier confirmed: `verification: 'independent'`, or no such field at all
- *   in records older than it.
- * - 'quick': a /pr-quick saved by 0.4.x (`verification: 'none'`, no method).
- * - null: anything else: a method this version does not know, or fields that
- *   contradict each other. Such a review can be listed and shown; it is never
- *   planned, adjusted or published.
+ * - null: anything else: a method this version does not know, fields that
+ *   contradict each other, or a review that AZPR 0.4.x saved (no method). Such
+ *   a review can be listed and shown; it is never planned, adjusted or
+ *   published.
  */
 export function reviewMethod(review) {
   const profile = review?.profile;
@@ -48,8 +36,6 @@ export function reviewMethod(review) {
     return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
       && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
   }
-  if (review?.verification === 'none') return profile === 'quick' ? 'quick' : null;
-  if (review?.verification === 'independent' || review?.verification === undefined) return ['review', 'deep'].includes(profile) ? 'verified' : null;
   return null;
 }
 
@@ -115,27 +101,13 @@ export function postedCover(review, present) {
 }
 
 /**
- * Whether a saved review's findings were independently verified, as its
- * comments disclose it: "independent" for a verified review of 0.4.x, "none"
- * for every other review whose method is known, null where it is not.
- */
-export function reviewVerification(review) {
-  const method = reviewMethod(review);
-  return method === 'verified' ? 'independent' : method ? 'none' : null;
-}
-
-/**
- * The findings comment planning may use. A review of this pipeline, and a
- * quick review of 0.4.x: the REPORTED ones that were not merged, which passed
- * the runtime's checks and were not independently verified; one whose location
- * cannot carry an inline comment says `inline: false`. A verified review of
- * 0.4.x: the verifier's CONFIRMED findings and its additions. A review whose
- * method is unknown has none.
+ * The findings comment planning may use. A review of this pipeline: the
+ * REPORTED ones that were not merged, which passed the runtime's checks and
+ * were not independently verified; one whose location cannot carry an inline
+ * comment says `inline: false`. A review whose method is unknown has none.
  */
 export function publishableFindings(review) {
-  const method = reviewMethod(review);
-  if (method === 'verified') return confirmedFindings(review);
-  if (!method) return [];
+  if (!reviewMethod(review)) return [];
   return review.final.dispositions.filter(d => d.status === 'REPORTED' && isObject(d.finding))
     .map(({ id, finding, inline, shard }) => ({ ...finding, id, ...(inline === false ? { inline: false } : {}), ...(shard ? { shard } : {}) }));
 }
@@ -179,29 +151,6 @@ export function placeOf(finding) {
   const at = parseLocation(finding.location);
   if (!at) return String(finding.location ?? '');
   return `${at.path}${at.start ? `:${at.start}${at.end !== at.start ? `-${at.end}` : ''}` : ''}`;
-}
-
-/**
- * Why findings may not share one comment; [] when they may. Members must be
- * inline-eligible quick findings of different sessions with the same
- * severity, on one HEAD file, whose line ranges all share at least one line.
- * Returns the shared lines as `lines`.
- */
-export function combinationProblems(members) {
-  const problems = [];
-  const shards = members.map(member => member.shard);
-  if (shards.some(shard => !shard) || new Set(shards).size !== shards.length) problems.push('combined findings must come from different review sessions');
-  if (new Set(members.map(member => member.severity)).size !== 1) problems.push('combined findings must have the same severity');
-  else if (!['high', 'medium'].includes(members[0].severity)) problems.push('only high and medium findings get inline comments');
-  if (members.some(member => member.inline === false)) problems.push('a combined finding has no inline location');
-  const at = members.map(member => parseLocation(member.location));
-  if (at.some(location => location?.side !== 'head' || !location.start) || new Set(at.map(location => location?.path)).size !== 1) {
-    problems.push('combined findings must be located on lines of one HEAD file');
-    return { problems };
-  }
-  const lines = { path: at[0].path, start: Math.max(...at.map(location => location.start)), end: Math.min(...at.map(location => location.end)) };
-  if (lines.start > lines.end) problems.push('the findings share no common line');
-  return { problems, lines };
 }
 
 /**
@@ -1110,10 +1059,8 @@ const aliases = (value, names) => {
  * Validate one planning page answer.
  * @returns {{result: object, issues: string[], corrections: object[]}}
  * With `final`, every remaining problem becomes a local skip instead of an issue.
- * `candidates` lists the groups of a quick review whose findings one comment
- * may combine (`findingIds`): one defect reported twice on the same lines.
- * `repeats` lists the groups, of any review, whose findings may be one defect
- * made at several places; a comment that combines some of them stands at one
+ * `repeats` lists the groups whose findings may be one defect made at several
+ * places: the only findings one comment may combine (`findingIds`); a comment that combines some of them stands at one
  * place and carries the others as `otherPlaces`, which the runtime renders.
  * The runtime never combines findings itself.
  * `sources` are the page's source excerpts and `discussions` the live threads
@@ -1125,7 +1072,7 @@ const aliases = (value, names) => {
  * With `allowSummary: false` a summary note is dropped, never repaired: only
  * the page the runtime chose writes it.
  */
-export function evaluatePlanPage(answerText, { review, assigned, final = false, candidates = [], repeats = [], sources = [], discussions = null, posted = null, allowSummary = true }) {
+export function evaluatePlanPage(answerText, { review, assigned, final = false, repeats = [], sources = [], discussions = null, posted = null, allowSummary = true }) {
   const corrections = [], issues = [];
   const parsed = parseModelJSON(answerText, { keys: ['status', 'comments', 'skipped'] });
   if (!parsed.value) {
@@ -1156,9 +1103,6 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
   // Nor one that an earlier review of the chain held and this one does not (a review made with `--since`).
   const retired = retiredIds(review);
   const changed = new Set(review.snapshot.files.map(path => path.startsWith('/') ? path : '/' + path));
-  // Findings that nothing verified after their reviewer (every review of this pipeline, and a quick review of
-  // 0.4.x): an inline comment needs a checked location and an anchor found in source text the runtime read.
-  const unverified = reviewVerification(review) === 'none';
   const comments = [], skipped = [], handled = new Set(), reported = new Set(), refusedCombinations = [];
   const skip = (findingId, reason, extra = {}) => { if (!handled.has(findingId)) { handled.add(findingId); skipped.push({ findingId, reason, ...extra }); } };
   // A location that can carry an inline comment: on a changed HEAD file whose text the page shows.
@@ -1167,8 +1111,9 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     const at = parseLocation(finding.location);
     return at?.side === 'head' && changed.has(at.path) && sources.some(item => item.path === at.path);
   };
-  // Body, path and anchor of one inline comment; `lines` bounds the anchor of a combined comment.
-  function draft(c, label, severity, lines) {
+  // Body, path and anchor of one inline comment. Nothing verified a finding after its reviewer: an inline comment
+  // needs a checked location and an anchor found in source text the runtime read.
+  function draft(c, label, severity) {
     const problems = [];
     if (String(c.severity ?? '').toLowerCase() !== severity) corrections.push({ action: 'use-review-severity', findingId: label });
     const body = nonempty(c.body) ? escapeComments(normalizeTitle(c.body, severity)) : '';
@@ -1184,7 +1129,6 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     if (OTHER_PLACES_HEADINGS.some(heading => body.includes(heading))) problems.push('body holds the heading of the list of other places, which only the runtime writes; leave that list out');
     const path = nonempty(c.path) ? (c.path.startsWith('/') ? c.path : '/' + c.path) : '';
     if (!changed.has(path) || /[\r\n\0]/.test(path)) problems.push(`path ${JSON.stringify(c.path ?? '')} is not a changed file of this PR`);
-    else if (lines && path !== lines.path) problems.push(`path must be ${lines.path}, where the combined findings are`);
     let startLine = Number(c.startLine), endLine = Number(c.endLine);
     const anchor = typeof c.anchor === 'string' ? c.anchor.replace(/\r\n/g, '\n').replace(/\n$/, '') : '';
     if (!nonempty(anchor)) problems.push('anchor must quote the exact source line(s)');
@@ -1201,35 +1145,28 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
       restored = restoreAnchor({ path, startLine, endLine, anchor }, review);
       if (restored.startLine !== startLine) corrections.push({ action: 'restore-anchor-location', findingId: label, from: startLine, to: restored.startLine });
       if (restored.ambiguous && !final) problems.push('the anchor text appears several times in the observed source; quote more lines to make it unique');
-      else if (unverified && !restored.found) problems.push('the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts');
-      else if (lines && (restored.startLine < lines.start || restored.endLine > lines.end)) problems.push(`the anchor must lie within lines ${lines.start}-${lines.end}, which every combined finding covers`);
+      else if (!restored.found) problems.push('the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts');
     }
     if (problems.length) return { problems };
     if (body.length > INLINE_SOFT_LIMIT) corrections.push({ action: 'accept-long-body', findingId: label, characters: body.length });
-    return { problems, found: restored.found, comment: { severity, path, startLine: restored.startLine, endLine: restored.endLine, anchor: restored.anchor, body } };
+    return { problems, comment: { severity, path, startLine: restored.startLine, endLine: restored.endLine, anchor: restored.anchor, body } };
   }
-  // One comment for findings of a listed group: one defect reported twice on
-  // the same lines (`candidates`, quick reviews) or made at several places
-  // (`repeats`). The planner decides whether they state one defect; the runtime
-  // checks only the group rules.
+  // One comment for findings of a listed group: one defect made at several
+  // places (`repeats`). The planner decides whether they state one defect; the
+  // runtime checks only the group rules.
   function combine(c, ids) {
     const label = ids.join('+');
     const members = ids.map(id => eligible.get(id));
     const problems = [];
-    const listed = group => ids.every(id => group.includes(id));
-    const twice = unverified && candidates.some(listed), repeated = !twice && repeats.some(listed);
-    let lines;
-    if (!(unverified && candidates.length) && !repeats.length) problems.push('findingIds may combine only the findings of one listed group (mergeCandidates or repeatCandidates)');
+    if (!repeats.length) problems.push('findingIds may combine only the findings of one listed group (mergeCandidates or repeatCandidates)');
     else if (members.some(member => !member)) problems.push(`${ids.filter(id => !eligible.has(id)).join(', ')} not assigned to this page`);
-    else if (!twice && !repeated) problems.push('the findings are not all in one listed group (mergeCandidates or repeatCandidates)');
+    else if (!repeats.some(group => ids.every(id => group.includes(id)))) problems.push('the findings are not all in one listed group (mergeCandidates or repeatCandidates)');
     else if (members.some(member => handled.has(member.id))) problems.push('a combined finding already has a comment or skip');
     else {
-      const checked = twice ? combinationProblems(members) : repeatProblems(members);
-      problems.push(...checked.problems);
-      lines = checked.lines;
+      problems.push(...repeatProblems(members).problems);
       // Every place a comment lists is a place of this PR's changes as it is at HEAD: a changed
       // file whose text the runtime read for this page, and lines that file has.
-      const absent = twice ? [] : members.filter(member => {
+      const absent = members.filter(member => {
         const at = parseLocation(member.location);
         const read = sources.find(item => item.path === at?.path);
         return !at || !changed.has(at.path) || !read || !(at.end <= (read.totalLines ?? read.lastLine));
@@ -1239,22 +1176,20 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     }
     let drafted, first;
     if (!problems.length) {
-      drafted = draft(c, label, members[0].severity, lines);
+      drafted = draft(c, label, members[0].severity);
       problems.push(...drafted.problems);
-      // Where the comment stands follows from the lines it quotes, so they must be lines the file has:
-      // the quote is found in the HEAD text, also for a review whose single comments need not be, and
-      // ends within the file (where the file's line count is known, it is checked below as well).
-      if (!problems.length && repeated && !drafted.found) problems.push('the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts');
+      // Where the comment stands follows from the lines it quotes, so they must be lines the file has: `draft`
+      // found the quote in the HEAD text, and it ends within the file (where the file's line count is known).
       // (An anchor in a file that holds none of the findings is refused below, where the place is looked for.)
       // The list follows the body: a block the body leaves open would take it in.
-      const left = !problems.length && repeated ? openBlock(drafted.comment.body) : '';
+      const left = !problems.length ? openBlock(drafted.comment.body) : '';
       if (left) problems.push(`body leaves ${left} open, which would take the list of other places into it; close it`);
-      const lineCount = (read => read && (read.totalLines ?? read.lastLine))(repeated && drafted.comment && sources.find(item => item.path === drafted.comment.path));
+      const lineCount = (read => read && (read.totalLines ?? read.lastLine))(drafted.comment && sources.find(item => item.path === drafted.comment.path));
       if (!problems.length && lineCount && drafted.comment.endLine > lineCount) {
         problems.push(`the anchor (lines ${drafted.comment.startLine}-${drafted.comment.endLine}) reaches past the end of ${drafted.comment.path}, which has ${lineCount} line(s); quote lines the file has`);
       }
     }
-    if (!problems.length && repeated) {
+    if (!problems.length) {
       // The comment stands at one of the places: the one finding whose lines its anchor touches.
       // Members never share a line, but quoted lines can reach from one into the next: such an
       // anchor names no place, and the runtime does not choose one.
@@ -1267,12 +1202,9 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     if (!problems.length && posted) {
       // Comments for one place and comments for several do not find each other by marker: neither is put
       // on quoted lines that carry the other kind (`occupiedLines`).
-      const others = repeated ? members.filter(member => member !== first).map(member => ({ place: placeOf(member) })) : undefined;
-      const taken = occupiedLines(review.target, { ...drafted.comment, ...(others ? { otherPlaces: others } : {}) }, posted);
-      if (taken) {
-        problems.push(repeated ? `${taken}. Anchor this comment on the lines of another of its findings, or leave ${first.id} out of it; a finding that an existing thread covers is skipped with cause existing-thread`
-          : `${taken}. Skip these findings with cause existing-thread when that thread covers them, or quote other lines`);
-      }
+      const others = members.filter(member => member !== first).map(member => ({ place: placeOf(member) }));
+      const taken = occupiedLines(review.target, { ...drafted.comment, otherPlaces: others }, posted);
+      if (taken) problems.push(`${taken}. Anchor this comment on the lines of another of its findings, or leave ${first.id} out of it; a finding that an existing thread covers is skipped with cause existing-thread`);
     }
     if (problems.length) {
       if (!final) {
@@ -1287,7 +1219,6 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
       return;
     }
     for (const id of ids) handled.add(id);
-    if (!repeated) { comments.push({ findingId: ids[0], findingIds: ids, ...drafted.comment, mergeReason: c.mergeReason.trim() }); return; }
     // The place of the comment first, the others in the order of the page; their
     // locations are the findings' own, never text the planner wrote.
     const position = new Map(assigned.map((finding, index) => [finding.id, index]));
@@ -1335,11 +1266,8 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     const reason = nonempty(s.reason) ? s.reason.trim() : 'Skipped by the comment planner without a stated reason.';
     const cited = citedFindings(reason, s.findingId, findingIds);
     if (cited.length && !final) {
-      // Only a quick review of 0.4.x reaches planning with repeated reports unmerged; every other review had its
-      // duplicates merged first, by the duplicate check or by its verifier.
-      issues.push(reviewMethod(review) === 'quick'
-        ? `skip for ${s.findingId} relies on ${cited.join(', ')}: another finding's comment does not cover it. Comment on ${s.findingId} at the lines of its own claim, combine it with findingIds only when a listed mergeCandidates or repeatCandidates group holds both and they state one defect, or skip it only when it cannot be anchored, cannot be stated faithfully within the limit, or an existing PR thread already covers it (name the thread, not a finding).`
-        : `skip for ${s.findingId} relies on ${cited.join(', ')}: findings of this review are separate issues (duplicates were merged before planning), so another finding's comment does not cover it. Comment on ${s.findingId} at the lines of its own claim, give one comment findingIds with both only when a listed repeatCandidates group holds them and they are one defect made at several places, or skip it only when it cannot be anchored, cannot be stated faithfully within the limit, or an existing PR thread already covers it (name the thread, not a finding).`);
+      // A review reaches planning with its duplicates merged by the duplicate check.
+      issues.push(`skip for ${s.findingId} relies on ${cited.join(', ')}: findings of this review are separate issues (duplicates were merged before planning), so another finding's comment does not cover it. Comment on ${s.findingId} at the lines of its own claim, give one comment findingIds with both only when a listed repeatCandidates group holds them and they are one defect made at several places, or skip it only when it cannot be anchored, cannot be stated faithfully within the limit, or an existing PR thread already covers it (name the thread, not a finding).`);
       reported.add(s.findingId);
       continue;
     }
@@ -1487,7 +1415,7 @@ function summaryComment(review, note, details, inlineMarkers, groups = []) {
     : left ? chinese ? traditional ? `這裡列出的發現沒有一個是自 \`${earlier}\` 的審查之後新回報的。` : `这里列出的发现没有一个是自 \`${earlier}\` 的审查之后新报告的。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
     : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
   // Only combinations the plan accepted share an index row.
-  const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { verification: reviewVerification(review), groups });
+  const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { groups });
   // The summary's disclosure may add incomplete coverage of a quick review.
   const attribution = review.summaryAttribution ?? review.attribution;
   const disclosure = attribution ? `🤖 ${attribution}\n\n` : '';

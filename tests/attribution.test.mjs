@@ -529,12 +529,12 @@ test('check reports and publication ledgers are deterministic', () => {
   assert.match(ledger, /FAILED entries are safe to retry with \/pr-comment abcdef12 --publish/);
   assert.match(ledger, /DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again/);
   assert.doesNotMatch(ledger, /UNVERIFIED entries are safe to retry/, 'Retrying never re-sends an item whose create returned a thread.');
-  assert.match(renderReviewSummary([], 'zh-TW'), /未發現可確認缺陷/);
+  assert.match(renderReviewSummary([], 'zh-TW'), /未回報缺陷/);
 });
 
-test('disclosure lines name the method of their review and, for the summary, incomplete coverage; the lines of 0.4.x are unchanged', () => {
+test('disclosure lines name the method of their review and, for the summary, incomplete coverage', () => {
   const gap = { complete: false, unreviewedFiles: 2, filesComplete: true, reasons: ['shard-failed'] };
-  // A review of this pipeline, which is what a call without a method means: its passes' models, then the planner's.
+  // A review of this pipeline: its passes' models, then the planner's.
   const passes = { mode: 'review', stages: [{ role: 'azpr-review-reviewer', model: 'openai/gpt-6-luna', sessions: 2, findings: 1 }, { role: 'azpr-review-reviewerb', model: 'openai/gpt-6-terra', sessions: 2, findings: 0 },
     { role: 'azpr-review-dedupe', model: 'openai/gpt-6-luna', sessions: 1, findings: 0 }, { role: 'azpr-review-rating', model: 'openai/gpt-6-sol', sessions: 1, findings: 0 }] };
   const models = '`openai/gpt-6-luna`, `openai/gpt-6-terra`, `openai/gpt-6-sol`';
@@ -546,43 +546,25 @@ test('disclosure lines name the method of their review and, for the summary, inc
     ['zh-CN', `AI 审查，非人工审查或批准。审查方式：发现由审查者依源码自行查证，没有另外的验证。模型： ${models}`,
       `AI 审查，非人工审查或批准。审查方式：发现由审查者依源码自行查证，没有另外的验证；覆盖不完整（2 个变更文件未审查）。模型： ${models}`],
   ]) {
-    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna', { method: 'reviewers' }), line);
-    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna'), line, 'A review of this pipeline is the default.');
-    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna', { method: 'reviewers', coverage: gap }), withGap);
-    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna', { method: 'reviewers', coverage: { complete: true } }), line, 'Complete coverage adds nothing.');
+    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna'), line);
+    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna', { coverage: gap }), withGap);
+    assert.equal(commentAttribution(passes, language, 'openai/gpt-6-luna', { coverage: { complete: true } }), line, 'Complete coverage adds nothing.');
   }
-  // A quick review saved by 0.4.x keeps the words its comments on PRs carry.
-  const provenance = { mode: 'quick', stages: [{ role: 'azpr-quick-reviewer', model: 'openai/gpt-6-luna', sessions: 1, findings: 1 }] };
-  assert.equal(commentAttribution(provenance, 'zh-TW', 'openai/gpt-6-luna', { method: 'quick' }), 'AI 審查，非人工審查或核准。審查方式：快速審查，未經獨立驗證。模型： `openai/gpt-6-luna`');
-  assert.equal(commentAttribution(provenance, 'zh-TW', 'openai/gpt-6-luna', { method: 'quick', coverage: gap }),
-    'AI 審查，非人工審查或核准。審查方式：快速審查，未經獨立驗證；覆蓋不完整（2 個變更檔未審查）。模型： `openai/gpt-6-luna`');
-  assert.equal(commentAttribution(provenance, 'en', 'p/m', { method: 'quick', coverage: { complete: false, unreviewedFiles: 0, filesComplete: false, reasons: ['partial-file-list', 'reviewer-gaps'] } }),
-    'AI-generated review; not human review or approval. Review method: quick review, not independently verified; coverage incomplete (Azure DevOps returned a partial change list; the reviewer reported unfinished checks). Models: `openai/gpt-6-luna`, `p/m`');
-  assert.equal(commentAttribution(provenance, 'en', 'openai/gpt-6-luna', { method: 'quick' }), 'AI-generated review; not human review or approval. Review method: quick review, not independently verified. Models: `openai/gpt-6-luna`');
-  assert.equal(commentAttribution(provenance, 'zh-CN', 'openai/gpt-6-luna', { method: 'quick' }), 'AI 审查，非人工审查或批准。审查方式：快速审查，未经独立验证。模型： `openai/gpt-6-luna`');
-  // So does a verified review of 0.4.x, whose line names no method and no coverage (its saved provenance names the
-  // roles of that pipeline; only their models are read).
-  const verified = { mode: 'review', stages: [{ role: 'azpr-review-functional', model: 'p/f' }] };
-  assert.equal(commentAttribution(verified, 'zh-TW', 'p/r', { method: 'verified' }), 'AI 審查，非人工審查或核准。模型： `p/f`, `p/r`');
-  assert.equal(commentAttribution(verified, 'zh-TW', 'p/r', { method: 'verified', coverage: { complete: false, unreviewedFiles: 3 } }), 'AI 審查，非人工審查或核准。模型： `p/f`, `p/r`');
-  assert.equal(commentAttribution(verified, 'en', 'p/r', { method: 'verified' }), 'AI-generated review; not human review or approval. Models: `p/f`, `p/r`');
-  assert.equal(commentAttribution(verified, 'zh-CN', 'p/r', { method: 'verified' }), 'AI 审查，非人工审查或批准。模型： `p/f`, `p/r`');
   // A review without a provenance record has no line.
-  assert.equal(commentAttribution(undefined, 'en', 'p/r', { method: 'reviewers' }), '');
+  assert.equal(commentAttribution(undefined, 'en', 'p/r'), '');
   assert.equal(coverageNote({ complete: false, unreviewedFiles: 2, filesComplete: false, reasons: ['shard-failed', 'partial-file-list'] }, 'en'), 'at least 2 changed file(s) not reviewed; Azure DevOps returned a partial change list');
   assert.equal(coverageNote({ complete: false, unreviewedFiles: 0, filesComplete: true, reasons: ['reviewer-gaps'] }, 'zh-TW'), '審查者回報有未完成的檢查');
   assert.equal(coverageNote({ complete: true }, 'en'), '');
-  assert.match(renderReviewSummary([], 'zh-TW', '', { verification: 'none' }), /未回報缺陷；這不保證程式沒有問題。/);
+  assert.match(renderReviewSummary([], 'zh-TW'), /未回報缺陷；這不保證程式沒有問題。/);
   // A structured location of 0.4.x reads as the text form in a summary row, as an object or without its end too.
   const located = [{ ...finding('F-1'), location: { side: 'head', path: '/a.ts', lineStart: 2, lineEnd: 2 } },
     { ...finding('F-2'), location: JSON.stringify({ side: 'head', path: '/b.ts', lineStart: 4 }) }, { ...finding('F-3'), location: JSON.stringify({ side: 'head', path: '/c.ts', lineStart: 5, lineEnd: 7 }) }];
-  const rows = renderReviewSummary(located.map(f => ({ ...f, ids: [f.id] })), 'en', '', { verification: 'none' });
+  const rows = renderReviewSummary(located.map(f => ({ ...f, ids: [f.id] })), 'en');
   for (const place of ['head:/a.ts:2', 'head:/b.ts:4', 'head:/c.ts:5-7']) assert.ok(rows.includes(`| ${place} |`), `${place}: ${rows}`);
   // An end that is no line number is not made into one: the location is shown as it was saved.
-  const mistyped = renderReviewSummary([{ ...finding('F-4'), ids: ['F-4'], location: JSON.stringify({ side: 'head', path: '/d.ts', lineStart: 3, lineEnd: '2' }) }], 'en', '', { verification: 'none' });
+  const mistyped = renderReviewSummary([{ ...finding('F-4'), ids: ['F-4'], location: JSON.stringify({ side: 'head', path: '/d.ts', lineStart: 3, lineEnd: '2' }) }], 'en');
   assert.doesNotMatch(mistyped, /head:\/d\.ts:3/);
   assert.doesNotMatch(rows, /\[object Object\]/);
-  assert.match(renderReviewSummary([], 'zh-TW'), /未發現可確認缺陷/);
 });
 
 test('a review\'s receipt carries coverage and verification on its first line, in every mode alike', () => {
@@ -863,21 +845,19 @@ test('the disclosure line of a --since review has words of its own, names the mo
   };
   for (const [language, [words, models, coverage]] of Object.entries(lines)) {
     // The models of this run's stages, then those of the reviews it builds on, each once, then the comment model.
-    assert.equal(commentAttribution(stages, language, 'p/c', { method: 'reviewers', since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\`, \`p/c\``, language);
-    assert.equal(commentAttribution(stages, language, 'p/a', { method: 'reviewers', since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\``, language);
+    assert.equal(commentAttribution(stages, language, 'p/c', { since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\`, \`p/c\``, language);
+    assert.equal(commentAttribution(stages, language, 'p/a', { since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\``, language);
     // No planner session ran for the plan: no comment model is named.
-    assert.equal(commentAttribution(stages, language, null, { method: 'reviewers', since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\``, language);
+    assert.equal(commentAttribution(stages, language, null, { since }), `${words}${models}\`p/a\`, \`p/b\`, \`p/old\``, language);
     // The summary adds incomplete coverage, as for any review.
-    assert.equal(commentAttribution(stages, language, 'p/c', { method: 'reviewers', since, coverage: gap }), `${words}${coverage}${models}\`p/a\`, \`p/b\`, \`p/old\`, \`p/c\``, language);
+    assert.equal(commentAttribution(stages, language, 'p/c', { since, coverage: gap }), `${words}${coverage}${models}\`p/a\`, \`p/b\`, \`p/old\`, \`p/c\``, language);
   }
   // The line holds no ID, commit or number of the earlier review: it is the same for every such review.
   assert.equal(commentAttribution(stages, 'en', 'p/c', { since: { ...since, review: 'ffff0000', commit: 'f'.repeat(40) } }), commentAttribution(stages, 'en', 'p/c', { since }));
   // A review made with --since of a run without a session of its own names the earlier models alone.
   assert.equal(commentAttribution({ mode: 'review', stages: [] }, 'en', null, { since }), `${lines.en[0]}${lines.en[1]}\`p/old\`, \`p/a\``);
-  // Without such a record the line is the one of any review, and the lines of 0.4.x take no word of it.
+  // Without such a record the line is the one of any review.
   assert.equal(commentAttribution(stages, 'en', 'p/c', { since: null }), commentAttribution(stages, 'en', 'p/c'));
-  assert.equal(commentAttribution(stages, 'en', 'p/c', { method: 'quick', since }), commentAttribution(stages, 'en', 'p/c', { method: 'quick' }));
-  assert.equal(commentAttribution(stages, 'en', 'p/c', { method: 'verified', since }), commentAttribution(stages, 'en', 'p/c', { method: 'verified' }));
 });
 
 test('the PR comments section of a --since review that carries a person\'s adjustments says that its comments are previewed first, and that nothing is posted by itself', () => {

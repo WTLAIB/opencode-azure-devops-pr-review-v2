@@ -62,8 +62,8 @@ written, and write a new one there, not here.
   summary index that their findings stand on, and the summary last, since the
   Azure DevOps web Overview lists newer threads first. The rows are the ones
   the summary was rendered with (`summaryRows` in `attribution.mjs`: the
-  findings as a person adjusted them, one row for findings combined on the
-  same lines), the whole index's also where only some items are sent; a
+  findings as a person adjusted them), the whole index's also where only
+  some items are sent; a
   comment's row is that of the finding it stands at (`findingId`), also for
   one defect at several places, whose other places keep rows of their own. A
   comment with no row, and every comment of a plan without a summary, goes

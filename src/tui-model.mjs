@@ -480,24 +480,20 @@ function sessionOrder(a, b) {
 
 /**
  * The conversation one of AZPR's own sessions belongs to, by what the session itself says: AZPR's
- * metadata, or, for a session AZPR 0.4.0 or earlier created (a child of the conversation that carries
- * AZPR's title and no such metadata), its parent. Undefined for any other session, a conversation included.
+ * metadata. Undefined for any other session, a conversation included.
  */
 export function conversationOf(session) {
   const azpr = session?.metadata?.azpr;
-  if (azpr) return typeof azpr.conversation === 'string' ? azpr.conversation : undefined;
-  return typeof session?.parentID === 'string' && TITLE.test(session.title ?? '') ? session.parentID : undefined;
+  return typeof azpr?.conversation === 'string' ? azpr.conversation : undefined;
 }
 
 /**
  * Whether a session the host has is this conversation's and, where `run` is given, that run's, by what
- * the session itself says: never by a text that names it. A session of 0.4.0 or earlier has no metadata:
- * it is a child of its conversation, and its title, which AZPR gave it, names its run.
+ * the session itself says (AZPR's metadata): never by a text that names it.
  */
 const belongs = (session, conversation, run) => {
   const azpr = session.metadata?.azpr;
-  if (azpr) return azpr.conversation === conversation && (run === undefined || azpr.run === run);
-  return session.parentID === conversation && (run === undefined || TITLE.exec(session.title ?? '')?.[1] === run);
+  return Boolean(azpr) && azpr.conversation === conversation && (run === undefined || azpr.run === run);
 };
 
 /** Entries of several lists as one, each ID once (a later list's entry wins), for what was read and what arrived meanwhile. */

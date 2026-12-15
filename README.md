@@ -341,7 +341,7 @@ terminal's proxy settings. If it fails, `&&` skips the removal and nothing
 changes; do not remove the previous entry by itself after a failed download.
 
 External settings, the PAT file and review records stay in place; settings
-of 0.4.x need an update that you confirm
+of 0.4.x are refused
 ([upgrading from 0.4.x](docs/INSTALLING.md#upgrading-from-04x)). Entries with
 options, new settings, going back and the notes of each release are in
 [upgrading](docs/INSTALLING.md#upgrading).
@@ -376,7 +376,7 @@ The table of every setting, with its default and meaning, is in
 
 | Command | Behavior |
 | --- | --- |
-| `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, or `--migrate <word>` alone to confirm the [update of settings of 0.4.x](docs/INSTALLING.md#upgrading-from-04x), without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. |
+| `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. Settings of 0.4.x are [refused](docs/INSTALLING.md#upgrading-from-04x). |
 | `/pr-check <PR URL> [context]` | Deterministic readiness check: PR metadata, changed files, a HEAD and BASE file read, discussions, each mode's passes and which model rates, and model availability (configured quick and deep models only as warnings, and whether `/pr-deep` is off or would repeat `/pr-review`), and `afterReview` (the configured modes and posting identity, shown as information); warns when OpenCode has no permission hook to keep native read tools inside the project. No model is used. |
 | `/pr-review <PR URL> [flag] [context]` | One review pass per model of `models.review.reviewers`, then the duplicate check and the severity rating. Findings are reported, not verified. |
 | `/pr-review <PR URL> --since [flag] [context]` | The same review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR; files and findings that are shown unchanged are carried. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |

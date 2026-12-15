@@ -54,14 +54,13 @@ const stages = {
   rating: { slot: 'rater', prompt: 'rating', format: 'rating', kind: 'rating', order: 3, label: 'Severity rating', tools: false },
   'comment-plan': { slot: 0, prompt: 'comment-plan', format: 'comment-plan', comment: true, label: 'Comment plan' },
 };
-// Reviews saved by 0.4.x whose findings a verifier confirmed are planned with the wording that describes them.
-const verifiedPlanner = { slot: 0, prompt: 'comment-plan', format: 'comment-plan', comment: true, variant: 'verified', label: 'Comment plan' };
-const STAGES = Object.freeze({ review: { ...stages, 'comment-plan-verified': verifiedPlanner }, deep: { ...stages, 'comment-plan-verified': verifiedPlanner }, quick: stages });
+const STAGES = Object.freeze({ review: stages, deep: stages, quick: stages });
 export const roleFor = (mode, stage) => `azpr-${mode}-${stage}`;
 export const ROLES = Object.freeze(Object.fromEntries(MODES.flatMap(mode => Object.entries(STAGES[mode]).map(([stage, spec]) =>
   [roleFor(mode, stage), Object.freeze({ ...spec, mode, stage })]))));
-// Roles of the 0.4.x pipeline: sessions that saved reviews still name stay AZPR's private sessions.
-const RETIRED_ROLES = Object.freeze(['review', 'deep'].flatMap(mode => ['functional', 'risk', 'verifier'].map(stage => roleFor(mode, stage))));
+// Roles that no longer exist: those of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified
+// review saved by 0.4.x. Sessions that saved reviews still name stay AZPR's private sessions.
+const RETIRED_ROLES = Object.freeze(['review', 'deep'].flatMap(mode => ['functional', 'risk', 'verifier', 'comment-plan-verified'].map(stage => roleFor(mode, stage))));
 export const PROMPTS = Object.freeze([...new Set(['common', 'comment-policy', ...MODES.flatMap(mode => Object.values(STAGES[mode]).map(spec => spec.prompt))])]);
 /** The reviewer roles a mode's settings use, in list order: one per entry of models.<mode>.reviewers. */
 export const reviewerRoles = (settings, mode) => settings.models[mode].reviewers.map((_, slot) => roleFor(mode, REVIEWER_STAGES[slot]));
@@ -77,36 +76,8 @@ export function stageModel(settings, role) {
 }
 /** The model that checks duplicates and plans comments for a mode: the first of its reviewers ('' when the mode is off). */
 export const firstModel = (settings, mode) => settings.models[mode].reviewers[0] ?? '';
-/**
- * Shared prompts carry passages about where findings come from in two wordings: "reviewers" for reviews of
- * this pipeline (each reviewer checked its own findings; no separate verification) and "verified" for reviews
- * saved by 0.4.x whose findings a verifier confirmed, which only their comment planner still reads.
- */
-export const promptVariant = role => ROLES[role]?.variant ?? 'reviewers';
 /** Whether the settings configure a mode: it has at least one reviewer model. */
 export const modeReady = (settings, mode) => MODES.includes(mode) && settings.models[mode].reviewers.length > 0;
-
-const VARIANT_MARKER = /^<!-- azpr:(verified|reviewers|end) -->\r?$/;
-/**
- * Keep the passages of one variant. A block starts with `<!-- azpr:verified -->`
- * or `<!-- azpr:reviewers -->` on its own line, may switch to the other variant the
- * same way and ends with `<!-- azpr:end -->`; lines outside blocks are shared.
- * Marker lines are removed, so a file's verified text is reproduced exactly.
- */
-export function selectVariant(text, variant, name = 'prompt') {
-  const kept = [];
-  let block = null;
-  for (const line of text.split('\n')) {
-    const marker = VARIANT_MARKER.exec(line);
-    if (marker?.[1] === 'end') {
-      if (!block) throw new Error(`Variant block end without a start in ${name}.md`);
-      block = null;
-    } else if (marker) block = marker[1];
-    else if (!block || block === variant) kept.push(line);
-  }
-  if (block) throw new Error(`Unterminated variant block in ${name}.md`);
-  return kept.join('\n');
-}
 
 /** Native permissions for one private role, including the configured shell policy. */
 export function nativeToolPermissions(role, shell = 'deny') {
@@ -213,8 +184,10 @@ function raterOf(value, at) {
   if (typeof value !== 'string') throw new Error(`${at} must be "" (the first reviewer model rates), a provider/model ID, or false (no severity rating).`);
   return model(value, at);
 }
-/** What a settings file of AZPR 0.4.x gets instead of being used: /pr-setup shows the change and writes the new file. */
-export const MIGRATION_NEEDED = 'settings.json is from AZPR 0.4.x (settings version 2). This version reviews with a list of reviewer models per mode and has no verifier: run /pr-setup to see what changes and to update the file. Nothing is changed until you confirm.';
+/** What a settings file of AZPR 0.4.x gets instead of being used. Nothing here reads such a file, and nothing rewrites it. */
+export const EARLIER_SETTINGS = 'settings.json is from AZPR 0.4.x (settings version 2), which this version does not read or change. Update it with AZPR 0.6.1, whose /pr-setup shows the update and writes it, or move the file away and run /pr-setup to set AZPR up anew.';
+/** What a request to update such a file gets, whatever file is there: the terminal part of AZPR 0.5.0 to 0.6.1 could send one. */
+export const EARLIER_UPDATE = 'This version of AZPR does not update settings of AZPR 0.4.x.';
 /** A forward proxy for Azure DevOps calls. Never echo it: it may carry credentials. */
 function proxyUrl(value) {
   const message = 'azure.proxy must be empty or a proxy URL such as http://proxy.example.com:8080, optionally with percent-encoded credentials (http://user:password@host:port), without a path, query or fragment.';
@@ -239,8 +212,8 @@ export const patProblem = value => typeof value !== 'string' || !/^[\x21-\x7e]{2
 
 /** Validate local values only; model pricing, access and quality are external. */
 export function validateSettings(raw) {
-  // A settings file of AZPR 0.4.x is not read at all, whatever else it holds: its update comes before any repair.
-  if (isObject(raw) && raw.version === 2) throw Object.assign(new Error(MIGRATION_NEEDED), { needsMigration: true });
+  // A settings file of AZPR 0.4.x is not read at all, whatever else it holds.
+  if (isObject(raw) && raw.version === 2) throw new Error(EARLIER_SETTINGS);
   if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, 'mcp')) {
     throw new Error('settings.mcp is no longer used: AZPR calls the Azure DevOps REST API itself. Move concurrency and callTimeoutSeconds to azure, set azure.organization and azure.patFile (or azure.pat), and remove mcp.');
   }
@@ -313,90 +286,6 @@ export function validateSettings(raw) {
     enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, afterReview, azure, workflow };
 }
 
-/**
- * What a version-2 settings file (AZPR 0.4.x) becomes, without reading or writing anything: setup shows
- * `summary` and writes `settings` only after a person confirmed that very change.
- * - review and deep: the two reviewer models become the list's two entries, in their order; the verifier
- *   model is dropped. Deep was on only with all three roles set, so anything less stays off.
- * - quick: its reviewer becomes a list of one.
- * - rater: a named model stays, and so does false. An empty one used to mean no rating; it now lets the first
- *   reviewer model rate (rater: false keeps it off), which the summary says.
- * - workflow.shardFindings (the verifier's batch size) and the documentation-only models._help are dropped.
- * Every other value stays as it is, in its place. The update repairs nothing: a value 0.4.x refused in a slot
- * that still exists (a reviewer, a rater) is kept where it goes now, and so is a key it does not know, so that
- * a file 0.4.x could not use is not usable after the update either, and the settings check names what is
- * wrong. Only what no longer exists goes whatever it held: the verifier, the help texts, shardFindings.
- */
-export function migrateSettings(raw) {
-  if (!isObject(raw) || raw.version !== 2) throw new Error('Only settings of version 2 are migrated.');
-  // What 0.4.x accepted in a model slot: a model reference, or nothing where the slot could stay empty.
-  const accepted = (value, optional) => isModelReference(value) || (optional && (value === undefined || value === ''));
-  // The keys of a group that the update does not map, with their values.
-  const unknown = (group, known) => Object.fromEntries(Object.entries(group).filter(([key]) => !known.includes(key)));
-  const empty = { reviewers: [], rater: '' };
-  const models = {}, modes = {};
-  const old = raw.models;
-  if (old !== undefined && !isObject(old)) {
-    // Not a group of models at all: kept as it is, for the settings check to name.
-    for (const mode of MODES) modes[mode] = { before: {}, after: empty, state: 'kept', value: true };
-  } else {
-    const groups = isObject(old) ? old : {};
-    // A group that names reviewers already was written for neither version: 0.4.x refused that key, and mapping its
-    // models would collide with it. It is kept as it is. One written wholly as this version writes a group (its
-    // reviewers as a list of model IDs, and a rater or none) runs as it is after the update, and the summary names
-    // its passes; the settings check names any other.
-    const clashing = value => isObject(value) && Object.hasOwn(value, 'reviewers');
-    const asWritten = (mode, value) => {
-      const { reviewers } = value;
-      const current = Object.keys(value).every(key => key === 'reviewers' || key === 'rater') && Array.isArray(reviewers)
-        && reviewers.length <= MAX_REVIEWERS && reviewers.every(isModelReference) && (reviewers.length > 0 || mode !== 'review');
-      return current ? { before: {}, after: { reviewers: [...reviewers], rater: value.rater === undefined ? '' : value.rater }, state: reviewers.length ? 'on' : 'off', current: true }
-        : { before: {}, after: empty, state: 'kept', clash: true };
-    };
-    for (const mode of ['review', 'deep']) {
-      const value = groups[mode];
-      if (value !== undefined && !isObject(value)) { models[mode] = value; modes[mode] = { before: {}, after: empty, state: 'kept', value: true }; continue; }
-      if (clashing(value)) { models[mode] = { ...value }; modes[mode] = asWritten(mode, value); continue; }
-      const group = isObject(value) ? value : {}, optional = mode === 'deep';
-      const before = Object.fromEntries(['functional', 'risk', 'verifier', 'rater'].map(role => [role, group[role] === undefined ? '' : group[role]]));
-      // A reviewer model 0.4.x refused stays in the list, where the settings check names its entry. A missing one
-      // is no value to keep: the list stays empty, and the check says that /pr-review needs a model.
-      const faulty = [group.functional, group.risk].some(item => ![undefined, ''].includes(item) && !accepted(item, optional));
-      // The verifier no longer exists: that it was set is what counts, not whether 0.4.x could use its value.
-      const complete = !faulty && Boolean(before.functional && before.risk) && ![undefined, ''].includes(group.verifier);
-      const rater = group.rater === undefined ? '' : group.rater;
-      models[mode] = { reviewers: faulty ? [before.functional, before.risk].map(item => item === '' ? null : item) : complete ? [before.functional, before.risk] : [], rater,
-        ...unknown(group, ['functional', 'risk', 'verifier', 'rater']) };
-      modes[mode] = { before, after: models[mode], state: faulty ? 'kept' : complete ? 'on' : before.functional || before.risk || before.verifier ? 'partial' : 'off' };
-    }
-    const value = groups.quick;
-    if (value !== undefined && !isObject(value)) { models.quick = value; modes.quick = { before: {}, after: empty, state: 'kept', value: true }; }
-    else if (clashing(value)) { models.quick = { ...value }; modes.quick = asWritten('quick', value); }
-    else {
-      const group = isObject(value) ? value : {}, reviewer = group.reviewer === undefined ? '' : group.reviewer;
-      const faulty = !accepted(group.reviewer, true);
-      // 0.4.x had no rater for /pr-quick; one the file names anyway is kept, and the summary says so.
-      models.quick = { reviewers: reviewer === '' ? [] : [reviewer], rater: group.rater === undefined ? '' : group.rater, ...unknown(group, ['reviewer', 'rater']) };
-      modes.quick = { before: { reviewer }, after: models.quick, state: faulty ? 'kept' : reviewer ? 'on' : 'off' };
-    }
-    // Groups the update does not know stay, and so does documentation that 0.4.x could not read either.
-    const help = groups._help;
-    const readableHelp = help === undefined || (isObject(help) && Object.entries(help).every(([key, text]) => ['functional', 'risk', 'verifier'].includes(key) && typeof text === 'string'));
-    // As own data properties, also a key such as __proto__, which an assignment would take as the prototype.
-    for (const [key, content] of Object.entries({ ...unknown(groups, ['_help', ...MODES]), ...(readableHelp ? {} : { _help: help }) })) {
-      Object.defineProperty(models, key, { value: content, enumerable: true, writable: true, configurable: true });
-    }
-  }
-  const settings = Object.fromEntries(Object.entries(raw).map(([key, value]) => key === 'version' ? [key, 3]
-    : key === 'models' ? [key, isObject(value) ? models : value]
-      : key === 'workflow' && isObject(value) ? [key, Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'shardFindings'))] : [key, value]));
-  if (!Object.hasOwn(settings, 'models')) settings.models = models;
-  const after = isObject(raw.afterReview) ? raw.afterReview : {};
-  return { settings, summary: { modes,
-    shardFindings: isObject(raw.workflow) && Object.hasOwn(raw.workflow, 'shardFindings') ? raw.workflow.shardFindings : undefined,
-    publish: MODES.filter(mode => after[mode] === 'publish') } };
-}
-
 export function languagePrompt(role, language) {
   // A reviewer writes findings and a report. The duplicate check and the rating write no finding, only a
   // reason per answer and a report.
@@ -455,18 +344,14 @@ function severityRules(common) {
 /** Pure compilation: file I/O and OpenCode config mutation stay in the adapter. */
 export function buildAgents(settings, prompts) {
   for (const name of PROMPTS) if (typeof prompts[name] !== 'string' || !prompts[name].trim()) throw new Error(`Missing or empty prompt: ${name}.md`);
-  // Every prompt must compose in both variants, even when a mode is not configured.
-  const composed = Object.fromEntries(['verified', 'reviewers'].map(variant =>
-    [variant, Object.fromEntries(PROMPTS.map(name => [name, selectVariant(prompts[name], variant, name)]))]));
   if (!settings.enabled) return {};
   // A role is built only where its mode is configured and it has a model: one reviewer role per entry of the
   // mode's list, and no rating role where the rating is off.
   const agents = Object.fromEntries(Object.entries(ROLES).filter(([role, spec]) => modeReady(settings, spec.mode) && stageModel(settings, role)).map(([role, spec]) => {
-    const text = composed[promptVariant(role)];
     // A role without tools reads only its own text and the severity rules: nothing about reading source or filing findings applies to it.
     const system = spec.tools === false
-      ? text[spec.prompt] + '\n\n' + severityRules(text.common) + languagePrompt(role, settings.outputLanguage) + OUTPUT
-      : (spec.comment ? text['comment-policy'] : text.common) + '\n\n' + text[spec.prompt] + '\n\n' + TOOL_POLICY +
+      ? prompts[spec.prompt] + '\n\n' + severityRules(prompts.common) + languagePrompt(role, settings.outputLanguage) + OUTPUT
+      : (spec.comment ? prompts['comment-policy'] : prompts.common) + '\n\n' + prompts[spec.prompt] + '\n\n' + TOOL_POLICY +
         (spec.comment ? COMMENT_DATA_POLICY : '') + shellPolicy(settings.shell) + languagePrompt(role, settings.outputLanguage) + OUTPUT;
     return [role, {
       id: role, name: role,

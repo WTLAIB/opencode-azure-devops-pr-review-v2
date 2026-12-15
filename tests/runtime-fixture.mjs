@@ -522,18 +522,6 @@ export function duplicateFixture(t, { planner, dedupe, directory, azure } = {}) 
       return undefined;
     } });
 }
-// That review as 0.4.x saved it, with the two reports as Q-1 and Q-1001, in a plugin instance started afterwards.
-export async function savedQuickDuplicate(t, planner) {
-  const f = await duplicateFixture(t);
-  const review = reviewId(await f.command('pr-quick'));
-  await f.cleanup();
-  const store = await createReviewStore({ root: f.stateDirectory });
-  await store.save(savedBy04((await store.load()).find(saved => saved.id === review), 'aaaa0002', 'quick'));
-  return duplicateFixture(t, { planner, directory: f.directory, azure: f.azure });
-}
-export const combinedAnswer = (packet, extra = {}) => ({ status: 'READY', ...(packet.commentWork.allowSummary ? { summary: 'Fixture purpose.' } : {}), skipped: [],
-  comments: packet.mergeCandidates.map(ids => ({ findingIds: ids, severity: 'high', path: '/src/A.java', startLine: 1, endLine: 1, anchor: 'fixture code',
-    body: '🔴 high: Both sessions found the lost state\n\nTrigger, impact and correction.', mergeReason: 'Same root cause and correction.', ...extra })) });
 
 // The comment step a COMPLETE review hands on: the STARTED notice and receipt
 // of its own run, or the one notice that says it was skipped.

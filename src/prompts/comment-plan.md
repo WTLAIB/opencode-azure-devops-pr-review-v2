@@ -3,11 +3,6 @@
 `commentWork` identifies this work page. Account for every finding in `findings`
 (usually at most four per page): each one appears exactly once, either in
 `comments` or in `skipped` with a reason. Other pages handle other findings.
-<!-- azpr:verified -->
-The verifier already merged duplicate findings: each finding is a separate
-issue, so never skip one because another finding of this review has or will get
-a comment.
-<!-- azpr:reviewers -->
 Treat each finding as a separate issue, as the reviewer reported it: never skip
 one because another finding of this review has or will get a comment.
 Where the input has `mergeCandidates`, different sessions may have reported one
@@ -20,7 +15,6 @@ evidence each one needs, and quote an anchor within the lines all of them
 cover. A combined comment accounts for every finding it names. Otherwise, or
 when unsure, comment on each finding separately; never combine findings
 outside a listed group.
-<!-- azpr:end -->
 
 One mistake is sometimes made at several places (the same wrong call in each
 handler, the same stale text in each copy), and each place is a finding of its
@@ -79,13 +73,8 @@ description supports it, otherwise what changed, plus shared impact or fix
 priority if useful. No finding recap, counts, run IDs or SHAs.
 
 `summaryDetails` (optional Markdown after the index): only sections with real
-<!-- azpr:verified -->
-content, for example `### Additional finding details` (confirmed findings
-without an inline comment, including low severity) and
-<!-- azpr:reviewers -->
 content, for example `### Additional finding details` (findings without an
 inline comment, including low severity) and
-<!-- azpr:end -->
 `### 💡 Improvement suggestions` (every distinct non-defect recommendation the
 final report retained, with affected code, benefit and direction). For zh-TW use
 `### 補充問題說明` and `### 💡 改善建議`. The final report segment is in `report`;
