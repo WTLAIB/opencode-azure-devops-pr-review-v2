@@ -161,7 +161,11 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   iterations), `/pr-check` reads, the discussion digest for comment planning,
   HEAD source excerpts for planning, thread creation and marker read-back.
 - **Reviewers** (models) use six read-only AZPR tools, visible only in AZPR's
-  private sessions and always bound to the run's repository. Every answer
+  private sessions and always bound to the run's repository. They start from
+  each file's diff, read whole files only for the context a change needs,
+  search the repository's contents at the PR's commit for callers,
+  definitions and the code a test exercises, and see the PR's commit
+  messages. Every answer
   stays below 48,000 UTF-8 bytes: OpenCode keeps only a preview of a tool
   output over its default limit of 51,200 bytes, and private reviewers cannot
   read the rest it saves:

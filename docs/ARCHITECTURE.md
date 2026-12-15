@@ -968,7 +968,7 @@ without a parent like a conversation. Its plugin API cannot archive one
 through 2.4.2 (`session.update` accepts `archived` and ignores it), and can
 from 2.4.3, which AZPR does not use; so when a run ends AZPR
 deletes its sessions except the one that holds the report or draft; see
-[retention](../README.md#retention-and-privacy). The cleanup is ordered so that
+[retention](ENTERPRISE.md#local-records-and-cleanup). The cleanup is ordered so that
 no session is forgotten and none is taken from a command that needs it:
 
 - The sessions to delete are chosen the moment the run ends, before anything

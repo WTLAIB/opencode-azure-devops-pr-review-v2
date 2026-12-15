@@ -109,7 +109,7 @@ function wrapper(s, content) {
 }
 
 test('manual copy list and all runtime modules and prompts match the required source package', () => {
-  const readme = readFileSync(join(pkg, 'README.md'), 'utf8');
+  const readme = readFileSync(join(pkg, 'docs', 'INSTALLING.md'), 'utf8');
   const section = readme.slice(readme.indexOf('### Manual copying without Git'));
   const listed = /```text\n([\s\S]*?)\n```/.exec(section)[1].trim().split('\n');
   assert.deepEqual(listed.sort(), [...requiredFiles].sort());

@@ -276,7 +276,7 @@ test('release notes and install instructions name the package version', () => {
   const version = pkg.version;
   assert.equal(read('CHANGELOG.md').match(/^## (\S+)/m)?.[1], version, 'The newest changelog section is the package version.');
   assert.ok(existsSync(new URL(`../docs/releases/v${version}.md`, import.meta.url)), `docs/releases/v${version}.md exists`);
-  for (const path of ['README.md', 'docs/QUICKSTART.md', `docs/releases/v${version}.md`]) {
+  for (const path of ['README.md', 'docs/QUICKSTART.md', 'docs/INSTALLING.md', `docs/releases/v${version}.md`]) {
     const text = read(path);
     assert.ok(text.includes(`opencode plugin add ${pkg.name}@${version}`), `${path} installs ${pkg.name}@${version}`);
     assert.ok(text.includes(`github:WTLAIB/opencode-azure-devops-pr-review-v2#v${version}`), `${path} names the v${version} Git package`);

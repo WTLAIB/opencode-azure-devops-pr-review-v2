@@ -6,7 +6,7 @@ does not need a checkout or Git history, and reviews never clone or fetch.
 This page is about commands a reviewer may run on your machine to check
 something. It is not about verifying findings: no stage of a review verifies a
 finding after its reviewer, with or without shell (see
-[how reviews work](../README.md#how-reviews-work)).
+[how reviews work](REVIEWING.md#how-reviews-work)).
 
 ## The `shell` setting
 

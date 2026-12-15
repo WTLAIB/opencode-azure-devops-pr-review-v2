@@ -372,8 +372,8 @@ of that name is refused and turns auto-merge off. Put a new fixture run into
 CONTRIBUTING and a job, and a new job into that job's `needs`
 (`tests/release.test.mjs` holds both).
 Installer tests must preserve unrelated files and private settings, reject
-conflicts and test rollback and archival uninstall. Keep the README manual-copy
-list exact.
+conflicts and test rollback and archival uninstall. Keep the manual-copy list
+of `docs/INSTALLING.md` exact.
 
 Fake-service fixtures and live Azure/model runs establish different claims;
 record exact versions, environment and limitations in `docs/VALIDATION.md`. A

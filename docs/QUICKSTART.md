@@ -6,10 +6,10 @@ run in a terminal; the rest runs in OpenCode's terminal UI. Without the
 terminal UI (the desktop app, a script), set AZPR up as
 [without the terminal UI](#without-the-terminal-ui) shows instead of step 3.
 
-Already using an earlier version? Follow [upgrading](../README.md#upgrading)
+Already using an earlier version? Follow [upgrading](INSTALLING.md#upgrading)
 instead, to keep your configuration and one AZPR installation. Coming from
 0.4.x, your settings need one update, which `/pr-setup` shows before it
-writes anything: see [upgrading from 0.4.x](../README.md#upgrading-from-04x).
+writes anything: see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x).
 
 ## 1. Check the prerequisites (terminal)
 
@@ -45,7 +45,7 @@ OpenCode service within a few seconds, and otherwise when OpenCode next
 starts. The plugin exposes `/pr-setup` even before its review configuration
 exists. Keep the exact version in the command: OpenCode 2.4.0 and later
 update an entry such as `…@latest` by themselves, which ends a review that is
-running ([installation](../README.md#native-package-npm-or-git)).
+running ([installation](INSTALLING.md#native-package-npm-or-git)).
 
 To install the same release from Git instead of the npm registry, use
 `opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'`.
@@ -98,10 +98,10 @@ notice or log.
 Run `/pr-setup` again at any time to see the settings as a list and change
 one: the models of a mode (a second model for `/pr-review`, models for
 `/pr-deep`), the output language, the proxy, a new token and
-others (see [setup](../README.md#setup-in-the-terminal-ui)). A change to
+others (see [setup](SETTINGS.md#setup-in-the-terminal-ui)). A change to
 settings that are in use takes effect after `opencode service restart`; the
 list says so. What the list does not hold is in the settings file it names;
-[all settings and defaults](../README.md#all-settings-and-defaults) describes
+[all settings and defaults](SETTINGS.md#all-settings-and-defaults) describes
 each one.
 
 ![OpenCode's terminal UI with the list of AZPR's settings open: the organization, the access token, the proxy and the CA certificate file, then the review, quick and deep models, each with what it is for and its value.](assets/setup-settings.png)
@@ -147,7 +147,7 @@ which reviews the changed files and checks its own findings against the
 source. A duplicate check then merges what both reported, and a rating sets
 the severities. No stage verifies a finding afterwards, and the report, the
 receipt and the comments say so. You can list other models later (see
-[configuration](../README.md#configuration)). For a lighter pass, use
+[models](SETTINGS.md#models)). For a lighter pass, use
 `/pr-quick <PR URL>` instead: the same review with one pass.
 `/pr-review --help` (and every other command with `--help`) shows the options
 without running a model.
@@ -159,7 +159,7 @@ do next, to click: `[s] Stop this run…` while a run is under way, and after
 the preview, where reading ends, `[p] Post 4 comments…` and
 `[a] Adjust findings…`, so the commands of the next two sections need not be
 typed; stopping and posting ask once more before anything is sent (see the
-[terminal panel](../README.md#terminal-panel)).
+[terminal panel](REVIEWING.md#terminal-panel)).
 
 Follow the progress notices and wait for the review receipt. If the COMPLETE
 review has findings to comment on, a separate comment run follows and saves a
@@ -207,8 +207,8 @@ findings whose lines are shown unchanged are carried with their IDs, and a
 carried finding whose comment that review had posted, and that is still on the
 PR in the thread that review recorded, gets no second one. Where it cannot
 build on that review (after a rebase, say), it reviews nothing and names the
-command for the whole PR. See the
-[README](../README.md#after-a-push-review-what-changed---since).
+command for the whole PR. See
+[reviews](REVIEWING.md#after-a-push-review-what-changed---since).
 
 ## Optional: adjust findings before publishing
 
@@ -336,7 +336,7 @@ Native installations save settings outside the package cache at
 `${XDG_CONFIG_HOME:-~/.config}/azpr/settings.json`. Source installations keep
 `plugins/azpr-v2/settings.json`; `/pr-setup` shows the exact path. An explicit
 `options.settingsFile` can select a different absolute path; see
-[configuration](../README.md#configuration).
+[installing](INSTALLING.md#native-package-npm-or-git).
 
 A first setup is loaded at once. Behind a company proxy, add the proxy to the
 same command, so that the settings are complete when they are loaded:
@@ -345,9 +345,9 @@ for a company CA), as described in
 [company networks](ENTERPRISE.md#company-networks). Other options change one
 setting each, such as `--language zh-TW`, `--deep-model PROVIDER/MODEL` or
 `--review-model PROVIDER_A/MODEL_A,PROVIDER_B/MODEL_B` (one pass each); see
-[setup with options](../README.md#setup-with-options). Leave `shell: "deny"`
+[setup with options](SETTINGS.md#setup-with-options). Leave `shell: "deny"`
 and TLS verification enabled, and see
-[all settings](../README.md#all-settings-and-defaults) for what the settings
+[all settings](SETTINGS.md#all-settings-and-defaults) for what the settings
 file holds beyond these.
 
 ### After a later change: restart the OpenCode service (terminal)
@@ -366,7 +366,7 @@ background service.
 ## Other installation methods
 
 For an existing source installation, keep using `install.sh --replace`, or
-follow the migration notes in [installation](../README.md#native-package-npm-or-git).
+follow the migration notes in [installation](INSTALLING.md#native-package-npm-or-git).
 The installer carries a settings file of 0.4.x over exactly as it is;
 `/pr-setup` then shows its update.
 Do not load both copies in the same OpenCode profile.
