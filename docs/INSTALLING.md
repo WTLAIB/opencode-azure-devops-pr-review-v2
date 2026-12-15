@@ -49,7 +49,7 @@ package. Keep the PAT file and private state directory in place.
 **Install an exact version, as the commands above do.** OpenCode updates a
 plugin entry that follows a version by itself
 (`…@latest`, a range such as `^0.5.0`, a Git branch, a `#semver:` range), when
-the service starts and every 24 hours, and load the new version at once: a
+the service starts and every 24 hours, and loads the new version at once: a
 review that is running ends as `CANCELLED`, and coming from 0.4.x AZPR then
 waits for the [settings update](#upgrading-from-04x). An exact version and a
 Git tag are never changed that way.

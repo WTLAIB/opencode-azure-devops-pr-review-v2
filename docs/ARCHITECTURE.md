@@ -633,8 +633,10 @@ the mark (by its ID and the time it failed), and the retry is used up. After
 the turn an errored message counts as a retried step only where its failure
 was recorded so: a mark that a session's message still carries says nothing
 by itself. A retry before any output, which OpenCode
-makes under the errored message's own ID, leaves no errored message, and its
-record stands for no other one. The retry is sent with what the step
+makes under the unfinished message's own ID, leaves no errored message: AZPR
+records no failure for it, and the retry it allowed is used up by the request
+that follows, so that it stands for no other step's error. The retry is sent
+with what the step
 had finished (its tool calls that ran and what came before them) and without
 the output the interruption cut off, so AZPR takes the final message alone
 as the answer and joins nothing of the errored one to it; the receipt counts
