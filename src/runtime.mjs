@@ -2042,7 +2042,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // A review of no known kind (one that 0.4.x saved, say) has nothing to adjust, plan or publish. Every request
     // but --show is told so here, before anything of the review's history words the answer: what an earlier
     // version saved of adjustments or of a publication would otherwise advise a step that is refused in turn.
-    // (Planning checks it again under the comment lock.)
+    // (`commentRun` asks it again, of whatever calls it.)
     if (!reviewMethod(review)) throw new Error(unknownMethod(review));
     if (request.adjust) {
       // Checked here to answer at once, and again under the comment lock before anything is saved.

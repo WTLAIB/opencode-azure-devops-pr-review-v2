@@ -128,7 +128,11 @@ names another file to take their place. Either update the file
 with AZPR 0.6.1 first, whose `/pr-setup` shows the update and writes it
 ([its guide](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/README.md#upgrading-from-04x)),
 then install this version; or move the file away and set AZPR up anew with
-`/pr-setup`.
+`/pr-setup`. In an installation from source the file is
+`plugins/azpr-v2/settings.json`: move it out of that directory, which
+`install.sh --replace` removes with all it holds. The installer knows such a
+file as far as it can read it
+([the conditions](ARCHITECTURE.md#settings-of-04x-are-refused)).
 
 A file with `"enabled": false` switches AZPR off in 0.6.1 as in this version:
 neither registers a command then, `/pr-setup` included, and nothing says that

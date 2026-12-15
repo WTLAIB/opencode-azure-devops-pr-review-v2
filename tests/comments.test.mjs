@@ -881,8 +881,8 @@ test('automatic publication finds nothing new when every finding is already disc
 });
 
 const page = (extra = {}) => ({ status: 'READY', comments: [], skipped: [], summary: 'Purpose.', summaryDetails: '', ...extra });
-// The finding a row of a review's record holds: `verifiedFinding` in a verified review of 0.4.x, `finding` otherwise.
-const ownFinding = disposition => disposition.verifiedFinding ?? disposition.finding;
+// The finding a row of a review's record holds.
+const ownFinding = disposition => disposition.finding;
 
 test('without adjustments the comment findings, planner input and summary are exactly those of the review', () => {
   const r = review([finding('F-1'), finding('F-2', 'low')]);

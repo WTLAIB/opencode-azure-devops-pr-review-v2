@@ -559,10 +559,10 @@ test('disclosure lines name the method of their review and, for the summary, inc
   // A structured location of 0.4.x reads as the text form in a summary row, as an object or without its end too.
   const located = [{ ...finding('F-1'), location: { side: 'head', path: '/a.ts', lineStart: 2, lineEnd: 2 } },
     { ...finding('F-2'), location: JSON.stringify({ side: 'head', path: '/b.ts', lineStart: 4 }) }, { ...finding('F-3'), location: JSON.stringify({ side: 'head', path: '/c.ts', lineStart: 5, lineEnd: 7 }) }];
-  const rows = renderReviewSummary(located.map(f => ({ ...f, ids: [f.id] })), 'en');
+  const rows = renderReviewSummary(located, 'en');
   for (const place of ['head:/a.ts:2', 'head:/b.ts:4', 'head:/c.ts:5-7']) assert.ok(rows.includes(`| ${place} |`), `${place}: ${rows}`);
   // An end that is no line number is not made into one: the location is shown as it was saved.
-  const mistyped = renderReviewSummary([{ ...finding('F-4'), ids: ['F-4'], location: JSON.stringify({ side: 'head', path: '/d.ts', lineStart: 3, lineEnd: '2' }) }], 'en');
+  const mistyped = renderReviewSummary([{ ...finding('F-4'), location: JSON.stringify({ side: 'head', path: '/d.ts', lineStart: 3, lineEnd: '2' }) }], 'en');
   assert.doesNotMatch(mistyped, /head:\/d\.ts:3/);
   assert.doesNotMatch(rows, /\[object Object\]/);
 });

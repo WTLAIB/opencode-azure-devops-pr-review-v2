@@ -668,7 +668,7 @@ test('a server part that does not answer, or a settings file that cannot be chan
 
 // ------------------------------------------------------------------ settings of AZPR 0.4.x
 // What the server part says of settings of AZPR 0.4.x: a file setup cannot change, with the one message.
-const earlier = (more = {}) => server({ state: 'required', editable: false, problem: EARLIER_SETTINGS, fileProblem: EARLIER_SETTINGS, ...more });
+const earlier = () => server({ state: 'required', editable: false, problem: EARLIER_SETTINGS, fileProblem: EARLIER_SETTINGS });
 
 test('settings of AZPR 0.4.x are a settings file that needs repair: the message is shown, nothing is asked and nothing is saved', async () => {
   const fake = earlier(), h = host(fake, []);
@@ -689,15 +689,17 @@ test('settings of AZPR 0.4.x are a settings file that needs repair: the message 
 });
 
 test('no state "migrate" is known: what a server part of 0.5.0 to 0.6.1 said of settings of 0.4.x opens no update and saves nothing', async () => {
-  // Such a server part answered with the state "migrate", the lines of the update and the word that confirmed it.
-  const OLD = 'settings.json is from AZPR 0.4.x (settings version 2): run /pr-setup to see what changes and to update the file.';
+  // Such a server part answered with the state "migrate", its problem in the words of 0.6.1 (`MIGRATION_NEEDED` in
+  // that version's config.mjs), the lines of the update and the word that confirmed it.
+  const OLD = 'settings.json is from AZPR 0.4.x (settings version 2). This version reviews with a list of reviewer models per mode and has no verifier: run /pr-setup to see what changes and to update the file. Nothing is changed until you confirm.';
+  const LINE = 'LINE-OF-THE-UPDATE: the reviewer list takes the place of functional, risk and verifier.';
   const fake = server({ state: 'migrate', editable: false, problem: OLD, fileProblem: OLD }), status = fake.status;
-  fake.status = async () => ({ ...(await status()), migration: { lines: ['This version reviews with a list of reviewer models per mode.'], word: '0123456789ab' } });
+  fake.status = async () => ({ ...(await status()), migration: { lines: [LINE], word: '0123456789ab' } });
   const h = host(fake, []);
   await h.setup.open();
   assert.deepEqual(h.titles(), ['alert: AZPR\'s settings file needs repair'], 'The file cannot be changed here: that is all that is shown.');
   assert.equal(h.shown[0].message, `${OLD}\n\n/home/user/.config/azpr/settings.json\n\nRepair it by hand, then run /pr-setup again.`);
-  assert.ok(!h.said().includes('0123456789ab') && !h.said().includes('This version reviews'), 'Neither the lines nor the word are shown.');
+  assert.ok(!h.said().includes('0123456789ab') && !h.said().includes('LINE-OF-THE-UPDATE'), 'Neither the lines nor the word are shown.');
   assert.deepEqual([methods(h), h.toasts], [['status'], []]);
   // Nor is it a state that is not set up: no hint is given for it.
   const hinted = host(fake, []);

@@ -1601,26 +1601,30 @@ otherwise compares to tell whether a save was its own.
 The installer refuses such a file and replaces nothing: as the profile it is
 given, and as the settings an installation holds before `--replace` takes
 that installation's place, also where a profile of this version would take
-theirs. A replacement keeps no copy of what it replaces, and the file is all
-that AZPR 0.6.1 can update.
+theirs. A replacement keeps no copy of what it replaces (the directory
+`plugins/azpr-v2` goes with all it holds, so a file that is moved aside
+belongs outside it), and the file is all that AZPR 0.6.1 can update. The
+installer knows a file's version only where its own reader takes the file
+(`load` in `scripts/merge-settings.py`, which among other things takes UTF-8
+only, no name twice in an object and no number that is not finite): an
+installed file that reader refuses is of no version it knows. Without a
+profile the replacement is then refused for settings that cannot be read, and
+a profile takes that file's place as it takes the place of any other
+installed settings.
 
-`/pr-setup` with options answers with the text and writes nothing, whatever
-the options, those of a first setup with `--replace` included. `/pr-setup`
+`/pr-setup` with options writes nothing, whatever the options, those of a
+first setup with `--replace` included, and answers with the text once it has
+read the file as such settings. `/pr-setup`
 alone and `--help` name it as the problem of the load; where the file came
 after the load, they name it beside that one, as the problem now, since every
 option they list would answer with it. The RPC's
 `status` names it as the settings file's problem (`fileProblem`,
 `editable: false`), so the dialogs show the file as one that needs repair,
-and `validate`, `check` and `save` answer with it. A `save` that carries
+and `validate`, `check` and `save` change nothing and answer with it once
+they have read the file. A `save` that carries
 `migrate`, which the terminal part of 0.5.0 to 0.6.1 sent to confirm an
 update, answers `EARLIER_UPDATE` and saves nothing: whatever file is there,
 whatever else the request carries and also while another save is under way.
-
-Two refusals come before the text, and neither reads the file. Setup knows a
-file as settings of 0.4.x only once it has opened it, and it opens no
-symbolic link, no file with a second name, no file of another owner and none
-over 1 MB: such a file is refused as what it is. And an answer of the RPC
-that is no text is refused as that.
 
 ### A first setup is loaded at once
 

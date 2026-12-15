@@ -561,10 +561,10 @@ test('publication posts exact saved text, reads every marker back, and is idempo
 test('a review finds the comments an earlier version posted for a review of 0.4.x on the same lines, and posts none of them again', async t => {
   const azure = fakeAzure();
   // AZPR 0.6.1 posted the comments of a verified review of 0.4.x of this commit, with the line it wrote for such a
-  // review: the summary first, then the comments in the plan's order.
+  // review and in the order of a publication: the comments in reverse, then the summary.
   const earlier = (await plannedReview(t, azure, EARLIER_ATTRIBUTIONS.verified)).review;
   const { api, run, attempts } = publisher(azure);
-  for (const item of publicationItems(earlier.plan)) await api.createThread(run, earlier.snapshot, item);
+  for (const item of createdOrder(earlier.plan)) await api.createThread(run, earlier.snapshot, item);
   const writes = azure.callsTo('createThread').length;
   // The same commit reviewed again by this version: the same findings, quoted on the same lines.
   const later = (await plannedReview(t, azure)).review;
@@ -576,8 +576,8 @@ test('a review finds the comments an earlier version posted for a review of 0.4.
   // The PR keeps what it has, as for any item found there: nothing posted is changed, and the record says so.
   assert.ok([...later.publication.values()].every(entry => entry.earlierText === true));
   // Each item is recorded with the thread the earlier version created for it.
-  for (const [index, item] of publicationItems(earlier.plan).entries()) assert.equal(later.publication.get(item.marker).threadId, azure.state.threads[index].id);
-  assert.deepEqual(azure.state.threads.map(thread => thread.comments[0].content), publicationItems(earlier.plan).map(item => item.content));
+  for (const [index, item] of createdOrder(earlier.plan).entries()) assert.equal(later.publication.get(item.marker).threadId, azure.state.threads[index].id);
+  assert.deepEqual(azure.state.threads.map(thread => thread.comments[0].content), createdOrder(earlier.plan).map(item => item.content));
 });
 
 /**
@@ -1538,7 +1538,7 @@ test('planning payloads inline source excerpts and the discussion digest; tools 
 });
 
 // A finding that names the session that reported it.
-const sessionFinding = (id, shard, location, severity = 'medium', extra = {}) => ({ id, shard, location, severity, summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', suggestion: 's', ...extra });
+const sessionFinding = (id, shard, location) => ({ id, shard, location, severity: 'medium', summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', suggestion: 's' });
 
 test('candidate pages keep a group of one defect at several places on one page and plan an oversized group separately', () => {
   // A group of repeats as a review of this pipeline has them: one severity, other files.

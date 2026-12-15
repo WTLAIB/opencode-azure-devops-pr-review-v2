@@ -291,7 +291,7 @@ const earlierSettings = () => ({ $schema: './settings.schema.json', version: 2,
 /** What the installer says of settings of AZPR 0.4.x, on stderr, and nothing else of them. */
 const EARLIER_REFUSED = 'ERROR: These settings are from AZPR 0.4.x (settings version 2), which this version does not read or change. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or install without them and set AZPR up anew with /pr-setup. No installed files were replaced.\n';
 // What refuses to replace an installation that holds such settings, whatever takes their place.
-const INSTALLED_REFUSED = 'ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them away and install again. No installed files were replaced.\n';
+const INSTALLED_REFUSED = 'ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them out of plugins/azpr-v2 (a replacement removes that directory with all it holds) and install again. No installed files were replaced.\n';
 /** Every file under a directory with its bytes, and every symbolic link with its target: what a refusal must leave as it was. */
 function tree(directory, base = directory) {
   return Object.fromEntries(readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
@@ -337,10 +337,13 @@ test('settings of AZPR 0.4.x (version 2) are refused: nothing is installed or re
     assert.ok(/"version": ?2(?:\.0|e0)?[,\r\n]/.test(text) && text.includes(MARKER), text);
     writeFileSync(installed(s, 'settings.json'), text, { mode: 0o600 });
     const snapshot = tree(installed(s, ''));
-    const result = install(s, ['--replace']); bad(result);
-    assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], text);
-    assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), text);
-    assert.deepEqual(tree(installed(s, '')), snapshot, text);
+    for (const args of [['--replace'], ['--replace', '--settings', current]]) {
+      const result = install(s, args); bad(result);
+      assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], `${args.join(' ')}: ${text}`);
+      assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), text);
+      assert.deepEqual(tree(installed(s, '')), snapshot, text);
+      original(s); clean(s);
+    }
     writeFileSync(file, text);
     const fresh = setup(); fresh.source = s.source;
     const refused = install(fresh, ['--settings', file]); bad(refused);

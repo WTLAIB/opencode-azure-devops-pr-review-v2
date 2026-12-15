@@ -2018,10 +2018,10 @@ const OPTIONS = f => ['--language ja', '--review-model fixture/model', '--quick-
   '--progress off', '--panel manual', '--debug on', '--language ja --debug on', `--organization fixture --model fixture/model --pat-file "${f.pat}"`,
   `--organization fixture --model fixture/model --pat-file "${f.pat}" --replace`, '--organization other --model fixture/model --replace --language ja'];
 /** A fixture whose settings file holds these settings of 0.4.x, as text. */
-async function outdated(t, make = legacySettings, write = settingsText) {
+async function outdated(t, make = legacySettings) {
   const f = await fixture(t);
   await mkdir(join(f.root, 'private config'), { mode: 0o700 });
-  const legacy = make(f), text = write(legacy);
+  const legacy = make(f), text = settingsText(legacy);
   await writeFile(f.path, text, { mode: 0o600 });
   return { f, environment: environmentOf(f), legacy, text };
 }

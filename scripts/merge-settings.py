@@ -93,7 +93,8 @@ def current_settings(existing):
 
 
 def earlier(path):
-    """Whether a file holds settings of AZPR 0.4.x. One that cannot be read as settings holds none: the merge names its fault."""
+    """Whether a file holds settings of AZPR 0.4.x, as load() reads it. A file that load() refuses is of no version this
+    script knows: as the source of a merge it is refused there, and a profile takes its place like any installed file's."""
     try:
         _, existing = load(path)
         return settings_version(existing) == 2
@@ -106,7 +107,7 @@ def main():
         # Asked of the settings an installation holds before --replace takes its place: they are not replaced
         # either, also not by a profile, since the file is all that AZPR 0.6.1 can update.
         if earlier(sys.argv[2]):
-            print("ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them away and install again. No installed files were replaced.", file=sys.stderr)
+            print("ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them out of plugins/azpr-v2 (a replacement removes that directory with all it holds) and install again. No installed files were replaced.", file=sys.stderr)
             return 1
         return 0
     if len(sys.argv) != 4:
