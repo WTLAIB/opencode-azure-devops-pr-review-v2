@@ -303,3 +303,66 @@ test('what the runtime says of the README names sections that are there', () => 
   assert.ok(headings.includes('Upgrading'));
   assert.match(read('src/runtime.mjs'), /see Upgrading in the README/);
 });
+
+// What AGENTS.md and the rule files of the areas must hold of each other; the answer is what is wrong. `files` are
+// the texts under docs/rules/ by name, `sources` the regular files under src/ (those of src/prompts/ as prompts/NAME).
+const AREA_TABLE = '| Area | Its rules are about | Source files they chiefly concern |';
+const AREA_OPENING = 'Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules\nthat apply everywhere and lists the other areas\' files: read it first.\n\n';
+function areaProblems(agents, files, sources) {
+  const lines = agents.split('\n'), problems = [], listed = [];
+  const head = lines.indexOf(AREA_TABLE);
+  if (head < 0 || lines[head + 1] !== '| --- | --- | --- |') return ['AGENTS.md has no table of the areas'];
+  if (lines.lastIndexOf(AREA_TABLE) !== head) problems.push('the table of the areas stands twice');
+  // The table is the rows that follow its header without a gap, and each of them is an area's row in full.
+  for (let at = head + 2; at < lines.length && lines[at].startsWith('|'); at += 1) {
+    const cells = /^\| \[([^\]|]+)\]\(docs\/rules\/([a-z-]+\.md)\) \| [^|]+ \| ([^|]+) \|$/.exec(lines[at]);
+    if (!cells) { problems.push(`a row of the table is no area's row: ${lines[at].slice(0, 70)}`); continue; }
+    const [, title, name, named] = cells;
+    if (listed.includes(name)) problems.push(`docs/rules/${name} has two rows`);
+    listed.push(name);
+    if (!files.has(name)) problems.push(`docs/rules/${name}, which the table lists, is no file`);
+    // An area's file opens with the title the table gives it and sends its reader to AGENTS.md first.
+    else if (!files.get(name).startsWith(`# ${title}\n\n${AREA_OPENING}`)) problems.push(`docs/rules/${name} does not open with its title and the way to AGENTS.md`);
+    for (const item of named.split(', ')) {
+      if (!sources.has(/^`([^`]+)`$/.exec(item)?.[1])) problems.push(`${item}, in the row of ${name}, is no file under src/`);
+    }
+  }
+  for (const name of files.keys()) if (!listed.includes(name)) problems.push(`docs/rules/${name} has no row in the table`);
+  // What else AGENTS.md links under docs/rules/ is one of those files too.
+  for (const [, name] of agents.matchAll(/\]\(docs\/rules\/([^)#]*)/g)) if (!files.has(name)) problems.push(`AGENTS.md links docs/rules/${name}, which is no file`);
+  return problems;
+}
+
+test('AGENTS.md is no longer than what an agent is handed of it, and it and the rule files of the areas list each other', () => {
+  const agents = read('AGENTS.md');
+  // Codex CLI hands a session the first 32 KiB of AGENTS.md and nothing after them.
+  const size = Buffer.byteLength(agents);
+  assert.ok(size <= 32 * 1024, `AGENTS.md is ${size} bytes: a rule of an area belongs in its file under docs/rules/`);
+  const regular = (path, prefix = '') => readdirSync(new URL(path, import.meta.url), { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => prefix + entry.name);
+  const files = new Map(regular('../docs/rules/').map(name => [name, read(`docs/rules/${name}`)]));
+  const sources = new Set([...regular('../src/'), ...regular('../src/prompts/', 'prompts/')]);
+  assert.deepEqual(areaProblems(agents, files, sources), []);
+  // The check finds each of these, with the documents as they are but for the one change.
+  const row = agents.split('\n').find(line => line.startsWith('| [Setup](docs/rules/setup.md) |'));
+  assert.ok(row?.includes('`setup.mjs`'), 'The row the changes below are made to.');
+  const found = (text, rules = files) => areaProblems(text, rules, sources).length > 0;
+  for (const [what, text] of [
+    ['the table without its header', agents.replace(`${AREA_TABLE}\n`, '')],
+    ['a row that a blank line parts from the table', agents.replace(row, `\n${row}`)],
+    ['a row for a file that is not there', agents.replace(row, `${row}\n| [Hosts](docs/rules/hosts.md) | Hosts | \`host.mjs\` |`)],
+    ['a row that links another directory', agents.replace(row, `${row}\n| [Hosts](docs/rule/setup.md) | Hosts | \`host.mjs\` |`)],
+    ['the same row twice', agents.replace(row, `${row}\n${row}`)],
+    ['a source file named outside a code span', agents.replace(row, row.replace('`setup.mjs`', 'setup.mjs'))],
+    ['a source that is a directory', agents.replace(row, row.replace('`setup.mjs`', '`prompts`'))],
+    ['a source outside src/', agents.replace(row, row.replace('`setup.mjs`', '`../README.md`'))],
+    ['a source file that is not there', agents.replace(row, row.replace('`setup.mjs`', '`setup.mjs`, `set-up.mjs`'))],
+    ['a link to a rule file that is not there', `${agents}\nSee [Hosts](docs/rules/hosts.md).\n`],
+  ]) assert.equal(found(text), true, what);
+  const setup = files.get('setup.md');
+  for (const [what, rules] of [
+    ['a row whose file is gone', new Map([...files].filter(([name]) => name !== 'setup.md'))],
+    ['a file without a row', new Map([...files, ['hosts.md', setup]])],
+    ['a file whose way to AGENTS.md is no link', new Map([...files, ['setup.md', setup.replace('[AGENTS.md](../../AGENTS.md) holds', '`[AGENTS.md](../../AGENTS.md)` holds')]])],
+    ['a file under another title', new Map([...files, ['setup.md', setup.replace('# Setup\n', '# Set up\n')]])],
+  ]) assert.equal(found(agents, rules), true, what);
+});

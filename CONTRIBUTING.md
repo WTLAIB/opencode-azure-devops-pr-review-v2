@@ -54,7 +54,8 @@ what the steps at its foot do in `src/tui-actions.mjs` and what the setup dialog
 view itself, with stand-ins for what the host provides, for the wiring that
 draws nothing (which server part the dialogs talk to, when they open).
 
-Read [AGENTS.md](AGENTS.md) for the design rules and change-specific checks.
+Read [AGENTS.md](AGENTS.md) for the design rules and change-specific checks,
+and the file under `docs/rules/` of each area your change touches, which it lists.
 Keep deterministic PR facts and Azure writes in the runtime; models supply
 review judgment and comment text. Never present findings as verified: every
 mode runs one pipeline in which a reviewer checks its own findings and no
@@ -116,6 +117,48 @@ conflicts, and cover rollback and archival uninstall. Keep the README's
 manual-copy file list accurate. Never replace your personal configuration or
 run live models or Azure publication as an incidental test; use a designated
 test environment with explicit permission for those actions.
+
+### What the host fixtures hold
+
+The smoke and the scale fixture also hold the forms of the host that the
+runtime tells things apart by: the sources of a request's instructions (a
+configured instruction file reaches an ordinary conversation and no private
+session), the message OpenCode leaves after a native read beside an
+instruction file and what a request holds of it, the session's messages read
+from inside a hook (the prompt is among them by the turn's first request,
+with the nonce it was sent with, and no idle marker follows it while the
+turn runs), the assistant message that OpenCode names to a tool for a call,
+the error type of a used-up limit, a prompt that is one of AZPR's commands,
+and the line length the native read returns; the decline fixture holds the
+form of a step that a person ended by declining a shell request without a
+message (the host's error on its message, the marker of a person's stop
+after it, and a notice that waited then and starts no execution), and the
+executions the host starts by itself after a turn for a notice that a
+person's stop or a failure of the turn left waiting, and for one that came
+after the run; the
+output-limit fixture holds the finish the host records on a step whose
+response reached the model's output limit, and the error it records on the
+marker of an execution it ended because its answers kept reaching the limit;
+the restart fixture holds what the managed service (`opencode serve
+--service`) does at boot in a session whose execution a killed process left
+under way (its restart message, and the failed marker of the request AZPR
+refused), and runs the host both as that service and as `opencode serve`.
+When one of these steps fails
+on another OpenCode, read that version's source before changing the step.
+
+Two kinds of fallback are behind them. Where the parts of a request cannot
+be told apart, or a message is not what the host builds of its own, the
+runtime leaves them as they are, which such a step is there to notice. Where
+the session's messages cannot be read, or do not say that a request is its
+turn's, the runtime refuses the request, and a review fails instead of going
+on unchecked.
+
+One refused request fails at most the turn it belongs to. What becomes of the
+stage and its review then is in the rules on turns
+([private sessions](docs/rules/private-sessions.md)) and on keeping useful
+work ([AGENTS.md](AGENTS.md)): a pass can run again in a new session and its
+review be COMPLETE. The last sentence above is about a host whose form makes
+the runtime refuse every request.
 
 ## Open a pull request
 

@@ -58,7 +58,7 @@ targets.
 | `docs/VALIDATION.md`: after publication | The tag, the package's integrity and provenance, the installations from the registry and from the tag | 20 lines |
 | `docs/VALIDATION.md`: its summary | A change only where a claim changes; the sentence on the latest live run is replaced, not added to | |
 | README and quickstart | The version in the install commands and links; other text only where behaviour changed | |
-| `docs/ARCHITECTURE.md` and `AGENTS.md` | Only what the change made different, a rule's conditions in one of the two | |
+| `docs/ARCHITECTURE.md`, `AGENTS.md`, the area files under `docs/rules/` and the sections their rules link | Only what the change made different; a rule's conditions in the one place that holds them | |
 | `docs/ROADMAP.md` | Only a change of plans; nothing for what was done | |
 
 A release that moves the tested OpenCode version also writes:
