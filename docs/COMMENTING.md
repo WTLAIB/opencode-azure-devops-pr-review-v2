@@ -29,7 +29,7 @@ written with that review's finding IDs. `--list` and `--help` use no model
 and make no Azure DevOps request.
 
 In OpenCode's terminal UI the same next steps are one row at the foot of the
-[terminal panel](../README.md#terminal-panel): **Post N comments…**, **Adjust
+[terminal panel](REVIEWING.md#terminal-panel): **Post N comments…**, **Adjust
 findings…** and **Reset adjustments**, and **Preview comments** after a
 review that no preview follows by itself. One of them is clicked, or picked
 with its key while the panel has the keyboard, and sends the command described
@@ -76,6 +76,28 @@ refreshed on every `/pr-comment` without `--publish`; `--publish` reuses an
 existing preview exactly.
 
 ## Automatic comments after a review
+
+By default a comment preview follows a COMPLETE review: it shows the comments
+as they would be posted and posts nothing, and you post them with
+`/pr-comment --publish`. `afterReview` sets, per mode, what follows a COMPLETE
+review, and a flag right after the PR URL sets it for one run:
+
+```json
+{ "afterReview": { "quick": "preview", "review": "preview", "deep": "none" } }
+```
+
+```text
+/pr-review <PR URL>               what afterReview.review says (a preview unless you changed it)
+/pr-review <PR URL> --preview     plan a preview after a COMPLETE review
+/pr-review <PR URL> --publish     plan and post the comments after a COMPLETE review
+/pr-review <PR URL> --no-comment  nothing follows this review, whatever afterReview says
+```
+
+Set a mode to `none` when you mostly read the report and comment rarely, for
+example for `/pr-deep` with a costly model: the preview is planned by that
+mode's first reviewer model, one request for about four findings. A settings file
+that names `afterReview` keeps its values on an upgrade; one that does not,
+such as the file `/pr-setup` writes, follows this default.
 
 `afterReview` (per mode: `preview`, the default, `none` or `publish`) or a
 flag right after the PR URL of a review command (`--preview`, `--publish`,
@@ -535,7 +557,9 @@ change their severity, and plan the preview again:
   inline comment (it still needs a location that can carry one and no live
   thread that covers it). The other comments are written again, so their
   wording may change: read the whole preview before publishing. The review
-  itself, its findings and its report are not changed.
+  itself, its findings and its report are not changed. Since each change
+  plans again, put `--exclude` and `--severity` in one command when you use
+  both.
 - An excluded finding is never assigned to a page, so it gets no comment of its
   own. Any published text that names the ID of an excluded finding (the body of
   any inline comment, combined ones included, the summary note or
@@ -614,8 +638,14 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    decides again. A read that fails for another reason makes the item
    `FAILED`. The row of an item sent on other lines shows both, and the
    document the receipt encloses opens with the two commits and what was
-   left out, before the preview. A `CHANGED` item counts neither as
-   posted nor as failed, and does not close adjustments. The head is read
+   left out, before the preview. On the maintainer's test PR, Azure DevOps
+   showed such a comment on the update the publication read, at the lines
+   sent (see
+   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#056-release-candidate-acceptance-2026-12-01)).
+   The approved preview is what is posted, text for text; after a push some
+   of it may be left out, never added to. The summary names the commit it
+   reviewed, since the places it lists are that commit's. A `CHANGED` item
+   counts neither as posted nor as failed, and does not close adjustments. The head is read
    once, so a push during the publication can still put the comments sent
    after it on lines of the newer commit. Each result
    is saved immediately. A failed item does not stop the others (`FAILED`); a
@@ -726,8 +756,8 @@ machine's AZPR recorded it can be posted again.
 ## Comments of a review made with `--since`
 
 A review made with `/pr-review <PR URL> --since` holds the findings it carried
-from the review it builds on beside the ones reported new (see the
-[README](../README.md#after-a-push-review-what-changed---since)). Its comments
+from the review it builds on beside the ones reported new (see
+[reviews](REVIEWING.md#after-a-push-review-what-changed---since)). Its comments
 are planned, numbered and published like any review's, with these
 differences.
 

@@ -113,8 +113,8 @@ ignored `.local/` directory. Passing them establishes host integration, not
 real-model review quality or live Azure acceptance.
 
 Installer changes must preserve unrelated files and private settings, reject
-conflicts, and cover rollback and archival uninstall. Keep the README's
-manual-copy file list accurate. Never replace your personal configuration or
+conflicts, and cover rollback and archival uninstall. Keep the manual-copy
+file list of `docs/INSTALLING.md` accurate. Never replace your personal configuration or
 run live models or Azure publication as an incidental test; use a designated
 test environment with explicit permission for those actions.
 

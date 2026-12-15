@@ -7,8 +7,9 @@ source tree and contain the same runtime.
 ## Prepare a release
 
 1. Set the version in `package.json`, add a dated changelog section, and write
-   `docs/releases/vVERSION.md`. Update the quickstart, README install commands
-   and download links to that version.
+   `docs/releases/vVERSION.md`. Update the install commands and download
+   links of the quickstart, the README and `docs/INSTALLING.md` to that
+   version.
 2. Run `npm ci`, `npm run check` and `npm test`. `npm run check` fails when
    `src/tui.js` is not what `src/tui-view.jsx` compiles to; run
    `npm run build:tui` and commit both files then. Follow `AGENTS.md` for
@@ -57,7 +58,7 @@ targets.
 | `docs/VALIDATION.md`: the release's record | What was run, on what and with which result, as a table where one fits; what was not verified; where a second model reviewed the change, its rounds and what they found in at most ten lines | 100 lines |
 | `docs/VALIDATION.md`: after publication | The tag, the package's integrity and provenance, the installations from the registry and from the tag | 20 lines |
 | `docs/VALIDATION.md`: its summary | A change only where a claim changes; the sentence on the latest live run is replaced, not added to | |
-| README and quickstart | The version in the install commands and links; other text only where behaviour changed | |
+| README, quickstart and `docs/INSTALLING.md` | The version in the install commands and links; other text only where behaviour changed | |
 | `docs/ARCHITECTURE.md`, `AGENTS.md`, the area files under `docs/rules/` and the sections their rules link | Only what the change made different; a rule's conditions in the one place that holds them | |
 | `docs/ROADMAP.md` | Only a change of plans; nothing for what was done | |
 
@@ -77,7 +78,7 @@ before. A link to such a record names that commit.
 
 `docs/releases/` holds the notes of the current version only. A release
 removes the notes of the version before it, which that version's GitHub
-Release holds, and the README then links that Release. The changelog links a
+Release holds, and `docs/INSTALLING.md` then links that Release. The changelog links a
 version's notes where they stay: its GitHub Release, or for one of their
 sections the file in the version's tag
 (`blob/vVERSION/docs/releases/vVERSION.md#…`). The changelog itself keeps the

@@ -108,9 +108,10 @@ names where AZPR says it: AGENTS.md, the rule file of an area
 terminal part is `src/tui-*.mjs` and `src/tui-view.jsx`), "tests" for the
 comments of the unit tests and fixtures, and a document by its name (the
 README, CONTRIBUTING, and ARCHITECTURE, AZURE_DEVOPS, DEBUGGING, ENTERPRISE,
-QUICKSTART, ROADMAP and VERIFICATION under `docs/`); dated records (the dated sections of this
-file, its history, the changelog, the release notes and ROADMAP's done
-entries) are left out. "Fixture", "control" and "probe" are the runs above;
+INSTALLING, QUICKSTART, REVIEWING, ROADMAP, SETTINGS and VERIFICATION under
+`docs/`); dated records (the dated sections of this file, its history, the
+changelog, the release notes and ROADMAP's done entries) are left out.
+"Fixture", "control" and "probe" are the runs above;
 "source" is the reading of the tags (in tag `v2.5.1`, at the path and the
 symbols that the row names), where the deciding code is the same at 2.4.5
 and 2.5.1 unless the row says otherwise. One dated range was found ended
@@ -127,19 +128,19 @@ the host (interrupting another session, above); 0.6.1 corrects both.
 | A step the host ended by an interrupt: the error of type `aborted`, or the decline text on the call a person declined; from 2.4.5 also an assistant message the host found unfinished when an execution started or ended; from 2.4.5 a decline ends the execution as a person's stop does, with its marker, and withdraws the session's wakes; where the step's response had failed first, the execution ends as that failure (2.4.2 to the tested version) | `rules/private-sessions.md`; `host.mjs`; ARCHITECTURE; tests | the decline fixture (`plain`, `background`, `mixed`, `message`); source: `packages/core/src/session/runner/llm.ts` (`settleStaleToolCalls`) and `packages/core/src/session/message-updater.ts` (`settleAssistant`) for the unfinished message and `packages/core/src/session/runner/step.ts` (`SessionStep.attempt`) for the order of a failure and a decline |
 | **Ended:** a step that a person ended by declining one of its tool calls without a message is recorded as a shutdown, which leaves no marker: 2.3.0 through 2.4.4 | tests (a comment dated it "2.3.0 to the tested version"; `rules/private-sessions.md`, `host.mjs` and ARCHITECTURE give both ends) | the decline fixture: on 2.5.1, as from 2.4.5, the marker of a person's stop follows such a step; 0.6.1 gives the comment both ends |
 | The executions the host starts by itself after a turn for a notice that a person's stop or a failure of the turn left waiting, and for one that came after the run; an execution goes on while input reaches the session and leaves its marker when it ends | CONTRIBUTING; tests | the decline fixture (`stop`, `failed`, `late`); the race in `turn-end` |
-| The notice that a background command ended, with the shell's ID and state; a command still running at its timeout moves to the background (2.3.1 and later; after 120 seconds by default) | `session.mjs`; ARCHITECTURE; README; tests | `shell` and `shell ask` probes; the decline fixture; source: `packages/core/src/tool/plugin/shell.ts` (`DEFAULT_TIMEOUT_MS`) for the timeout and its default |
+| The notice that a background command ended, with the shell's ID and state; a command still running at its timeout moves to the background (2.3.1 and later; after 120 seconds by default) | `session.mjs`; ARCHITECTURE; SETTINGS; tests | `shell` and `shell ask` probes; the decline fixture; source: `packages/core/src/tool/plugin/shell.ts` (`DEFAULT_TIMEOUT_MS`) for the timeout and its default |
 | A session's messages in a request: every user message with the ID of the stored one | tests | source: `packages/core/src/session/runner/to-llm-message.ts` (`toLLMMessage`); `hide` control, for the ID of a load |
 | A broken stream: 2.3.0 and later retry the step in the same session (earlier releases queued a continuation); the retry mark is kept through 2.4.4 and cleared from 2.4.5 once the retried step starts | AGENTS.md; `host.mjs`; `session.mjs`; `runtime.mjs`; ARCHITECTURE; DEBUGGING; tests | the smoke's step for a broken stream (retried in the same session); source: `packages/core/src/session/runner/retry.ts` (`policy`) and `packages/core/src/session/message-updater.ts` (`session.step.started`) |
 | The finish of a step whose response reached the output limit, the error on the marker of an execution ended for it, and the notice the host writes after such a step | `host.mjs`; tests | the output-limit fixture; source: `packages/core/src/session/runner/llm.ts` (`CONTINUE_AFTER_OUTPUT_LIMIT`) for the notice |
 | The native read returns at most 2,000 characters of a line through 2.4.2, and from 2.4.3 a line whole where it fits a page of 50 KiB | `rules/persistence.md`; `host.mjs`; tests | the comment-scale fixture; `rows` control; source: `packages/core/src/tool/read-filesystem.ts` (`MAX_READ_BYTES`, `textPage`) |
-| Compaction in a turn once the context reaches the window less the larger of 15 % of it and, for a window of at least 32,000 tokens, 16,000 tokens, where no buffer is configured (2.3.0 to the tested version); a background summary (`compaction.background`, on by default from 2.3.1; `experimental.background_compaction` from 2.1.4) publishes nothing in the turn | `session.mjs`; `runtime.mjs`; ARCHITECTURE; README; tests | source: `packages/core/src/session/compaction.ts` (`calculateCeiling`, `RESERVE_MIN`, `RESERVE_SHARE`) (no threshold changed); the comment-scale and background-compaction fixtures |
+| Compaction in a turn once the context reaches the window less the larger of 15 % of it and, for a window of at least 32,000 tokens, 16,000 tokens, where no buffer is configured (2.3.0 to the tested version); a background summary (`compaction.background`, on by default from 2.3.1; `experimental.background_compaction` from 2.1.4) publishes nothing in the turn | `session.mjs`; `runtime.mjs`; ARCHITECTURE; REVIEWING; tests | source: `packages/core/src/session/compaction.ts` (`calculateCeiling`, `RESERVE_MIN`, `RESERVE_SHARE`) (no threshold changed); the comment-scale and background-compaction fixtures |
 | A used-up limit carries a type of its own: spend limits from 2.2.0, ChatGPT's and OpenCode Go's usage limits from 2.2.3, a ChatGPT workspace's limit from 2.4.0, and from 2.5.1 the Claude Code provider's plan limit as `provider.quota` | `host.mjs`; ARCHITECTURE; tests | the smoke's step for a ChatGPT workspace's limit (no new session); `limit` control; source: `packages/core/src/session/to-session-error.ts` (`toSessionError`, `budgetLimit`, `goLimit`) and `packages/core/src/plugin/provider/claude-agent/language-model/convert-claude-stream.ts` (`QuotaExceededError`) for the other types |
-| A provider host that cannot be reached is retried for up to an hour (2.3.0 and later) | README; DEBUGGING | source: `packages/core/src/model-retry.ts` (`isUnreachable`, `unreachableSchedule`) |
+| A provider host that cannot be reached is retried for up to an hour (2.3.0 and later) | DEBUGGING; SETTINGS | source: `packages/core/src/model-retry.ts` (`isUnreachable`, `unreachableSchedule`) |
 | A command that throws answers `CommandExecutionError`, which the protocol sends with HTTP 500 (2.3.0 to the tested version) | tests | the smoke's step for a mode without models; source: `packages/protocol/src/errors.ts` (`CommandExecutionError`, `httpApiStatus`) for the status |
 | Commands that change after loading are announced without their location; the full-screen terminal UI ignores that through 2.4.2 and reads its commands again from 2.4.3 (measured on 2.4.3 and 2.4.5) | `setup.mjs`; the terminal part; ARCHITECTURE | source: `packages/core/src/command.ts` (`Command.Event.Updated`) and `packages/client/src/solid/data.ts` (`refreshCatalog`) (both halves); the setup fixture, for the RPC event `loaded` on which AZPR's terminal part reads them again |
 | A startup prompt can reach a conversation as an ordinary prompt (`opencode --prompt`, from 2.1.2; from 2.4.5 also `-p`) | `rules/authorization.md`; ARCHITECTURE; DEBUGGING | `early` and `stray` controls; the smoke's step for a command sent as a prompt; source: `packages/cli/src/commands/commands.ts` (`Flag.withAlias("p")`) for the flag and `packages/tui/src/routes/session/index.tsx` (`catalogReady`) for the submission, which still waits for the model catalog alone |
 | The plugin list names a second AZPR entry as a duplicate plugin ID (2.1.4 to the tested version) | `host.mjs`; ARCHITECTURE | the native smoke's duplicate-entry step |
-| A plugin is loaded into a running service and replaced when its entry changes (2.3.0 and later); the host updates an entry that follows a version and leaves exact versions and tags pinned (2.4.0 and later) | README; QUICKSTART | source: `packages/core/src/plugin/supervisor.ts` (`PluginSupervisor.activate`) and `packages/util/src/npm.ts` (`follows`) |
+| A plugin is loaded into a running service and replaced when its entry changes (2.3.0 and later); the host updates an entry that follows a version and leaves exact versions and tags pinned (2.4.0 and later) | README; INSTALLING; QUICKSTART | source: `packages/core/src/plugin/supervisor.ts` (`PluginSupervisor.activate`) and `packages/util/src/npm.ts` (`follows`) |
 | Answer text and reasoning are published as delta events, what is pending every 100 ms and when a part ends (2.3.0 to the tested version); a subscription gets only the event types it names (2.2.0 and later) | `host.mjs`; ARCHITECTURE | source: `packages/core/src/session/runner/publish-stream-event.ts` (`deltaBatchInterval`), `packages/schema/src/session-event.ts` (each event's `type`) and `packages/core/src/plugin/host.ts` (`subscribe`) (the batching interval and the event types AZPR asks for are unchanged); the smoke's inactivity step |
 | Bun 1.4.4, whose fetch takes per-request `proxy` and `tls` options and rejects a refused tunnel with the proxy's status | `host.mjs`; `azure.mjs` | the four binaries; the smoke's proxy and CA steps (a 407 explained) |
 | `Session.NotFoundError` from `session.get` and `session.remove` for a missing session (2.2.4 to the tested version) | `host.mjs`; tests | source: `packages/core/src/session/error.ts` (`NotFoundError`) and `packages/core/src/session.ts` (`get`, `remove`) |
@@ -150,17 +151,17 @@ the host (interrupting another session, above); 0.6.1 corrects both.
 | Image generation (`generate_image`, from 2.2.2) and video generation (`generate_video`, from 2.4.0) offered to ordinary sessions, as tools of their own through 2.4.1 and as Code Mode tools from 2.4.2; with Code Mode's `execute` denied, a Code Mode MCP server's tools listed directly (2.2.0 and later) | tests | the smoke's positive control and its step for tool scopes; source: `packages/core/src/tool/plugin/image-generate.ts` (`generate_image`, `codemode`), `packages/core/src/tool/plugin/video-generate.ts` (`generate_video`, `codemode`) and `packages/core/src/tool.ts` (`codeModeAvailable`, `Tool.snapshot`) |
 | What the managed service does at boot in a session whose execution a killed process left under way | CONTRIBUTING | the restart fixture, as the service and as `opencode serve`; source: `packages/core/src/session/execution/restart.ts` (`RESUME_EXHAUSTED`, `CONTINUE_AFTER_SERVER_RESTART`): 2.4.6 reworks the recovery at boot (upstream PRs 68371 and 68377) and leaves the path of a session without Code Mode as it was |
 | What the Claude Code provider's own `context` hook leaves in its instructions option before any plugin's hook runs (measured on 2.3.0, 2.4.1, 2.4.2 and 2.4.5) | `host.mjs`; ARCHITECTURE; tests | `ca` probe on 2.4.5 and 2.5.1, with a stand-in for the Claude Code program; source: `packages/core/src/plugin/provider/claude-agent/instructions.ts` (`ClaudeInstructions.register`) and `packages/core/src/plugin/provider/claude-agent/language-model/system-prompt.ts` (`INSTRUCTIONS_OPTION`) (the provider changed only its error files). The releases `host.mjs` names gain 2.5.1 |
-| 2.3.0 and later hand every answer of a child session to its parent and wake the parent's model | `rules/authorization.md`; `session.mjs`; ARCHITECTURE; README; tests | source: `packages/core/src/session/execution/subagent-report.ts` (`deliverReport`, `wake`), `packages/core/src/session/subagent-completion.ts` (`formatBody`) and `packages/core/src/session/subagent-job.ts` (`start`) (the files that deliver a child's report to its parent are the same at the four tags) |
+| 2.3.0 and later hand every answer of a child session to its parent and wake the parent's model | `rules/authorization.md`; `session.mjs`; ARCHITECTURE; ENTERPRISE; tests | source: `packages/core/src/session/execution/subagent-report.ts` (`deliverReport`, `wake`), `packages/core/src/session/subagent-completion.ts` (`formatBody`) and `packages/core/src/session/subagent-job.ts` (`start`) (the files that deliver a child's report to its parent are the same at the four tags) |
 | The plugin's Promise adapter honours a `signal` in its calls of the host's endpoints from 2.4.2; a tool call's `signal` is aborted when the host interrupts the call, and from 2.3.0 also when a person stops a call whose tool read it | `session.mjs`; `runtime.mjs`; ARCHITECTURE | source: `packages/plugin/src/promise/adapter.ts` (`adaptApiMethod`, `executePromiseTool`) |
 | A plugin's `session.update` with `archived` is carried out from 2.4.3 (ignored through 2.4.2) | ARCHITECTURE | source: `packages/core/src/plugin/host.ts` (`update`, `archived`) |
 | Token counts: as billed through 2.4.3, and from 2.4.4 the prompt's counts sized to the request's context where the provider reports it | `host.mjs`; DEBUGGING | source: `packages/core/src/session/usage.ts` (`record`, `contextSizedTokens`) (only where the cost comes from changed) |
-| A new session that is given no model and whose agent names none takes the configured `model` where it is enabled, and otherwise can take that of the most recently updated top-level session that is not archived, in any project (from 2.4.5) | README | source: `packages/core/src/model.ts` (`Model.default`) (the query is unchanged) |
-| GitHub Copilot's Auto entry lets the provider pick each session's model (2.2.7 and later) | README | source: `packages/core/src/github-copilot/models.ts` (`auto`, `autoModel`) (the entry is there; from 2.5.0 it has tier variants, upstream PR 63093) |
-| The Claude Code provider's local process ends five minutes after a session's last turn and, from 2.4.0, when the session is deleted; its `configDir` setting (2.4.0 and later) | README; ENTERPRISE; ROADMAP | source: `packages/core/src/plugin/provider/claude-agent/claude/sessions.ts` (`IDLE_MS`), `packages/core/src/plugin/provider/claude-agent/index.ts` (`session.deleted`) and `packages/core/src/plugin/provider/claude-agent/provider.ts` (`configDirs`) (the provider changed only its error files) |
+| A new session that is given no model and whose agent names none takes the configured `model` where it is enabled, and otherwise can take that of the most recently updated top-level session that is not archived, in any project (from 2.4.5) | ENTERPRISE | source: `packages/core/src/model.ts` (`Model.default`) (the query is unchanged) |
+| GitHub Copilot's Auto entry lets the provider pick each session's model (2.2.7 and later) | SETTINGS | source: `packages/core/src/github-copilot/models.ts` (`auto`, `autoModel`) (the entry is there; from 2.5.0 it has tier variants, upstream PR 63093) |
+| The Claude Code provider's local process ends five minutes after a session's last turn and, from 2.4.0, when the session is deleted; its `configDir` setting (2.4.0 and later) | ENTERPRISE; ROADMAP; SETTINGS | source: `packages/core/src/plugin/provider/claude-agent/claude/sessions.ts` (`IDLE_MS`), `packages/core/src/plugin/provider/claude-agent/index.ts` (`session.deleted`) and `packages/core/src/plugin/provider/claude-agent/provider.ts` (`configDirs`) (the provider changed only its error files) |
 | The `opencode` command adds `127.0.0.1,localhost,::1` to `NO_PROXY` (2.3.0 and later) | `azure.mjs`; ENTERPRISE; AZURE_DEVOPS | source: `packages/cli/src/index.ts` (`noProxy`) |
-| Phone notifications (from 2.4.2): the notice of a run that ended carries the last 500 characters of the session's last answer (from 2.4.3); relays that an embedding program names (2.4.4), or any `https` relay without credentials in its address (from 2.4.5); a level for one session, and a pause of the server | README; ENTERPRISE | source: `packages/core/src/push/watcher.ts` (`PushWatcher.finished`), `packages/core/src/push/list.ts` (`validURL`) and `packages/core/src/push/sender.ts` (`level`, `paused`) |
+| Phone notifications (from 2.4.2): the notice of a run that ended carries the last 500 characters of the session's last answer (from 2.4.3); relays that an embedding program names (2.4.4), or any `https` relay without credentials in its address (from 2.4.5); a level for one session, and a pause of the server | ENTERPRISE | source: `packages/core/src/push/watcher.ts` (`PushWatcher.finished`), `packages/core/src/push/list.ts` (`validURL`) and `packages/core/src/push/sender.ts` (`level`, `paused`) |
 | `codemode_agents` (2.4.3 and later) refuses to start a primary agent; `home_memory` reads the recent top-level sessions of every directory from 2.4.4 (through 2.4.3 those under the home directory); with `full_codemode` an ordinary conversation's model can interrupt another session, which from 2.4.6 needs no experiment | ENTERPRISE | source: `packages/core/src/tool/plugin/codemode-agents.ts` (`cannot run as a subagent`), `packages/core/src/plugin/home-memory.ts` (`collect`) and `packages/core/src/tool/plugin/session-interrupt.ts` (`interrupt`, `opencode.session`); the last statement was made untrue in 2.4.6 (above), and 0.6.1 corrects it |
-| The terminal UI's command palette opens a session by its ID (2.4.4 and later) | README | source: `packages/tui/src/component/command-palette.tsx` (`parseSessionID`, `sessionID`) |
+| The terminal UI's command palette opens a session by its ID (2.4.4 and later) | REVIEWING | source: `packages/tui/src/component/command-palette.tsx` (`parseSessionID`, `sessionID`) |
 | A plugin can put a form to a person in a session (`session.form`, from 2.4.5) | ROADMAP | source: `packages/core/src/plugin/host.ts` (`form`, `sessionForms`) |
 | A list with a search of its own is shown as that search returns it, without category headings and with a row's category in place of its footer; the host's own search finds a letter anywhere in a title (2.3.0 to the tested version) | `rules/terminal-panel.md` (the host's own search); ARCHITECTURE; the terminal part | source: `packages/tui/src/ui/dialog-select.tsx` (`flatten`, `searchFooter`, `fuzzysort`) |
 | The scroll box handles and stops its bar's press, drag and release in its own handlers, which run first (2.3.0 to the tested version); OpenTUI 0.9 (2.4.0 and later) ends a drag whose release it never saw at the next press, with a release it makes up | `rules/terminal-panel.md`; ARCHITECTURE; the terminal part; tests | OpenTUI 0.9.13 at all four tags with the same hashes (its JavaScript was read in the study of 2.4.5; its native part was not read); the panel fixture (drags of the bar's thumb onto a step, onto `close` and onto rows); `click` control |
@@ -1389,6 +1390,53 @@ What this shows and what it does not:
   ourselves; the dashboard includes tools by their public GitHub activity, and
   AZPR reviews Azure DevOps pull requests.
 
+### The dashboard's tools with the highest recall
+
+This comparison and the section after it stood in the README from 0.5.0 to
+0.6.1 and are given here as they were written.
+
+| Tool | Issues found (recall) | High and Critical found | Comments on the benchmark's list (precision) | F2 |
+| :--- | ---: | ---: | ---: | ---: |
+| **AZPR 0.5.0 (`/pr-deep`, two passes of Claude Opus 5.5)** | **73.4%** 🏆 | **80.3%** 🏆 | **29.9%** | **56.9** |
+| copilot-v2 | 66.5% | 71.2% | 38.5% | 58.0 |
+| cubic-v2 | 65.8% | 72.7% | 61.5% | 64.9 |
+| augment | 65.2% | 74.2% | 59.5% | 64.0 |
+| qodo-extended-v2 | 64.6% | 74.2% | 67.1% | 65.1 |
+| qodo-v2 | 62.0% | 71.2% | 55.4% | 60.6 |
+| coderabbit | 59.5% | 63.6% | 32.6% | 51.1 |
+
+*Data as of 2026-11-25: AZPR 0.5.0 from npm on OpenCode 2.4.0, one run,
+scored with the benchmark's own pipeline and judge and counted as its
+published results count (precision 31.3% and F2 57.8 under the corrected
+counting of 2026-11-20). Other tools: the six with the highest recall in the
+default view of Martian's dashboard (core issues, judged by Claude Opus 4.5;
+published results of 2026-08-30, the latest on 2026-11-25), sorted by recall.
+The dashboard includes tools by their public GitHub review activity; AZPR
+reviews **Azure DevOps** pull requests, so we ran the official pipeline and
+judge ourselves, as Martian invites. Every run, including one with three
+passes, is
+[above](#050-on-martians-code-review-bench-with-claude-opus-55-2026-11-25).*
+
+### Why precision is low
+
+Bots that comment on every pull request usually keep the number of comments
+low to avoid noise. AZPR posts nothing until you decide: **you review every
+finding in a preview and publish only the comments you want.**
+
+The benchmark's precision also counts accurate comments it does not list:
+
+1. **Unlisted issues count as false positives.** Code Review Bench lists about
+   three issues per PR and counts every comment that matches none of them as a
+   false positive. 0.5.0's two passes reported 7.0 findings per PR.
+2. **Most unmatched findings were accurate.** We checked a random sample of 40
+   of 0.3.5's findings that matched no expected issue against the source code:
+   **36 were accurate**, and **18 were genuine defects** introduced or exposed
+   by the PR that the benchmark's list does not include.
+3. **A judge that checks each finding found them valid.** ReviewBench's judge
+   checks every finding that matches no listed issue against the code: it
+   judged 89.7% to 93.2% of 0.5.0's findings valid ([below](#050-against-046-on-reviewbench-with-its-own-judge-2026-11-24)),
+   and 95.6% of 0.3.5's.
+
 ## 0.5.0 against 0.4.6 on ReviewBench with its own judge (2026-11-24)
 
 Before the release, 0.5.0 and 0.4.6 reviewed the same pull requests of
@@ -1537,6 +1585,15 @@ read from its cache.
   leaderboard runs on ReviewBench's full set of 219 pull requests, of which
   the test set is a sample of 25, so these numbers do not compare with its
   rows.
+
+**Earlier releases.** 0.3.5, 0.3.6 and 0.3.7, releases of the earlier
+pipeline with two reviewers and a verifier, were scored on ReviewBench's test set with its own judging
+pipeline, which we ran ourselves, so those are no leaderboard results either.
+The
+[summary of the three](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#035-to-037-on-reviewbenchs-test-set-as-the-readme-summarized-them)
+is in the validation history; the records are those of
+[0.3.6's instruction changes](#defects-in-moved-code-and-unknown-intent-2026-11-09)
+and of [0.3.7's severity changes](#severity-from-verified-harm-2026-11-11-and-12).
 
 ## One pipeline: passes instead of roles (2026-11-22 and 23)
 
@@ -2325,7 +2382,7 @@ token on OpenCode 2.0.32 with `e673889` installed.
   updated top-level session that is not archived, in any project. AZPR
   creates each of its sessions with the model of its stage, so during a
   review, and afterwards through the session that keeps its report, that
-  can be the model of one of AZPR's stages; the README says to set `model`
+  can be the model of one of AZPR's stages; the team guide says to set `model`
   to a model that is enabled. Read from OpenCode's source; not run.
 - **Managed policies can hold a review, from OpenCode 2.4.4.** Where an
   organization manages OpenCode's policies, a managed

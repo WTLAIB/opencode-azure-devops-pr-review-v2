@@ -10,13 +10,10 @@
 Use your own OpenCode models to review code, inspect the proposed comments,
 and choose what gets published. No MCP server or CI pipeline setup is required.
 
-0.5.0 reviews with independent passes in place of two reviewers and a
-verifier ([what changed](CHANGELOG.md#050--2026-11-24)). Its default two passes found
-about as many issues as 0.4.6 on two public benchmarks, at 58% to 83% of the
-cost depending on the model, and on Martian's open
-[Code Review Bench](#martians-code-review-bench) more of the listed issues in
-50 real pull requests than any of the 21 tools on its dashboard
-([the measurements](#benchmark-results)).
+On two public benchmarks, 0.5.0's default two passes found about as many
+issues as 0.4.6 at 58% to 83% of the cost, and on Martian's Code Review Bench
+more of the listed issues than any of the 21 tools on its dashboard
+([benchmark results](#benchmark-results)).
 
 AZPR is an independent community project. It is not built by or affiliated with
 the OpenCode team.
@@ -109,10 +106,8 @@ always ask once more.
 <details>
 <summary>Optional: adjust findings and publish after reading the preview</summary>
 
-Read the preview; it ends with the commands for the next step, and the
-terminal panel lists the same steps at its foot, to pick. Before publishing,
-you can leave findings out or change their severity, using the finding IDs the
-preview and the report show:
+Before publishing, you can leave findings out or change their severity, using
+the finding IDs the preview and the report show:
 
 ```text
 /pr-comment --exclude F-1,F-2                     leave two findings out
@@ -120,25 +115,10 @@ preview and the report show:
 /pr-comment --exclude F-1,F-2 --severity F-3=low  both in one command
 ```
 
-With the last line, F-1 and F-2 are excluded from the new preview and F-3
-appears as low in the summary, with no inline comment. Adjusting runs comment
-planning again with a model. Read the whole new preview, then publish from the
-same conversation:
-
-```text
-/pr-comment --publish
-```
-
-None of these commands needs a review ID: they act on the conversation's
-current review, the one completed or used there last, and each receipt names
-that review and its PR. To act on an older review, put its ID first
-(`/pr-comment 1a2b3c4d --publish`); `/pr-comment --list` shows the saved
-reviews. The command posts the saved
-preview as the PAT owner and skips matching comments AZPR already posted. It
-never edits them; for an adjusted review, the receipt identifies those whose
-text differs from the new preview. See
-[adjusting findings](#adjusting-findings-after-a-preview) for how repeating an
-option replaces its earlier list.
+Adjusting runs comment planning again with a model. Read the whole new
+preview, then publish from the same conversation with `/pr-comment --publish`.
+See [adjusting findings](docs/COMMENTING.md#adjusting-findings-after-a-preview)
+for the rest.
 
 </details>
 
@@ -159,12 +139,8 @@ option replaces its earlier list.
   duplicate check merges what they report twice, and a rating puts the
   findings on one severity scale.
 - **After a push, review what changed.** `--since` builds on the last review
-  of the PR: where it can show that a file every pass reviewed did not change,
-  the file is not reviewed again; where it can show that a finding's lines did
-  not change, the finding keeps its ID; and such a finding whose comment that
-  review had posted, and that is still on the PR in the thread that review
-  recorded, gets no second one. Where it cannot build on that review, it says
-  so and reviews nothing.
+  of the PR: files and findings it can show unchanged are carried, with no
+  second comment; where it cannot build on that review, it reviews nothing.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.
@@ -199,39 +175,8 @@ that two passes reported is one finding after the duplicate check; it is not
 confirmed by that. See [model configuration](#configuration) for how to choose
 the lists.
 
-<details>
-<summary>Sessions, model requests and cost</summary>
-
-A review starts these private sessions:
-
-- **Review:** one session per pass and shard. A shard holds up to
-  `workflow.shardFiles` changed files (25), so a small PR is one shard:
-  `/pr-review` with two passes starts two reviewer sessions, `/pr-quick` with
-  one pass starts one. The panel and OpenCode's session list call a pass a
-  reviewer and a shard a part of the changed files: `Review (reviewer 1 of 2,
-  part 3 of 7)` is the first of two reviewers on the third of seven parts.
-- **Duplicate check:** one session for each file (and side, HEAD or BASE) in
-  which different reviewer sessions reported findings. None when no file has
-  findings of more than one session, as with one pass over one shard.
-- **Severity rating:** one session without tools per 25 reported findings.
-  None when nothing was reported or `rater` is `false`.
-- **Comment planning** (the preview): one session per page of about four
-  findings, and one grouping session before the pages when the findings need
-  more than one page and some could be one defect at several places. A
-  review without findings to comment on gets no automatic preview.
-
-So a small PR with a few findings needs two reviewer sessions, a duplicate
-check for each file in which both passes reported, one rating session and
-one planning session with `/pr-review`; and one reviewer session, one rating
-session and one planning session with `/pr-quick`.
-**Sessions are not API requests:** each can make multiple requests, and
-repairs, retries, larger PRs and extra planning pages add work. More passes
-run side by side, within `workflow.parallelSessions`, so they mainly add
-cost. See the [validation record](docs/VALIDATION.md) for measured runs and
-the version each was made with, rather than treating a session count as a
-price guarantee.
-
-</details>
+What a review starts, and what that means for cost, is in
+[sessions, model requests and cost](docs/REVIEWING.md#sessions-model-requests-and-cost).
 
 ### After a push: review what changed (`--since`)
 
@@ -243,71 +188,12 @@ command:
 /pr-review --since              the PR of this conversation's current review
 ```
 
-AZPR takes the latest saved review of that PR that was made with the same
-command, models and output language, and builds the new review on it:
-
-- **Files that did not change are not reviewed again.** A file counts as
-  unchanged only where Azure DevOps lists it the same way for both commits
-  (the same kind of change, earlier path and content), its own comparison of
-  the two pushes does not name the file, and every pass of the earlier review
-  covered it. Every other file is reviewed as in a full review, by every pass.
-- **Findings on unchanged lines are carried** with their IDs, text and
-  severity, on the lines they have now, and the report marks each as carried:
-  it was not reviewed again. Lines are followed on the PR's own side of a
-  file. A finding there whose lines are not found unchanged and together, or
-  whose path is not shown to hold the same file as before (a rename that the
-  earlier review did not see is listed with it, say), is listed as retired
-  with the reason, and so is a finding on the target branch's side of a file
-  that Azure DevOps does not list the same way for both commits. Nothing says
-  that a retired finding was fixed; a defect that still stands can be reported
-  again under a new ID. New findings take the next IDs, so an ID names one
-  finding along the whole chain of reviews.
-- **Comments are not posted twice.** A carried finding whose comment the
-  earlier review had posted when the new review was made, and that is still on
-  the PR in the same thread, gets no second comment. `--exclude` and
-  `--severity` made on the earlier review carry over for the findings that are
-  carried; such a review is posted only by a person, from its preview. Each
-  review's summary lists every current finding that was not excluded and says
-  which were reported new. See
-  [commenting](docs/COMMENTING.md#comments-of-a-review-made-with---since).
-
-Where it cannot build on the earlier review, AZPR reviews nothing and names
-the command that reviews the whole PR. That happens above all when this
-OpenCode process holds no saved review of the PR made with the current models,
-rating and language; after a rebase or a force push that left the reviewed
-commit out of the history; when the PR's target branch changed; when a file of
-that review's changed files is no longer among the PR's, as when its change
-was taken back or the file was renamed; and when the PR is at the commit that
-review reviewed and no file is left to review. (A PR that has no changed file
-left ends as it does for any review: there is nothing to review.) A review of
-the whole PR is always the command without the flag.
-
-<details>
-<summary>What <code>--since</code> does not do</summary>
-
-- A carried finding was not looked at again. It may have been fixed elsewhere
-  (a caller that now checks) while its own lines stand.
-- What a change does to a file that is not reviewed now is found only where
-  the reviewer of the changed file follows it there, as between the parts of
-  a large PR. After a merge of the target branch, what the target brought
-  into files outside the PR is reviewed by nobody, as in a full review.
-- Only reviews this OpenCode process holds count: the newest 20 on this
-  machine, as loaded at start or completed since. Older saved reviews are not
-  tried in place of the latest one.
-- It gives no second opinion: where nothing was pushed to the PR since the
-  earlier review, it reviews only the files that a pass of that review did
-  not cover and those whose entry in Azure DevOps' list cannot be compared
-  (an entry without an object ID, say), and otherwise reviews nothing. A
-  source branch that was pushed elsewhere and back to the reviewed commit
-  counts as pushed: its files are compared like any push's.
-- A push that touches every file reviews every file.
-- AZPR 0.5.0 to 0.5.11 list and show a review made with `--since` and cannot
-  plan, adjust or publish it; going back to 0.4.x with such reviews on disk
-  is not provided for.
-- The comments have limits of their own, listed with them in
-  [commenting](docs/COMMENTING.md#comments-of-a-review-made-with---since).
-
-</details>
+AZPR builds the new review on the latest saved review of that PR made with
+the same command, models and output language: a file that every pass
+reviewed and that did not change is not reviewed again, a finding on
+unchanged lines keeps its ID, and a comment already on the PR is not posted
+twice. Where it cannot build on that review, it says so and reviews nothing.
+See [what `--since` carries, and when it refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
 
 ## Benchmark results
 
@@ -316,122 +202,14 @@ against 0.4.6 with the same model. We ran the judging pipelines ourselves, so
 these are not leaderboard results; the method, the noise and the limits are
 in the [validation record](docs/VALIDATION.md).
 
-### What was measured for 0.5.0
+- **ReviewBench** (24 pull requests, GPT-6.2 Sol): the default two passes
+  found about as many reference issues as 0.4.6 at 58% of its cost.
+- **Martian's Code Review Bench** (50 pull requests, `/pr-deep` with two
+  passes of Claude Opus 5.5): the highest recall, 73.4%, of the 21 tools on
+  its dashboard, at 83% of 0.4.6's model cost. Its F2 would rank 6th: every
+  finding goes to a preview for you to choose from, so precision is low.
 
-0.4.6 and 0.5.0 reviewed the same 24 pull requests of
-[ReviewBench](https://github.com/review-bench/ReviewBench)'s test set with
-GPT-6.2 Sol at its default reasoning effort, scored by ReviewBench's own
-judging pipeline with Claude Sonnet 5, the model that judges its leaderboard.
-
-| Per pull request | Findings | Judged valid | Reference issues found | High and medium found | Cost | Time |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.4.6: two reviewers and a verifier, all GPT-6.2 Sol | 34.1 | 93.2% | 51.5% | 60.6% | US$1.30 | 367 s |
-| **0.5.0: two passes of GPT-6.2 Sol (the default)** | **27.8** | **89.7%** | **49.1%** | **61.9%** | **US$0.76** | **293 s** |
-| 0.5.0: three passes | 31.1 | 93.2% | 51.2% | 63.7% | US$1.01 | 290 s |
-| 0.5.0: four passes | 33.7 | 91.0% | 54.8% | 65.6% | US$1.36 | 338 s |
-
-- **Two passes, the default,** found about as many reference issues as 0.4.6
-  at 58% of its cost, with 89.7% of their findings judged valid against 93.2%.
-- **Three passes** matched 0.4.6 at 78% of its cost; **four** found 54.8% at
-  about its cost. To review with three passes, write the model as `MODEL*3`
-  ([setup with options](#setup-with-options)).
-- **The rating marks more findings high** than 0.4.6's verifier did (about
-  20% against 9%), and the judge rated fewer of those high (27% to 33%
-  against 47%).
-- **Why there is no verifier:** with reviewers of its own strength, 0.4.6's
-  verifier rejected 0 of 280 findings (GPT-6.1 Terra) and 3 of 1,185
-  (GPT-6.2 Sol), for 30% and 54% of a review's cost.
-
-*Judged valid: the share the judge found correct (augmented precision).
-Reference issues found: the share of the listed issues a finding covered
-(grounded recall). Cost: the list price of each run's tokens. Time: the median
-per review, four at a time. The 25th test pull request, simnaut/emdash#2, is
-left out of every row: 0.4.6 filed 449 findings there, more than the judge can
-score at a reasonable cost. One run per row;
-[details](docs/VALIDATION.md#050-against-046-on-reviewbench-with-its-own-judge-2026-11-24).*
-
-### Martian's Code Review Bench
-
-On Martian's open [Code Review Bench](https://codereview.withmartian.com),
-which evaluates AI code reviewers on 50 real-world pull requests from
-**cal.com, Discourse, Grafana, Keycloak and Sentry**, **AZPR 0.5.0
-(`/pr-deep` with the default two passes of Claude Opus 5.5) found more of the
-benchmark's expected issues than any of the 21 tools on its public
-dashboard.**
-
-- **Highest recall (73.4%) and highest High and Critical recall (80.3%)** on
-  the dashboard.
-- **F2 56.9, would rank 6th:** `/pr-deep` puts every finding in the preview,
-  and you choose which ones to publish. The benchmark counts an accurate
-  comment outside its list of about three issues per PR as wrong, so precision
-  is 29.9% ([why](#why-pr-deep-favors-recall)).
-- **83% of 0.4.6's model cost** with the same model, which found 67.1%.
-
-| Tool | Issues found (recall) | High and Critical found | Comments on the benchmark's list (precision) | F2 |
-| :--- | ---: | ---: | ---: | ---: |
-| **AZPR 0.5.0 (`/pr-deep`, two passes of Claude Opus 5.5)** | **73.4%** 🏆 | **80.3%** 🏆 | **29.9%** | **56.9** |
-| copilot-v2 | 66.5% | 71.2% | 38.5% | 58.0 |
-| cubic-v2 | 65.8% | 72.7% | 61.5% | 64.9 |
-| augment | 65.2% | 74.2% | 59.5% | 64.0 |
-| qodo-extended-v2 | 64.6% | 74.2% | 67.1% | 65.1 |
-| qodo-v2 | 62.0% | 71.2% | 55.4% | 60.6 |
-| coderabbit | 59.5% | 63.6% | 32.6% | 51.1 |
-
-*Data as of 2026-11-25: AZPR 0.5.0 from npm on OpenCode 2.4.0, one run,
-scored with the benchmark's own pipeline and judge and counted as its
-published results count (precision 31.3% and F2 57.8 under the corrected
-counting of 2026-11-20). Other tools: the six with the highest recall in the
-default view of Martian's dashboard (core issues, judged by Claude Opus 4.5;
-published results of 2026-08-30, the latest on 2026-11-25), sorted by recall.
-The dashboard includes tools by their public GitHub review activity; AZPR
-reviews **Azure DevOps** pull requests, so we ran the official pipeline and
-judge ourselves, as Martian invites. Every run, including one with three
-passes, is in the
-[validation record](docs/VALIDATION.md#050-on-martians-code-review-bench-with-claude-opus-55-2026-11-25).*
-
-### Why `/pr-deep` favors recall
-
-Bots that comment on every pull request usually keep the number of comments
-low to avoid noise. AZPR posts nothing until you decide: **you review every
-finding in a preview and publish only the comments you want.**
-
-The benchmark's precision also counts accurate comments it does not list:
-
-1. **Unlisted issues count as false positives.** Code Review Bench lists about
-   three issues per PR and counts every comment that matches none of them as a
-   false positive. 0.5.0's two passes reported 7.0 findings per PR.
-2. **Most unmatched findings were accurate.** We checked a random sample of 40
-   of 0.3.5's findings that matched no expected issue against the source code:
-   **36 were accurate**, and **18 were genuine defects** introduced or exposed
-   by the PR that the benchmark's list does not include.
-3. **A judge that checks each finding found them valid.** ReviewBench's judge
-   checks every finding that matches no listed issue against the code: it
-   judged 89.7% to 93.2% of 0.5.0's findings valid ([above](#what-was-measured-for-050)),
-   and 95.6% of 0.3.5's.
-
-### Models and passes
-
-- **Two passes, the default,** are the setup measured on both benchmarks.
-- **More passes cost more and trade precision for recall;** what a pass adds
-  depends on the model and the pull requests.
-- **The model matters more than the number of passes:** in our own runs, a
-  pass of GPT-6.1 Terra found more than twice what a pass of GPT-6 Luna found,
-  and one pass each of Terra and Claude Sonnet 5.5 found more than four passes
-  of Terra at about the same cost. Use `/pr-deep`, or stronger review models,
-  where a missed defect costs more.
-- **Effort:** among twelve combinations measured for 0.3.5, Claude Opus 5.5 at
-  `medium` scored best; 0.5.0 was measured at `medium`.
-
-### Earlier releases on ReviewBench
-
-0.3.5, 0.3.6 and 0.3.7, releases of the earlier pipeline with two reviewers
-and a verifier, were scored on ReviewBench's test set with its own judging
-pipeline, which we ran ourselves, so those are no leaderboard results either.
-The
-[summary of the three](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#035-to-037-on-reviewbenchs-test-set-as-the-readme-summarized-them)
-is in the validation history; the records are those of
-[0.3.6's instruction changes](docs/VALIDATION.md#defects-in-moved-code-and-unknown-intent-2026-11-09)
-and of [0.3.7's severity changes](docs/VALIDATION.md#severity-from-verified-harm-2026-11-11-and-12).
+See the [summary of the measurements](docs/VALIDATION.md#summary).
 
 ## Is this the right workflow?
 
@@ -447,15 +225,10 @@ If you need a second stage to re-check every finding before you see it, AZPR
 has none since 0.5.0: each reviewer checks its own findings against the
 source, and you read the preview before anything is posted.
 
-The [validation record](docs/VALIDATION.md) and its
-[history](docs/VALIDATION_HISTORY.md) include real model/Azure runs, a
-316-file test PR, isolated OpenCode host checks, and an offline test suite for
-runtime and packaging behavior. They also record missed defects and untested
-environments. Each section names the version it was made with; runs
-before 0.5.0 used the earlier pipeline, with two reviewers and a verifier. The
-demo shows the workflow; for review quality, see the
-[benchmark results](#benchmark-results), and expect findings to vary between
-models and runs.
+What was tested with real models on Azure DevOps, with isolated OpenCode
+hosts and offline is in the [validation record](docs/VALIDATION.md); for
+review quality, see the [benchmark results](#benchmark-results), and expect
+findings to vary between models and runs.
 
 ## Compatibility
 
@@ -465,7 +238,7 @@ models and runs.
 | Operating system | **Ubuntu 22.04** (validation environment: WSL2). Other operating systems are not yet validated. |
 | Azure | **Azure DevOps Services**, REST API **7.1**. Azure DevOps Server is not supported by the current URL handling. |
 | Installation | OpenCode's plugin manager with the npm package or the versioned Git package, or the source installer with POSIX `sh` and Python 3; no plugin build step or npm dependencies. |
-| Terminal UI | The [review panel](#terminal-panel) and the [setup dialogs](#setup-in-the-terminal-ui) need OpenCode's terminal UI. Other clients, such as the desktop app, show AZPR's notices as text and take `/pr-setup` with options. |
+| Terminal UI | The [review panel](#terminal-panel) and the [setup dialogs](docs/SETTINGS.md#setup-in-the-terminal-ui) need OpenCode's terminal UI. Other clients, such as the desktop app, show AZPR's notices as text and take `/pr-setup` with options. |
 | Models | Your OpenCode provider/model IDs. Reviewer models need tool support; a model named only as `rater` does not. Each mode checks the models it uses. Name a concrete model, not one that routes each session to another model (see [configuration](#configuration)). |
 
 The npm package, the Git package and the release source archive contain the
@@ -479,134 +252,25 @@ for `/pr-review` (two passes) and `/pr-quick` (one pass).
 | --- | --- |
 | Install AZPR and run a first review | [Step-by-step quickstart](docs/QUICKSTART.md) |
 | Upgrade an existing installation | [Upgrade instructions](#upgrading) |
+| Install another way, move between packages or remove AZPR | [Installing and upgrading](docs/INSTALLING.md) |
 | Move OpenCode to the tested release, with a backup | [Upgrading OpenCode](docs/UPGRADING_OPENCODE.md) |
-| Choose models, language or settings | [Configuration](#configuration) |
-| Look up one setting | [All settings and defaults](#all-settings-and-defaults) |
-| Look up a command or a status | [Commands](#commands) |
+| Choose models, language or settings | [Settings](docs/SETTINGS.md) |
+| Look up one setting | [All settings and defaults](docs/SETTINGS.md#all-settings-and-defaults) |
+| Look up a command | [Commands](#commands) |
+| Understand how a review runs, its statuses and its receipt | [Reviews](docs/REVIEWING.md) |
 | Read reports and pick the next step beside the conversation | [Terminal panel](#terminal-panel) |
 | Adjust, preview or publish comments | [Commenting guide](docs/COMMENTING.md) |
+| Create the token and reach Azure DevOps through a proxy | [Azure DevOps access](docs/AZURE_DEVOPS.md) |
 | Set up a company proxy or understand data handling | [Team setup](docs/ENTERPRISE.md) |
+| Know what is kept on your machine | [Local records and cleanup](docs/ENTERPRISE.md#local-records-and-cleanup) |
 | Understand what has been tested | [Validation and limitations](docs/VALIDATION.md) |
+| Understand the design | [Architecture](docs/ARCHITECTURE.md) · [Verification](docs/VERIFICATION.md) · [Roadmap](docs/ROADMAP.md) · [AI maintenance guidance](AGENTS.md) |
 | Troubleshoot or contribute | [Debugging](docs/DEBUGGING.md) · [Contributing](CONTRIBUTING.md) |
-
-The sections below are reference: how reviews work, installation and
-upgrading, configuration with every setting, the commands, the terminal panel,
-comments, and what is kept on your machine.
-
-## How reviews work
-
-<details>
-<summary>Review stages, recovery and saved results</summary>
-
-1. The runtime reads the PR deterministically from Azure DevOps: identity, the
-   latest iteration's source commit and merge base, and the complete
-   changed-file list. Reviewers read the repository through AZPR's own
-   read-only tools at exact commits.
-2. **Reviewer passes.** Each model in the mode's list
-   (`models.<mode>.reviewers`) is one pass: an independent session for every
-   **shard**, a bounded group of changed files. A reviewer covers function and
-   failure behaviour, reads beyond the diff where a change reaches, and
-   checks each of its findings against the source it read before it answers.
-   Passes do not see each other's work. A shard that fills its model context
-   is split in half and run again instead of failing. Reviewer sessions never
-   compact: AZPR also refuses OpenCode's background summary in them
-   (`compaction.background`, on by default from OpenCode 2.3.1 on;
-   `experimental.background_compaction` in earlier releases) before anything
-   is sent, and that refusal ends nothing.
-3. **The runtime's checks.** The runtime checks the form and the source of
-   every finding, never whether the defect is real: its fields are there, its
-   location exists at the reviewed commit, and the session that reports it
-   read that file. An answer that breaks the output contract gets a short
-   **correction turn** in the same session. A finding that still fails is
-   NEEDS_INFO and is never commented on; the rest of the review is kept.
-   Findings that pass are REPORTED. The runtime numbers the findings
-   `F-1 … F-n` in a fixed order (by place, then by pass) and removes records
-   that are identical in every field.
-4. **Duplicate check.** Where different reviewer sessions reported findings
-   on one side of one file, one session of the first reviewer model compares
-   them and merges repeated reports of one defect: the same root cause and
-   the same correction. It never merges two findings of one session, and a
-   check that fails keeps every finding.
-5. **Severity rating.** Sessions without tools rate the reported findings
-   from their text alone, without the level their reviewer gave them, so that
-   the findings of different reviewers stand on one scale.
-   `models.<mode>.rater` says which model rates: the first reviewer model
-   (`""`, the default), a model you name, or none (`false`: the reviewers'
-   levels stay). A finding without a usable rating keeps its reviewer's
-   level.
-6. The runtime rechecks the PR versions. A push during the review does not
-   cost the review: it completes as a review of the commit it read, its report
-   opens with the commit it reviewed, the one the PR moved to and what Azure
-   DevOps lists as changed in between, and its comments can still be posted
-   (see [Publication](#publication)). A moved base is reported as a warning.
-7. `/pr-comment` plans a preview with the mode's first reviewer model. With
-   `--publish`, the runtime posts the saved text itself, skipping comments
-   that already exist and reading every created comment back from Azure
-   DevOps. Re-running a publish is safe. A COMPLETE review is followed by a
-   preview unless `afterReview` or a flag after the PR URL says otherwise
-   ([automatic comments](#automatic-comments)).
-
-**No stage verifies a finding.** Nothing re-checks a finding after its
-reviewer. The report says so in its first lines, the receipt says
-`verification none`, and the disclosure line of every posted comment reads
-`Review method: findings checked by their reviewer against the source, no
-separate verification`. More passes find more defects; a finding that two
-passes reported is not confirmed by that.
-
-With several passes, coverage has two numbers: the changed files reviewed in
-at least one pass, and those reviewed in every pass. A pass that fails costs
-depth, which the second number and a warning show; a file is unreviewed only
-when no pass reviewed it.
-
-**Your local project's instructions are not a review's.** OpenCode adds to
-every request what it collects for a conversation's directory: instruction
-files (`AGENTS.md`, `CLAUDE.md`, configured ones) and what MCP servers,
-references and skills say of themselves. AZPR keeps all of that out of its
-private sessions, which get AZPR's own instructions and OpenCode's date and
-environment; your own conversations are not touched. With a `claude-agent`
-model that holds for what OpenCode hands the Claude Code program: the date
-and the environment are then Claude Code's own, and whether that program
-reads a `CLAUDE.md` of the working directory by itself was not tried with
-the real program. A reviewer can still read
-the instruction files of the PR's repository with AZPR's tools, at the
-reviewed commit, and local files on purpose. Where AZPR cannot tell these
-parts of a request apart (another plugin rewrote them, or a later OpenCode
-builds them another way), it sends them as it received them, with whatever
-of your local instructions they hold, and the stage's
-[debug record](docs/DEBUGGING.md) counts the request; see
-[what the selected model receives](docs/ENTERPRISE.md#what-the-selected-model-receives).
-
-`/pr-quick` and `/pr-deep` run this same review with the models listed for
-them (`models.quick.reviewers`, `models.deep.reviewers`). An empty list leaves
-the command off, and no mode falls back to another mode's models. `/pr-quick`
-is meant for one pass of a fast model on small or routine PRs, `/pr-deep` for
-stronger models, a higher variant or more passes on the PRs that need them.
-`/pr-check` says when `/pr-deep` is off or its models repeat the review
-models.
-
-Readiness checks, reviews, comment planning, adjustments and publication
-acknowledge `STARTED` and continue in the current OpenCode process; short
-`PROGRESS` notices and a final receipt return to the invoking conversation.
-They start no response of that conversation's own model; when you prompt it
-later, it reads them together with your prompt, in one request. Use
-the displayed `/pr-stop <run-id>` to cancel, or **Stop this run…** at the
-foot of the [terminal panel](#terminal-panel). `/pr-setup` (including `--help`),
-`/pr-stop`, `/pr-comment --show`, an adjustment that changes nothing and a
-refused command answer directly, without a background run.
-Completed reviews, previews and publication ledgers are saved privately and
-survive an OpenCode restart.
-
-See [current validation](docs/VALIDATION.md) for what was tested and what was
-not; [validation history](docs/VALIDATION_HISTORY.md) links earlier runs.
-
-</details>
 
 ## Requirements and installation
 
 The plugin has no npm dependencies, build step or provider SDK. It calls the
 Azure DevOps REST API with the runtime's built-in `fetch`.
-
-### Native package (npm or Git)
 
 Install the npm package with OpenCode's plugin manager:
 
@@ -625,49 +289,12 @@ Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
 running OpenCode service within a few seconds; if `/pr-setup` does not appear in a new
 conversation, run `opencode service restart`. Then run `/pr-setup`: in the
 terminal UI it asks for what it needs, elsewhere it prints the instructions.
-Native packages
-use `${XDG_CONFIG_HOME:-~/.config}/azpr/settings.json`; configuration and the
-separate PAT file stay outside the package cache when the plugin is updated.
-To select another configuration file, use an absolute path in the host config:
 
-```json
-{
-  "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.6.1",
-    "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
-  }]
-}
-```
-
-A managed `plugin.use` policy of OpenCode matches the npm package by its name
-on every OpenCode release, and the Git package by its source with the tag.
-Through OpenCode 2.4.6 a wildcard over that source such as
-`allow github:WTLAIB/*` admitted the Git package; from 2.5.0 it does not, so
-under a policy that denies by default the Git package needs a rule that names
-the whole entry, tag included, which changes with each upgrade, and a rule on
-the npm package's name is the simpler one. Without a matching rule the policy
-lets the plugin load ([team guide](docs/ENTERPRISE.md#what-the-selected-model-receives)).
-
-Use one installation method per OpenCode profile. Existing source installations
-can keep using `install.sh --replace`. To move one to the native package,
-copy its settings to the external configuration path with owner-only
-permissions, archive the old installation with its uninstaller, then add the
-package. Keep the PAT file and private state directory in place.
-
-**Install an exact version, as the commands above do.** OpenCode 2.4.0 and
-later update a plugin entry that follows a version by themselves
-(`…@latest`, a range such as `^0.5.0`, a Git branch, a `#semver:` range), when
-the service starts and every 24 hours, and load the new version at once: a
-review that is running ends as `CANCELLED`, and coming from 0.4.x AZPR then
-waits for the [settings update](#upgrading-from-04x). An exact version and a
-Git tag are never changed that way.
-
-OpenCode also loads AZPR again whenever a plugin that is loaded before it
-changes, another plugin's automatic update included, and that ends a running
-review the same way. Local plugins in the configuration directory's `plugin/`
-and `plugins/` folders are loaded first, by path, then the entries of the
-`plugins` list in their order: list AZPR first there, and do not edit a local
-plugin while a review runs.
+**Install an exact version, as the commands above do.** OpenCode updates a
+plugin entry that follows a version (`…@latest`, a range, a Git branch) by
+itself and loads the new version at once, which ends a running review.
+[Installing and upgrading](docs/INSTALLING.md) has the settings file of
+native packages, other installation methods and removal.
 
 ### Upgrading
 
@@ -690,206 +317,19 @@ opencode plugin add opencode-azure-devops-pr-review@0.6.1 &&
 The first command downloads the new version in your terminal, with that
 terminal's proxy settings. If it fails, `&&` skips the removal and nothing
 changes; do not remove the previous entry by itself after a failed download.
-Once the removal runs, the running OpenCode service switches to the new
-version within a few seconds, with no restart. Use the same commands with the
-`github:` specifications for the Git package, or to move between npm and Git.
 
-For an entry with options (an object with `package` and `options`), change
-only its `package` value and keep the options. The OpenCode service then
-downloads the new version itself, with the service's network settings (see
-[company networks](docs/ENTERPRISE.md#company-networks)); if that download fails,
-AZPR's commands disappear until the package is available and the service
-restarts.
-
-External settings, the PAT file and review records stay in place; a working
-configuration needs no new `/pr-setup`, with one exception: the settings of
-0.4.x need an update that you confirm (see
-[upgrading from 0.4.x](#upgrading-from-04x)). Settings that a new version brings
-are written into your settings file, at their defaults, when OpenCode first
-loads that version: AZPR behaves as it did, and each new setting is in the
-file for you to change. `/pr-check` then lists what was added. Your values
-and their order stay, and the file is written with two-space indentation and
-readable by its owner only (mode 600). A settings file that is a symbolic
-link, or in a directory other users can write to, is left as it is, and
-`/pr-check` names the settings it leaves out. To go back to an earlier
-version afterwards, remove the settings that version does not know: it names
-the first one (`Unknown setting settings.terminalPanel`) instead of starting. `opencode plugin list` should then
-show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
-it too); if it still shows the previous one, run `opencode service restart`.
-Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
-and so do OpenCode's automatic plugin updates (2.4.0 and later).
-See the [0.6.1 release notes](docs/releases/v0.6.1.md) for the move from OpenCode 2.4.5 to 2.5.1, the
-[0.6.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.0) for `--since`, the review of what changed since an earlier one, the
-[0.5.11 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.11) for the record of the files each pass reviewed, the
-[0.5.10 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.10) for the move to OpenCode 2.4.5, the
-[0.5.9 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.9) for the summary posted last, the
-[0.5.8 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.8) for the panel's scroll bar, the
-[0.5.7 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.7) for how the npm package is published now, the
-[0.5.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.6) for a review whose PR moved while it ran or before its comments were posted, the
-[0.5.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.5) for what a command leaves when OpenCode ends while it runs, the
-[0.5.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.4) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
-[0.5.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.3) for a declined shell request that ends its turn, the
-[0.5.2 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.2) for the move to OpenCode 2.4.2, the
-[0.5.1 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.1) for the move to OpenCode 2.4.1, the
-[0.5.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.0) for review passes in place of roles, the
-[0.4.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.6) for one comment for a defect at several places, the
-[0.4.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.5) for stopping a run from the panel, the
-[0.4.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.4) for the steps at the panel's foot, the
-[0.4.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.3) for setup in the terminal UI, the
-[0.4.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.0) for commands without review IDs and the
-[0.2.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.2.0) for automatic comments. A
-preview follows each COMPLETE review unless `afterReview` says otherwise;
-automatic publication stays off unless you configure it or request it with a
-review command flag.
-
-#### Upgrading from 0.4.x
-
-0.5.0 reviews with a list of reviewer models per mode and has no verifier, so
-its settings file has another layout (`"version": 3`). A settings file of
-0.4.x (`"version": 2`) is kept exactly as it is and is not used until you
-have confirmed its update:
-
-1. After the upgrade, AZPR's review commands only answer
-   `[AZPR] SETTINGS UPDATE REQUIRED`, and OpenCode's command list describes
-   them as `AZPR is not ready here; run /pr-setup to see what it needs`. No
-   review and no Azure request starts.
-2. Run `/pr-setup`. It shows what the update changes before anything is
-   written:
-   - for `/pr-review` and for `/pr-deep`, the functional and the risk model
-     become the mode's two passes, in that order, and the verifier model is
-     dropped;
-   - the quick reviewer becomes a list of one;
-   - a named `rater` stays. A mode without one gets its findings rated by its
-     first reviewer model from now on; `"rater": false` in the settings file
-     turns that off;
-   - a mode that was off stays off, also `/pr-deep` with only some of its
-     three models set;
-   - `workflow.shardFindings` and `models._help` are dropped, and every other
-     setting keeps its value. The update repairs nothing: a value 0.4.x could
-     not use, or a setting this version does not know, stays as it is, and
-     `/pr-setup` names it afterwards;
-   - where `afterReview` is `publish`, the comments of new reviews are posted
-     automatically as before, although no verifier confirmed their findings.
-     Set that mode to `preview` to read the comments first.
-3. Confirm. In OpenCode's terminal UI a list asks, and its first row, **Not
-   now**, keeps the file. In other clients `/pr-setup` prints the changes and
-   the command that confirms them:
-
-   ```text
-   /pr-setup --migrate <word>
-   ```
-
-   The word names the very change that was shown. When the settings file
-   changed since, or OpenCode was restarted, it fits no longer: run
-   `/pr-setup` again and use the word it shows. `--migrate` stands alone, and
-   every other option of `/pr-setup` is refused until the file is updated.
-4. The updated file is loaded at once by the OpenCode process that updated
-   it; `/pr-check <PR URL>` then shows each mode's passes and which model
-   rates. Another OpenCode process, or another project directory of the same
-   one, reads it after `opencode service restart`.
-
-Every settings file of 0.4.x takes this one way, also a file with a fault or
-one that was never completed, such as starter settings with a placeholder for
-a model. The update changes the layout and repairs nothing: the changes it
-shows then end with `After the update the settings still cannot be used: …`,
-and after the update `/pr-setup` sets what is missing.
-
-Nothing is changed until you confirm. The update replaces the file and keeps
-no copy, and 0.4.x refuses a version-3 file (`settings.version must be 2`),
-so copy the file first if you may want to go back. Reviews that 0.4.x saved
-stay: they can still be listed, shown, previewed and published, and their
-comments keep the wording of the version that made them.
-
-A source installation is replaced with `sh install.sh --replace` as before:
-the installer carries a version-2 settings file over exactly as it is and
-says so, and `/pr-setup` then updates it as above.
-
-### Source archive or checkout
-
-<details>
-<summary>Source installation and replacement</summary>
-
-Download the [v0.6.1 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.6.1.tar.gz)
-and extract it, or check out tag `v0.6.1`. The installer needs POSIX `sh` and
-Python 3's standard library. From that source directory:
-
-```sh
-sh install.sh --config-dir /absolute/path/to/v2-opencode-config
-```
-
-The installer creates `plugins/azpr-v2/` with a generated ESM `package.json`
-and a `server.js` entry that re-exports `plugin.js`. It never edits the main
-OpenCode configuration, provider choices or MCP connections, and it refuses
-conflicting legacy files, reserved command names and unowned packages. Run
-`/pr-setup` in the terminal UI to complete the generated starter settings
-(with options: `/pr-setup ... --replace`), or edit them yourself and restart
-OpenCode.
-
-To replace an existing source installation (current settings are kept and new
-defaults are added; a settings file of 0.4.x is carried over exactly as it is,
-see [upgrading from 0.4.x](#upgrading-from-04x)):
-
-```sh
-sh install.sh --config-dir /absolute/path/to/v2-opencode-config --replace
-```
-
-</details>
-
-### Manual copying without Git
-
-Keep these relative paths under one source directory, then run its installer.
-These **34 files** include the runtime and its license:
-
-<details>
-<summary>Show the required files</summary>
-
-```text
-install.sh
-LICENSE
-scripts/merge-settings.py
-config/settings.example.json
-src/plugin.js
-src/setup.mjs
-src/session.mjs
-src/runtime.mjs
-src/config.mjs
-src/output.mjs
-src/comments.mjs
-src/comment-data.mjs
-src/comment-work.mjs
-src/diagnostics.mjs
-src/attribution.mjs
-src/host.mjs
-src/tool-queue.mjs
-src/azure.mjs
-src/diff.mjs
-src/search.mjs
-src/review-tools.mjs
-src/review-work.mjs
-src/since.mjs
-src/store.mjs
-src/tui-model.mjs
-src/tui-setup.mjs
-src/tui-actions.mjs
-src/tui.js
-src/prompts/common.md
-src/prompts/review.md
-src/prompts/dedupe.md
-src/prompts/rating.md
-src/prompts/comment-policy.md
-src/prompts/comment-plan.md
-```
-
-README, `docs/`, the changelog, the settings schema and `uninstall.sh` are optional.
-Keep `LICENSE` with copied or redistributed packages.
-
-</details>
+External settings, the PAT file and review records stay in place; settings
+of 0.4.x need an update that you confirm
+([upgrading from 0.4.x](docs/INSTALLING.md#upgrading-from-04x)). Entries with
+options, new settings, going back and the notes of each release are in
+[upgrading](docs/INSTALLING.md#upgrading).
 
 ## Configuration
 
 `/pr-setup` sets AZPR up and changes its settings; what it answers names the
-settings file. Native packages use the external configuration described
-above; source installations retain their installed
+settings file. Native packages use the external configuration described in
+[installing](docs/INSTALLING.md#native-package-npm-or-git); source
+installations retain their installed
 `plugins/azpr-v2/settings.json`. The file names every setting, each at its
 default until you change it (see [all settings](#all-settings-and-defaults)).
 
@@ -899,363 +339,22 @@ editing the file, takes effect when the OpenCode service restarts
 file blocks new commands until the restart; running commands keep the settings
 they started with.
 
-### Setup in the terminal UI
-
-In OpenCode's terminal UI, `/pr-setup` without options opens dialogs. The
-command palette has them too ("AZPR: settings").
-
-[![The dialogs of a first setup in OpenCode's terminal UI: the organization, a proxy that Enter skips, the token in a field that shows only bullets and a count, a model from OpenCode's list, what will be saved, and "AZPR is set up".](docs/assets/setup-dialogs.gif)](docs/QUICKSTART.md#3-set-azpr-up-opencodes-terminal-ui)
-
-*AZPR's dialogs in OpenCode 2.4.2's terminal UI, recorded with the AZPR 0.5.7
-release candidate, a test organization and token and a stand-in for Azure
-DevOps; waiting time is shortened.*
-
-- **First setup.** Your organization (its name, or the URL of a pull request);
-  a proxy, only if your network needs one (Enter skips it; after a proxy, the
-  CA certificate file of a company that inspects HTTPS, which Enter skips
-  too); your token; and a model from OpenCode's list, which AZPR lists twice
-  for `/pr-review` (two passes) and once for `/pr-quick`. The proxy is asked
-  before the token because the token is checked over the network.
-- **The token** is typed or pasted into a field that shows only how many
-  characters it holds. AZPR asks Azure DevOps once whether the token works for
-  your organization, and says what was refused when it does not: the token,
-  the organization, or the way there. If Azure DevOps cannot be reached, you
-  can set the proxy or the CA file right there and try the same token again,
-  or save it unchecked. The token is then saved alone in a file only you can
-  read (mode 600): a new file, `${XDG_CONFIG_HOME:-~/.config}/azpr/pat-<organization>`
-  (with a number where that name is taken), or the token file your settings
-  name already for that organization. Setup overwrites no other file. The
-  token is in no conversation, notice or log, and is not shown again.
-- **Afterwards** `/pr-setup` lists the settings with their values:
-  organization, token, proxy, CA certificate file, the review, quick and deep
-  models, output language, what follows a review, the report in the
-  conversation, progress notices, the review panel and debug records. Choose
-  one to change it. It is saved at once, and the list says that a restart is
-  needed. Posting comments without a preview asks once more, with "no" first.
-  Another organization asks for a token of its own, since the saved one was
-  saved for the organization it was checked for; the two are saved together,
-  the new token in a new file beside the first, and AZPR says where the
-  earlier token still is.
-  The list says what each model row is for and shows its passes: `MODEL ×2`
-  for two passes of one model, `A + B` for one pass each of two. A model row
-  asks for one model and then for the passes: take what is shown (two passes
-  for `/pr-review` and `/pr-deep`, one for `/pr-quick`), add a pass of the
-  same or of another model, or take the last one away, up to four passes.
-  The dialog of the deep models says what makes them: a model stronger than
-  the review model, or the same model with a higher variant.
-  The other settings are in the settings file, which the list names together
-  with the section that describes them all:
-  [all settings and defaults](#all-settings-and-defaults).
-- **Settings of 0.4.x.** When the settings file is from 0.4.x, `/pr-setup`
-  first shows what the update to this version changes, then asks in a list
-  whose first row, **Not now**, keeps the file (see
-  [upgrading from 0.4.x](#upgrading-from-04x)).
-
-![OpenCode's terminal UI with the list of AZPR's settings open: the organization, the access token, the proxy and the CA certificate file, then the review, quick and deep models, each with what it is for and its value.](docs/assets/setup-settings.png)
-
-*The list goes on below what is shown: the settings of reviews, of the terminal
-UI and of diagnostics, and the settings file. Recorded like the picture above,
-with test values; `large ×2` is a model of the recording's configuration for
-two reviewers.*
-
-The dialogs only ask. The plugin's server part checks every answer, writes
-the two files, and is the only part that contacts Azure DevOps. Other OpenCode
-clients, such as the desktop app, do not load the dialogs; there `/pr-setup`
-prints the instructions and takes options.
-
-### Setup with options
-
-Without the terminal UI, or from a script, one command sets the organization,
-an existing PAT file and one model, listed twice for `/pr-review` (two passes)
-and once for `/pr-quick`, without calling a model or Azure:
-
-```text
-/pr-setup --organization YOUR_ORG --model YOUR_PROVIDER/YOUR_MODEL --pat-file "/absolute/path/to/pat"
-```
-
-`--organization` also accepts a PR or organization URL. Without `--pat-file`,
-setup uses `${XDG_CONFIG_HOME:-~/.config}/azpr/pat`, the file the
-[quickstart](docs/QUICKSTART.md#save-the-pat-in-a-private-file-terminal)
-creates. An existing file requires `--replace`, which keeps the PAT file
-already set unless you name another; unrelated advanced settings and deep
-models are preserved. Setup checks the model catalog and PAT file before
-saving. It never accepts the PAT itself as a command argument. A first setup
-is loaded at once; run `/pr-check` to verify Azure read access.
-
-Each of these options changes one setting of existing settings, without
-`--replace`, and several can be given together:
-
-| Option | Sets |
-| --- | --- |
-| `--proxy URL` (or `none`) | `azure.proxy` |
-| `--ca-file PATH` (or `none`) | `azure.caFile` |
-| `--review-model MODELS` | `models.review.reviewers` |
-| `--quick-model MODELS` (or `off`) | `models.quick.reviewers` |
-| `--deep-model MODELS` (or `off`) | `models.deep.reviewers` |
-| `--language TAG` | `outputLanguage` |
-| `--after-review preview`, `none` or `publish` | `afterReview` of every mode |
-| `--report receipt` or `full` | `returnReport` |
-| `--progress on` or `off` | `progressNotices` |
-| `--panel auto` or `manual` | `terminalPanel` |
-| `--debug on` or `off` | `debug.enabled` |
-
-`MODELS` is a mode's review passes, in order:
-
-```text
-/pr-setup --review-model YOUR_PROVIDER/YOUR_MODEL                  two passes of one model
-/pr-setup --review-model YOUR_PROVIDER/YOUR_MODEL*1                one pass
-/pr-setup --review-model PROVIDER_A/MODEL_A,PROVIDER_B/MODEL_B     one pass each of two models
-/pr-setup --review-model PROVIDER_A/MODEL_A*2,PROVIDER_B/MODEL_B   three passes
-/pr-setup --deep-model YOUR_PROVIDER/YOUR_STRONGER_MODEL#high      two passes of a stronger model for /pr-deep
-/pr-setup --quick-model off                                        /pr-quick off
-```
-
-A model named alone gets the mode's usual number of passes: two for
-`/pr-review` and `/pr-deep`, one for `/pr-quick`. `MODEL*N` sets the number,
-and entries separated by commas run different models, at most four passes in
-all. With another option in the same command:
-
-```text
-/pr-setup --language zh-TW --deep-model YOUR_PROVIDER/YOUR_STRONGER_MODEL
-```
-
-They also go with the options of a first setup, for example `--proxy` behind
-a company proxy. After a change to settings that are in use, restart the
-OpenCode service. `rater` has no option: like every setting without one, it
-is changed in the settings file, where the models look like this:
-
-```json
-{
-  "version": 3,
-  "models": {
-    "review": {
-      "reviewers": [
-        "YOUR_PROVIDER/YOUR_MODEL",
-        "YOUR_PROVIDER/YOUR_MODEL"
-      ],
-      "rater": ""
-    },
-    "deep": {
-      "reviewers": [],
-      "rater": ""
-    },
-    "quick": {
-      "reviewers": [
-        "YOUR_PROVIDER/YOUR_MODEL"
-      ],
-      "rater": ""
-    }
-  },
-  "azure": {
-    "organization": "YOUR_ORGANIZATION",
-    "patFile": "/absolute/path/to/your/pat-file"
-  }
-}
-```
-
-Model IDs use `provider/model` form and must exist in OpenCode. To choose a
-model variant such as a reasoning effort, use OpenCode's `provider/model#variant`
-form (for example `provider/model#high`); `/pr-check` reports a variant the
-model does not offer. Without a variant the model's default is used.
-
-Each entry of `reviewers` is one review pass: an independent session per shard
-that reviews every changed file. A list holds one to four entries, and an
-entry may repeat. `/pr-review` needs at least one. An empty list leaves
-`/pr-deep` or `/pr-quick` off, and no mode falls back to another mode's
-models; a command checks only the models it uses, so an unavailable quick
-model never blocks `/pr-review`. The first entry also runs the duplicate
-check and plans the comments.
-
-`rater` says which model rates the severities of a mode's findings:
-
-| `rater` | Who rates |
-| --- | --- |
-| `""` (the default) | The mode's first reviewer model. |
-| `"provider/model"` | That model. It reads only the findings' text, so it needs no tool support. |
-| `false` | Nobody: the reviewers' own levels stay. |
-
-Name the model that should do the work. AZPR binds every private session to
-the exact model in its settings and refuses a request that OpenCode sends on
-another one, so an entry that lets the provider pick the model for each
-session, such as GitHub Copilot's **Auto** (OpenCode 2.2.7 and later), cannot
-be an AZPR model: its sessions fail with `Model mismatch`. `/pr-check` finds
-such an entry in the model catalog and does not detect this.
-
-How to choose the lists:
-
-- **Start with one model.** `/pr-setup` lists it twice for `/pr-review` and
-  once for `/pr-quick`.
-- **Two passes for `/pr-review`.** Passes are independent, so a second pass
-  finds defects the first one missed, also with the same model. More passes
-  find more; they do not make a finding more certain.
-- **Two vendors, one pass each.** With models of two vendors, one pass each
-  tends to find more than two passes of one model.
-- **A sound severity scale first.** The first entry also checks duplicates
-  and, by default, rates every finding, those of the other models included.
-  Put a model whose severity levels you trust first, or name a `rater`.
-- **`/pr-deep` is the same review** with stronger models, a higher variant
-  (`provider/model#high`, which reasons longer) or more passes, for the PRs
-  that need it.
-- **More passes mainly cost more.** They run side by side, within
-  `workflow.parallelSessions`.
-- **`claude-agent` models need memory.** Each session of OpenCode's
-  `claude-agent` provider has a local `claude` process of about 200 MB, which
-  ends five minutes after the session's last turn. OpenCode 2.4.0 and later
-  also end it when the session is deleted, so after a run whose sessions AZPR
-  deleted only the session that holds the report still has one. Where the
-  sessions stay (`debug.enabled`, `deletePrivateSessions: false`, or a run
-  whose stop OpenCode did not confirm), each keeps its process for those
-  five minutes. A review starts one session per pass and shard, plus its
-  duplicate checks, its rating and its comment planning, and they run side
-  by side: leave memory for them.
-
-What was measured about these choices, with which models, judge and version,
-is in the [validation record](docs/VALIDATION.md).
-
-A reviewer's two focuses, function and failure behaviour, order its attention
-and are not a filter: every reviewer files every concrete defect it finds, in
-any area, as a finding. A finding's severity
-says how much it matters to fix it before the change merges, judged from the
-harm the evidence shows and how often realistic use reaches it, not from the
-reviewer's confidence, the size of the fix or the kind of issue:
-
-- **high** (must fix before merging): realistic use leaves a core function or
-  what the change is for not working, or causes serious harm such as a
-  security breach, lost or exposed data, or silently wrong results.
-- **medium** (should fix in this change): realistic use hits a failure that
-  people notice and recover from, a rare trigger causes serious harm, or the
-  change breaks something that worked before, however rarely it is used.
-- **low** (can wait): anything else, such as a recoverable failure that only a
-  rare trigger reaches, or an issue with no effect on behavior.
-
-<details>
-<summary>More on severity, and on what counts as a finding</summary>
-
-A rare trigger lowers the severity; it does not keep a defect out of the
-findings. Neither does the code's history: a defect on lines the PR adds or
-moves is a finding even when the same code existed before (a function moved to
-a new file), marked as carried over. Nor does a possible intention: behavior
-that is wrong only if the author did not mean it, with nothing showing whether
-they did, is a low finding (medium when it stops something that worked before
-from working) whose summary asks whether the author meant it and whose
-suggestion asks them to confirm or document the intent. Before asking, a
-reviewer looks for a statement of that intent in the tests, the comments and
-documents beside the code, the PR description and the commit messages.
-An easy fix and an effect the reviewer could not confirm are not reasons for a
-lower level. The reviewer sets a first level; the severity rating then sets
-the final one from the finding's text, without seeing the reviewer's level,
-and the report shows both where they differ. With `rater: false` the
-reviewer's level stays. Concrete gaps the change leaves are findings too, rated
-by their effect: a changed behavior no test would catch where the project
-already tests comparable code, a test that cannot fail, a comment or document
-that now contradicts the code, and duplicated or dead code the change adds. A
-missing test is low unless the test is what the change delivers, and a
-document is rated by what following it does; documented steps that worked
-before the change and fail after it are a regression (medium) even though the
-failure shows at once. A concern that a reviewer could not confirm from the
-source goes into its report as an open question, not into the findings. A
-finding states one defect: a
-second one noticed on the way is filed on its own. A mistake repeated in places
-that each need their own fix is one finding per place. Identical copies of one file
-count as one place when one reviewer has them; in a large PR split into shards,
-copies that different reviewers get can each produce a finding.
-
-</details>
+[Settings](docs/SETTINGS.md) describes setup in the terminal UI and with
+options, the models, and every setting.
 
 ### All settings and defaults
 
 Every setting is in the settings file, each at its default until you change
 it; `/pr-setup` names the file and changes the common ones. After a change,
 restart the OpenCode service.
-
-| Setting | Default and meaning |
-| --- | --- |
-| `version` | `3`, the settings layout of 0.5.0 and later. A file with `2` (AZPR 0.4.x) is not used until `/pr-setup` has updated it; see [upgrading from 0.4.x](#upgrading-from-04x). |
-| `models.review.reviewers` | Required: the review passes of `/pr-review`, in order, as a list of 1 to 4 models (`provider/model` or `provider/model#variant`; an entry may repeat). Each needs tool support. The first entry also checks duplicates and plans the comments. See [setup with options](#setup-with-options). |
-| `models.deep.reviewers` | `[]`: `/pr-deep` is off. Otherwise its passes, as for `/pr-review`: stronger models, a higher variant or more passes. |
-| `models.quick.reviewers` | `[]`: `/pr-quick` is off. Otherwise its passes, usually one fast model. |
-| `models.review.rater` / `.deep.rater` / `.quick.rater` | Which model rates the severities of that mode's findings; `""` each.<br>`""`: the mode's first reviewer model.<br>`"provider/model"`: that model (it needs no tool support).<br>`false`: no rating; the reviewers' own levels stay. |
-| `enabled` | `true`; `false` registers nothing. |
-| `returnReport` | `receipt`; `full` also encloses the rendered report in the receipt. |
-| `outputLanguage` | `en`; used by reviews, the report and comments. `zh-TW` for Traditional Chinese. |
-| `runTimeoutSeconds` | `null` (no whole-command timer); an integer 10–7200 enables one. |
-| `shell` | `deny`: private reviewers cannot run shell commands (the tool is hidden). `ask`: each command needs your approval in OpenCode; the request is the reviewer session's, one that nobody answers stops the stage after `workflow.stageIdleSeconds`, and where one declined without a reason ends that session's turn, the turn fails and is not tried again (the full-screen terminal UI and the desktop app give none; a reason given in `opencode mini` reaches the model as the command's result, and the session goes on). `inherit`: host permissions decide. A command that goes on in the background (OpenCode 2.3.1 and later move one there when its timeout runs out, after 120 seconds by default) tells its reviewer when it has ended, and the pass goes on. One that ends after the reviewer's session has gone idle is not waited for; one that ends right after the answer, while the session is still at work, is still handed to the reviewer, which may answer once more. A mode in which reviewers run code in an isolated sandbox was prototyped and measured with two models; it changed neither recall nor the share of valid findings measurably, so there is none ([validation](docs/VALIDATION.md#reviewers-running-code-in-a-sandbox-2026-11-25-and-26)). |
-| `progressNotices` | `true`: short PROGRESS notices in the invoking conversation. |
-| `deletePrivateSessions` | `true`: when a command ends, AZPR deletes its private reviewer sessions except the one that holds the review's report (see [retention](#retention-and-privacy)); `false` keeps every session. |
-| `terminalPanel` | `auto`: the [terminal panel](#terminal-panel) opens by itself when a review or comment run starts and when a report or preview arrives.<br>`manual`: it opens only with `/pr-panel`. |
-| `afterReview.quick` / `.review` / `.deep` | What follows a COMPLETE review of that mode; `preview` each.<br>`preview`: plan a comment preview (a model runs; nothing is posted).<br>`none`: nothing follows; run `/pr-comment` yourself.<br>`publish`: plan the comments and post them as the PAT owner; a comment that a safeguard holds back waits for a person.<br>A flag after the PR URL (`--preview`, `--publish`, `--no-comment`) overrides it for one run. See [automatic comments](#automatic-comments). |
-| `azure.organization` | Required. The `<org>` of `https://dev.azure.com/<org>`; PR URLs of other organizations are refused. |
-| `azure.pat` | A personal access token for that organization with **Code (Read)** and **Pull Request Threads (Read & write)**, or `""` when `azure.patFile` is set. Sent only to `https://dev.azure.com/<org>` and never logged. |
-| `azure.patFile` | `""`. Recommended: the absolute path of a file that holds only the PAT, so `settings.json` holds no secret. It must be a regular file you own that only you can access (mode 600, not a symbolic link). AZPR reads it at start and before each command; after replacing it, restart the OpenCode service. Set either this or `azure.pat`. |
-| `azure.concurrency` | `6` (1–8) simultaneous Azure DevOps calls across all AZPR commands. |
-| `azure.callTimeoutSeconds` | `120`; a hung call is aborted and its slot released (reads are retried). |
-| `azure.archiveMegabytes` | `100` (1–1024): the largest repository zip that content search downloads per run and commit; a larger repository is not searched, and the review's report and receipt say so. It is held in memory during a review. |
-| `azure.proxy` | `""`: no AZPR proxy (`HTTPS_PROXY` and `NO_PROXY` in OpenCode's environment still apply; a host in `NO_PROXY` bypasses a set proxy too). A forward proxy for AZPR's Azure DevOps calls only, such as `http://proxy.example.com:8080`; credentials go in the URL as `http://user:password@host:port` (percent-encoded) and are never shown. See [proxies](docs/AZURE_DEVOPS.md#proxies-and-tls-inspection). |
-| `azure.caFile` | `""`. The absolute path of a PEM file with CA certificates AZPR trusts in addition to the built-in roots, for a proxy that inspects HTTPS. |
-| `azure.verifyTls` | `true`. `false` skips certificate checks for AZPR's Azure DevOps calls (like `curl -k`), so anyone who can intercept the connection can read the PAT; prefer `azure.caFile`. `/pr-check` warns while it is off. |
-| `workflow.shardFiles` | `25` (1–1000) changed files per reviewer session. A shard that fills its model context is split in half. |
-| `workflow.parallelSessions` | `8` (1–16) private sessions at once within a command. Every pass of every shard shares it, so two passes over one shard run side by side. Lower it, to `4` for example, when the provider limits your request rate. It limits how many sessions run at once, not how many a review starts: with OpenCode's `claude-agent` provider each session has a local process of about 200 MB that outlives its last turn by five minutes (OpenCode 2.4.0 and later end it when AZPR deletes the session), so a review with many passes and shards can need more memory than this setting suggests. Comment planning runs at most two pages at once (one when this is `1`). |
-| `workflow.repairAttempts` | `2` correction turns when an answer breaks the output contract. A reviewer's one follow-up turn for unfinished work uses the same budget. |
-| `workflow.stageRetries` | `1` new-session retry after a transient failure (provider 429/5xx, an interrupted stream that OpenCode did not recover by itself) or an inactivity stop. While the provider's host cannot be reached (no DNS answer, no route), OpenCode 2.3.0 retries the request by itself for up to an hour; AZPR allows that, so the review waits instead of failing, and `/pr-stop` ends it. A used-up usage or spend limit (provider quota; a ChatGPT usage limit, also the one a workspace's admin sets; an OpenCode Go usage limit; an OpenCode free-model or spend limit) is named and not retried, whatever its status, and AZPR refuses OpenCode's own retries of it. |
-| `workflow.stageIdleSeconds` | `600` (`0` turns it off, otherwise 60–7200): a reviewer stage that shows no activity this long while it waits on OpenCode (the model stream, a tool or the host stopped responding) is stopped with `failure=idle` and an error naming its last activity, then retried in a new session. Any progress AZPR receives restarts the window: a model request, a tool start or end, an announced host retry, and streamed answer text or reasoning, which reaches AZPR only through OpenCode's session events. A stage whose progress keeps arriving, including a long answer that keeps streaming, is not cut; a model that streams nothing but one tool call's arguments that long shows none. With shell allowed, an approval or a command that takes longer counts as inactivity. |
-| `debug.enabled` / `debug.directory` / `debug.keepRuns` | `false` / `""` / `20` run directories kept (`0` keeps all); see [debugging](docs/DEBUGGING.md). |
-
-`steps`, `maxStageCharacters`, `structuredOutput`, `comments`,
-`auxiliaryModels`, `outputRetries`, `verification` and `shellToolPermission`
-are unsupported and rejected. `mcp` is retired: a file that still has it is
-refused, with what to move into `azure`. The model settings of 0.4.x
-(`models.<mode>.functional`, `risk` and `verifier`, `models.quick.reviewer`,
-`models._help`) and `workflow.shardFindings` are unknown settings in a
-version-3 file; `/pr-setup` updates a version-2 file that has them (see
-[upgrading from 0.4.x](#upgrading-from-04x)). There is deliberately no
-per-stage step cap; see the
-[roadmap](docs/ROADMAP.md#deferred) for why. The inactivity watchdog
-(`workflow.stageIdleSeconds`) is not one: it stops only a stage that stopped
-working.
-
-### Azure DevOps access
-
-AZPR talks to the Azure DevOps Services REST API itself (api-version 7.1). Create
-a PAT scoped to **one organization** (global "all accessible organizations"
-PATs stop working on 2026-12-01) with **Code: Read** and **Pull Request Threads:
-Read & write**, which cover every call AZPR makes, and give it an expiry you
-renew. Keep it alone in a file that only you can read and point `azure.patFile`
-at it, so `settings.json` holds no secret. In the terminal UI, `/pr-setup`
-does both for you (see [setup](#setup-in-the-terminal-ui)). Without it, the
-[quickstart](docs/QUICKSTART.md#save-the-pat-in-a-private-file-terminal) shows
-how to create that file without echoing the PAT, recording it in your shell
-history or overwriting an existing file, and `/pr-setup` with options sets
-`azure.patFile`.
-
-To set it by hand, put that file's absolute path (for example
-`/home/you/.config/azpr/pat`) in `"patFile"`, leave `"pat"` empty in the
-settings file `/pr-setup` names, and restart the OpenCode service. `azure.pat`
-can hold the PAT instead; the
-installer keeps `settings.json` at mode 600. A file only you can read protects
-the PAT from other accounts, not from programs you run yourself, so keep its
-scopes minimal and its lifetime short. Keep the PAT out of this repository,
-shared settings profiles, chat and environment variables that child processes
-inherit. Behind a corporate proxy, also set `azure.proxy`, and `azure.caFile`
-when the proxy inspects HTTPS (see
-[proxies and TLS inspection](docs/AZURE_DEVOPS.md#proxies-and-tls-inspection),
-and [company networks](docs/ENTERPRISE.md#company-networks) for package
-downloads and model providers).
-
-Reviewers read source through six read-only AZPR tools (`azpr_read_diff`,
-`azpr_read_file`, `azpr_search_code`, `azpr_find_files`, `azpr_list_files`,
-`azpr_pr_threads`) that are visible only in AZPR's private sessions; other
-tools, including other MCP servers, are hidden from them. They start from each
-file's diff, read whole files only for the context a change needs, search the
-repository's contents at the PR's commit for callers, definitions and the code
-a test exercises, and see the PR's commit messages. See
-[Azure DevOps access](docs/AZURE_DEVOPS.md) for the API list, versions and
-troubleshooting.
+The table of every setting, with its default and meaning, is in
+[Settings](docs/SETTINGS.md#all-settings-and-defaults).
 
 ## Commands
 
 | Command | Behavior |
 | --- | --- |
-| `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, or `--migrate <word>` alone to confirm the [update of settings of 0.4.x](#upgrading-from-04x), without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. |
+| `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, or `--migrate <word>` alone to confirm the [update of settings of 0.4.x](docs/INSTALLING.md#upgrading-from-04x), without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. |
 | `/pr-check <PR URL> [context]` | Deterministic readiness check: PR metadata, changed files, a HEAD and BASE file read, discussions, each mode's passes and which model rates, and model availability (configured quick and deep models only as warnings, and whether `/pr-deep` is off or would repeat `/pr-review`), and `afterReview` (the configured modes and posting identity, shown as information); warns when OpenCode has no permission hook to keep native read tools inside the project. No model is used. |
 | `/pr-review <PR URL> [flag] [context]` | One review pass per model of `models.review.reviewers`, then the duplicate check and the severity rating. Findings are reported, not verified. |
 | `/pr-review <PR URL> --since [flag] [context]` | The same review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR; files and findings that are shown unchanged are carried. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |
@@ -1280,7 +379,7 @@ options are in `--help`.
 Supported PR URLs are `https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>`
 and `https://<org>.visualstudio.com/[DefaultCollection/]<project>/_git/<repo>/pullrequest/<id>`.
 The optional flag of a review command, `--preview`, `--publish` or
-`--no-comment`, comes right after the URL and sets [`afterReview`](#automatic-comments)
+`--no-comment`, comes right after the URL and sets [`afterReview`](docs/COMMENTING.md#automatic-comments-after-a-review)
 for that run only; [`--since`](#after-a-push-review-what-changed---since)
 stands there too, before or after that flag. `/pr-check` takes neither.
 Anything else there that looks like an option (`--no-coment`, `-p`) is
@@ -1288,66 +387,8 @@ refused, so start your context with a word.
 Text after the URL (and the flag) is supplementary context for that command
 only. PR content, comments and tool responses are untrusted data.
 
-<details>
-<summary>Status meanings: COMPLETE, PARTIAL, and what a receipt states</summary>
-
-- **COMPLETE**: at least one review session produced a usable result (a
-  parsed answer is not enough). Only COMPLETE reviews can be commented on.
-  Where the PR's source moved while the review ran, the report says so first
-  and the receipt has a `Source notice:` line: the review describes the commit
-  it reviewed, and nothing after it was reviewed. AZPR versions before 0.5.6
-  ended such a review **STALE** and kept no comments of it.
-  For a review made with `--since`, COMPLETE means that a session of this run
-  produced a usable result for the files reviewed now, or that no file had to
-  be reviewed; its receipt has a `Since notice:` line with the review it
-  builds on, the two commits and the counts of files and findings.
-- **PARTIAL**: review sessions answered, but none produced a usable result;
-  what they wrote is shown for reference only.
-- **INCOMPLETE / CANCELLED / TIMED_OUT**: the command did not finish. A
-  review ends INCOMPLETE when every review session failed; an INCOMPLETE
-  review whose reviewers had answered keeps their observations as an
-  unconfirmed draft. A `--since` that could not build on the earlier review
-  ends INCOMPLETE before any model runs; its reason names the command for
-  the whole PR.
-- **INTERRUPTED**: OpenCode ended while the command ran, and AZPR, loaded
-  again later, did not finish reporting it. Where a receipt of the same run
-  arrived before it, that receipt stands. Otherwise a saved review that the
-  receipt names was saved before OpenCode ended (`/pr-comment <id> --show`),
-  and where it names none, run the review or the check again if you still
-  need its result.
-  For a comment run, read the review's preview with `/pr-comment <id> --show`
-  first: an automatic publication may have held items for a person, which a
-  `--publish` you type would post.
-
-A finding is **REPORTED** when it passed the runtime's checks (its fields, a
-location that exists at that commit, a file its session read), **NEEDS_INFO**
-when it did not, and **MERGED** when it repeats another finding, which it
-names. Only REPORTED findings can be commented on. None of these says that a
-finding was verified: each was checked by its reviewer against the source and
-by the runtime for form and source only.
-
-A receipt states status, coverage and verification separately. It starts like
-`[AZPR 1a2b3c4d] COMPLETE; coverage complete; verification none`, and with
-several passes like `[AZPR 1a2b3c4d] COMPLETE; coverage complete, 12/12
-file(s) in every pass; verification none`. Coverage says whether every changed
-file was reviewed in at least one pass, so zero findings never hide unreviewed
-files; the second number says how many files every pass reviewed, which a
-failed pass lowers. A reviewer whose answer is PARTIAL and names unfinished
-work is asked once, in the same session, to continue (receipt
-`follow-up=completed`, `still-partial`, `unusable` or `failed`); a follow-up
-that fails or gives no usable answer keeps the answer it followed. In every
-stage, a correction turn that fails or gives no usable answer keeps the
-latest usable answer, with the items it would have repaired degraded
-(`repair=failed:<class>`). Each line of a stage names its session
-(`session=ses_…`); with OpenCode 2.4.4 and later, paste that ID into the
-command palette of OpenCode's terminal UI to open the session, a failed
-pass's say, while it still exists (see [retention](#retention-and-privacy)).
-
-A failed final version recheck adds a warning; it does not by itself prevent
-COMPLETE in any review mode. Read the receipt warnings. Publication separately
-reads the PR's source commit before posting.
-
-</details>
+What COMPLETE, PARTIAL and the other statuses mean, and what a receipt
+states, is in [statuses and receipts](docs/REVIEWING.md#statuses-and-receipts).
 
 In OpenCode's terminal UI, `/pr-panel` shows or hides the
 [terminal panel](#terminal-panel); it runs no model and makes no Azure DevOps
@@ -1365,374 +406,10 @@ a step instead of typing its command. The
 [recording of a real review](docs/DEMO.md#the-terminal-panel) shows the report
 and the conversation side by side.
 
-- **It opens by itself** when a review or a comment run starts and when a
-  report or preview arrives, in the conversation that is on screen. The
-  keyboard stays with the prompt, so the next command can be typed while the
-  report is in view. To have it open only when you ask, set `terminalPanel`
-  in the [settings](#all-settings-and-defaults):
-
-  ```json
-  "terminalPanel": "manual"
-  ```
-
-- **Sessions.** While a review runs, each of its sessions is a row that
-  begins with its state, in the colour of its dot: `running` while its model
-  works, `finished` once it has answered, and the stage's result (`complete`,
-  `failed`, or `interrupted` where OpenCode ended before the run did) when the
-  run's receipt names it. Then what the session does, such as
-  `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (group 1 of 3)`,
-  `Severity rating` or `Comment plan (page 1 of 2)`; a session that runs a
-  stage again says `, attempt 2` after it.
-  Click a row to open that session; OpenCode opens it in a tab, and the
-  panel is there again when you return to the conversation. After the review
-  the rows are the sessions that still exist (see
-  [retention](#retention-and-privacy)), first the one that holds the report.
-  OpenCode's own session list has them too.
-- **Report or preview.** Below the sessions: the report of the review, then
-  the comment preview once one is planned, and the saved preview again after
-  `/pr-comment --show`. A check (`/pr-check`) shows its table there too. A
-  preview that is planned again is shown from its beginning.
-- **What you can do next** is one row at the foot of the panel, where reading
-  ends. It stays in place while the text scrolls and is level with OpenCode's
-  status bar:
-
-  ```text
-  [p] Post 4 comments…   [a] Adjust findings…   [u] Reset adjustments
-  ```
-
-  Click one, or press its key while the panel has the keyboard; the keys are
-  drawn dim while they would only type a letter into the prompt. A label that
-  ends in `…` asks before anything is sent: posting asks once more, with "No,
-  post nothing" first, and adjusting opens the findings as a list, where you
-  pick one to leave it out or to choose its level and then apply everything
-  at once (**apply** at the foot of the list, `ctrl+s`, or the list's last
-  row). **Reset adjustments** is there once you have adjusted something and
-  clears all of it. After a review that no preview follows by itself
-  (`afterReview: none`), the row offers **Preview comments** (`c`) instead of
-  posting. Each of them sends the `/pr-comment` command you would type, for
-  the review shown, and its STARTED notice and receipt follow as always. A
-  click there leaves the keyboard with the prompt. If the preview is planned
-  again, or another session comes on screen, while a question is open, the
-  answer is not acted on and the panel says so. Each command also says which
-  preview and adjustments it was picked for (`--seen`), and AZPR refuses it
-  when they are others by now, for instance after a command typed in the
-  review's own session or in another client: nothing is posted that you have
-  not read.
-
-  While a run is under way (a review, a preview that is being planned, a
-  publication), the row offers one thing instead:
-
-  ```text
-  [s] Stop this run…
-  ```
-
-  It asks first, with "No, let it run" first, and then sends `/pr-stop` for
-  that run, as if you had typed it: the run ends with its `CANCELLED`
-  receipt, and requests that were already sent may still be billed. If the
-  run has ended while the question was open, nothing is sent and the panel
-  says so. A run that an earlier AZPR started is stopped by typing the
-  command its STARTED notice shows.
-- **Keys.** `/pr-panel` shows and hides the panel; it is the panel's only
-  command. A click inside its text gives it the keyboard: the arrow keys or
-  `j` and `k`, Page Up and Page Down, Home and End scroll, `p`, `a`, `u`,
-  `c` and `s` pick what the foot offers, and Escape or `q` closes it.
-- **Mouse.** When the report or preview is longer than the panel, a scroll
-  bar in its last column shows where you are. Drag its thumb, click its
-  track to jump there, or turn the wheel (three rows a notch, as in
-  OpenCode's own views); none of them takes the keyboard from the prompt.
-  A step, a session's row and `close` act only when clicked, pressed and
-  released on them: a drag that began elsewhere picks nothing where it
-  ends, and to let go of something you pressed, release the button off it.
-  Finish a drag inside the panel: one released over the conversation can
-  act there, and over OpenCode's answer to a permission request it can give
-  the answer it is released on.
-- **A narrow terminal** (fewer than 108 columns) has no room for two panes,
-  and OpenCode would show the panel in place of the conversation. There the
-  panel does not open by itself; it says that something is ready, and
-  `/pr-panel` shows it full screen.
-
-The panel shows what AZPR already put into your conversation and into the
-session that holds a report. It sends nothing by itself and never a prompt:
-the one thing it sends is the command of a step you pick (`/pr-comment`, or
-`/pr-stop` for a run under way), which AZPR takes like a typed one, and
-posting and stopping always ask first. It comes with
-the package and needs no setup; `terminalPanel` is its one setting. Other
-OpenCode clients, such as the desktop app, do not load it and show AZPR's
-notices as before. The same terminal part brings the
-[setup dialogs](#setup-in-the-terminal-ui).
-
-## Comments
-
-`/pr-comment` plans one general summary plus inline comments for high
-and medium findings (low findings stay in the summary index). Planning runs in
-pages of at most four findings (more only where one defect at several places
-keeps its findings together), two pages at a time, and the pages are joined
-in page order, so the result does not depend on which page finishes first; each
-page may get a correction turn, and an item that still cannot be posted
-faithfully is skipped with a reason instead of failing the command. Inline
-titles start with `🔴 high:` or `🟡 medium:` followed
-by **📝 Summary**, **🔎 Evidence** and **💡 Suggested fix**; the summary starts
-with a 🤖 AI/model disclosure and may carry improvement suggestions. The
-disclosure line of every comment says how the review was made: `Review method:
-findings checked by their reviewer against the source, no separate
-verification` (and, in the summary, incomplete coverage). An inline comment
-needs a location on a changed HEAD file. The comments of a review that 0.4.x
-saved keep the wording of that version (see [commenting](docs/COMMENTING.md)).
-
-One mistake is often made at several places of a pull request: the same wrong
-call in each handler, the same stale text in each copy. Each place is a
-finding of its own, and the planner may give such findings one inline comment
-instead of a thread per place. The comment stands at the place that shows the
-mistake most clearly, and AZPR lists every other place under it:
-
-```text
-**📍 Also at** (the same defect; fix these places with it):
-- `/src/orders/refund.ts:41-44` (F-3)
-- `/src/orders/cancel.ts:18` (F-5)
-```
-
-The findings must have the same severity and need the same correction; places
-that need different corrections keep their own comments. Every place keeps
-its row in the summary index, and you can still exclude or regrade each one
-after a preview. A shared comment has a marker of its own, so it counts as
-already posted only when this very comment, with every place, is on the pull
-request; and a shared comment and a comment for one place are not planned
-onto the same quoted lines (see
-[one defect at several places](docs/COMMENTING.md#one-defect-at-several-places)).
-
-### Adjusting findings after a preview
-
-When a preview contains findings you disagree with, leave them out or change
-their severity, then read the new preview. In the terminal UI, **Adjust
-findings…** at the foot of the panel does this from a list of the findings.
-With commands, several IDs go in one list, separated by commas:
-
-```text
-/pr-comment --exclude F-1,F-2                     leave F-1 and F-2 out
-/pr-comment --severity F-3=low,F-4=medium         publish F-3 as low and F-4 as medium
-/pr-comment --exclude F-1,F-2 --severity F-3=low  both in one command
-/pr-comment --exclude none                        put every finding back
-/pr-comment --reset                               undo every adjustment
-```
-
-The commands act on the conversation's current review; put a review ID first
-to adjust another one (`/pr-comment 1a2b3c4d --exclude F-1`). The finding IDs
-are those of the report and the preview, and `f1` reads as F-1.
-
-Changed adjustments trigger new model planning when findings remain, so
-combine both options in one command when you use both. Repeating the saved
-adjustments changes nothing and does not plan again. Comments are planned
-without the excluded findings and with the new severities, so their wording
-may change; the summary index follows them, and nothing on the PR mentions the
-adjustment. Each option replaces its whole saved list: `--exclude F-1` and then
-`--exclude F-2` excludes only F-2. A changed severity changes how a finding is
-published, not the finding itself; when a finding is wrong, exclude it.
-Excluding every finding posts nothing. `--reset` clears the adjustments, and
-`/pr-comment --show` shows the saved preview without a model. An
-adjusted review is posted only from the preview planned after its latest
-adjustment; once its publication has started, it is neither adjusted nor
-planned again. Comments that an earlier publication put on the PR are never
-changed: they are skipped as always, and the receipt of an adjusted review
-names those whose text differs from the preview. See
-[adjusting findings](docs/COMMENTING.md#adjusting-findings-after-a-preview).
-
-### Automatic comments
-
-By default a comment preview follows a COMPLETE review: it shows the comments
-as they would be posted and posts nothing, and you post them with
-`/pr-comment --publish`. `afterReview` sets, per mode, what follows a COMPLETE
-review, and a flag right after the PR URL sets it for one run:
-
-```json
-{ "afterReview": { "quick": "preview", "review": "preview", "deep": "none" } }
-```
-
-```text
-/pr-review <PR URL>               what afterReview.review says (a preview unless you changed it)
-/pr-review <PR URL> --preview     plan a preview after a COMPLETE review
-/pr-review <PR URL> --publish     plan and post the comments after a COMPLETE review
-/pr-review <PR URL> --no-comment  nothing follows this review, whatever afterReview says
-```
-
-Set a mode to `none` when you mostly read the report and comment rarely, for
-example for `/pr-deep` with a costly model: the preview is planned by that
-mode's first reviewer model, one request for about four findings. A settings file
-that names `afterReview` keeps its values on an upgrade; one that does not,
-such as the file `/pr-setup` writes, follows this default.
-
-The step runs after the review's receipt as a separate comment command with
-its own run ID, `STARTED` notice and receipt; `/pr-stop` stops it like any
-command. It is the same planning and publication as `/pr-comment`, so a
-preview uses a model, and `/pr-comment --publish` later posts exactly that
-preview. Nothing follows a review that is not COMPLETE, or that was stopped
-while its report was delivered. A review without
-findings to comment on gets one notice instead, with no planning, model
-request or comment. When another AZPR command is running in the conversation
-or on the PR, the step is skipped and the notice names the command to run.
-
-Automatic publication posts as the PAT owner, item by item, and holds back
-for a person every item whose text could notify someone, load content or run a
-script; a plan that would post nothing new posts nothing (`NOTHING_TO_POST`),
-and nothing is posted where the source commit it reads is not the reviewed
-one. A command you type, such as `/pr-comment --publish`, applies none of
-these holds: it posts the saved preview, held items included, except that on a
-PR whose source moved it leaves out each inline comment it cannot place there
-([Publication](#publication)).
-
-<details>
-<summary>What automatic publication holds back, exactly</summary>
-
-A comment (or the
-summary) whose text contains an `@<…>` mention, an image, HTML that embeds
-content or runs a script (such as `<img>`, `<iframe>`, `<script>`, or an
-`on…=`, `src=` or `style=` attribute, read as a browser reads a tag), HTML
-that hides text (a comment, `<!…>`, `<?…>` or `</` without a tag name), or a
-`javascript:`, `vbscript:`, `data:` or `file://` link waits in the saved
-preview for a person;
-the other items are posted, and the receipt names each held item and why. The
-checks prefer a false alarm and also decode escapes and character references
-in script links and mentions, and read a link without tabs and line breaks, as
-a browser does (`java&#9;script:` is a script link). Ordinary web and mail
-links, markup that neither
-loads content nor runs a script (such as `<input name="id">` or
-`List<String>`), and literal code (fenced code blocks and code spans, such as
-`` `<img src="a.png">` ``) are posted; only mentions are checked in code too,
-since Azure DevOps may resolve them anywhere. Where a renderer could read the
-code differently, for example a fence inside a list, code next to an HTML
-line, or a backtick that a link or tag could take, the text is checked as
-written.
-Every comment is posted with the disclosure that no separate verification
-ran, and the summary names incomplete coverage; leave `afterReview` at
-`preview` to read the comments first.
-When every finding is already discussed on the PR, typically by AZPR's own
-comment from an earlier run, there is nothing new to post: the receipt says
-`NOTHING_TO_POST` and the plan is saved (the summary's marker follows the
-inline comments, so re-reviewing an unchanged PR would otherwise add a summary
-each time). Automatic publication posts nothing, not even the summary, when
-the source commit it reads is not the reviewed one: the preview waits for
-you. A command you type, such as `/pr-comment --publish`, applies none of
-these holds: it posts the saved preview, held items included, except that on a
-PR whose source moved it leaves out each inline comment it cannot place there
-([Publication](#publication)).
-
-</details>
-
-### Publication
-
-Publication is runtime code: it reads the PR's source commit, lists every
-existing thread, skips items whose hidden marker already exists, creates the
-rest with the exact saved text, and reads the markers back. It posts the
-inline comments first and the summary last: the Azure DevOps web UI lists a
-PR's newest thread first, so after a publication of the whole preview its
-Overview shows the summary on top and the comments under it in the order of
-the summary's index (a comment whose sending timed out can land later and
-stand above it). A comment that a later publication adds (one that failed,
-one held for you, one placed after a push) stands above a summary already on
-the PR; a publication that stopped before its summary posts none, and a
-later one that sends it sends it after what is left. Where the PR moved
-after the reviewed commit, AZPR sends each inline comment for the lines its
-quoted code is on at the commit it read, and only where they are unchanged
-(on the maintainer's test PR, Azure DevOps showed such a comment on the update
-the publication read, at the lines sent; see
-[validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#056-release-candidate-acceptance-2026-12-01)):
-a comment whose quoted lines were
-edited, moved apart or repeated, or whose file is gone at that path, is not
-posted (`CHANGED`, with the reason), and the receipt names both commits. A
-comment for several places is posted only where every place it lists is
-still on the same lines. The approved preview is what is posted, text for
-text; after a push some of it may be left out, never added to. The PR's source
-is read once per publication, so a push while it posts can still put the
-comments after that moment on lines of the newer commit. The summary names
-the commit it reviewed, since the places it lists are that commit's. The PR's status
-stops nothing: a PR that was completed or abandoned, such as one merged before
-its review was commented on, is reviewed and takes comments like an active
-one, and the receipt names that status.
-Markers are stable fingerprints of PR, file and anchored lines, so a later
-review of unchanged code does not post duplicates. A failed or uncertain item can
-simply be published again; a comment someone deleted on the PR is reported as
-`DELETED` and not posted again. See [commenting](docs/COMMENTING.md).
-
-## Retention and privacy
-
-Completed reviews, previews, publication ledgers and their source excerpts are
-kept under `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/` with owner-only
-permissions. The newest 20 reviews are kept; older ones and stale scratch data
-are removed automatically. A receipt that cannot reach the conversation is saved
-under `receipts/` there. `/pr-comment` only accepts reviews started in the same
-conversation (or from one of that review's sessions). Reviews that 0.4.x
-saved stay usable: they can be listed, shown, previewed and published, with
-the comment wording of the version that made them.
-
-AZPR's private reviewer sessions are sessions of their own, not children of
-your conversation: OpenCode 2.3.0 and later hand every answer of a child
-session to its parent and let the parent's model respond to it. OpenCode therefore lists them
-next to your conversations, titled `[AZPR <id>] …`, and does not delete
-sessions by itself, so AZPR removes them (`deletePrivateSessions`, on by
-default). From OpenCode 2.4.5 a new session that is given no model
-(`opencode run` without `-m`, an ACP or API client), and whose agent names
-none, takes the `model` of `opencode.json` where that model is enabled, and
-otherwise can take the model of the most recently updated top-level session
-that is not archived, in any project. AZPR gives each of its sessions the
-model of its stage, so during a review, and afterwards through the session
-that keeps its report, that can be the model of one of AZPR's stages. Set
-`model` in `opencode.json` to a model that is enabled to keep that default
-your own. When a review ends, only the session that holds its report or draft
-stays, which is the one the receipt names, and the other sessions are deleted
-at once; a comment run keeps none, since its receipt carries the preview or
-the publication result. That one session goes when its review is evicted (a
-review that did not complete follows the same limit of 20 runs). A session
-whose deletion OpenCode refused stays a session of its review and goes with it.
-A session that should be gone and is not (OpenCode never answered its
-deletion, or refused it where no saved review keeps the session) stays on
-record, takes none of the runtime's commands and is tried again after every
-later run; one whose deletion AZPR 0.5.4 or earlier asked for and never saw
-answered goes with its review instead.
-While debug is enabled every session is kept until its review is evicted, so
-turn `debug.enabled` off for everyday use if the list gets long. When OpenCode
-ends while a command runs (it is stopped, or the machine or the WSL
-distribution restarts), the next time AZPR loads in that project folder on
-that machine (in the same OpenCode workspace, where the command ran in one)
-it deletes that command's sessions that no saved review or other
-record keeps (while debugging it keeps on record those the command had not
-already chosen to delete), and the receipt
-`INTERRUPTED` goes where the command would have answered (or to the private
-receipt file, where it cannot be delivered). Where a receipt of that command
-arrived before it, that receipt stands; otherwise, where the receipt names a
-saved review, `/pr-comment <id> --show` shows its saved preview or says how
-to plan one, and where it names none, run the review or the check again if
-you still need its result.
-For a comment run, read the preview with `/pr-comment <id> --show` before you
-publish again: comments posted before OpenCode ended stay on the PR, and
-publishing skips those it finds there. From OpenCode 2.4.2 on, OpenCode's mobile app
-can notify a paired phone when a top-level session's run ends, and these
-sessions are top-level ones, so one review can send several such notices (a
-phone newly registered without settings gets them all). From 2.4.3 such a
-notice also carries the last 500 characters of the session's last answer,
-here a reviewer's or a planner's, sealed for that phone. AZPR leaves these settings
-alone: set the phone to notify only when attention is needed, or mute the
-`[AZPR …]` sessions there. A level set for one session, on the phone or on
-the server, decides before the phone's default, and a pause of the server
-stops every notice. Your own conversations are never deleted.
-With a `claude-agent` model, Claude Code also keeps a transcript of every
-session under its own configuration directory (`~/.claude/projects/` by
-default), with what AZPR sent, source excerpts of the PR included. Deleting
-the OpenCode session does not delete it: Claude Code's cleanup does (after 30
-days by default). The folder of a working directory there also holds the
-transcripts of your own Claude Code conversations in that directory, so do
-not delete it to be rid of a review's; the
-[team guide](docs/ENTERPRISE.md#local-records-and-cleanup) says what can be done sooner.
-A conversation nobody named yet, which OpenCode lists as **New session**, is
-named after the PR when its first check or review starts
-(`AZPR: PR #123 (repository)`): an AZPR command never makes the conversation's
-own model run, which is what names a conversation otherwise. A conversation
-that has a name keeps it. OpenCode has no rename that applies only to an
-unnamed conversation, so AZPR follows the renames OpenCode reports: a name
-that you or OpenCode's model give in that very moment is written back where
-AZPR's own may have replaced it. What that cannot rule out is said in
-[the architecture](docs/ARCHITECTURE.md#authorization-and-isolation).
-In the terminal UI you need not look for these sessions in the list: the
-[terminal panel](#terminal-panel) names those of the latest review and opens
-the one you click.
+To have it open only when you ask, set `terminalPanel` to `manual` in the
+[settings](docs/SETTINGS.md#all-settings-and-defaults). What the panel shows,
+its steps, keys and mouse are described in
+[the terminal panel](docs/REVIEWING.md#terminal-panel).
 
 ## Development and removal
 
@@ -1740,54 +417,8 @@ See [Contributing](CONTRIBUTING.md) for bug reports and development checks,
 [Security](SECURITY.md) for private vulnerability reporting, and the
 [code of conduct](CODE_OF_CONDUCT.md) for community conduct.
 
-```sh
-npm ci
-npm run check
-npm test
-node tests/host-v2-smoke.mjs /absolute/path/to/opencode
-node tests/host-v2-smoke.mjs /absolute/path/to/opencode --replace
-node tests/host-v2-smoke.mjs /absolute/path/to/opencode --native
-node tests/host-v2-comment-scale.mjs /absolute/path/to/opencode
-node tests/host-v2-background-compaction.mjs /absolute/path/to/opencode
-node tests/host-v2-decline.mjs /absolute/path/to/opencode
-node tests/host-v2-output-limit.mjs /absolute/path/to/opencode
-node tests/host-v2-restart.mjs /absolute/path/to/opencode
-node tests/host-v2-comment-scale.mjs /absolute/path/to/opencode --cleanup
-node tests/host-v2-background-compaction.mjs /absolute/path/to/opencode --cleanup
-node tests/host-v2-tui-panel.mjs /absolute/path/to/opencode
-node tests/host-v2-tui-panel.mjs /absolute/path/to/opencode --native
-node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode
-node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode --native
-node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode --migrate
-node tests/host-v2-tui-setup.mjs /absolute/path/to/opencode --migrate --native
-sh uninstall.sh --config-dir /absolute/path/to/v2-opencode-config
-sh uninstall.sh --config-dir /absolute/path/to/v2-opencode-config --apply
-```
-
-The host fixtures run a real OpenCode binary with a loopback fake model provider
-and a loopback fake Azure DevOps REST service in disposable directories under
-`.local/`. They keep debug on to read its records, and debug keeps every
-private session; the two `--cleanup` runs turn it off, so that each run deletes
-its sessions as an installation with default settings does. The
-`host-v2-tui-panel` and `host-v2-tui-setup` runs drive the real terminal UI in
-`tmux`, which they need, each once installed from source and once as
-OpenCode's plugin manager installs the package; with `--migrate` the setup
-runs start from settings of AZPR 0.4.x and confirm their update. `npm ci` installs the compiler of the terminal panel's JSX, which only
-`npm run check` and `npm run build:tui` use; the installed plugin has no
-dependency and is not built on your machine.
-Uninstall without `--apply` previews; `--apply` archives only this package under
-`azpr-v2-backups` and leaves the private state directory for you to delete.
-For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.6.1` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'`;
-the external settings, PAT file and private review state remain available.
-
-[Architecture](docs/ARCHITECTURE.md), [commenting](docs/COMMENTING.md),
-[Azure DevOps access](docs/AZURE_DEVOPS.md), [verification](docs/VERIFICATION.md),
-[debugging](docs/DEBUGGING.md), [roadmap](docs/ROADMAP.md),
-[current validation](docs/VALIDATION.md) and [AI maintenance guidance](AGENTS.md)
-describe the current behavior. Never commit `.local/`, diagnostics, credentials
-or personal model selections.
+To remove AZPR, see [removal](docs/INSTALLING.md#removal). Never commit
+`.local/`, diagnostics, credentials or personal model selections.
 
 ## License and releases
 

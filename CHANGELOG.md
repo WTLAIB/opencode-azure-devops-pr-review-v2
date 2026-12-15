@@ -854,7 +854,7 @@ table as "What changed in 0.5.0" until 2026-12-13):
 | Repeated findings | Merged by the verifier, with a short duplicate check after it. | Merged by a duplicate check where different passes reported the same defect. |
 | Severity | Set by the verifier; a separate rating ran only with a named `rater`. | Set by a rating that sees only each finding's text, on by default; `"rater": false` keeps the reviewers' levels. |
 | Modes | Different stages per mode. | The same stages in every mode; the modes differ only in their models. |
-| Settings | A `functional`, a `risk` and a `verifier` model per mode; one reviewer model for `/pr-quick`. | `models.<mode>.reviewers`, a list, and `rater`. `/pr-setup` shows the update of a 0.4.x file and writes it only when you confirm ([upgrading](README.md#upgrading-from-04x)). |
+| Settings | A `functional`, a `risk` and a `verifier` model per mode; one reviewer model for `/pr-quick`. | `models.<mode>.reviewers`, a list, and `rater`. `/pr-setup` shows the update of a 0.4.x file and writes it only when you confirm ([upgrading](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/README.md#upgrading-from-04x)). |
 | Finding IDs | `F-`, `R-` and `V-` by role. | `F-1 … F-n` for the whole review. |
 
 Reviews that 0.4.x saved can still be shown, previewed and published. What

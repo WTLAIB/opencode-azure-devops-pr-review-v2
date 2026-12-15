@@ -68,7 +68,7 @@ then added at its default (the file is replaced atomically, with mode `600`).
 A settings file of 0.4.x (`"version": 2`) is the exception: 0.5.0 leaves it
 byte for byte and does not use it until someone confirms its update in
 `/pr-setup`, which shows the change first (see
-[upgrading from 0.4.x](../README.md#upgrading-from-04x)).
+[upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)).
 A settings file that configuration management owns can stay untouched: keep
 it complete (the settings example names every setting), or make it a symbolic
 link, which AZPR reads and never replaces; `/pr-check` then names the
@@ -78,8 +78,8 @@ settings example shows the layout. Keep the file outside shared profiles and Git
 restart the OpenCode service (`opencode service restart`) after changing it. A file only its owner can read protects the
 PAT from other accounts, not from programs that run as the same user (an
 agent's shell commands, for example), so keep the PAT's scopes minimal and its
-lifetime short, and keep it out of environment variables that child processes
-inherit. Only a PAT is supported (in `azure.pat` or `azure.patFile`); there is
+lifetime short, and keep it out of repositories, shared settings profiles,
+chat and environment variables that child processes inherit. Only a PAT is supported (in `azure.pat` or `azure.patFile`); there is
 no Azure CLI, Entra token or environment-variable credential setting. See
 [Azure DevOps access](AZURE_DEVOPS.md).
 
@@ -133,13 +133,17 @@ every request of an ordinary session what it collects for the conversation's
 directory: instruction files (`AGENTS.md`, `CLAUDE.md`, the ones a
 configuration lists) and what MCP servers, references and skills say of
 themselves. AZPR keeps these out of its private sessions, which get AZPR's own
-instructions and OpenCode's date and environment, and it also keeps from the
+instructions and OpenCode's date and environment (your own conversations are
+not touched), and it also keeps from the
 model the instruction files OpenCode loads when a reviewer's native `read`
 reads a file beside one. With a `claude-agent` model this holds for what
-OpenCode hands the Claude Code program; what that program reads from the
+OpenCode hands the Claude Code program: the date and the environment are
+then Claude Code's own, and what that program reads from the
 working directory by itself (it has instruction files of its own, such as
-`CLAUDE.md`) is outside AZPR, and was not tried with the real program. A reviewer can still read such a file on purpose,
-like any other file of the active project. This relies on a field of
+`CLAUDE.md`) is outside AZPR, and was not tried with the real program. A reviewer can
+still read the instruction files of the PR's repository with AZPR's tools, at
+the reviewed commit, and such a local file on purpose, like any other file of
+the active project. This relies on a field of
 OpenCode's plugin interface that OpenCode marks as experimental: where AZPR
 cannot tell the parts of a request apart (another plugin rewrote them, or a
 later OpenCode builds them another way), it sends those parts as it received
@@ -263,7 +267,8 @@ every release, by `allow opencode-azure-devops-pr-review` or
 by `allow github:WTLAIB/*` through 2.4.6 and not from 2.5.0, and on every
 release by a rule that names it exactly, tag included, which therefore has to
 change with each upgrade of AZPR; a rule that names another tag or no tag
-admits it on none. `deny opencode-azure-devops-pr-review` blocks the npm
+admits it on none; a rule on the npm package's name is the simpler one.
+`deny opencode-azure-devops-pr-review` blocks the npm
 entry and not the Git entry, and an allow rule followed by `deny *` admits
 neither. An entry that the policy blocks is left out, so AZPR's commands are
 not there through it. This was read from OpenCode's source, and each
@@ -385,6 +390,57 @@ again with the review. Setting this option to `false` keeps the sessions. Your o
 deleted by AZPR, and deleting local records does not delete provider records
 or published Azure comments.
 
+They are sessions of their own, not children of your conversation: OpenCode
+2.3.0 and later hand every answer of a child session to its parent and let the
+parent's model respond to it. OpenCode does not delete sessions by itself, so
+AZPR removes them. A session whose deletion OpenCode refused stays a session
+of its review and goes with it. A session that should be gone and is not
+(OpenCode never answered its deletion, or refused it where no saved review
+keeps the session) stays on record, takes none of the runtime's commands and
+is tried again after every later run; one whose deletion AZPR 0.5.4 or earlier
+asked for and never saw answered goes with its review instead. While debug is
+enabled every session is kept until its review is evicted, so turn
+`debug.enabled` off for everyday use if the list gets long.
+
+From OpenCode 2.4.5 a new session that is given no model
+(`opencode run` without `-m`, an ACP or API client), and whose agent names
+none, takes the `model` of `opencode.json` where that model is enabled, and
+otherwise can take the model of the most recently updated top-level session
+that is not archived, in any project. AZPR gives each of its sessions the
+model of its stage, so during a review, and afterwards through the session
+that keeps its report, that can be the model of one of AZPR's stages. Set
+`model` in `opencode.json` to a model that is enabled to keep that default
+your own.
+
+When OpenCode ends while a command runs (it is stopped, or the machine or the WSL
+distribution restarts), the next time AZPR loads in that project folder on
+that machine (in the same OpenCode workspace, where the command ran in one)
+it deletes that command's sessions that no saved review or other
+record keeps (while debugging it keeps on record those the command had not
+already chosen to delete), and the receipt
+`INTERRUPTED` goes where the command would have answered (or to the private
+receipt file, where it cannot be delivered). Where a receipt of that command
+arrived before it, that receipt stands; otherwise, where the receipt names a
+saved review, `/pr-comment <id> --show` shows its saved preview or says how
+to plan one, and where it names none, run the review or the check again if
+you still need its result.
+For a comment run, read the preview with `/pr-comment <id> --show` before you
+publish again: comments posted before OpenCode ended stay on the PR, and
+publishing skips those it finds there.
+
+A conversation nobody named yet, which OpenCode lists as **New session**, is
+named after the PR when its first check or review starts
+(`AZPR: PR #123 (repository)`): an AZPR command never makes the conversation's
+own model run, which is what names a conversation otherwise. A conversation
+that has a name keeps it. OpenCode has no rename that applies only to an
+unnamed conversation, so AZPR follows the renames OpenCode reports: a name
+that you or OpenCode's model give in that very moment is written back where
+AZPR's own may have replaced it. What that cannot rule out is said in
+[the architecture](ARCHITECTURE.md#authorization-and-isolation).
+In the terminal UI you need not look for these sessions in the list: the
+[terminal panel](REVIEWING.md#terminal-panel) names those of the latest review and opens
+the one you click.
+
 With a `claude-agent` model there is one more local record, which AZPR does
 not manage: Claude Code keeps a transcript of every session under its own
 configuration directory (`~/.claude/projects/<working directory>/` by default;
@@ -401,7 +457,7 @@ configuration directory that only that provider uses (its `configDir`
 setting, OpenCode 2.4.0 and later); what lies there belongs to every OpenCode
 conversation that uses the provider, not only to reviews.
 
-The [terminal panel](../README.md#terminal-panel) runs in OpenCode's terminal
+The [terminal panel](REVIEWING.md#terminal-panel) runs in OpenCode's terminal
 UI. It reads AZPR's notices and the report queued to a review session from the
 OpenCode server that terminal UI is connected to, and keeps what it read in
 memory only; it stores nothing. It sends nothing to a model or to Azure
@@ -411,7 +467,7 @@ notices, and so does what a notice offers as a next step. The one thing it
 sends is to that same OpenCode server: the command of a step a person picked
 at the panel's foot (`/pr-comment`, or `/pr-stop` for a run under way), which
 AZPR's server part takes like a typed command; posting comments or stopping a
-run that way asks once more first. The [setup dialogs](../README.md#setup-in-the-terminal-ui) of the
+run that way asks once more first. The [setup dialogs](SETTINGS.md#setup-in-the-terminal-ui) of the
 same terminal part talk to AZPR's server part only: they read and write no
 file, contact neither Azure DevOps nor a model, and store nothing. What they
 are told of the settings never includes the PAT or a proxy's user name and
@@ -457,7 +513,7 @@ Set up the first before `opencode plugin add`:
 - Keep TLS verification on. A failed package download leaves nothing changed
   when `opencode plugin add` makes it; when the service makes it, AZPR's
   commands disappear until the package is available and the service restarts
-  (see [upgrading](../README.md#upgrading)).
+  (see [upgrading](INSTALLING.md#upgrading)).
 - OpenCode 2.4.2 and later can notify a phone paired with OpenCode's mobile
   app, through OpenCode's own relay (2.4.4 also through relays that a program
   embedding OpenCode names; from 2.4.5 through any `https` relay a phone is
@@ -470,8 +526,11 @@ Set up the first before `opencode plugin add`:
   OpenCode 2.4.3 for a run that ended the last 500 characters of the
   session's last answer, which for AZPR's sessions is a reviewer's or a
   planner's (the host leaves it out where the notice would be too large).
+  AZPR's private sessions are top-level ones, so one review can send several
+  such notices (a phone newly registered without settings gets them all).
   AZPR's `azure.proxy` and `azure.caFile` do not apply to it, and AZPR leaves
-  the phone's settings alone (see
+  the phone's settings alone: set the phone to notify only when attention is
+  needed, or mute the `[AZPR …]` sessions there (see
   [phone notifications](VALIDATION.md#known-limitations)): a level set for
   one session, on the phone or on the server, decides before the phone's
   default, and a pause of the server stops every notice.

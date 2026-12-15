@@ -7,8 +7,8 @@ with; [validation history](VALIDATION_HISTORY.md) links earlier results.
 
 ## Implemented
 
-What AZPR does is described in the [README](../README.md) and, release by
-release, in the [changelog](../CHANGELOG.md). Through 0.6.1 this page listed
+What AZPR does is described in the [README](../README.md) and the pages it
+links and, release by release, in the [changelog](../CHANGELOG.md). Through 0.6.1 this page listed
 it a third time; that list is not continued, and is kept
 [as it stood at 0.6.1](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/docs/ROADMAP.md#implemented-stability-revision).
 This page lists what is planned, what was deferred and why, and what is
