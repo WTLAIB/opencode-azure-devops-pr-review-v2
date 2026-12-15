@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parseReviewRequest } from '../src/output.mjs';
 import { PACKAGE_NAME, REPOSITORY, validateSettings } from '../src/config.mjs';
-import { hostCapabilities, hostSupport, MINIMUM_HOST_VERSION, retriesSteps, hostInstructions, isInstructionLoad, isInstructionUpdate, promptOf, turnState, endsExecution, withoutHostMessages, withoutPlaceInstructions, withPart, withoutTools, requestSlots, claudeInstructions, claudeOption, HOST_FACT_SOURCES, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER, isHostContinuation, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, sessionProgress, tokenUsage, usageTotals, withoutCredentials, HOST_CONTINUATION_TEXT, PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
+import { hostCapabilities, hostSupport, MINIMUM_HOST_VERSION, hostInstructions, isInstructionLoad, isInstructionUpdate, promptOf, turnState, endsExecution, withoutHostMessages, withoutPlaceInstructions, withPart, withoutTools, requestSlots, claudeInstructions, claudeOption, HOST_FACT_SOURCES, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, sessionProgress, tokenUsage, usageTotals, withoutCredentials, PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
 
 test('request parser preserves Unicode, multiline text, quotes and literal metacharacters', () => {
   const url = 'https://dev.azure.com/org/project/_git/repo/pullrequest/12';
@@ -174,16 +174,6 @@ test('host helpers normalize response shapes and detect capabilities', () => {
   assert.equal(capabilities.eventSubscribe, false);
   assert.equal(hostCapabilities({ event: { subscribe() {} } }).eventSubscribe, true);
   assert.equal(hostCapabilities({}).version, 'unknown');
-  // A host retries the step of a stream that broke from 2.3.0 on, and queues a message that asks the model to
-  // continue before that. A host that does not say its version is taken for a current one: that message is
-  // known by its text alone, so it is accepted only where the host is known to write it.
-  // Only a version that names a release of the earlier protocol says so: a development build and a text that is no
-  // version say no more than no version: a number with a leading zero, a suffix that is empty or has an empty
-  // part, a version without its last number.
-  assert.deepEqual(['2.0.32', '2.2.7', '2.2.7-beta.1', '2.1.4+build.5', '2.2.0-rc.1+sha.5114f85', '2.3.0', '2.3.2', '2.4.1', '2.10.0', '2.20.1', '3.0.0', '1.14.0', '0.0.0-dev', '0.0.0-dev-202611260101',
-    '2.2.', '2.2', '2.2.x', 'v2.2.7', ' 2.2.7', '2.2.7 ', '2.2.07', '2.02.7', '2.2.7+', '2.2.7-', '2.2.7+build..5', '2.2.7-beta..1', '2.2.7-01', '2.2.7+a+b', '2.2.7.1', 'unknown', '', undefined, null, 2.2]
-    .map(version => [version, retriesSteps(version)]).filter(([, steps]) => !steps).map(([version]) => version), ['2.0.32', '2.2.7', '2.2.7-beta.1', '2.1.4+build.5', '2.2.0-rc.1+sha.5114f85']);
-  assert.deepEqual([hostCapabilities({ app: { version: '2.2.7' } }).stepRetries, capabilities.stepRetries, hostCapabilities({}).stepRetries], [false, true, true]);
   assert.equal(hostCapabilities({}).pluginList, false);
   assert.equal(hostCapabilities({ plugin: { list() {} } }).pluginList, true);
   assert.equal(hostCapabilities({}).sessionUpdate, false);
@@ -194,11 +184,6 @@ test('host helpers normalize response shapes and detect capabilities', () => {
   for (const title of ['Fix the parser', 'New session', 'New session - custom', 'Child session - 2026-11-18T16:05:20.644Z', 'AZPR: PR #2 (repo)', 'New session - 2026-11-18T16:05:20.644Z again', 7]) {
     assert.equal(isUntitledSession({ title }), false, String(title));
   }
-  const errored = { type: 'assistant', error: { type: 'provider.api' }, retry: { attempt: 1 } };
-  assert.equal(isHostContinuation({ type: 'synthetic', text: HOST_CONTINUATION_TEXT }), true);
-  assert.equal(isHostContinuation({ type: 'synthetic', text: 'Stream interrupted, continue please.' }, errored), true);
-  assert.equal(isHostContinuation({ type: 'synthetic', text: 'Stream interrupted, continue please.' }, { type: 'assistant' }), false);
-  assert.equal(isHostContinuation({ type: 'user', text: HOST_CONTINUATION_TEXT }), false);
 });
 
 test('plugin list entries: the running entry, other entries of the plugin or its packages, and path-free labels', async () => {

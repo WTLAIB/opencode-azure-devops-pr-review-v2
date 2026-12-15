@@ -6,9 +6,8 @@ acceptance, Azure source validity or report quality.
 
 ## A startup slash command becomes an ordinary prompt
 
-On OpenCode 2.1.2 to the tested version, `opencode --prompt "/pr-review ..."` (from
-2.4.5 also its short form `-p`) can
-submit before the terminal UI has loaded the commands. The host then
+`opencode --prompt "/pr-review ..."` (also its short form `-p`) can submit
+before the terminal UI has loaded the commands. The host then
 treats the text as an ordinary model prompt; AZPR has not received the command.
 This was observed in local native-package TUI acceptance failures on 2.1.2 and
 matches the host's
@@ -191,14 +190,11 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    `requestObservations.retries` lists OpenCode's own retries of a provider
    request (attempt, whether AZPR allowed it, the announced delay), and
    `retriedMarks` the messages of the steps a request of their turn saw marked
-   for such a retry (from OpenCode 2.4.5 the host clears the mark once the
+   for such a retry (the host clears the mark once the
    retried step starts, so a step counts by that record).
-   Receipt counters show interrupted provider streams that OpenCode recovered
-   in the same session: `step-retries` (OpenCode 2.3.0 and later retried the step),
-   `stream-continuations` and `continuation-restarts` (earlier hosts asked the
-   model to continue, and the model started its answer over). A request to a
-   provider host that cannot be reached is retried by OpenCode (2.3.0 and
-   later) for up to
+   The receipt counter `step-retries` shows interrupted provider streams that
+   OpenCode recovered in the same session by retrying the step. A request to a
+   provider host that cannot be reached is retried by OpenCode for up to
    an hour, each retry listed under `requestObservations.retries`; the stage
    waits meanwhile, and `/pr-stop` ends it.
    `requestObservations` also says what AZPR kept from the session's model:
@@ -264,8 +260,8 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    whose requests keep a stable prefix (OpenCode 2.0.22 with ChatGPT token
    sharing sent no session headers; see
    [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#prompt-cache-with-a-chatgpt-subscription-2026-10-1617)). Stages
-   that a cancellation interrupted have no `tokens`. From OpenCode 2.4.4,
-   where a provider reports the size of a request's context, OpenCode records
+   that a cancellation interrupted have no `tokens`. Where a provider reports
+   the size of a request's context, OpenCode records
    the prompt's counts (`input`, `cacheRead`, `cacheWrite`) sized to that
    context, while output and reasoning stay as billed; the cost OpenCode
    shows is the one the provider reports with the response where it reports
@@ -295,7 +291,7 @@ Common receipts:
 | `The admitted prompt is absent or ambiguous in the session context: it is not among the session's messages exactly once` (`failure=permanent`) | The prompt of that turn is gone from the reviewer's session, or is there twice. Someone may have taken it back in that session (in OpenCode 2.4.2's terminal UI, Esc pressed twice before the model answered; or `/undo`), or a compaction may have removed it. `/undo` can also change files in the working directory. Nothing of that turn is accepted and it is not tried again: the stage keeps its latest usable answer if it has one (its line in the receipt then says `repair=failed` or `follow-up=failed`), and fails otherwise. Read the receipt before running the review again. To stop a run, use `/pr-stop` in its conversation (or the panel's stop step), not Esc or `/undo` in one of its reviewer sessions: an interrupted turn fails the same way. |
 | `Reviewer execution did not finish successfully (session=…; terminal=interrupted; …; finish=error)` (`failure=permanent`) | OpenCode interrupted a step of that session's turn: a person stopped the session in OpenCode, or, with `shell: "ask"` or `"inherit"`, declined its shell request without a message, as OpenCode's full-screen terminal UI and its desktop app decline in AZPR's sessions. The turn ends there: AZPR takes no answer of it, gives nothing to what OpenCode starts in the session afterwards, and does not try it in a new session. The stage record says whether the stage kept an earlier answer (`repairFailure`, `followUp`) or failed. Where a decline was the cause, approve the command next time, or keep `shell: "deny"` where reviewers should run none. |
 | `[AZPR] /pr-review reached OpenCode as an ordinary prompt, not as a command, so AZPR stopped it` (any AZPR command) | The text was sent before OpenCode had loaded its commands, typically with `opencode --prompt` at startup; see [above](#a-startup-slash-command-becomes-an-ordinary-prompt). Nothing ran. Type the command once it shows in the slash-command list. |
-| `permission.rejected` … `cannot run a shell command that OpenCode cannot analyze` | With shell allowed, a reviewer's command used something OpenCode's scanner cannot follow (an alias, for instance), for which OpenCode 2.4.0 and later ask for every directory; AZPR refuses that, and the model is told to rewrite the command. |
+| `permission.rejected` … `cannot run a shell command that OpenCode cannot analyze` | With shell allowed, a reviewer's command used something OpenCode's scanner cannot follow (an alias, for instance), for which OpenCode asks for every directory; AZPR refuses that, and the model is told to rewrite the command. |
 | `permission.rejected` … `cannot use paths outside the local OpenCode project` | A reviewer used a native tool on a repository path; it was refused instead of waiting for an approval and the model was pointed to the azpr tools. |
 | `settings.json changed since OpenCode loaded it` | Restart the OpenCode service. Running commands were unaffected. |
 | `/pr-deep is off: models.deep.reviewers names no model` (or `/pr-quick`) | That mode's list of reviewer models is empty, and no mode falls back to another mode's models. List at least one with `/pr-setup` (`--deep-model`, `--quick-model`) or in the settings file, then restart the OpenCode service. |

@@ -126,9 +126,8 @@ the whole PR is always the command without the flag.
    Passes do not see each other's work. A shard that fills its model context
    is split in half and run again instead of failing. Reviewer sessions never
    compact: AZPR also refuses OpenCode's background summary in them
-   (`compaction.background`, on by default from OpenCode 2.3.1 on;
-   `experimental.background_compaction` in earlier releases) before anything
-   is sent, and that refusal ends nothing.
+   (`compaction.background`, on by default) before anything is sent, and that
+   refusal ends nothing.
 3. **The runtime's checks.** The runtime checks the form and the source of
    every finding, never whether the defect is real: its fields are there, its
    location exists at the reviewed commit, and the session that reports it
@@ -299,8 +298,8 @@ that fails or gives no usable answer keeps the answer it followed. In every
 stage, a correction turn that fails or gives no usable answer keeps the
 latest usable answer, with the items it would have repaired degraded
 (`repair=failed:<class>`). Each line of a stage names its session
-(`session=ses_…`); with OpenCode 2.4.4 and later, paste that ID into the
-command palette of OpenCode's terminal UI to open the session, a failed
+(`session=ses_…`); paste that ID into the command palette of OpenCode's
+terminal UI to open the session, a failed
 pass's say, while it still exists (see [retention](ENTERPRISE.md#local-records-and-cleanup)).
 
 A failed final version recheck adds a warning; it does not by itself prevent

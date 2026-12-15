@@ -1046,7 +1046,7 @@ try {
   const cutReceipt = await latest(cutOrigin);
   assert.match(cutReceipt, COMPLETE_ONE_PASS, cutReceipt);
   assert.match(cutReceipt, /\n- azpr-quick-reviewer: COMPLETE; session=[^;]+; model=fixture\/quick; step-retries=1\n- azpr-quick-rating: COMPLETE; session=[^;]+; model=fixture\/quick\n/, cutReceipt);
-  assert.doesNotMatch(cutReceipt, /attempt=2|Retry notice|stream-continuations/, 'No new session and no continuation message were needed.');
+  assert.doesNotMatch(cutReceipt, /attempt=2|Retry notice/, 'No new session was needed.');
   // The reviewer's requests; the rating that follows is a session of its own and one request more.
   const cutRequests = requests.slice(beforeCut).filter(request => request.kind === 'review');
   assert.equal(new Set(cutRequests.map(request => request.sessionID)).size, 1, 'The retried step stays in the same session.');

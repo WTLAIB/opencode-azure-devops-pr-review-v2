@@ -22,10 +22,6 @@ export const TESTED_HOST_VERSION = '2.5.1';
 // Nothing is refused on an earlier host: /pr-check warns in its OpenCode row (`hostSupport`).
 export const MINIMUM_HOST_VERSION = '2.5.0';
 
-// Text OpenCode 2.0.32 through 2.2.7 queue after resuming an interrupted text stream. OpenCode 2.3.0 retries the
-// interrupted step instead and queues nothing (see `retriedSteps` in session.mjs).
-export const HOST_CONTINUATION_TEXT = 'The previous response was interrupted. Continue from where you left off without repeating completed content.';
-
 // The error OpenCode 2.3.0 to the tested version give a tool call that a person declined without a message, with
 // the type `aborted`. They write it only for such a decline while the session's location is open, and that decline
 // ends the step's execution (see `endsExecution`).
@@ -65,22 +61,9 @@ export function hostVersion(context) {
   return typeof context?.app?.version === 'string' ? context.app.version : 'unknown';
 }
 
-// A release of 2.0.x to 2.2.x, as a whole version (Semantic Versioning 2.0.0): numbers without a leading zero,
-// then perhaps a pre-release and build metadata, each of identifiers between dots, none of them empty.
-const NUMBER = '(?:0|[1-9]\\d*)', NAME = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)', BUILD = '[0-9A-Za-z-]+';
-const EARLIER_PROTOCOL = new RegExp(`^2\\.[0-2]\\.${NUMBER}(?:-${NAME}(?:\\.${NAME})*)?(?:\\+${BUILD}(?:\\.${BUILD})*)?$`);
-
-/**
- * Whether a host of this version recovers an interrupted stream by retrying the step (OpenCode 2.3.0 and later)
- * and never by a continuation message that it queues (2.0.32 through 2.2.7). Only a version that names a host of
- * the earlier protocol, 2.0.x to 2.2.x, says otherwise: a host that does not say its version, or says one that
- * is no release (a development build, a text that is no version), is taken for a current one. The message of
- * the earlier protocol is known by its text alone, which anyone can post, so it is accepted only where the host
- * is known to write it.
- */
-export function retriesSteps(version) {
-  return !(typeof version === 'string' && EARLIER_PROTOCOL.test(version));
-}
+// The parts of a release number (Semantic Versioning 2.0.0): a number without a leading zero, and an identifier of
+// build metadata.
+const NUMBER = '(?:0|[1-9]\\d*)', BUILD = '[0-9A-Za-z-]+';
 
 /**
  * Where a host's version stands to the releases AZPR supports: 'tested' for the tested release, 'earlier' for a
@@ -108,7 +91,6 @@ export function hostCapabilities(context) {
   return {
     version,
     support: hostSupport(version),
-    stepRetries: retriesSteps(version),
     permissionHook: fn('permission.hook'),
     toolTransform: fn('tool.transform'),
     sessionRemove: fn('session.remove'),
@@ -252,11 +234,11 @@ export const USED_UP_LIMITS = Object.freeze({
 });
 
 /**
- * The longest line OpenCode's native `read` returns whole on every host AZPR supports. OpenCode 2.3.0 through 2.4.2
- * cut a longer line there and append "... (line truncated to 2000 chars)"; from 2.4.3 the read cuts no line there:
- * it returns a line whole where the line fits a page (50 KiB, counted in bytes), and a longer one never whole. A
- * model reads AZPR's private data pages with that tool, one row per line, so a row that AZPR hands to a model must
- * not be longer, as it is written.
+ * The longest row of AZPR's private data pages, as it is written. A model reads those pages with OpenCode's native
+ * `read`, one row per line, which returns a line whole where the line fits a page (50 KiB, counted in bytes;
+ * OpenCode 2.4.3 to the tested version) and a longer one never whole. The number is older than that: it is the
+ * length at which the read of earlier hosts cut a line. It stays, since it is the layout of the pages a model reads
+ * row by row (`comment-data.mjs`): pages with other rows need another name.
  */
 export const HOST_READ_LINE_CHARACTERS = 2000;
 
@@ -685,16 +667,4 @@ export function endsExecution(message) {
 export function requireMethods(context, paths, purpose) {
   const missing = paths.filter(path => typeof path.split('.').reduce((value, key) => value?.[key], context) !== 'function');
   if (missing.length) throw new Error(`[AZPR] OpenCode does not provide ${missing.join(', ')}; ${purpose} is unavailable.`);
-}
-
-/**
- * A synthetic host message that resumes an interrupted stream. The exact text
- * is preferred; a reworded continuation is accepted only directly after an
- * errored assistant message that the host marked for retry.
- */
-export function isHostContinuation(message, previous) {
-  if (message?.type !== 'synthetic' || typeof message.text !== 'string') return false;
-  if (message.text === HOST_CONTINUATION_TEXT) return true;
-  return previous?.type === 'assistant' && Boolean(previous.error) && Number.isInteger(previous.retry?.attempt) &&
-    /interrupt/i.test(message.text) && /continue/i.test(message.text);
 }

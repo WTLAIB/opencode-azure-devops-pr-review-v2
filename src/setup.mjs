@@ -1146,7 +1146,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
   const pairNow = async () => pairOf(await readFile(path, 'utf8').catch(() => null));
   const reserved = ['pr-setup', ...(use.blocked ? Object.keys(COMMANDS) : [])];
   if (catalog.some(command => reserved.includes(command.name))) throw new Error('[AZPR] Reserved command name conflict; resolve it before loading AZPR.');
-  let cleanup, placeholders, activating, rpc, closed = false;
+  let cleanup, placeholders, activating, closed = false;
   // What changes this plugin's review commands runs one after another: the load of a first setup, which
   // takes the commands that say that AZPR is not ready away and registers the runtime's, and putting those commands
   // back. Neither sees the other half done, and what one read of the host is not older than the other's work.
@@ -1256,10 +1256,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
         }
         use.blocked = false;
         use.problem = use.loadProblem = '';
-        // OpenCode 2.3.0 to the tested version announce commands that change after a plugin was loaded without their location,
-        // and the full-screen terminal UI of 2.3.0 through 2.4.2 then keeps the list it has (from 2.4.3 it reads them again
-        // itself): the terminal part reads the commands again on this event.
-        try { await rpc?.events?.emit?.('loaded', {}); } catch { /* The commands work either way. */ }
+        // The terminal UI reads the commands again by itself once they changed: nothing is told to it here.
         return true;
       } catch (error) {
         // A host call failed on the way (removing the commands, listing them, unloading). What was saved stays
@@ -1381,7 +1378,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
       throw new Error(strayRefusal(stray));
     }));
     // The terminal UI's dialogs reach setup through the plugin's RPC; a host without it keeps the options.
-    if (typeof context.rpc?.register === 'function') registrations.push(rpc = await context.rpc.register(SETUP_RPC, service));
+    if (typeof context.rpc?.register === 'function') registrations.push(await context.rpc.register(SETUP_RPC, service));
     // A plugin may have taken a review command's name since the catalog was read above: that name stays its own.
     if (use.blocked) await restorePlaceholders();
     else cleanup = await load();

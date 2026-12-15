@@ -893,17 +893,6 @@ function setupPart(context) {
         variants: (Array.isArray(model.variants) ? model.variants : []).map((variant) => variant?.id).filter((id) => typeof id === "string" && id),
       }))
   }
-  // The commands as the server has them now. OpenCode 2.3.0 to the tested version do not tell their clients where commands changed
-  // when a plugin changes them after it was loaded, and the terminal UI of 2.3.0 through 2.4.2 then keeps its list (from 2.4.3
-  // it reads them again itself), so after a first setup the list is read again here.
-  const commandsChanged = () => {
-    if (disposed) return
-    const at = place()
-    try {
-      context.data.location.command?.invalidate?.(at)
-      void Promise.resolve(context.data.location.command?.sync?.(at)).catch(() => {})
-    } catch {}
-  }
   const setup = createSetup({
     call,
     dialog: context.ui.dialog,
@@ -912,7 +901,6 @@ function setupPart(context) {
       if (!disposed) context.ui.toast.show(options)
     },
     models,
-    loaded: commandsChanged,
     pin: () => {
       const mine = (pinned = { at: onScreen() })
       return () => {
@@ -920,12 +908,6 @@ function setupPart(context) {
       }
     },
   })
-  // Also when the settings were saved with options, or loaded by another command: the server part says so.
-  let unsubscribe
-  try {
-    unsubscribe = rpc.events?.on?.("loaded", commandsChanged)
-  } catch {}
-
   const stop = context.data.listen((event) => {
     if (disposed) return
     const details = event?.details
@@ -963,9 +945,6 @@ function setupPart(context) {
     setup.stop()
     timers.forEach(clearTimeout)
     stop?.()
-    try {
-      unsubscribe?.()
-    } catch {}
   }
 }
 

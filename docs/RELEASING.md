@@ -76,7 +76,8 @@ before. A link to such a record names that commit.
 
 `docs/releases/` holds the notes of the current version only. A release
 removes the notes of the version before it, which that version's GitHub
-Release holds, and `docs/INSTALLING.md` then links that Release. The changelog links a
+Release holds; `docs/INSTALLING.md` links the current notes, and the
+changelog for every version before. The changelog links a
 version's notes where they stay: its GitHub Release, or for one of their
 sections the file in the version's tag
 (`blob/vVERSION/docs/releases/vVERSION.md#…`). The changelog itself keeps the

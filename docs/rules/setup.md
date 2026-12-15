@@ -133,7 +133,8 @@ written, and write a new one there, not here.
   again when the check cannot reach Azure DevOps.
 - A dangerous value is confirmed in a list whose first row keeps the current
   setting, never with the host's confirm dialog, whose default is to confirm.
-- When a first setup is loaded the server part publishes the RPC
-  event `loaded`, and the terminal part reads the commands again.
+- When a first setup is loaded, nothing is told to the terminal part: the
+  terminal UI reads the changed commands again by itself, and the setup
+  fixture holds that on a real host.
   The conditions: [A first setup is loaded at
   once](../ARCHITECTURE.md#a-first-setup-is-loaded-at-once).

@@ -19,7 +19,7 @@ async function fixture(t) {
   await writeFile(pat, FAKE_PAT, { mode: 0o600 });
   const commands = new Map(), agents = new Map(), reports = [], notices = [], hooks = [];
   // The RPC the terminal UI's dialogs call: the handlers of the newest registration that was not disposed.
-  const rpc = { definition: null, handlers: null, events: [] };
+  const rpc = { definition: null, handlers: null };
   const azure = fakeAzure({ org: 'fixture' });
   const tools = toolRegistry();
   const registration = () => ({ dispose() {} });
@@ -58,8 +58,9 @@ async function fixture(t) {
       },
     },
     tool: { hook: async () => registration(), list: tools.list, transform: tools.transform },
-    rpc: { register: async (definition, handlers) => { Object.assign(rpc, { definition, handlers });
-      return { events: { emit: async (name, data) => { rpc.events.push([name, data]); } }, dispose() { if (rpc.handlers === handlers) rpc.handlers = null; } }; } },
+    // Like the host, which reads a definition's methods and its events: a definition without either is refused.
+    rpc: { register: async (definition, handlers) => { Object.entries(definition.methods); Object.entries(definition.events); Object.assign(rpc, { definition, handlers });
+      return { dispose() { if (rpc.handlers === handlers) rpc.handlers = null; } }; } },
   };
   const args = parseSetupArguments(`--organization fixture --model fixture/model --pat-file "${pat}"`);
   const options = { stateDirectory: join(root, 'state'), fetch: azure.fetch };
@@ -757,10 +758,8 @@ test('the dialogs and the server part set AZPR up together: the token is checked
   assert.deepEqual([await mode(tokenFile), await mode(f.path), await mode(join(environment.XDG_CONFIG_HOME, 'azpr')), await mode(join(f.root, 'private config'))], [0o600, 0o600, 0o700, 0o700]);
   assert.deepEqual((await readdir(join(environment.XDG_CONFIG_HOME, 'azpr'))), ['pat-fixture'], 'No temporary file is left beside the token.');
 
-  // Nothing was loaded before, so the settings are in use now: the review commands are the real ones, and the
-  // server part said so once, for clients that would otherwise keep the commands they knew.
+  // Nothing was loaded before, so the settings are in use now: the review commands are the real ones.
   assert.ok(f.agents.has('azpr-review-reviewer'));
-  assert.deepEqual(f.rpc.events, [['loaded', {}]]);
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR [a-f0-9]{8}\] STARTED/);
   const after = await f.rpc.handlers.status({});
   // A row has room for a few words: each model without its provider, with its number of passes. A dialog starts from the list as text.
@@ -964,7 +963,6 @@ test('a settings file removed while AZPR runs: setup starts again, and what it s
   assert.equal(d.left(), 0);
   assert.equal(d.shown.at(-1).message, 'The settings are saved.\n\nRestart the OpenCode service (opencode service restart), then run /pr-check <PR URL>.');
   assert.equal((await f.rpc.handlers.status({})).state, 'restart', 'The runtime keeps the settings it read.');
-  assert.deepEqual(f.rpc.events, [], 'Nothing was loaded a second time.');
 });
 
 test('a saved token is kept only with the saved way to Azure DevOps: a proxy typed in a first setup asks for the token', async t => {
@@ -1115,7 +1113,6 @@ test('one setting is saved at a time from the list; settings in use wait for a r
   t.after(await f.setup({ environment }));
   const { save, status } = f.rpc.handlers;
   assert.equal((await status({})).state, 'ready');
-  assert.deepEqual(f.rpc.events, [], 'Settings that were there when OpenCode loaded AZPR are no first setup.');
   // Choosing the value a setting already has writes nothing, and nothing waits for a restart.
   const unchanged = await save({ changes: { language: 'en', afterReview: 'preview' } });
   assert.deepEqual([unchanged.ok, unchanged.status.state, await readFile(f.path, 'utf8')], [true, 'ready', initial]);
@@ -1660,7 +1657,6 @@ test('a process that found no usable settings loads nothing by itself: settings 
   assert.equal(await f.invoke('pr-check', f.azure.prUrl()),
     `[AZPR] RESTART REQUIRED\nNo review or Azure request was started. The settings at ${f.path} can be used now, but AZPR found no usable settings when OpenCode loaded it for this project directory, and these were saved elsewhere: by a setup in another project directory or another OpenCode process, or by hand. To load them, restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
   assert.equal(f.agents.size, 0);
-  assert.deepEqual(f.rpc.events, [], 'Nothing was loaded, so nothing is announced.');
   // Setup says the same: there are settings, and they wait for the restart. It gives no hint that AZPR is not set up.
   assert.equal((await f.rpc.handlers.status({})).state, 'restart');
   const d = dialogs(f, [undefined]);
@@ -1674,7 +1670,6 @@ test('a process that found no usable settings loads nothing by itself: settings 
   assert.match(await f.invoke('pr-setup', '--language en'), /^\[AZPR\] SETTINGS SAVED\nSettings: .+\nChanged: Output language\nTo load them, restart the OpenCode service \(in a terminal: opencode service restart; if you run opencode serve yourself, restart that process\), then run \/pr-check <PR URL>\. No model or Azure request was made\.$/);
   assert.match(await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}" --replace`), /\nTo load them, restart the OpenCode service /);
   assert.equal(f.agents.size, 0);
-  assert.deepEqual(f.rpc.events, []);
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR\] RESTART REQUIRED\n/);
   assert.equal(f.azure.state.calls.length, 0);
   await cleanup();
@@ -1786,7 +1781,6 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   assert.match(await f.invoke('pr-setup', '--language ja'), /\nChanged: Output language\nTo load them, restart the OpenCode service /);
   const saved = await f.rpc.handlers.save({ changes: { report: 'full' } });
   assert.deepEqual([saved.ok, saved.status.state, f.agents.size], [true, 'restart', 0]);
-  assert.deepEqual(f.rpc.events, []);
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR\] RESTART REQUIRED\n.*can be used now, but AZPR found no usable settings when OpenCode loaded it for this project directory/);
 
   // The token is part of what a setup saved: another one in the file these settings name, written by something
@@ -1815,7 +1809,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   await writeFile(missing, FAKE_PAT, { mode: 0o600 });
   const later = await k.rpc.handlers.save({ changes: { language: 'ja' } });
   const again = await k.rpc.handlers.save({ changes: { report: 'full' } });
-  assert.deepEqual([later.status.state, again.status.state, k.agents.size, k.rpc.events.length], ['restart', 'restart', 0, 0]);
+  assert.deepEqual([later.status.state, again.status.state, k.agents.size], ['restart', 'restart', 0]);
 
   // Whether the settings could be used and which token goes with them is said from one look at the token file:
   // a token that someone else puts there right after that look is not this setup's, whatever it saves.
@@ -1836,7 +1830,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   syncBuiltinESMExports();
   try { outcome = await once.rpc.handlers.save({ changes: { language: 'ja' } }); }
   finally { fsPromises.open = open; syncBuiltinESMExports(); }
-  assert.deepEqual([looks, outcome.ok, outcome.status.state, once.agents.size, once.rpc.events.length], [1, true, 'restart', 0, 0]);
+  assert.deepEqual([looks, outcome.ok, outcome.status.state, once.agents.size], [1, true, 'restart', 0]);
 
   // Settings that are switched off while this setup's save is being loaded load nothing, and that is no load.
   const off = await fixture(t), quiet = environmentOf(off);
@@ -1854,7 +1848,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   off.context.command.list = asked;
   assert.equal(switched, true);
   assert.match(answer, /\nTo load them, restart the OpenCode service /);
-  assert.deepEqual([off.agents.size, off.rpc.events.length, (await off.rpc.handlers.status({})).state], [0, 0, 'restart'], 'Nothing was loaded, and setup does not say that anything is ready.');
+  assert.deepEqual([off.agents.size, (await off.rpc.handlers.status({})).state], [0, 'restart'], 'Nothing was loaded, and setup does not say that anything is ready.');
   assert.deepEqual([...off.commands.keys()].sort(), ['pr-setup', ...Object.keys(COMMANDS)].sort());
 
   // Or written in the moment this setup's own save ends: what a save leaves is what it wrote, not what a later
@@ -1865,7 +1859,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
     await writeFile(join(raced.XDG_CONFIG_HOME, 'azpr', 'pat-fixture'), NEW_TOKEN, { mode: 0o600 });
   } }));
   const mine = await r.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT });
-  assert.deepEqual([mine.ok, mine.status.state, r.agents.size, r.rpc.events.length], [true, 'restart', 0, 0], 'The token in the file is not the one this setup saved: nothing is loaded.');
+  assert.deepEqual([mine.ok, mine.status.state, r.agents.size], [true, 'restart', 0], 'The token in the file is not the one this setup saved: nothing is loaded.');
   assert.match(await r.invoke('pr-check', r.azure.prUrl()), /^\[AZPR\] RESTART REQUIRED\n/);
 
   // Also when they take the file's place in the moment between this setup's save and the load of what it saved.
@@ -1926,7 +1920,7 @@ test('a token that arrives while /pr-setup --replace checks the model is not tha
   const receipt = await f.invoke('pr-setup', '--organization fixture --model fixture/model --replace');
   f.context.model.list = models;
   assert.match(receipt, /^\[AZPR\] SETTINGS SAVED\n[\s\S]*\nTo load them, restart the OpenCode service /);
-  assert.deepEqual([f.agents.size, f.rpc.events.length, (await f.rpc.handlers.status({})).state], [0, 0, 'restart'], 'The token is someone else\'s: it waits for the restart.');
+  assert.deepEqual([f.agents.size, (await f.rpc.handlers.status({})).state], [0, 'restart'], 'The token is someone else\'s: it waits for the restart.');
 });
 
 test('putting the commands that say "setup required" back never comes after a load it did not see', async t => {
@@ -2133,7 +2127,7 @@ test('/pr-setup alone shows what the update of 0.4.x settings changes and the wo
     ['--migrate yes', WRONG_WORD], [`--migrate ${word}0`, WRONG_WORD], [`--migrate ${word.slice(1)}`, WRONG_WORD], ['--migrate 000000000000', WRONG_WORD], [`--migrate "${word} "`, WRONG_WORD],
   ]) assert.equal(await f.invoke('pr-setup', options), problem, options);
   assert.equal(await readFile(f.path, 'utf8'), text, 'Nothing was written for any of them.');
-  assert.deepEqual([f.agents.size, f.rpc.events, f.azure.state.calls.length, await f.invoke('pr-review', f.azure.prUrl())], [0, [], 0, UPDATE_REQUIRED(f)]);
+  assert.deepEqual([f.agents.size, f.azure.state.calls.length, await f.invoke('pr-review', f.azure.prUrl())], [0, 0, UPDATE_REQUIRED(f)]);
 
   // Confirmed with its word, the update is written, and since this process had no usable settings it loads them at once.
   const receipt = await f.invoke('pr-setup', `--migrate ${word}`);
@@ -2144,7 +2138,6 @@ test('/pr-setup alone shows what the update of 0.4.x settings changes and the wo
   assert.equal(written, updatedText(legacy), 'What was written is what the update makes of that very file.');
   assert.deepEqual(JSON.parse(written), updatedSettings(f));
   assert.deepEqual([...f.agents.keys()].filter(name => /-reviewer[b-d]?$/.test(name)).sort(), ['azpr-quick-reviewer', 'azpr-review-reviewer', 'azpr-review-reviewerb']);
-  assert.deepEqual(f.rpc.events, [['loaded', {}]]);
   assert.match(await f.invoke('pr-review', '--help'), /^\[AZPR\] \/pr-review <Azure DevOps PR URL>/, 'The review command is the runtime\'s.');
   // Nothing is left to update: the word names nothing any more, and /pr-setup is the setup of this version's settings again.
   assert.equal(await f.invoke('pr-setup', `--migrate ${word}`), '[AZPR] These settings need no update: --migrate is only for settings of AZPR 0.4.x that /pr-setup offers to update.');
@@ -2196,7 +2189,7 @@ test('the dialogs\' server part offers the update of 0.4.x settings and nothing 
   assert.equal(await readFile(f.path, 'utf8'), text, 'Nothing was written for any of them');
   assert.deepEqual([await readFile(f.pat, 'utf8'), await readdir(join(f.root, 'private config'))], [FAKE_PAT, ['settings.json']], 'also not the token, a lock or a file beside the settings.');
   await assert.rejects(lstat(join(environment.XDG_CONFIG_HOME, 'azpr')), { code: 'ENOENT' });
-  assert.deepEqual([f.azure.state.calls.length, f.agents.size, f.rpc.events, f.notices.length], [0, 0, [], 0]);
+  assert.deepEqual([f.azure.state.calls.length, f.agents.size, f.notices.length], [0, 0, 0]);
 
   // Saved for its word: exactly what the update makes of the file, and nothing in the answer but the settings as they are now.
   const updated = await save({ migrate: word });
@@ -2213,11 +2206,9 @@ test('the dialogs\' server part offers the update of 0.4.x settings and nothing 
   assert.deepEqual(withMissingSettings(saved).added, [], 'The file names every setting of this version.');
   const tokenNow = await lstat(f.pat);
   assert.deepEqual([await readFile(f.pat, 'utf8'), tokenNow.ino, tokenNow.mtimeMs], [FAKE_PAT, tokenFile.ino, tokenFile.mtimeMs], 'The token file was not touched.');
-  // This process had no usable settings and its own setup made these usable: they are loaded at once, and the
-  // server part says so once, for clients that would otherwise keep the commands they knew.
+  // This process had no usable settings and its own setup made these usable: they are loaded at once.
   assert.deepEqual([updated.status.state, updated.status.problem, updated.status.editable, updated.status.fileProblem, updated.status.migration], ['ready', '', true, '', undefined]);
   assert.deepEqual([...f.agents.keys()].filter(name => /-reviewer[b-d]?$/.test(name)).sort(), ['azpr-quick-reviewer', 'azpr-review-reviewer', 'azpr-review-reviewerb']);
-  assert.deepEqual(f.rpc.events, [['loaded', {}]]);
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR [a-f0-9]{8}\] STARTED/);
   // The word names nothing any more, and from now on a row is changed like any other setting.
   assert.deepEqual(await save({ migrate: word }), { ok: false, problem: 'These settings need no update.' });
@@ -2270,7 +2261,7 @@ test('the update of 0.4.x settings is written like every other save: under the s
   prepared = undefined;
   assert.equal(await readFile(f.path, 'utf8'), edited);
   assert.deepEqual(await readdir(directory), ['settings.json']);
-  assert.deepEqual([f.agents.size, f.rpc.events, (await status({})).state], [0, [], 'migrate'], 'Nothing was loaded, and the update is still offered.');
+  assert.deepEqual([f.agents.size, (await status({})).state], [0, 'migrate'], 'Nothing was loaded, and the update is still offered.');
   // What a reader of the settings sees while the update is written: the old file, whole, until the new one takes
   // its place. The new text is ready beside it, readable by its owner alone, and the setup lock is held.
   await writeFile(f.path, text);
@@ -2361,7 +2352,7 @@ test('the update of 0.4.x settings is not written through a symbolic link or to 
   release();
   const saved = await first;
   g.f.context.command.list = list;
-  assert.deepEqual([saved.ok, saved.status.state, g.f.agents.has('azpr-review-reviewer'), g.f.rpc.events], [true, 'ready', true, [['loaded', {}]]], 'The update is loaded as it was saved.');
+  assert.deepEqual([saved.ok, saved.status.state, g.f.agents.has('azpr-review-reviewer')], [true, 'ready', true], 'The update is loaded as it was saved.');
 });
 
 test('what the update of 0.4.x settings changes is said line by line, with model IDs and nothing else of the file: a /pr-deep that was partly set, who rates, automatic comments', async t => {
@@ -2480,7 +2471,7 @@ test('an update of 0.4.x settings that was saved elsewhere, or for settings in u
   assert.deepEqual([shown.state, (await g.rpc.handlers.status({})).state], ['migrate', 'migrate']);
   // The other one's setup saves the update: it made the settings usable, so they are its to load.
   const there = await g.rpc.handlers.save({ migrate: (await g.rpc.handlers.status({})).migration.word });
-  assert.deepEqual([there.ok, there.status.state, g.agents.has('azpr-review-reviewer'), g.rpc.events], [true, 'ready', true, [['loaded', {}]]]);
+  assert.deepEqual([there.ok, there.status.state, g.agents.has('azpr-review-reviewer')], [true, 'ready', true]);
   // Here they were saved elsewhere: this process read no settings and reads none now. Setup says that they wait
   // for the restart, and so does every review command; the word that was shown here names nothing any more.
   const here = await f.rpc.handlers.status({});
@@ -2492,7 +2483,7 @@ test('an update of 0.4.x settings that was saved elsewhere, or for settings in u
   assert.equal(await readFile(f.path, 'utf8'), updatedText(legacy));
   // What this process's own setup saves on top of them does not make them its to load.
   const changed = await f.rpc.handlers.save({ changes: { language: 'ja' } });
-  assert.deepEqual([changed.ok, changed.status.state, f.agents.size, f.rpc.events], [true, 'restart', 0, []]);
+  assert.deepEqual([changed.ok, changed.status.state, f.agents.size], [true, 'restart', 0]);
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR\] RESTART REQUIRED\n/);
 
   // A process whose settings are in use, and settings of 0.4.x that take their place (a backup put back, say):
@@ -2505,7 +2496,7 @@ test('an update of 0.4.x settings that was saved elsewhere, or for settings in u
   const offered = await h.rpc.handlers.status({});
   assert.deepEqual([offered.state, offered.problem, offered.editable, offered.migration.lines], ['migrate', '', false, UPDATE_LINES]);
   const updated = await h.rpc.handlers.save({ migrate: offered.migration.word });
-  assert.deepEqual([updated.ok, updated.status.state, updated.status.migration, h.rpc.events], [true, 'restart', undefined, []]);
+  assert.deepEqual([updated.ok, updated.status.state, updated.status.migration], [true, 'restart', undefined]);
   assert.equal(await readFile(h.path, 'utf8'), updatedText(legacySettings(h)));
   await h.invoke('pr-check', h.azure.prUrl());
   for (let attempt = 0; attempt < 200 && !h.reports.some(report => /settings\.json changed since OpenCode loaded it/.test(report)); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
@@ -2519,8 +2510,8 @@ test('an update of 0.4.x settings that was saved elsewhere, or for settings in u
   // used yet, which the answer says; the runtime keeps what it read, and setup lists the settings, so the fault can be set there.
   await writeFile(h.path, settingsText(legacySettings(h, { outputLanguage: 'Traditional Chinese' })), { mode: 0o600 });
   const faulty = await h.rpc.handlers.save({ migrate: (await h.rpc.handlers.status({})).migration.word });
-  assert.deepEqual([faulty.ok, faulty.remaining, faulty.status.state, faulty.status.editable, faulty.status.problem, h.rpc.events],
-    [true, 'outputLanguage must be a language tag such as en, zh-TW, zh-CN, or ja (not a language name or instruction).', 'restart', true, '', []]);
+  assert.deepEqual([faulty.ok, faulty.remaining, faulty.status.state, faulty.status.editable, faulty.status.problem],
+    [true, 'outputLanguage must be a language tag such as en, zh-TW, zh-CN, or ja (not a language name or instruction).', 'restart', true, '']);
   const list = dialogs(h, ['language', 'zh-TW', undefined]);
   await list.setup.open();
   assert.deepEqual([list.shown.map(item => `${item.kind}: ${item.title}`), JSON.parse(await readFile(h.path, 'utf8')).outputLanguage],
@@ -2545,7 +2536,7 @@ test('an update of 0.4.x settings that was saved elsewhere, or for settings in u
     }
     assert.equal(await readFile(k.f.path, 'utf8'), updatedText(k.legacy));
     const after = await k.f.rpc.handlers.status({});
-    assert.deepEqual([after.state, after.problem, after.editable, k.f.agents.size, k.f.rpc.events], ['required', 'azure.patFile could not be used (not found).', true, 0, []], way);
+    assert.deepEqual([after.state, after.problem, after.editable, k.f.agents.size], ['required', 'azure.patFile could not be used (not found).', true, 0], way);
     assert.match(await k.f.invoke('pr-review', k.f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*could not be used when OpenCode loaded AZPR: azure\.patFile could not be used \(not found\)\./);
     // Someone then puts the token there: that makes them usable, and it was not this setup's doing.
     await writeFile(k.f.pat, FAKE_PAT, { mode: 0o600 });
@@ -2581,7 +2572,7 @@ test('in the terminal UI the update of 0.4.x settings is shown, left alone unles
   assert.deepEqual(stale.shown.map(item => item.title), ['AZPR\'s settings are from an earlier version', 'Update AZPR\'s settings file?']);
   assert.deepEqual(stale.toasts, [{ title: 'AZPR setup', message: CHANGED_SINCE.problem, variant: 'error', duration: 10000 }]);
   assert.equal(await readFile(f.path, 'utf8'), edited);
-  assert.deepEqual([f.agents.size, f.rpc.events], [0, []]);
+  assert.equal(f.agents.size, 0);
   await writeFile(f.path, text, { mode: 0o600 });
   // Asked for, the update is saved, loaded at once, and the commands are read again before the result is shown.
   const d = dialogs(f, ['update']);
@@ -2590,7 +2581,7 @@ test('in the terminal UI the update of 0.4.x settings is shown, left alone unles
   assert.equal(d.shown.at(-1).message, 'Reviews run again:\n\n/pr-check <PR URL>\n/pr-review <PR URL>\n\n/pr-setup shows the models of each mode and changes them.');
   assert.deepEqual(d.toasts, []);
   assert.equal(await readFile(f.path, 'utf8'), updatedText(legacy));
-  assert.deepEqual([f.agents.has('azpr-review-reviewer'), f.rpc.events], [true, [['loaded', {}]]]);
+  assert.ok(f.agents.has('azpr-review-reviewer'));
   // Opened again, setup is the list of this version's settings, with the models the update left; no hint is due.
   const list = dialogs(f, [undefined]);
   await list.setup.hint();
@@ -2668,7 +2659,7 @@ test('settings of 0.4.x that were never set up take their update like any others
   assert.deepEqual(JSON.parse(updated), updatedExample());
   assert.deepEqual([Object.keys(JSON.parse(updated)), withMissingSettings(JSON.parse(updated)).added, await mode(f.path)], [Object.keys(LEGACY_EXAMPLE), [], 0o600]);
   const after = await f.rpc.handlers.status({});
-  assert.deepEqual([after.state, after.problem, after.editable, after.fileProblem, after.migration, f.agents.size, f.rpc.events], ['required', NO_MODEL, true, '', undefined, 0, []]);
+  assert.deepEqual([after.state, after.problem, after.editable, after.fileProblem, after.migration, f.agents.size], ['required', NO_MODEL, true, '', undefined, 0]);
   assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*could not be used when OpenCode loaded AZPR: models\.review\.reviewers\[0\]: select an actual provider\/model ID/);
   // Run again, /pr-setup is the first setup of a file of this version, and what it saves is loaded at once.
   const s = dialogs(f, ['fixture', '', FAKE_PAT, 'fixture/model', '', true]);
@@ -2682,7 +2673,7 @@ test('settings of 0.4.x that were never set up take their update like any others
   assert.deepEqual(saved, setUp('fixture/model', { organization: 'fixture', patFile: tokenFile }));
   assert.deepEqual([Object.keys(saved), withMissingSettings(saved).added], [Object.keys(LEGACY_EXAMPLE), []], 'Every setting kept its place, and the file names every setting of this version.');
   assert.deepEqual([await readFile(tokenFile, 'utf8'), await mode(tokenFile), await mode(f.path)], [FAKE_PAT, 0o600, 0o600]);
-  assert.deepEqual([f.agents.has('azpr-review-reviewer'), f.agents.has('azpr-deep-reviewer'), f.rpc.events, (await f.rpc.handlers.status({})).state], [true, false, [['loaded', {}]], 'ready'], 'This setup made the settings usable: they are loaded at once.');
+  assert.deepEqual([f.agents.has('azpr-review-reviewer'), f.agents.has('azpr-deep-reviewer'), (await f.rpc.handlers.status({})).state], [true, false, 'ready'], 'This setup made the settings usable: they are loaded at once.');
 
   // With options: the word, an answer that says what is still missing, then the options of a first setup.
   const g = await outdated(t, () => LEGACY_EXAMPLE);
@@ -2691,7 +2682,7 @@ test('settings of 0.4.x that were never set up take their update like any others
   assert.equal(shown, UPDATE_GUIDE(g.f, EXAMPLE_LINES, word));
   assert.equal(await g.f.invoke('pr-setup', `--migrate ${word}`), UPDATED_NOT_USABLE(g.f, NO_MODEL));
   assert.equal(await readFile(g.f.path, 'utf8'), updatedText(LEGACY_EXAMPLE));
-  assert.deepEqual([g.f.agents.size, g.f.rpc.events, (await g.f.rpc.handlers.status({})).state], [0, [], 'required']);
+  assert.deepEqual([g.f.agents.size, (await g.f.rpc.handlers.status({})).state], [0, 'required']);
   // From here on it is a file of this version that names no model yet: no update is left, and /pr-setup explains the first setup.
   assert.equal(await g.f.invoke('pr-setup', `--migrate ${word}`), '[AZPR] These settings need no update: --migrate is only for settings of AZPR 0.4.x that /pr-setup offers to update.');
   assert.match(await g.f.invoke('pr-setup', '--help'), /^\[AZPR\] SETUP REQUIRED\nSettings: .+\nProblem when OpenCode loaded AZPR: models\.review\.reviewers\[0\]: select an actual provider\/model ID [^\n]+\n\nIn OpenCode's terminal UI, \/pr-setup alone asks for the organization, /);
@@ -2702,7 +2693,7 @@ test('settings of 0.4.x that were never set up take their update like any others
     `[AZPR] SETTINGS SAVED\nSettings: ${g.f.path}\nOrganization: fixture; PAT file: ${g.f.pat}\nAZPR has loaded them: run /pr-check <PR URL>. No model or Azure request was made.`);
   const written = JSON.parse(await readFile(g.f.path, 'utf8'));
   assert.deepEqual(written, setUp('fixture/model#high', { organization: 'fixture', patFile: g.f.pat }));
-  assert.deepEqual([Object.keys(written), g.f.agents.has('azpr-review-reviewer'), g.f.agents.has('azpr-deep-reviewer'), g.f.rpc.events], [Object.keys(LEGACY_EXAMPLE), true, false, [['loaded', {}]]]);
+  assert.deepEqual([Object.keys(written), g.f.agents.has('azpr-review-reviewer'), g.f.agents.has('azpr-deep-reviewer')], [Object.keys(LEGACY_EXAMPLE), true, false]);
 });
 
 test('settings of 0.4.x with a fault take their update before the fault is repaired: what would repair it changes nothing until then, and what is loaded afterwards is what the update showed', async t => {
@@ -2731,7 +2722,7 @@ test('settings of 0.4.x with a fault take their update before the fault is repai
       assert.deepEqual(await validate({ changes: { language: 'zh-TW' } }), { ok: false, problem: MIGRATION_NEEDED });
       assert.deepEqual(await save({ changes: { language: 'zh-TW' } }), { ok: false, problem: MIGRATION_NEEDED });
     }
-    assert.deepEqual([await readFile(f.path, 'utf8'), f.agents.size, f.rpc.events], [text, 0, []], way);
+    assert.deepEqual([await readFile(f.path, 'utf8'), f.agents.size], [text, 0], way);
     // Confirmed, the update is written as it was shown. The fault is still there, which the answer says, and nothing runs.
     if (way === 'option') assert.equal(await f.invoke('pr-setup', `--migrate ${offered.migration.word}`), UPDATED_NOT_USABLE(f, NO_LANGUAGE));
     else {
@@ -2741,7 +2732,7 @@ test('settings of 0.4.x with a fault take their update before the fault is repai
     }
     assert.equal(await readFile(f.path, 'utf8'), updatedText(legacy));
     assert.deepEqual(JSON.parse(await readFile(f.path, 'utf8')), { ...updatedSettings(f), outputLanguage: 'Traditional Chinese', afterReview: PUBLISH });
-    assert.deepEqual([f.agents.size, f.rpc.events, f.azure.state.calls.length], [0, [], 0], way);
+    assert.deepEqual([f.agents.size, f.azure.state.calls.length], [0, 0], way);
     assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*could not be used when OpenCode loaded AZPR: outputLanguage must be a language tag/, 'A file of this version now: its fault is named.');
     // Now the repair is a change of one setting of this version's settings: it works, and makes them usable.
     if (way === 'option') {
@@ -2754,7 +2745,6 @@ test('settings of 0.4.x with a fault take their update before the fault is repai
     // What is loaded is what the update showed: two passes of /pr-review with the two reviewer models, one of
     // /pr-quick, the first reviewer model's rating in both, no /pr-deep, and comments posted by themselves.
     assert.deepEqual([...f.agents.keys()].filter(name => /-(?:reviewer[b-d]?|rating)$/.test(name)).sort(), ['azpr-quick-rating', 'azpr-quick-reviewer', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'], way);
-    assert.deepEqual(f.rpc.events, [['loaded', {}]]);
     const report = await checkReport(f);
     assert.match(report, /\] READY/, report);
     assert.match(report, /\| Review models \| ok \| 2 passes: fixture\/model, fixture\/model#high; severity rating by fixture\/model \(the first reviewer model\)\. \|/);
@@ -2818,7 +2808,7 @@ test('every settings file of 0.4.x, whatever else is wrong with it, is offered i
     assert.deepEqual([written, JSON.parse(written).version], [updatedText(legacy), 3], name);
     assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\nNo review or Azure request was started\. /, name);
     assert.ok((await f.invoke('pr-review', f.azure.prUrl())).includes(` could not be used when OpenCode loaded AZPR: ${remaining} `), name);
-    assert.deepEqual([f.agents.size, f.rpc.events], [0, []], name);
+    assert.equal(f.agents.size, 0, name);
   }
   // A text that is no JSON object with unique keys is no settings file of any version: it is repaired by hand, as always.
   for (const text of ['{"version":2,"version":2}', '[{"version":2}]', '{"version":2,']) {

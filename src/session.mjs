@@ -1,6 +1,6 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, endsExecution, isHostContinuation, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
@@ -149,7 +149,7 @@ function providerFailure(final, assistants) {
 
 // A step that ended with an error: its assistant message carries the error, finished so and was completed.
 const erroredStep = message => message?.type === 'assistant' && Boolean(message.error) && message.finish === 'error' && Number.isFinite(message.time?.completed);
-// The host's mark on such a message, that it retries the step (OpenCode 2.3.0 and later).
+// The host's mark on such a message, that it retries the step.
 const retryMarked = message => Number.isInteger(message.retry?.attempt) && message.retry.attempt >= 1;
 // That very failure: the message and the time it was completed, which a step the host starts again under the same
 // ID changes.
@@ -159,7 +159,7 @@ const failureKey = message => `${message.id}\u0000${message.time.completed}`;
  * What a session's message shows, while a request of its turn is prepared, of a step the host retries: an errored
  * step that carries the host's retry mark names that failure (a key, `retriedSteps` below), and anything else
  * nothing (null). OpenCode prepares the retried attempt's request (its `context` hook) before that attempt's step
- * starts, and from 2.4.5 the host clears the mark only when it does.
+ * starts, and clears the mark only when it does.
  */
 export function retryEvidence(message) {
   return erroredStep(message) && retryMarked(message) && typeof message.id === 'string' && message.id.length > 0 ? failureKey(message) : null;
@@ -167,74 +167,23 @@ export function retryEvidence(message) {
 
 /**
  * Errored assistant messages of steps the host retried by itself after an
- * interrupted stream (OpenCode 2.3.0 and later): each is directly followed by
- * the assistant message of the retried step, and carries the host's retry mark.
- * OpenCode 2.3.0 through 2.4.4 keep that mark; from 2.4.5 the host clears it once
- * the retried step starts. So a message without the mark counts only where the
- * caller saw that very failure marked (`failures`: keys of `retryEvidence`, which
- * the caller records while it prepares a request of this turn after a retry it
- * allowed).
+ * interrupted stream: each is directly followed by the assistant message of the
+ * retried step, and is a failure the caller saw marked (`failures`: keys of
+ * `retryEvidence`, which the caller records while it prepares a request of this
+ * turn after a retry it allowed). The host clears its retry mark once the
+ * retried step starts, so the message as the session holds it afterwards shows
+ * none; a mark that is there counts for nothing without the caller's record.
  * The retry is sent with what the step had finished (its tool calls that ran and
  * what came before them) and without the output the interruption cut off, so the
  * answer is the final message alone and nothing of these messages is joined to it.
  */
-function retriedSteps(turn, enabled, failures) {
+function retriedSteps(turn, failures) {
   const retried = new Set();
-  if (!enabled) return retried;
+  if (!(failures instanceof Set)) return retried;
   turn.forEach((message, index) => {
-    if (erroredStep(message) && turn[index + 1]?.type === 'assistant' &&
-        (retryMarked(message) || (typeof message.id === 'string' && failures instanceof Set && failures.has(failureKey(message))))) retried.add(message);
+    if (erroredStep(message) && turn[index + 1]?.type === 'assistant' && typeof message.id === 'string' && failures.has(failureKey(message))) retried.add(message);
   });
   return retried;
-}
-
-/**
- * The answers of a turn that the host continued after an interrupted stream (OpenCode through 2.2.x): a chain is
- * one or more errored text-only assistant messages that the host marked for retry, each directly followed by
- * the host's continuation message, and then the first complete text answer (`last`). A turn can hold several:
- * the notice of this session's own background command can wake the model once more before the session goes
- * idle, and that stream can break and be continued as well. Every completed chain is recognised, wherever it
- * stands; its continuation messages are the host's (`synthetic`) and its fragments are excused (`recovered`).
- * The fragments of a chain are one answer only together with the answer that ended them (`chains`). Fragments
- * that no complete answer follows are no recovery, and neither they nor their continuation messages are excused.
- */
-function continuedText(turn, enabled) {
-  const recovered = new Set(), synthetic = new Set(), chains = [];
-  if (!enabled) return { recovered, synthetic, chains };
-  const steps = turn.slice(0, -1);
-  const text = message => message?.type === 'assistant' && Array.isArray(message.content) &&
-    message.content.every(part => ['text', 'reasoning'].includes(part?.type)) &&
-    message.content.some(part => part?.type === 'text' && textValue(part.text)) && Number.isFinite(message.time?.completed);
-  const fragment = message => text(message) && message.finish === 'error' && Boolean(message.error) && Number.isInteger(message.retry?.attempt) && message.retry.attempt >= 1;
-  for (let index = 0; index < steps.length; index++) {
-    const fragments = [], notes = [];
-    let at = index;
-    while (fragment(steps[at]) && isHostContinuation(steps[at + 1], steps[at])) { fragments.push(steps[at]); notes.push(steps[at + 1]); at += 2; }
-    if (!fragments.length) continue;
-    const last = steps[at];
-    // The fragments are gone through once, whether an answer ends them or not: a chain that begins inside them
-    // ends where this one does.
-    index = at;
-    if (!text(last) || last.finish !== 'stop' || last.error) { index = at - 1; continue; }
-    for (const message of fragments) recovered.add(message);
-    for (const message of notes) synthetic.add(message);
-    chains.push({ fragments, last });
-  }
-  return { recovered, synthetic, chains };
-}
-
-/**
- * Asked to continue an interrupted answer, a model sometimes starts over
- * instead. A later fragment that opens exactly like the first one is such a
- * restart: only the text from that fragment on is the answer.
- */
-export function restartIndex(texts) {
-  const opening = (texts[0] ?? '').trimStart().slice(0, 16);
-  if (opening.length < 8) return 0;
-  for (let index = texts.length - 1; index > 0; index--) {
-    if (texts[index].trimStart().startsWith(opening)) return index;
-  }
-  return 0;
 }
 
 // How the host says that a background command ended: completed (whatever its exit code), cancelled or in error.
@@ -338,7 +287,7 @@ export const splitsWork = failureClass => failureClass === 'overflow' || failure
  * tool calls are the turn's (`assistants`), and the notices of this session's commands that were looked at
  * (`notices`).
  */
-export async function requestReview(context, { sessionID, text, role, model, metadata, signal, allowHostContinuations = false, retriedFailures, since, settled }) {
+export async function requestReview(context, { sessionID, text, role, model, metadata, signal, retriedFailures, since, settled }) {
   const api = sessionApi(context, ['prompt', 'wait', 'context', 'get']);
   if (!textValue(sessionID) || !textValue(text) || !textValue(role)) throw new Error('[AZPR] A session, role and literal prompt are required.');
   const selectedModel = modelRef(model);
@@ -394,11 +343,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
     else from = ended + 1;
   }
   const between = messages.slice(from, indexes[0]).filter(message => !own(message));
-  // Either way the host recovers an interrupted stream; both need the caller's consent. The continuation of the
-  // earlier protocol is a message known by its text alone, so the caller consents to it only for a host that
-  // writes one (`'steps'` is a host that retries the step and queues nothing).
-  const retried = retriedSteps(turn, Boolean(allowHostContinuations), retriedFailures);
-  const continuation = continuedText(turn.filter(message => !retried.has(message)), allowHostContinuations === true);
+  // The steps the host retried after an interrupted stream, by the caller's record of those failures.
+  const retried = retriedSteps(turn, retriedFailures);
   const terminal = turn.at(-1);
   const assistants = turn.filter(message => message?.type === 'assistant');
   const final = assistants.at(-1);
@@ -449,7 +395,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
   if (lost) throw changed('[AZPR] The turn before this one is no longer where the session\'s messages had it; no output was accepted.');
   // Someone else's message ends it: before the prompt, in the turn or after it. A turn that did not succeed has
   // failed by its own outcome above.
-  if ([...between, ...steps].some(message => FOREIGN_MESSAGE_TYPES.includes(message?.type) && !continuation.synthetic.has(message))) {
+  if ([...between, ...steps].some(message => FOREIGN_MESSAGE_TYPES.includes(message?.type))) {
     throw changed('[AZPR] The session received another message during this turn; its output cannot be assigned to the authorized request.');
   }
   if (session.agent !== role || !sameModel(session.model, selectedModel) ||
@@ -457,7 +403,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     throw responseError('[AZPR] Reviewer agent or model binding changed; no output was accepted.', answer);
   }
   if (!final || turn.at(-2) !== final || !Array.isArray(final.content) || !Number.isFinite(final.time?.completed) ||
-      assistants.some(message => !continuation.recovered.has(message) && !retried.has(message) && (message.error || !Number.isFinite(message.time?.completed) ||
+      assistants.some(message => !retried.has(message) && (message.error || !Number.isFinite(message.time?.completed) ||
         !['stop', 'tool-calls'].includes(message.finish)))) {
     const error = responseError('[AZPR] The session has no complete, successful final assistant response.', answer);
     error.transient = true;
@@ -467,23 +413,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
     throw responseError('[AZPR] Reviewer output did not end with a final text response.', answer);
   }
   if (answer.parts.some(part => typeof part.text !== 'string')) throw new Error('[AZPR] Invalid reviewer text content.');
-  // The fragments of an interrupted answer belong to the answer that ended them. Where the model answered once
-  // more afterwards (a notice of its own command woke it), that later answer stands alone: nothing is joined to
-  // it. Every stream the host recovered in the turn is counted either way.
-  if (continuation.recovered.size) {
-    const pieces = chain => [...chain.fragments, chain.last].map(message => normalizeAnswer(message, sessionID));
-    const textsOf = fragments => fragments.map(fragment => fragment.parts.map(part => part.text).join(''));
-    const own = continuation.chains.find(chain => chain.last === final);
-    const fragments = own ? pieces(own) : [];
-    if (fragments.some(fragment => fragment.parts.some(part => typeof part.text !== 'string'))) throw new Error('[AZPR] Invalid continued reviewer text.');
-    const texts = textsOf(fragments);
-    const restartedAt = restartIndex(texts);
-    // Keep literal boundaries; the output parser decides whether this is usable.
-    if (own) answer.parts = [{ type: 'text', text: texts.slice(restartedAt).join('') }];
-    // How many of the turn's continued answers the model began anew, the one that stands or an earlier one.
-    const restarts = continuation.chains.filter(chain => restartIndex(textsOf(pieces(chain))) > 0).length;
-    answer.continuation = { count: continuation.recovered.size, fragments, ...(restartedAt ? { restartedAt } : {}), ...(restarts ? { restarts } : {}) };
-  }
   if (retried.size) answer.retriedSteps = retried.size;
   // The instruction files the host loaded in this turn, up to its marker.
   const loads = after.slice(0, after.indexOf(terminal)).filter(message => loaded.has(message)).length;

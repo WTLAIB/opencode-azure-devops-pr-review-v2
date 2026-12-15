@@ -308,8 +308,8 @@ npm registry:
 opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'
 ```
 
-Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
-running OpenCode service within a few seconds; if `/pr-setup` does not appear in a new
+Add only one of them. OpenCode loads the plugin into a running OpenCode
+service within a few seconds; if `/pr-setup` does not appear in a new
 conversation, run `opencode service restart`. Then run `/pr-setup`: in the
 terminal UI it asks for what it needs, elsewhere it prints the instructions.
 
@@ -326,8 +326,7 @@ with a new version adds a second entry**: OpenCode keeps running the version
 listed first and reports the new one as `Duplicate plugin ID: azpr` (from
 0.3.1, `/pr-check` also warns about it). Upgrade when no AZPR command is
 running, since
-OpenCode (2.3.0 and later) replaces the running plugin as soon as its entry
-changes.
+OpenCode replaces the running plugin as soon as its entry changes.
 
 For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
