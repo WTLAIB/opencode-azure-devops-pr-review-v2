@@ -17,6 +17,10 @@ import { types } from 'node:util';
 // The one OpenCode release AZPR is tested with. CI, the installer and CONTRIBUTING read it from here, and the
 // README shows it (tests/release.test.mjs holds the two together).
 export const TESTED_HOST_VERSION = '2.5.1';
+// The earliest OpenCode release AZPR supports. The package carries the terminal part as JSX, which the host
+// compiles when it loads it, and the runtime knows the session protocol of the releases from this one on.
+// Nothing is refused on an earlier host: /pr-check warns in its OpenCode row (`hostSupport`).
+export const MINIMUM_HOST_VERSION = '2.5.0';
 
 // Text OpenCode 2.0.32 through 2.2.7 queue after resuming an interrupted text stream. OpenCode 2.3.0 retries the
 // interrupted step instead and queues nothing (see `retriedSteps` in session.mjs).
@@ -78,12 +82,32 @@ export function retriesSteps(version) {
   return !(typeof version === 'string' && EARLIER_PROTOCOL.test(version));
 }
 
+/**
+ * Where a host's version stands to the releases AZPR supports: 'tested' for the tested release, 'earlier' for a
+ * release before the minimum, 'supported' for another release from the minimum on, and 'unknown' for anything
+ * else. The tested release is the one the host names exactly so: with build metadata it is another build of it, and
+ * 'supported'. Only a plain release number is compared (three numbers without a leading zero, perhaps with build
+ * metadata, which is left out): a pre-release, a development build, a text that is no version and a host that
+ * names none say nothing about what the host does, so none of them is called earlier.
+ */
+export function hostSupport(version) {
+  if (version === TESTED_HOST_VERSION) return 'tested';
+  const release = new RegExp(`^(${NUMBER})\\.(${NUMBER})\\.(${NUMBER})(?:\\+${BUILD}(?:\\.${BUILD})*)?$`).exec(typeof version === 'string' ? version : '');
+  if (!release) return 'unknown';
+  const minimum = MINIMUM_HOST_VERSION.split('.').map(Number);
+  for (const [index, least] of minimum.entries()) {
+    const part = Number(release[index + 1]);
+    if (part !== least) return part < least ? 'earlier' : 'supported';
+  }
+  return 'supported';
+}
+
 export function hostCapabilities(context) {
   const fn = path => typeof path.split('.').reduce((value, key) => value?.[key], context) === 'function';
   const version = hostVersion(context);
   return {
     version,
-    tested: version === TESTED_HOST_VERSION,
+    support: hostSupport(version),
     stepRetries: retriesSteps(version),
     permissionHook: fn('permission.hook'),
     toolTransform: fn('tool.transform'),

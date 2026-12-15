@@ -94,21 +94,19 @@ Not done: the number of passes is what a person lists per mode, and
 `/pr-deep` is where more passes go for the PRs that need them. There is no
 data yet that ties the useful number to a PR's size or risk.
 
-### Shipping the terminal panel as JSX source
+### The terminal panel and the host's JSX compiler
 
-OpenCode 2.3.0 through 2.3.2 do not compile the JSX of a package they
-installed, so the package carries the panel's view compiled (`src/tui.js`)
-next to its source, and the repository has a compiler as a development
-dependency. OpenCode 2.4.0 and later compile such files again (OpenTUI 0.9,
-anomalyco/opentui#2051): a package that exported `src/tui-view.jsx` itself
-loaded and worked on 2.4.1 in a fixture run. Not done all the same. On 2.3.x
-the terminal part of such a package does not load at all, while the compiled
-file loads on every version from 2.3.0 to 2.4.1 and does not depend on how a
-host transforms JSX: the native terminal UI in OpenCode's source, which has
-not shipped, documents that it compiles every plugin module with Bun's
-transform, under which the view's properties would be read only once. The
-build costs one script and one development dependency, and
-`npm run check` holds the two files together.
+The package carries the panel's view as JSX source, which OpenCode compiles
+when it loads it. A package that carried a compiled copy would not depend on
+how a host transforms JSX, at the cost of a build script, a generated file of
+the view's size and a check that held the two together; that copy went when
+the earliest supported OpenCode became one that compiles the JSX of installed
+packages. What to watch: the native terminal UI in OpenCode's source, which
+has not shipped, documents that it compiles every plugin module with Bun's
+transform, under which the view's properties would be read only once, so that
+the panel could show a preview that is no longer the current one. The study
+of a release that ships it runs the panel and setup fixtures before anything
+else; nothing in the view checks the transform at run time.
 
 The panel and the setup dialogs are for OpenCode's terminal UI. The desktop
 app has a plugin entry of its own, which OpenCode still marks as experimental;

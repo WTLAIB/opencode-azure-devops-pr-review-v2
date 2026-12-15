@@ -173,7 +173,7 @@ if (native) {
   if (!spec) {
     // As published: npm's own packing, installed through OpenCode's plugin manager from an isolated Git commit.
     const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root }))[0];
-    assert.ok(['src/tui.js', 'src/tui-model.mjs', 'src/tui-setup.mjs'].every(path => packed.files.some(file => file.path === path)), 'The package carries the terminal part.');
+    assert.ok(['src/tui-view.jsx', 'src/tui-model.mjs', 'src/tui-setup.mjs'].every(path => packed.files.some(file => file.path === path)), 'The package carries the terminal part.');
     run('tar', ['-xzf', join(fixture, packed.filename), '-C', fixture]);
     const packageDirectory = join(fixture, 'package');
     for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Native package fixture']]) run('git', args, { cwd: packageDirectory });

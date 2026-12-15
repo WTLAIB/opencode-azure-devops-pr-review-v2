@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TESTED_HOST_VERSION } from '../src/host.mjs';
+import { TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
+import { compiledView } from './view-compiled.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const pkg = JSON.parse(read('package.json'));
@@ -14,14 +15,19 @@ test('the npm package is publishable and carries the runtime entry', () => {
   assert.equal(pkg.private, undefined, 'npm refuses to publish a private package');
   assert.equal(pkg.publishConfig?.access, 'public');
   // The server part, and the part OpenCode's terminal UI loads by itself when the plugin is active.
-  assert.deepEqual(pkg.exports, { '.': './server.js', './tui': './src/tui.js' });
+  // The terminal part is the view's JSX source, which the host compiles when it loads it: the package holds no
+  // compiled copy that could differ from it.
+  assert.deepEqual(pkg.exports, { '.': './server.js', './tui': './src/tui-view.jsx' });
+  assert.ok(!existsSync(new URL('../src/tui.js', import.meta.url)), 'No compiled view is kept beside its source.');
+  assert.equal(pkg.scripts?.['build:tui'], undefined, 'Nothing is built for the package.');
   assert.equal(pkg.repository?.url, 'git+https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2.git');
   // The runtime plus the README and license; npmjs.com resolves the README's links and images on GitHub, where the
   // changelog it links stays.
   assert.deepEqual(pkg.files, ['server.js', 'src/', 'README.md', 'LICENSE']);
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) assert.equal(pkg[field], undefined, field);
   for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack', 'prepublishOnly']) assert.equal(pkg.scripts?.[hook], undefined, hook);
-  // Only the compiler of the terminal panel's JSX, at exact versions; npm installs none of it with the package.
+  // Only the compiler of the terminal panel's JSX, at exact versions, for the name check and the view's tests; npm
+  // installs none of it with the package.
   assert.deepEqual(pkg.devDependencies, { '@babel/core': '7.29.7', 'babel-preset-solid': '1.9.16' });
 });
 
@@ -32,6 +38,9 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
   assert.deepEqual(badge?.slice(1), [TESTED_HOST_VERSION, TESTED_HOST_VERSION], 'The README badge shows the tested release.');
   const row = /^\| OpenCode \| \*\*OpenCode CLI ([^*]+)\*\* \(`@opencode\/cli`; V2 plugin API\), the one release AZPR is tested with\./m.exec(readme);
   assert.equal(row?.[1], TESTED_HOST_VERSION, 'The Compatibility row names the tested release.');
+  // The earliest supported release is MINIMUM_HOST_VERSION, which the same row names; /pr-check warns below it.
+  const least = /^\| OpenCode \| .* AZPR needs \*\*OpenCode ([^* ]+) or later\*\*: on an earlier release `\/pr-check` warns in its OpenCode row\./m.exec(readme);
+  assert.equal(least?.[1], MINIMUM_HOST_VERSION, 'The Compatibility row names the earliest supported release.');
   // A host version written into the workflow or the contributor's command, or the latest one, is another selection.
   const reads = "import('./src/host.mjs').then(m => process.stdout.write(m.TESTED_HOST_VERSION))";
   for (const [path, variable] of [['.github/workflows/ci.yml', 'version'], ['CONTRIBUTING.md', 'AZPR_HOST_VERSION']]) {
@@ -42,25 +51,27 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
   }
 });
 
-test('the terminal part is shipped compiled and binds only what OpenCode provides', () => {
-  const compiled = read('src/tui.js');
-  assert.match(compiled, /^\/\/ Generated from tui-view\.jsx by scripts\/build-tui\.mjs \(@babel\/core 7\.29\.7, babel-preset-solid 1\.9\.16; /, 'The file names the compiler that made it.');
-  assert.ok(existsSync(new URL('../src/tui-view.jsx', import.meta.url)), 'Its source is in the repository and in the package.');
-  // OpenCode 2.3.x compiles no JSX under node_modules, where it installs packages: nothing here may need its compiler.
-  assert.doesNotMatch(compiled, /<\/?[A-Za-z][\w.]*(?:\s[^<>]*)?\/?>\s*$/m, 'No JSX is left in the compiled file.');
-  const imports = [...compiled.matchAll(/^import\s+(?:\{([^}]*)\}|[\w$]+)\s+from\s+"([^"]+)";?$/gm)].map(([, names = '', source]) => ({ source, names: names.split(',').map(name => name.trim().split(/\s+as\s+/)[0]).filter(Boolean) }));
-  assert.equal(imports.length, [...compiled.matchAll(/^import\b/gm)].length, 'Every import has the plain form the host rewrites to its own modules.');
+test('the terminal part is shipped as its JSX source and binds only what OpenCode provides', () => {
+  assert.ok(existsSync(new URL('../src/tui-view.jsx', import.meta.url)), 'The package\'s terminal part is the view\'s source.');
+  // What is checked is the view as the host's compiler leaves it, in the compiler's formatting: a check of the
+  // source's own text is passed by writing the same thing another way (a line break, a space before a dot).
+  const view = compiledView();
+  const imports = [...view.matchAll(/^import\s+(?:\{([^}]*)\}|[\w$]+)\s+from\s+"([^"]+)";?$/gm)].map(([, names = '', source]) => ({ source, names: names.split(',').map(name => name.trim().split(/\s+as\s+/)[0]).filter(Boolean) }));
+  assert.equal(imports.length, [...view.matchAll(/^\s*import\b/gm)].length, 'Every import has the plain form the host rewrites to its own modules.');
+  assert.doesNotMatch(view, /\bimport\(|\brequire\(/, 'The view loads nothing at run time.');
   // The host hands a plugin its own copies of these; a copy of its own would be a second renderer.
   assert.deepEqual([...new Set(imports.map(item => item.source))].sort(), ['./tui-actions.mjs', './tui-model.mjs', './tui-setup.mjs', '@opentui/core', '@opentui/solid', 'solid-js']);
+  // Of the renderer the view takes what the compiler puts in for its JSX, and nothing by a name of its own.
   const helpers = new Set(['createComponent', 'createElement', 'createTextNode', 'effect', 'insert', 'insertNode', 'memo', 'mergeProps', 'setProp', 'spread', 'use']);
   for (const name of imports.filter(item => item.source === '@opentui/solid').flatMap(item => item.names)) assert.ok(helpers.has(name), `@opentui/solid: ${name} is one of the universal renderer's helpers`);
+  assert.doesNotMatch(read('src/tui-view.jsx'), /@opentui\/solid["']/, 'The source imports nothing of the renderer itself: its helpers are the compiler\'s to add.');
   // Solid's control flow comes from solid-js: the compiler would otherwise expect it from the renderer.
   const solid = imports.filter(item => item.source === 'solid-js').flatMap(item => item.names);
   for (const name of ['For', 'Show']) assert.ok(solid.includes(name), `${name} is imported from solid-js`);
   assert.doesNotMatch(read('src/tui-model.mjs'), /^import\b|\bimport\(/m, 'What the panel shows is worked out without any import.');
   assert.doesNotMatch(read('src/tui-setup.mjs'), /^import\b|\bimport\(/m, 'What setup asks is worked out without any import.');
   assert.doesNotMatch(read('src/tui-actions.mjs'), /^import\b|\bimport\(/m, 'What the panel\'s rows do is worked out without any import.');
-  const parts = compiled + read('src/tui-model.mjs') + read('src/tui-setup.mjs') + read('src/tui-actions.mjs');
+  const parts = view + read('src/tui-model.mjs') + read('src/tui-setup.mjs') + read('src/tui-actions.mjs');
   assert.doesNotMatch(parts, /settings\.json|node:fs|process\.env/, 'The terminal part reads no file and no environment.');
   // Setup's dialogs talk to the server part only, over AZPR's own RPC, and nothing asks Azure DevOps anything.
   assert.doesNotMatch(parts, /\bfetch\(|dev\.azure\.com\/[^{<]|session\.(?:prompt|synthetic)\b/, 'The terminal part asks Azure DevOps nothing and sends no prompt or notice.');
@@ -68,14 +79,14 @@ test('the terminal part is shipped compiled and binds only what OpenCode provide
   // send is made in tui-actions.mjs, of two commands and no other: /pr-comment for what a review or a preview
   // offers, and /pr-stop for the run under way, made in one place of that run's ID alone. Setup and the model of
   // the panel send nothing.
-  assert.equal([...compiled.matchAll(/session\.command\(/g)].length, 1, 'The view sends a command in one place.');
+  assert.equal([...view.matchAll(/session\.command\(/g)].length, 1, 'The view sends a command in one place.');
   assert.doesNotMatch(read('src/tui-model.mjs') + read('src/tui-setup.mjs') + read('src/tui-actions.mjs'), /session\.command\b/);
   assert.deepEqual([...new Set([...read('src/tui-actions.mjs').matchAll(/name: '([^']+)'/g)].map(match => match[1]))].sort(), ['pr-comment', 'pr-stop'], 'The steps send /pr-comment or /pr-stop and nothing else.');
   assert.deepEqual([...read('src/tui-actions.mjs').matchAll(/name: 'pr-stop'[^}]*/g)].map(match => match[0].trim()), ["name: 'pr-stop', text: next.stop"], '/pr-stop names the run it was offered for, and nothing else.');
   // One command of its own, to show or hide the panel. Whether the panel opens by itself is a setting of AZPR
   // (terminalPanel), which reaches it with the notices: it keeps no preference of its own.
-  assert.deepEqual([...compiled.matchAll(/slash:\s*\{\s*name:\s*"([^"]+)"/g)].map(match => match[1]), ['pr-panel']);
-  assert.doesNotMatch(compiled, /\.storage\b/, 'The terminal part stores nothing.');
+  assert.deepEqual([...view.matchAll(/slash:\s*\{\s*name:\s*"([^"]+)"/g)].map(match => match[1]), ['pr-panel']);
+  assert.doesNotMatch(view, /\.storage\b/, 'The terminal part stores nothing.');
 });
 
 /** A step's script of a workflow as the runner gets it: the lines under its `run: |`, without their indentation. */

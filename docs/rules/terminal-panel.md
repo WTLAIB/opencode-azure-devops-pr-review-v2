@@ -19,7 +19,7 @@ written, and write a new one there, not here.
 
 **The terminal panel reads; it sends only the command a person picks.**
 - The panel of the package's terminal part (`src/tui-model.mjs`,
-  `src/tui-actions.mjs` and `src/tui-view.jsx`, compiled to `src/tui.js`)
+  `src/tui-actions.mjs` and `src/tui-view.jsx`)
   shows what the runtime already produced: AZPR's
   notices in the conversation, the report queued to a review session and the
   sessions' `metadata.azpr`. It sends no prompt, makes no Azure DevOps
@@ -293,14 +293,17 @@ written, and write a new one there, not here.
 - The text of notices and receipts is therefore an interface. Change it
   together with `tui-model.mjs`, whose tests run against `renderReceipt` and
   against the notices of a whole run.
-- `src/tui.js` is generated: edit `tui-view.jsx`, run `npm run build:tui` and
-  commit both. OpenCode 2.3.x compiles no JSX of an installed package (2.4.0
-  and later do), so the package ships the compiled file, which loads on all of
-  them (see the roadmap's Deferred section before shipping the source
-  instead); keep it free of JSX and importing only what
-  the host provides (`@opentui/solid`, `@opentui/core`, `solid-js`). The
-  compiler stays a development dependency at an exact version: the package
-  has no dependency, no lifecycle script and no build at installation.
+- The package ships the view as its JSX source (`src/tui-view.jsx`), which
+  OpenCode compiles when it loads it; no compiled copy is kept, and an
+  installed directory's `tui.js` is an entry the installer writes, which hands
+  on the view. Keep the view importing only what the host provides
+  (`@opentui/core`, `solid-js`) and the modules beside it. The compiler stays
+  a development dependency at an exact version, for the name check and the
+  view's unit tests: the package has no dependency, no lifecycle script and
+  no build, in the repository or at installation. What the view shows depends
+  on how the host compiles it: a change to the view, and every move of the
+  tested host, runs the panel and setup fixtures from the package and from an
+  installed directory (see the roadmap on the host's JSX compiler).
 - A panel that opens by itself never keeps the keyboard, never takes a screen
   too narrow for two panes and never replaces another plugin's panel; where it
   cannot open like that, it says that something is ready.

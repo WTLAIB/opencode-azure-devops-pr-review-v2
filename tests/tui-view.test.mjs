@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { VIEW, compiledView } from './view-compiled.mjs';
 
+// The view is compiled in memory as the host compiles it (view-compiled.mjs).
 // The compiled view imports what the host provides (@opentui/solid, @opentui/core, solid-js), which a test has
 // not. Stand-ins take their place: elements are plain objects that keep their properties and children, a
 // signal is a value, an effect runs once, and a component that would be created is noted with its properties.
 // That is enough for what draws nothing (the wiring of setup) and for one component a test runs itself: the
 // field a token is typed into.
-const source = await readFile(new URL('../src/tui.js', import.meta.url), 'utf8');
+const source = compiledView();
 const imported = {};
 for (const [, list, from] of source.matchAll(/^import \{([^}]+)\} from "(@opentui\/solid|@opentui\/core|solid-js)";$/gm)) {
   for (const item of list.split(',')) (imported[from] ??= new Set()).add(item.trim().split(/\s+as\s+/)[0]);
@@ -35,15 +36,18 @@ const STAND_INS = {
   SyntaxStyle: 'export const SyntaxStyle = { fromStyles: styles => ({ styles, destroy() {} }) };',
 };
 const stubs = Object.fromEntries(Object.entries(imported).map(([from, names]) => [from, [...names].map(name => STAND_INS[name] ?? `export function ${name}() {}`).join('\n')]));
+// The compiled text is loaded under the view's own URL, so that what it imports of its directory is found there.
 register(`data:text/javascript,${encodeURIComponent(`
-const stubs = ${JSON.stringify(stubs)};
+let stubs, view;
+export function initialize(data) { ({ stubs, view } = data); }
 export async function resolve(specifier, context, next) {
   return Object.hasOwn(stubs, specifier) ? { url: 'azpr-stub:' + specifier, shortCircuit: true } : next(specifier, context);
 }
 export async function load(url, context, next) {
+  if (url === view.url) return { format: 'module', shortCircuit: true, source: view.source };
   return url.startsWith('azpr-stub:') ? { format: 'module', shortCircuit: true, source: stubs[url.slice('azpr-stub:'.length)] } : next(url, context);
-}`)}`);
-const { default: plugin } = await import('../src/tui.js');
+}`)}`, { data: { stubs, view: { url: VIEW.href, source } } });
+const { default: plugin } = await import(VIEW.href);
 
 const TOKEN = 'tui-view-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const ITSELF = Symbol('the component answers itself');

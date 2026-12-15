@@ -21,8 +21,8 @@ const requiredFiles = [
   ...['plugin.js', 'setup.mjs', 'session.mjs', 'runtime.mjs', 'config.mjs', 'output.mjs', 'comments.mjs', 'comment-data.mjs', 'comment-work.mjs', 'diagnostics.mjs', 'attribution.mjs',
     'host.mjs', 'tool-queue.mjs', 'azure.mjs', 'diff.mjs', 'search.mjs', 'review-tools.mjs', 'review-work.mjs', 'since.mjs', 'store.mjs',
     // The terminal part: what the panel shows, what setup asks (the server part shares its RPC definition), what the
-    // panel's rows do, and the compiled view OpenCode loads (its JSX source, tui-view.jsx, is not installed).
-    'tui-model.mjs', 'tui-setup.mjs', 'tui-actions.mjs', 'tui.js'].map(name => 'src/' + name),
+    // panel's rows do, and the view, whose JSX OpenCode compiles when it loads it.
+    'tui-model.mjs', 'tui-setup.mjs', 'tui-actions.mjs', 'tui-view.jsx'].map(name => 'src/' + name),
   ...['common', 'review', 'dedupe', 'rating', 'comment-policy', 'comment-plan'].map(name => 'src/prompts/' + name + '.md'),
 ];
 const roots = [];
@@ -113,7 +113,7 @@ test('manual copy list and all runtime modules and prompts match the required so
   const section = readme.slice(readme.indexOf('### Manual copying without Git'));
   const listed = /```text\n([\s\S]*?)\n```/.exec(section)[1].trim().split('\n');
   assert.deepEqual(listed.sort(), [...requiredFiles].sort());
-  const runtime = readdirSync(join(pkg, 'src')).filter(name => /\.(mjs|js|py)$/.test(name)).map(name => 'src/' + name);
+  const runtime = readdirSync(join(pkg, 'src')).filter(name => /\.(mjs|js|jsx|py)$/.test(name)).map(name => 'src/' + name);
   assert.deepEqual([...runtime, ...PROMPTS.map(name => 'src/prompts/' + name + '.md')].sort(), requiredFiles.filter(file => file.startsWith('src/')).sort());
   assert.ok(!existsSync(join(pkg, 'commands')));
 });
@@ -171,8 +171,11 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   const s = setup(); minimalSource(s);
   ok(install(s, ['--settings', profile(s)]));
   await loadDirectoryEntry(s);
-  assert.equal(readdirSync(installed(s, '')).length, 29); // 20 server modules + 4 of the terminal part + entry + metadata + settings + prompts + license
-  assert.ok(!existsSync(installed(s, 'tui-view.jsx')), 'OpenCode would compile a JSX entry itself; only the compiled view is installed.');
+  assert.equal(readdirSync(installed(s, '')).length, 30); // 20 server modules + 4 of the terminal part + 2 entries + metadata + settings + prompts + license
+  // The terminal part's entry is the installer's, like the server part's: it hands on the view, which is installed as
+  // the source has it.
+  assert.equal(readFileSync(installed(s, 'tui.js'), 'utf8'), "export { default } from './tui-view.jsx';\n");
+  assert.deepEqual(readFileSync(installed(s, 'tui-view.jsx')), readFileSync(join(pkg, 'src', 'tui-view.jsx')));
   original(s); clean(s);
 });
 

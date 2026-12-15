@@ -2,7 +2,7 @@
  * What AZPR's terminal panel shows, worked out from what AZPR itself sent: the
  * notices in a conversation, the report queued to a review session, and the
  * sessions' `metadata.azpr`. Nothing here imports OpenTUI or the host: the view
- * (tui-view.jsx, compiled to tui.js) hands it plain data, and so do the tests.
+ * (tui-view.jsx) hands it plain data, and so do the tests.
  *
  * The panel never sends a prompt, never reads AZPR's settings file and never
  * decides anything about a review. It only reads texts whose form the runtime
