@@ -65,16 +65,13 @@ itself writes to the file in two cases only: `/pr-setup` (its options or its
 dialogs), and the first time
 OpenCode loads a version that brings a setting the file leaves out, which is
 then added at its default (the file is replaced atomically, with mode `600`).
-A settings file of 0.4.x (`"version": 2`) is the exception: 0.5.0 leaves it
-byte for byte and does not use it until someone confirms its update in
-`/pr-setup`, which shows the change first (see
-[upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)).
+A settings file of 0.4.x (`"version": 2`) is left byte for byte and not
+used (see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)).
 A settings file that configuration management owns can stay untouched: keep
 it complete (the settings example names every setting), or make it a symbolic
 link, which AZPR reads and never replaces; `/pr-check` then names the
-settings it leaves out. Setup does not replace a symbolic link either, so
-where such a file is still of 0.4.x, ship a version-3 file in its place; the
-settings example shows the layout. Keep the file outside shared profiles and Git, and
+settings it leaves out. Where such a file is still of 0.4.x, ship a
+version-3 file in its place; the settings example shows the layout. Keep the file outside shared profiles and Git, and
 restart the OpenCode service (`opencode service restart`) after changing it. A file only its owner can read protects the
 PAT from other accounts, not from programs that run as the same user (an
 agent's shell commands, for example), so keep the PAT's scopes minimal and its

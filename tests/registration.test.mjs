@@ -91,9 +91,9 @@ test('post-config global permissions are preserved and all private definitions a
   for (const [role, agent] of f.agents) if (role.startsWith('azpr-')) agent.permissions.push(copy(global));
   const receipt = await f.invoke('pr-review');
   assert.match(receipt, /unavailable in the host catalog/);
-  // Every role of the profile is pinned before first use: each pass's reviewer, the duplicate check, the rating and both planners.
-  for (const stage of ['reviewer', 'reviewerb', 'dedupe', 'rating', 'comment-plan', 'comment-plan-verified']) assert.ok(f.calls.agents.includes(`azpr-review-${stage}`), stage);
-  assert.equal(f.calls.agents.some(role => /^azpr-review-(reviewerc|reviewerd|functional|risk|verifier)$/.test(role)), false, 'Only roles that the settings give a model exist.');
+  // Every role of the profile is pinned before first use: each pass's reviewer, the duplicate check, the rating and the planner.
+  for (const stage of ['reviewer', 'reviewerb', 'dedupe', 'rating', 'comment-plan']) assert.ok(f.calls.agents.includes(`azpr-review-${stage}`), stage);
+  assert.equal(f.calls.agents.some(role => /^azpr-review-(reviewerc|reviewerd|functional|risk|verifier|comment-plan-verified)$/.test(role)), false, 'Only roles that the settings give a model exist, and none that was retired.');
   assert.equal(f.calls.reviewSessions, 0);
   for (const [role, agent] of f.agents) if (role.startsWith('azpr-')) {
     assert.deepEqual(agent.permissions.at(-1), global);

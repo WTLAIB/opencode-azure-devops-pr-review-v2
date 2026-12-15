@@ -450,7 +450,7 @@ try {
   // The private roles of settings with two review passes and one quick pass, both with a rating: one reviewer role
   // per entry of a mode's list, and none for /pr-deep, whose list is empty.
   const PRIVATE_ROLES = ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-reviewer', 'azpr-review-comment-plan',
-    'azpr-review-comment-plan-verified', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'];
+    'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'];
   const privateRoles = async () => (await rawApi('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort();
   let nativeSetup;
   if (native) {

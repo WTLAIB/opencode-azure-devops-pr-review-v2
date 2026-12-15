@@ -226,7 +226,7 @@ try {
   assert.equal(overflowShards, 1, 'The fake provider reported a full context once: neither half does.');
   // One role per entry of models.review.reviewers, and with the default rater a rating role; no role of a mode that is off.
   assert.deepEqual((await api('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort(),
-    ['azpr-review-comment-plan', 'azpr-review-comment-plan-verified', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'],
+    ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'],
     'The private roles follow the settings.');
   // The duplicate check compared the two reports in the PR's first file: one of each pass, the first pass's from the half that holds the file.
   assert.deepEqual(duplicateChecks, [{ file: files[0], side: 'head', sessions: ['1/5a pass 1', '1/5 pass 2'] }], 'One duplicate check: one file holds findings of two reviewer sessions.');

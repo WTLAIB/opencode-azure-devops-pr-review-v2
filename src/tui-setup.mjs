@@ -19,7 +19,7 @@ const anyObject = Object.freeze({ type: 'object' });
 export const SETUP_RPC = Object.freeze({
   id: 'azpr.setup',
   methods: Object.freeze({
-    /** What is set, as rows, and whether AZPR can run (`state`: required, migrate, ready or restart). */
+    /** What is set, as rows, and whether AZPR can run (`state`: required, ready or restart). */
     status: Object.freeze({ input: anyObject, output: anyObject }),
     /** Whether answers can be used, and their saved form, without saving anything. */
     validate: Object.freeze({ input: anyObject, output: anyObject }),
@@ -38,7 +38,6 @@ export const isSetupNotice = metadata => metadata !== null && typeof metadata ==
   typeof metadata.azpr === 'object' && metadata.azpr.setup === true;
 
 const NOT_SET_UP = 'AZPR is not set up yet. Type /pr-setup to set it up.';
-const NOT_UPDATED = 'AZPR\'s settings are from an earlier version. Type /pr-setup to see what changes and update them.';
 const CANCELLED = 'AZPR setup: left before the end; nothing was saved.';
 const STOPPED = 'AZPR setup stopped: the OpenCode server did not answer as expected. What was saved before stays; run /pr-setup again.';
 const UNAVAILABLE = 'AZPR setup is not available: this OpenCode server did not answer for AZPR. Restart the OpenCode service and try again; /pr-setup --help shows the options.';
@@ -270,29 +269,6 @@ export function createSetup(host) {
     return true;
   }
 
-  /**
-   * Settings of an earlier version: what the update changes, then a list whose first row keeps the file as it
-   * is. The server part writes the file only for the word that names what was shown here.
-   */
-  async function update(status) {
-    const lines = Array.isArray(status.migration?.lines) ? status.migration.lines.filter(line => typeof line === 'string') : [];
-    await dialog.alert({ title: 'AZPR\'s settings are from an earlier version', message: `${lines.map(line => `- ${line}`).join('\n')}\n\nNothing is changed until you confirm in the next step.` });
-    const choice = await dialog.select({ title: 'Update AZPR\'s settings file?', options: [
-      { title: 'Not now', value: 'keep', description: 'The file stays as it is; reviews do not run until it is updated' },
-      { title: 'Update the settings file', value: 'update', description: text(status.settingsFileShown) || text(status.settingsFile) }] });
-    if (choice !== 'update') return false;
-    const saved = await call('save', { migrate: text(status.migration?.word) });
-    if (!saved?.ok) { failed(saved); return true; }
-    // A file that had a fault before the update still has it: say what is missing, and where it is set.
-    const remaining = text(saved.remaining);
-    await dialog.alert({ title: 'AZPR\'s settings are updated', message: saved.status?.state === 'ready'
-      ? 'Reviews run again:\n\n/pr-check <PR URL>\n/pr-review <PR URL>\n\n/pr-setup shows the models of each mode and changes them.'
-      : remaining ? `The settings file has the layout of this version now. It still cannot be used:\n\n${remaining}\n\nSet that right with /pr-setup or in the settings file.`
-        : text(saved.status?.problem) ? `The settings file is updated, but AZPR could not load it: ${saved.status.problem.replace(/\.$/, '')}.\n\nSet that right, then restart the OpenCode service (opencode service restart) and run /pr-check <PR URL>.`
-          : 'The settings file is updated.\n\nRestart the OpenCode service (opencode service restart), then run /pr-check <PR URL>.' });
-    return true;
-  }
-
   /** The settings as one list; choosing a row changes it, and the list comes back with the new value. */
   async function settingsList(first) {
     let status = first, last;
@@ -378,11 +354,6 @@ export function createSetup(host) {
         let status;
         try { status = await call('status', {}); } catch { toast({ title: 'AZPR setup', message: UNAVAILABLE, variant: 'error', duration: 10000 }); return; }
         if (!status || !Array.isArray(status.rows)) { toast({ title: 'AZPR setup', message: text(status?.problem) || UNAVAILABLE, variant: 'error', duration: 10000 }); return; }
-        // Before anything else: settings of an earlier version are neither missing nor in need of repair.
-        if (status.state === 'migrate') {
-          if (!(await update(status))) toast({ message: 'AZPR setup: the settings file was left as it is.', variant: 'info' });
-          return;
-        }
         if (status.editable === false) {
           await dialog.alert({ title: 'AZPR\'s settings file needs repair', message: `${text(status.fileProblem) || 'The settings file cannot be changed here.'}\n\n${text(status.settingsFile)}\n\nRepair it by hand, then run /pr-setup again.` });
           return;
@@ -402,9 +373,9 @@ export function createSetup(host) {
       if (hinted || stopped) return;
       let status;
       try { status = await call('status', {}); } catch { return; }
-      if (hinted || !['required', 'migrate'].includes(status?.state)) return;
+      if (hinted || status?.state !== 'required') return;
       hinted = true;
-      toast({ message: status.state === 'migrate' ? NOT_UPDATED : NOT_SET_UP, variant: 'info', duration: 8000 });
+      toast({ message: NOT_SET_UP, variant: 'info', duration: 8000 });
     },
     get running() { return running; },
     /** The terminal part is being unloaded: a setup that is open ends at its next step, and none opens after it. */

@@ -74,8 +74,8 @@ written, and write a new one there, not here.
   has, whichever part registers it (`COMMAND_NAMES` in `config.mjs`). The
   rule and its words are one (`strayCommand`, `strayNotice`), and it needs
   no settings: a process that has no runtime (before a first setup, with
-  settings that cannot be used, with settings of 0.4.x waiting for their
-  update) refuses such a prompt too, in a hook that `setup.mjs` registers
+  settings that cannot be used, settings of 0.4.x among them) refuses such
+  a prompt too, in a hook that `setup.mjs` registers
   with the commands that say that AZPR is not ready and that stands aside
   once the runtime is loaded, whose own hook also knows the private
   sessions. Switched off (`enabled: false`), the server part registers
@@ -136,24 +136,16 @@ written, and write a new one there, not here.
   over defaults another load wrote. Any other difference still blocks new runs.
   The conditions: [Settings a version
   brings](../ARCHITECTURE.md#settings-a-version-brings).
-- Settings of AZPR 0.4.x (`version: 2`) are no settings of this version. Nothing
-  rewrites such a file but the update a person confirms in `/pr-setup`: in the
-  terminal UI in a list whose first row keeps the file, elsewhere with
-  `/pr-setup --migrate <word>`. The word is a keyed digest of the text the
-  update replaces and the text it writes (`migrationOf` in `setup.mjs`, with a
-  key of the process), so a confirmation holds only for the change that was
-  shown: a file that changed since, or a restart, needs another look. No
-  other option, save or load implies that consent. What the update writes is
-  `migrateSettings` in `config.mjs`, a pure function that loses and invents no
-  value and repairs nothing: a value 0.4.x refused in a slot that still
-  exists stays where it goes now, and so does a key it does not know, for the
-  settings check to name. What it shows names every change in behaviour, also those nobody
-  asked for. A version-2 file with a fault is no exception: the update comes
-  first and the repair after it. The conditions:
-  [Settings of 0.4.x are updated only on a
-  confirmation](../ARCHITECTURE.md#settings-of-04x-are-updated-only-on-a-confirmation).
+- Settings of AZPR 0.4.x (`version: 2`) are no settings of this version, and
+  nothing reads, completes, repairs or rewrites them: validation refuses such
+  a file before it reads anything else of it, with one fixed text
+  (`EARLIER_SETTINGS` in `config.mjs`), which says what the person does:
+  update the file with AZPR 0.6.1, or move it away and set AZPR up anew. The
+  conditions: [Settings of 0.4.x are
+  refused](../ARCHITECTURE.md#settings-of-04x-are-refused).
 - The admission hooks treat as private every session that one of AZPR's
-  roles runs, also a role of 0.4.x that no longer exists, and every session
+  roles runs, also a role that no longer exists (`RETIRED_ROLES` in
+  `config.mjs`), and every session
   this process created or that a saved review, a session record or the
   record of a run names (`privateSession` in `runtime.mjs`): such a session
   runs nothing without the grant of a command that is under way, and no tool
@@ -164,8 +156,7 @@ written, and write a new one there, not here.
   command starts; where it cannot be read, the command goes on). A session
   still to be deleted refuses the runtime's commands (`closing`), and a
   review's report session keeps its commands. A process without
-  usable settings (settings of 0.4.x waiting for their update among them)
-  loads no runtime and registers no agent, no tool and no hook but the one
+  usable settings (settings of 0.4.x among them) loads no runtime and registers no agent, no tool and no hook but the one
   that refuses one of AZPR's commands sent as a prompt (above): a session an
   earlier process created runs there as it would without AZPR, with nothing
   of AZPR's and no token, and the admission hooks come with the runtime.

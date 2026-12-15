@@ -1,17 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETUP_RPC, createSetup, isSetupNotice } from '../src/tui-setup.mjs';
+import { EARLIER_SETTINGS, EARLIER_UPDATE } from '../src/config.mjs';
 
 const TOKEN = 'tui-setup-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const MODELS = [
   { id: 'fixture/fast', name: 'Fast', provider: 'Fixture AI', variants: [] },
   { id: 'fixture/strong', name: 'Strong', provider: 'Fixture AI', variants: ['low', 'high'] },
 ];
-// What the server part says of settings of an earlier version: what their update changes, line by line, and the word that names it.
-const UPDATE = Object.freeze({ word: '0123456789ab', lines: Object.freeze(['This version reviews with a list of reviewer models per mode.',
-  '/pr-review: functional fixture/fast, risk fixture/strong, verifier fixture/strong -> 2 passes: fixture/fast, fixture/strong. The verifier model is no longer used.',
-  'Every other setting stays as it is, also one that is not a setting of this version: the settings check then names it.']) });
-const OUTDATED = 'settings.json is from AZPR 0.4.x (settings version 2): run /pr-setup to see what changes and to update the file.';
 
 // A mode's models as the server part keeps, takes and shows them: a list with one entry per pass; as text MODEL*N
 // for passes in a row and commas between entries, where a model alone is the mode's usual number of passes; and
@@ -30,15 +26,13 @@ function listOf(id, answer, optional) {
 
 /** A stand-in for the server part: the rows it describes and what it answers, as src/setup.mjs shapes them. */
 function server(start = {}) {
-  const state = { organization: '', proxy: '', caFile: '', reviewModel: [], quickModel: [], deepModel: [], language: 'en', afterReview: 'preview', token: false, state: 'required', editable: true, word: UPDATE.word, ...start };
+  const state = { organization: '', proxy: '', caFile: '', reviewModel: [], quickModel: [], deepModel: [], language: 'en', afterReview: 'preview', token: false, state: 'required', editable: true, ...start };
   const checks = [];
   const optional = { quickModel: { label: 'Off', description: '/pr-quick stays off' }, deepModel: { label: 'Off', description: '/pr-deep stays off' } };
   const models = (id, label, command, more = {}) => ({ id, group: 'Models', label, kind: 'model', title: `Model for /pr-${command}`, hint: `for /pr-${command}`, ...more, ...(optional[id] ? { optional: optional[id] } : {}),
     value: listShown(state[id], optional[id] ? 'off' : 'not set'), current: listText(state[id]), entries: [...state[id]], usual: USUAL[id], most: MOST });
   const status = () => ({ version: 1, state: state.state, problem: state.problem ?? (state.state === 'required' ? 'there is no settings file yet.' : ''), editable: state.editable,
-    fileProblem: state.editable ? '' : state.state === 'migrate' ? OUTDATED : 'The settings file is not valid JSON.',
-    // Settings of an earlier version come with what their update changes and the word that confirms it.
-    ...(state.state === 'migrate' ? { migration: { lines: [...UPDATE.lines], word: state.word } } : {}),
+    fileProblem: state.editable ? '' : state.fileProblem ?? 'The settings file is not valid JSON.',
     settingsFile: '/home/user/.config/azpr/settings.json', settingsFileShown: '~/.config/azpr/settings.json', organization: state.organization,
     settingsReference: 'the README\'s section "All settings and defaults" (https://github.com/owner/repository#all-settings-and-defaults)',
     rows: [
@@ -88,16 +82,10 @@ function server(start = {}) {
     },
     save: async ({ changes, token, organization, migrate }) => {
       if (state.saveProblem) return { ok: false, problem: state.saveProblem };
-      if (migrate !== undefined) {
-        // Like the server part: the update of earlier settings is saved by itself, for the word of the file as it is.
-        if (changes !== undefined || token !== undefined || organization !== undefined) return { ok: false, problem: 'The update of the settings is saved by itself, before anything else is changed.' };
-        if (state.state !== 'migrate' || migrate !== state.word) return { ok: false, problem: 'The settings file changed since the update was shown, or OpenCode was restarted since, so nothing was saved. Run /pr-setup again to see the update as it is now.' };
-        Object.assign(state, { state: state.afterSave ?? 'ready', editable: true });
-        // A file that had a fault keeps it: the answer says what the updated file still lacks.
-        return { ok: true, status: status(), ...(state.remaining === undefined ? {} : { remaining: state.remaining }) };
-      }
-      // Until then no setting of theirs is changed.
-      if (state.state === 'migrate') return { ok: false, problem: OUTDATED };
+      // Like the server part: what the terminal part of 0.5.0 to 0.6.1 sent to confirm an update of settings of
+      // 0.4.x saves nothing, and a settings file that cannot be changed is not.
+      if (migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
+      if (!state.editable) return { ok: false, problem: status().fileProblem };
       try {
         for (const [id, answer] of Object.entries(changes ?? {})) {
           // The one model of a first setup: the usual passes of /pr-review and of /pr-quick.
@@ -634,6 +622,20 @@ test('a setup that is stopped ends at its next step: nothing more is asked, show
   choose('done');
   await opened;
   assert.deepEqual([methods(l), l.toasts, listing.state.state, l.setup.running], [['status'], [], 'ready', false]);
+  // Unloaded while the server part saves: what it answers is followed by no dialog.
+  const saving = server(), save = saving.save;
+  let done;
+  saving.save = input => new Promise(resolve => { done = () => resolve(save(input)); });
+  const g = host(saving, ['fixture', '', TOKEN, 'fixture/fast', true]);
+  const started = g.setup.open();
+  for (let turn = 0; turn < 20 && !done; turn++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(methods(g).at(-1), 'save');
+  const titles = g.titles(), told = [...g.toasts];
+  g.setup.stop();
+  done();
+  await started;
+  assert.deepEqual([g.titles(), methods(g).at(-1), g.toasts, g.setup.running], [titles, 'save', told, false]);
+  assert.equal(titles.at(-1), 'confirm: Save AZPR\'s settings?', 'The last dialog was the question that led to the save: nothing came after it.');
 });
 
 test('from the list, a failed check lets the proxy be changed and saved before the token is checked again', async () => {
@@ -664,141 +666,47 @@ test('a server part that does not answer, or a settings file that cannot be chan
   assert.equal(failing.setup.running, false);
 });
 
-// ------------------------------------------------------------------ settings of an earlier version
-const outdated = (more = {}) => server({ state: 'migrate', editable: false, problem: OUTDATED, organization: 'fixture', token: true, reviewModel: ['fixture/fast', 'fixture/strong'], quickModel: ['fixture/fast'], ...more });
-const UPDATE_DIALOGS = ['alert: AZPR\'s settings are from an earlier version', 'select: Update AZPR\'s settings file?'];
+// ------------------------------------------------------------------ settings of AZPR 0.4.x
+// What the server part says of settings of AZPR 0.4.x: a file setup cannot change, with the one message.
+const earlier = () => server({ state: 'required', editable: false, problem: EARLIER_SETTINGS, fileProblem: EARLIER_SETTINGS });
 
-test('settings of an earlier version: what their update changes is shown, then asked in a list whose first row keeps the file, and the update is saved once, alone', async () => {
-  // Kept: by the first row, and by Escape. Nothing is saved, and that is said.
-  for (const answer of ['keep', undefined]) {
-    const fake = outdated(), h = host(fake, [answer]);
-    await h.setup.open();
-    assert.deepEqual(h.titles(), UPDATE_DIALOGS, 'Neither the first setup, nor the list of settings, nor the notice of a file that needs repair.');
-    assert.equal(h.shown[0].message, `- ${UPDATE.lines[0]}\n- ${UPDATE.lines[1]}\n- ${UPDATE.lines[2]}\n\nNothing is changed until you confirm in the next step.`);
-    assert.deepEqual(h.shown[1].options, [{ title: 'Not now', value: 'keep', description: 'The file stays as it is; reviews do not run until it is updated' },
-      { title: 'Update the settings file', value: 'update', description: '~/.config/azpr/settings.json' }]);
-    assert.equal(h.shown[1].current, undefined, 'Nothing is preselected but the first row: the one that keeps the file.');
-    assert.deepEqual(methods(h), ['status']);
-    assert.deepEqual(h.toasts, [{ message: 'AZPR setup: the settings file was left as it is.', variant: 'info' }]);
-    assert.deepEqual([fake.state.state, h.setup.running, h.pins], ['migrate', false, ['pin@0', 'release@1']]);
-  }
-  // Asked for: one save, of the update alone, under the word the server part showed with it. The settings are
-  // loaded at once.
-  const fake = outdated(), h = host(fake, ['update']);
+test('settings of AZPR 0.4.x are a settings file that needs repair: the message is shown, nothing is asked and nothing is saved', async () => {
+  const fake = earlier(), h = host(fake, []);
   await h.setup.open();
-  assert.deepEqual(h.titles(), [...UPDATE_DIALOGS, 'alert: AZPR\'s settings are updated']);
-  assert.deepEqual(h.calls, [{ method: 'status', input: {} }, { method: 'save', input: { migrate: UPDATE.word } }], 'No setting, token or organization travels with it.');
-  assert.equal(h.shown.at(-1).message, 'Reviews run again:\n\n/pr-check <PR URL>\n/pr-review <PR URL>\n\n/pr-setup shows the models of each mode and changes them.');
-  assert.deepEqual([fake.state.state, h.toasts, h.pins, h.left()], ['ready', [], ['pin@0', 'release@2'], 0]);
-  // Opened again, setup is the list of the settings as the update left them.
-  const again = host(fake, [undefined]);
+  assert.deepEqual(h.titles(), ['alert: AZPR\'s settings file needs repair'], 'Neither the first setup, nor the list of settings, nor a question about an update.');
+  assert.equal(h.shown[0].message, `${EARLIER_SETTINGS}\n\n/home/user/.config/azpr/settings.json\n\nRepair it by hand, then run /pr-setup again.`);
+  assert.deepEqual([methods(h), h.toasts, h.left(), fake.state.state, h.setup.running], [['status'], [], 0, 'required', false]);
+  // Opened again: the same, and still nothing is saved.
+  const again = host(fake, []);
   await again.setup.open();
-  assert.deepEqual([again.titles(), again.shown[0].options.find(option => option.value === 'reviewModel').footer], [['select: AZPR settings'], 'fast + strong']);
-  // Saved where the settings are in use, or by a server part that did not make them usable: they wait for the restart.
-  const waiting = host(outdated({ afterSave: 'restart', problem: '' }), ['update']);
-  await waiting.setup.open();
-  assert.equal(waiting.shown.at(-1).message, 'The settings file is updated.\n\nRestart the OpenCode service (opencode service restart), then run /pr-check <PR URL>.');
-  assert.equal(waiting.shown.at(-1).title, 'AZPR\'s settings are updated');
-  // Saved, but what it leaves cannot be used yet: the reason is the server part's.
-  const unusable = host(outdated({ afterSave: 'required', problem: 'azure.patFile could not be used (not found).' }), ['update']);
-  await unusable.setup.open();
-  assert.equal(unusable.shown.at(-1).message, 'The settings file is updated, but AZPR could not load it: azure.patFile could not be used (not found).\n\nSet that right, then restart the OpenCode service (opencode service restart) and run /pr-check <PR URL>.');
-  // A file whose lines the server part did not send as text shows what it has, and still asks before anything is saved.
-  const odd = outdated(), status = odd.status;
-  odd.status = async () => ({ ...(await status()), migration: { lines: ['One line.', 7, null, { text: 'x' }], word: UPDATE.word } });
-  const partial = host(odd, ['keep']);
-  await partial.setup.open();
-  assert.deepEqual([partial.titles(), partial.shown[0].message, methods(partial)], [UPDATE_DIALOGS, '- One line.\n\nNothing is changed until you confirm in the next step.', ['status']]);
-});
-
-test('an update of settings that had a fault says what is still missing and where it is set; run again, /pr-setup is the first setup of the updated file', async () => {
-  // No model was ever chosen in these settings: the update changes their layout, and the server part's answer
-  // says what the updated file still lacks. Nothing was loaded.
-  const NO_MODEL = 'models.review.reviewers[0]: select an actual provider/model ID from opencode models; do not use a display name or placeholder.';
-  const faulty = outdated({ afterSave: 'required', problem: NO_MODEL, remaining: NO_MODEL, reviewModel: [], quickModel: [], organization: '', token: false });
-  const incomplete = host(faulty, ['update']);
-  await incomplete.setup.open();
-  assert.deepEqual(incomplete.titles(), [...UPDATE_DIALOGS, 'alert: AZPR\'s settings are updated']);
-  assert.equal(incomplete.shown.at(-1).message, `The settings file has the layout of this version now. It still cannot be used:\n\n${NO_MODEL}\n\nSet that right with /pr-setup or in the settings file.`);
-  assert.deepEqual([saves(incomplete), incomplete.toasts, faulty.state.state, incomplete.setup.running, incomplete.pins], [[{ migrate: UPDATE.word }], [], 'required', false, ['pin@0', 'release@2']]);
-  // Run again, /pr-setup asks what a first setup asks, on the updated file, and what it saves is loaded.
-  faulty.state.afterSave = undefined;
-  const completed = host(faulty, ['fixture', '', TOKEN, 'fixture/strong', 'high', true]);
-  await completed.setup.open();
-  assert.deepEqual(completed.titles(), ['prompt: Azure DevOps organization', 'prompt: Proxy for Azure DevOps (optional)', 'secret: Personal access token', 'select: Model for /pr-review',
-    'select: Variant of fixture/strong', 'confirm: Save AZPR\'s settings?', 'alert: AZPR is set up']);
-  assert.deepEqual(saves(completed), [{ changes: { organization: 'fixture', proxy: '', model: 'fixture/strong#high' }, token: TOKEN }]);
-  assert.deepEqual([faulty.state.state, faulty.state.reviewModel, faulty.state.quickModel], ['ready', ['fixture/strong#high', 'fixture/strong#high'], ['fixture/strong#high']]);
-  // Where the settings are in use, the updated file waits for a restart; what it lacks is said all the same, first.
-  const inUse = host(outdated({ afterSave: 'restart', problem: '', remaining: 'outputLanguage must be a language tag.' }), ['update']);
-  await inUse.setup.open();
-  assert.equal(inUse.shown.at(-1).message, 'The settings file has the layout of this version now. It still cannot be used:\n\noutputLanguage must be a language tag.\n\nSet that right with /pr-setup or in the settings file.');
-  // Settings that were loaded lack nothing: whatever else the answer holds, the result is that reviews run again.
-  const loadedAll = host(outdated({ remaining: 'An answer that cannot be true of settings in use.' }), ['update']);
-  await loadedAll.setup.open();
-  assert.equal(loadedAll.shown.at(-1).message, 'Reviews run again:\n\n/pr-check <PR URL>\n/pr-review <PR URL>\n\n/pr-setup shows the models of each mode and changes them.');
-  // What is missing is the server part's text: anything else it sends in its place is not shown.
-  for (const remaining of [7, ['x'], { problem: 'x' }, '']) {
-    const wordless = host(outdated({ afterSave: 'restart', problem: '', remaining }), ['update']);
-    await wordless.setup.open();
-    assert.equal(wordless.shown.at(-1).message, 'The settings file is updated.\n\nRestart the OpenCode service (opencode service restart), then run /pr-check <PR URL>.', JSON.stringify(remaining));
-  }
-});
-
-test('an update the server part refuses is said and nothing else is asked; a setup that is stopped asks nothing and saves nothing', async () => {
-  // The file changed while the question was open: the word names the file that was shown, and the server part refuses it.
-  const stale = outdated();
-  const refused = host(stale, [() => { stale.state.word = 'ffffffffffff'; return 'update'; }]);
-  await refused.setup.open();
-  assert.deepEqual(refused.titles(), UPDATE_DIALOGS, 'No further dialog opens: /pr-setup shows the update again when it is run again.');
-  assert.deepEqual(refused.calls.at(-1), { method: 'save', input: { migrate: UPDATE.word } });
-  assert.deepEqual(refused.toasts, [{ title: 'AZPR setup', message: 'The settings file changed since the update was shown, or OpenCode was restarted since, so nothing was saved. Run /pr-setup again to see the update as it is now.', variant: 'error', duration: 10000 }]);
-  assert.deepEqual([methods(refused), stale.state.state, refused.setup.running], [['status', 'save'], 'migrate', false]);
-  // Any other refusal is said in the server part's words, and one without words in the terminal part's own.
-  const locked = host(outdated({ saveProblem: 'Another setup is active, or its lock was left behind. No settings changed.' }), ['update']);
-  await locked.setup.open();
-  assert.deepEqual([locked.titles(), locked.toasts], [UPDATE_DIALOGS, [{ title: 'AZPR setup', message: 'Another setup is active, or its lock was left behind. No settings changed.', variant: 'error', duration: 10000 }]]);
-  const wordless = outdated();
-  wordless.save = async () => ({ ok: false });
-  const silent = host(wordless, ['update']);
-  await silent.setup.open();
-  assert.deepEqual([silent.titles(), silent.toasts], [UPDATE_DIALOGS, [{ title: 'AZPR setup', message: 'The settings could not be saved.', variant: 'error', duration: 10000 }]]);
-  // A server part that fails to answer the save ends the setup with the fixed sentence.
-  const lost = outdated();
-  lost.save = async () => { throw new Error('connection lost: host detail'); };
-  const failing = host(lost, ['update']);
-  await failing.setup.open();
-  assert.deepEqual([failing.titles(), failing.toasts.at(-1).message, failing.setup.running], [UPDATE_DIALOGS, 'AZPR setup stopped: the OpenCode server did not answer as expected. What was saved before stays; run /pr-setup again.', false]);
-
-  // The terminal part is unloaded while the question is open: the answer that arrives afterwards saves nothing.
-  const fake = outdated();
-  let answer;
-  const h = host(fake, [() => new Promise(resolve => { answer = resolve; })]);
-  const open = h.setup.open();
-  for (let turn = 0; turn < 10 && !answer; turn++) await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.titles(), UPDATE_DIALOGS);
-  h.setup.stop();
-  answer('update');
-  await open;
-  assert.deepEqual([methods(h), fake.state.state, h.toasts, h.setup.running, h.pins], [['status'], 'migrate', [], false, ['pin@0', 'release@1']]);
-  // Unloaded while the server part saves: what it answers is followed by no dialog.
-  const saving = outdated(), save = saving.save;
-  let done;
-  saving.save = input => new Promise(resolve => { done = () => resolve(save(input)); });
-  const g = host(saving, ['update']);
-  const opened = g.setup.open();
-  for (let turn = 0; turn < 10 && !done; turn++) await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(methods(g), ['status', 'save']);
-  g.setup.stop();
-  done();
-  await opened;
-  assert.deepEqual([g.titles(), methods(g), g.toasts, g.setup.running], [UPDATE_DIALOGS, ['status', 'save'], [], false]);
+  assert.deepEqual([again.titles(), methods(again)], [['alert: AZPR\'s settings file needs repair'], ['status']]);
   // Unloaded before it was opened: nothing is asked at all, also not the hint.
-  const never = host(outdated(), ['update']);
+  const never = host(earlier(), []);
   never.setup.stop();
   await never.setup.open();
   await never.setup.hint();
   assert.deepEqual([never.calls, never.shown, never.toasts, never.pins], [[], [], [], []]);
+});
+
+test('no state "migrate" is known: what a server part of 0.5.0 to 0.6.1 said of settings of 0.4.x opens no update and saves nothing', async () => {
+  // Such a server part answered with the state "migrate", its problem in the words of 0.6.1 (`MIGRATION_NEEDED` in
+  // that version's config.mjs), the lines of the update and the word that confirmed it.
+  const OLD = 'settings.json is from AZPR 0.4.x (settings version 2). This version reviews with a list of reviewer models per mode and has no verifier: run /pr-setup to see what changes and to update the file. Nothing is changed until you confirm.';
+  const LINE = 'LINE-OF-THE-UPDATE: the reviewer list takes the place of functional, risk and verifier.';
+  const fake = server({ state: 'migrate', editable: false, problem: OLD, fileProblem: OLD }), status = fake.status;
+  fake.status = async () => ({ ...(await status()), migration: { lines: [LINE], word: '0123456789ab' } });
+  const h = host(fake, []);
+  await h.setup.open();
+  assert.deepEqual(h.titles(), ['alert: AZPR\'s settings file needs repair'], 'The file cannot be changed here: that is all that is shown.');
+  assert.equal(h.shown[0].message, `${OLD}\n\n/home/user/.config/azpr/settings.json\n\nRepair it by hand, then run /pr-setup again.`);
+  assert.ok(!h.said().includes('0123456789ab') && !h.said().includes('LINE-OF-THE-UPDATE'), 'Neither the lines nor the word are shown.');
+  assert.deepEqual([methods(h), h.toasts], [['status'], []]);
+  // Nor is it a state that is not set up: no hint is given for it.
+  const hinted = host(fake, []);
+  await hinted.setup.hint();
+  assert.deepEqual([hinted.toasts, methods(hinted)], [[], ['status']]);
+  // The stand-in answers a field `migrate` as the server part does: nothing is saved for it.
+  assert.deepEqual(await earlier().save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
 });
 
 test('only one setup is open at a time, and the hint is given once and only when AZPR has no usable settings', async () => {
@@ -818,12 +726,12 @@ test('only one setup is open at a time, and the hint is given once and only when
   await missing.setup.hint();
   await missing.setup.hint();
   assert.deepEqual(missing.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  // Settings of an earlier version are set up, but not usable: the hint says what /pr-setup is for then, once.
-  const earlier = host(outdated(), []);
-  await earlier.setup.hint();
-  await earlier.setup.hint();
-  assert.deepEqual(earlier.toasts, [{ message: 'AZPR\'s settings are from an earlier version. Type /pr-setup to see what changes and update them.', variant: 'info', duration: 8000 }]);
-  assert.deepEqual([methods(earlier), earlier.shown, earlier.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
+  // Settings of AZPR 0.4.x are not usable either: the server part says that setup is required, and the hint is the same, once.
+  const outdated = host(earlier(), []);
+  await outdated.setup.hint();
+  await outdated.setup.hint();
+  assert.deepEqual(outdated.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
+  assert.deepEqual([methods(outdated), outdated.shown, outdated.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
   const set = host(ready(), []);
   await set.setup.hint();
   assert.deepEqual(set.toasts, []);

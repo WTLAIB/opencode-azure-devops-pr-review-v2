@@ -346,7 +346,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   /** Grant-only authorization; no file or catalog reads on the hot path. */
   /**
-   * Whether a hook's event is about one of AZPR's private sessions: one of its roles, also one of 0.4.x that no
+   * Whether a hook's event is about one of AZPR's private sessions: one of its roles, also one that no
    * longer exists, a session this process created, or one an earlier process created that a saved review or a
    * session record names. Such a session runs nothing without a grant of a command that is under way.
    */
@@ -2039,6 +2039,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (next) output.extra = { next };
       return;
     }
+    // A review of no known kind (one that 0.4.x saved, say) has nothing to adjust, plan or publish. Every request
+    // but --show is told so here, before anything of the review's history words the answer: what an earlier
+    // version saved of adjustments or of a publication would otherwise advise a step that is refused in turn.
+    // (`commentRun` asks it again, of whatever calls it.)
+    if (!reviewMethod(review)) throw new Error(unknownMethod(review));
     if (request.adjust) {
       // Checked here to answer at once, and again under the comment lock before anything is saved.
       if (publicationStarted(review)) throw new Error(adjustmentsClosed(review));
@@ -2078,10 +2083,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!others) await saveSelection(review);
     }
   }
+  /** What refuses to comment on a review whose method this version does not know. */
+  function unknownMethod(review) {
+    return `[AZPR] Review ${review.id} does not say how its findings were produced in a way this version knows; run a new review before commenting.`;
+  }
   async function commentRun(review, { publish, notifySession, auto, adjust, seen }, output, dispatch) {
     // A saved review whose method cannot be established is never commented on.
-    const method = reviewMethod(review);
-    if (!method) throw new Error(`[AZPR] Review ${review.id} does not say how its findings were produced in a way this version knows; run a new review before commenting.`);
+    if (!reviewMethod(review)) throw new Error(unknownMethod(review));
     // Planning needs the first reviewer model of the review's mode; posting a saved preview needs no model.
     // The step that a review made with `--since` hands on may have to plan where a preview is saved: once a person's
     // adjustments are on such a review it is not posted by itself, and whether they are is known under the lock.
@@ -2129,17 +2137,16 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         if (review.plan) noteChange(run, review, 'dropped');
         review.plan = null;
         review.commentEvidence = []; // Evidence belongs to the plan being made.
-        // The disclosure names the review's method and, in the summary, incomplete coverage; a verified review
-        // saved by 0.4.x keeps its own line, and is planned by the role whose wording describes it.
+        // The disclosure names the review's method and, in the summary, incomplete coverage.
         const since = sinceOf(review);
         const disclose = commentModel => {
-          review.attribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since });
-          review.summaryAttribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { method, since, coverage: review.final.coverageSummary });
+          review.attribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { since });
+          review.summaryAttribution = commentAttribution(review.provenance, review.outputLanguage, commentModel, { since, coverage: review.final.coverageSummary });
         };
         // Every review but one made with `--since` gets it here, before anything is awaited, as it always did: a
         // command that is stopped during the reads below saves the review with it.
         if (!since) disclose(firstModel(settings, review.profile));
-        const planner = roleFor(run.profile, method === 'verified' ? 'comment-plan-verified' : 'comment-plan');
+        const planner = roleFor(run.profile, 'comment-plan');
         const data = await dataFor(run);
         // Read live discussions once for the planner's duplicate checks; the
         // planner can still read threads itself if this read fails.

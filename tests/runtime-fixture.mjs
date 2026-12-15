@@ -505,9 +505,9 @@ export function savedBy04(review, id, kind) {
 }
 
 // Two shards of one pass report one defect in A.java; the B session read A.java too. `dedupe` answers the duplicate
-// check of that file and `planner` the comment planning (the fixture's defaults otherwise).
-export function duplicateFixture(t, { planner, dedupe, directory, azure } = {}) {
-  return fixture(t, { files: ['/src/A.java', '/src/B.java'], directory, azure, settings: s => { quickSettings(s); s.workflow.shardFiles = 1; },
+// check of that file (the fixture's default otherwise).
+export function duplicateFixture(t, { dedupe } = {}) {
+  return fixture(t, { files: ['/src/A.java', '/src/B.java'], settings: s => { quickSettings(s); s.workflow.shardFiles = 1; },
     async during({ session, role, packet, turn, invoke }) {
       if (role === 'azpr-quick-reviewer' && turn === 0 && packet.assignment.files[0] === '/src/B.java') await invoke(session, 'azpr_read_file', { path: '/src/A.java', version: 'head' });
     },
@@ -518,22 +518,9 @@ export function duplicateFixture(t, { planner, dedupe, directory, azure } = {}) 
         return { status: 'COMPLETE', coverage: { files, gaps: [] }, additionalFiles: [], report: 'r', findings: [ownFinding(input, '/src/A.java')] };
       }
       if (role === 'azpr-quick-dedupe') return dedupe?.({ packet, turn });
-      if (role === 'azpr-quick-comment-plan') return planner?.({ packet, turn });
       return undefined;
     } });
 }
-// That review as 0.4.x saved it, with the two reports as Q-1 and Q-1001, in a plugin instance started afterwards.
-export async function savedQuickDuplicate(t, planner) {
-  const f = await duplicateFixture(t);
-  const review = reviewId(await f.command('pr-quick'));
-  await f.cleanup();
-  const store = await createReviewStore({ root: f.stateDirectory });
-  await store.save(savedBy04((await store.load()).find(saved => saved.id === review), 'aaaa0002', 'quick'));
-  return duplicateFixture(t, { planner, directory: f.directory, azure: f.azure });
-}
-export const combinedAnswer = (packet, extra = {}) => ({ status: 'READY', ...(packet.commentWork.allowSummary ? { summary: 'Fixture purpose.' } : {}), skipped: [],
-  comments: packet.mergeCandidates.map(ids => ({ findingIds: ids, severity: 'high', path: '/src/A.java', startLine: 1, endLine: 1, anchor: 'fixture code',
-    body: '🔴 high: Both sessions found the lost state\n\nTrigger, impact and correction.', mergeReason: 'Same root cause and correction.', ...extra })) });
 
 // The comment step a COMPLETE review hands on: the STARTED notice and receipt
 // of its own run, or the one notice that says it was skipped.

@@ -43,7 +43,7 @@ all that some agents are handed of it (`tests/release.test.mjs` holds that).
 
 | Area | Its rules are about | Source files they chiefly concern |
 | --- | --- | --- |
-| [Authorization](docs/rules/authorization.md) | What starts a private session and what such a session may run; sessions of their own, and notices that wake no model; the conversation, its name and a command that arrives as text; settings read once, a first setup, the defaults a version brings and the update of settings of 0.4.x; private agents and shell; the reach of `/pr-comment` and `/pr-stop`, and which review is a conversation's current one | `runtime.mjs`, `config.mjs`, `setup.mjs`, `host.mjs`, `store.mjs`, `session.mjs`, `attribution.mjs`, `tui-setup.mjs` |
+| [Authorization](docs/rules/authorization.md) | What starts a private session and what such a session may run; sessions of their own, and notices that wake no model; the conversation, its name and a command that arrives as text; settings read once, a first setup, the defaults a version brings and the refusal of settings of 0.4.x; private agents and shell; the reach of `/pr-comment` and `/pr-stop`, and which review is a conversation's current one | `runtime.mjs`, `config.mjs`, `setup.mjs`, `host.mjs`, `store.mjs`, `session.mjs`, `attribution.mjs`, `tui-setup.mjs` |
 | [Persistence and privacy](docs/rules/persistence.md) | Saved reviews; the pages in which a model reads a large private value (what a run hands its models, what their tools returned, a saved review's observations), and a list that its run no longer wants; the private state directory; a run's record, its sessions and their deletion; a run whose process ended; what a receipt says was not saved; when a review may be evicted; what diagnostics may record | `store.mjs`, `comment-data.mjs`, `runtime.mjs`, `host.mjs`, `diagnostics.mjs`, `comment-work.mjs`, `review-tools.mjs`, `review-work.mjs`, `attribution.mjs` |
 | [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive, and a turn that fails for them or for the output limit; where a turn begins and ends (an interrupt, a decline) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
 | [Publication](docs/rules/publication.md) | Posting comments: the PR's head and a PR that moved, a PR that is completed or abandoned, the order of the requests, automatic publication and what it holds back, markers and attempt records, a person's adjustments, planning pages and the grouping pass, one comment for several places | `comments.mjs`, `comment-work.mjs`, `attribution.mjs`, `azure.mjs`, `runtime.mjs`, `diff.mjs`, `store.mjs`, `prompts/comment-plan.md` |
@@ -78,7 +78,8 @@ Two subjects have rules in the files of several areas:
   [Reviews made with `--since`](docs/rules/since.md) (the PR of a command
   without a URL).
 - Settings: [Authorization](docs/rules/authorization.md) (the one read, a
-  first setup, the defaults a version brings, the update of settings of 0.4.x)
+  first setup, the defaults a version brings, the refusal of settings of
+  0.4.x)
   and [Setup](docs/rules/setup.md) (how `/pr-setup` writes them and the token
   file).
 
@@ -160,13 +161,10 @@ file that implements it, say so here.
   coverage and verification separately, and the comment disclosure line names
   the method. The review system prompts stay byte-identical unless a change to
   them is deliberate (a hash test locks them).
-- Reviews saved by 0.4.x stay what they were: a review whose findings a
-  verifier confirmed, or a quick review. `reviewMethod` in `comments.mjs` is
-  the one place that tells the kinds apart, from the record alone; a record of
-  no known kind offers nothing to comment on. Only the comment prompts keep a
-  second wording (`<!-- azpr:verified -->` / `<!-- azpr:reviewers -->`), for
-  planning the comments of a verified review, with a planner role of its own
-  whose text is the one 0.4.6 had.
+- `reviewMethod` in `comments.mjs` is the one place that tells from the
+  record alone how a saved review's findings were produced. A record of no
+  known kind (one that 0.4.x saved among them) can be listed and shown, and
+  is never planned, adjusted or published.
 - A parsed answer without a usable review never makes a commentable COMPLETE,
   and zero findings never hide unreviewed files. Coverage is two numbers of
   the changed files: reviewed in at least one pass, and reviewed in every
@@ -360,9 +358,7 @@ For changes touching the terminal part, or the text of notices and receipts,
 also run `node tests/host-v2-tui-panel.mjs <opencode binary>` and the same with
 `--native`; for changes touching setup, the terminal part or the settings
 path, also `node tests/host-v2-tui-setup.mjs <opencode binary>` and the same
-with `--native`, and both again with `--migrate` (the confirmed update of
-settings of AZPR 0.4.x). They drive the real terminal UI in `tmux`, which they
-need.
+with `--native`. They drive the real terminal UI in `tmux`, which they need.
 CI runs the checks, the unit tests and every fixture run that CONTRIBUTING
 lists, in jobs side by side; the one check that `main` requires
 (`Ubuntu 22.04 / Node 22`) is the job of a pull request's run that waits for

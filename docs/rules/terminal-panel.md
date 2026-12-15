@@ -236,9 +236,8 @@ written, and write a new one there, not here.
 - What names a session or a status is the runtime's own text only: a
   receipt's lines before the report or preview it encloses, whose text a
   model wrote. A session is listed, and a report read from it, only when its
-  own `metadata.azpr` says that it belongs to that run and conversation (a
-  session of 0.4.0 or earlier, which has none: when it is a child of the
-  conversation). Look a session up before reading anything it holds: an
+  own `metadata.azpr` says that it belongs to that run and conversation: a
+  session without it is not AZPR's. Look a session up before reading anything it holds: an
   inbox is read only of a session that proved to be ours, or of the
   conversation that the session on screen itself names. A run's notice that
   is neither its start, its progress nor its receipt (a status word followed

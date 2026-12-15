@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync,
-  readdirSync, rmSync, chmodSync, statSync, lstatSync, symlinkSync, renameSync, cpSync,
+  readdirSync, rmSync, chmodSync, statSync, lstatSync, symlinkSync, renameSync, cpSync, readlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -71,8 +71,8 @@ async function installedAgents(s) {
   const settings = validateSettings(JSON.parse(readFileSync(join(s.root, destination, 'settings.json'), 'utf8')));
   const prompts = Object.fromEntries(names.map(name => [name, readFileSync(join(s.root, destination, 'prompts', name + '.md'), 'utf8')]));
   const agents = buildAgents(settings, prompts);
-  // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and two planners. Quick is off.
-  assert.equal(Object.keys(agents).length, 12);
+  // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
+  assert.equal(Object.keys(agents).length, 10);
   assert.deepEqual(agents['azpr-review-rating'].model, agents['azpr-review-reviewer'].model, 'Without a named rater the first reviewer model rates.');
   // The installed rating prompt compiles with a named rater as well, and no rating role exists where the rating is off.
   const rated = structuredClone(settings);
@@ -288,64 +288,76 @@ const earlierSettings = () => ({ $schema: './settings.schema.json', version: 2,
   outputLanguage: 'zh-TW', debug: { enabled: true, directory: 'private diagnostics' }, runTimeoutSeconds: 2400, afterReview: { review: 'publish' },
   azure: { organization: 'team', pat: TEAM_PAT, proxy: 'http://user:PRIVATE_WORD@proxy.example.com:8080' }, workflow: { shardFiles: 10, shardFindings: 7 } });
 
-test('settings of AZPR 0.4.x (version 2) are installed byte for byte, for /pr-setup to update', async () => {
+/** What the installer says of settings of AZPR 0.4.x, on stderr, and nothing else of them. */
+const EARLIER_REFUSED = 'ERROR: These settings are from AZPR 0.4.x (settings version 2), which this version does not read or change. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or install without them and set AZPR up anew with /pr-setup. No installed files were replaced.\n';
+// What refuses to replace an installation that holds such settings, whatever takes their place.
+const INSTALLED_REFUSED = 'ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them out of plugins/azpr-v2 (a replacement removes that directory with all it holds) and install again. No installed files were replaced.\n';
+/** Every file under a directory with its bytes, and every symbolic link with its target: what a refusal must leave as it was. */
+function tree(directory, base = directory) {
+  return Object.fromEntries(readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
+    const path = join(directory, entry.name), name = path.slice(base.length + 1);
+    if (entry.isSymbolicLink()) return [[name, `-> ${readlinkSync(path)}`]];
+    if (entry.isDirectory()) return [[`${name}/`, statSync(path).mode & 0o777], ...Object.entries(tree(path, base))];
+    return [[name, `${statSync(path).mode & 0o777} ${readFileSync(path, 'utf8')}`]];
+  }));
+}
+
+test('settings of AZPR 0.4.x (version 2) are refused: nothing is installed or replaced, and nothing of the file is printed', async () => {
+  // A marker in the settings stands for every private value: none of it may reach the output.
+  const MARKER = 'PRIVATE_MARKER_0123456789';
+  const legacy = { ...earlierSettings(), outputLanguage: MARKER };
   const s = setup(), file = join(s.temp, 'earlier.json');
-  // Bytes a formatter would change: nothing of the file is rewritten, whatever it looks like.
-  const raw = JSON.stringify(earlierSettings(), null, '\t').replace('"version": 2', '"version":   2') + '\n\n';
+  const raw = JSON.stringify(legacy, null, '\t') + '\n';
   writeFileSync(file, raw);
   minimalSource(s);
-  for (const replacing of [false, true]) {
-    const result = install(s, replacing ? ['--replace'] : ['--settings', file]); ok(result);
-    assert.match(result.stdout, /^Settings of AZPR 0\.4\.x \(settings version 2\) were kept exactly as they are\. This version does not use them until they are updated: restart OpenCode and run \/pr-setup, which shows what changes and writes the new file after you confirm\.$/m);
-    assert.doesNotMatch(result.stdout, /Settings defaults added/, 'No default of this version is merged into a file of the earlier layout.');
-    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_HELP_TEXT|PRIVATE_WORD|team\/|private diagnostics|team-private-pat/);
-    assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), raw);
+  // A first installation with them: refused, and nothing is installed.
+  const first = install(s, ['--settings', file]); bad(first);
+  assert.deepEqual([first.stdout, first.stderr], ['', EARLIER_REFUSED]);
+  assert.equal(readFileSync(file, 'utf8'), raw, 'The source file is unchanged.');
+  assert.ok(!existsSync(installed(s, '')), 'Nothing was installed.');
+  original(s); clean(s);
+  // An installation whose settings a person replaced with them: --replace replaces nothing, alone, with them as the
+  // profile, and with a profile of this version, which would otherwise take their place and leave no copy of them.
+  ok(install(s));
+  writeFileSync(installed(s, 'settings.json'), raw, { mode: 0o600 });
+  const before = tree(installed(s, '')), current = profile(s), currentText = readFileSync(current, 'utf8');
+  for (const args of [['--replace'], ['--replace', '--settings', file], ['--replace', '--settings', current]]) {
+    const result = install(s, args); bad(result);
+    assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], args.join(' '));
+    assert.equal(readFileSync(current, 'utf8'), currentText);
+    assert.deepEqual(tree(installed(s, '')), before, `${args.join(' ')}: the installed directory is unchanged.`);
     assert.equal(readFileSync(file, 'utf8'), raw);
-    assert.equal(statSync(installed(s, 'settings.json')).mode & 0o777, 0o600);
     original(s); clean(s);
   }
-  // The installed code does not run such a file, says what to do, and can turn it into the current layout.
-  const { validateSettings, migrateSettings, MIGRATION_NEEDED } = await import(pathToFileURL(installed(s, 'config.mjs')).href);
-  const kept = JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8'));
-  assert.throws(() => validateSettings(kept), error => error.needsMigration === true && error.message === MIGRATION_NEEDED);
-  const { settings } = migrateSettings(kept);
-  assert.deepEqual(settings.models, { review: { reviewers: ['team/functional', 'team/risk'], rater: '' }, deep: { reviewers: ['team/deep-functional', 'team/deep-risk'], rater: 'team/deep-rater' }, quick: { reviewers: ['team/quick'], rater: '' } });
-  assert.deepEqual(validateSettings(settings).workflow.shardFiles, 10);
-  // The file that the update writes is a current one: a later replacement only adds what it leaves out.
-  writeFileSync(installed(s, 'settings.json'), JSON.stringify(settings, null, 2) + '\n');
-  const later = install(s, ['--replace']); ok(later);
-  assert.match(later.stdout, /^Settings defaults added: enabled, returnReport, /m);
-  assert.doesNotMatch(later.stdout, /version 2/);
-  assert.deepEqual(JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8')).models, settings.models);
-  // Line endings are bytes like any others: a file written with CRLF stays CRLF, by both ways in.
-  const crlf = JSON.stringify(earlierSettings(), null, 2).replace(/\n/g, '\r\n') + '\r\n';
-  writeFileSync(file, crlf);
-  for (const replacing of [false, true]) {
-    if (replacing) writeFileSync(installed(s, 'settings.json'), crlf);
-    else rmSync(installed(s, ''), { recursive: true, force: true });
-    ok(install(s, replacing ? ['--replace'] : ['--settings', file]));
-    assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), crlf, replacing ? '--replace' : '--settings');
+  // A version written as 2.0 or 2e0 is 2, as JSON reads it and as 0.4.6 took it; so are CRLF line endings, and
+  // whatever else a version-2 file holds: retired sections, unknown names, odd values. Each is refused the same way.
+  for (const text of [...['2.0', '2e0'].map(written => JSON.stringify(legacy, null, 2).replace('"version": 2', `"version": ${written}`) + '\n'),
+    JSON.stringify(legacy, null, 2).replace(/\n/g, '\r\n') + '\r\n',
+    ...[{ mcp: { server: MARKER, concurrency: 5 } }, { models: { freeB: MARKER } }, { models: MARKER }, { steps: { initial: 60 }, marker: MARKER }, { custom: { array: [1, 2], value: MARKER } }].map(extra => JSON.stringify({ version: 2, ...extra }))]) {
+    assert.ok(/"version": ?2(?:\.0|e0)?[,\r\n]/.test(text) && text.includes(MARKER), text);
+    writeFileSync(installed(s, 'settings.json'), text, { mode: 0o600 });
+    const snapshot = tree(installed(s, ''));
+    for (const args of [['--replace'], ['--replace', '--settings', current]]) {
+      const result = install(s, args); bad(result);
+      assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], `${args.join(' ')}: ${text}`);
+      assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), text);
+      assert.deepEqual(tree(installed(s, '')), snapshot, text);
+      original(s); clean(s);
+    }
+    writeFileSync(file, text);
+    const fresh = setup(); fresh.source = s.source;
+    const refused = install(fresh, ['--settings', file]); bad(refused);
+    assert.deepEqual([refused.stdout, refused.stderr, existsSync(installed(fresh, '')), readFileSync(file, 'utf8')], ['', EARLIER_REFUSED, false, text], text);
+    original(fresh); clean(fresh);
   }
-  // A version written as 2.0 or 2e0 is 2, as JSON reads it and as 0.4.6 took it; a string is no version.
-  for (const written of ['2.0', '2e0']) {
-    const text = JSON.stringify(earlierSettings(), null, 2).replace('"version": 2', `"version": ${written}`) + '\n';
-    assert.ok(text.includes(`"version": ${written}`));
-    writeFileSync(installed(s, 'settings.json'), text);
-    const result = install(s, ['--replace']); ok(result);
-    assert.match(result.stdout, /settings version 2\) were kept exactly as they are/, written);
-    assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), text, written);
-  }
-  writeFileSync(installed(s, 'settings.json'), JSON.stringify({ ...earlierSettings(), version: '2' }));
-  assert.notEqual(install(s, ['--replace']).status, 0, 'A version written as a string is refused.');
-  // Whatever else a version-2 file holds is the person's and stays: retired sections, unknown names, odd values.
-  for (const extra of [{ mcp: { server: 'ado', concurrency: 5 } }, { models: { freeB: 'private/old' } }, { models: 'private/old' }, { steps: { initial: 60 } }, { custom: { array: [1, 2], value: null } }]) {
-    const odd = JSON.stringify({ version: 2, ...extra });
-    writeFileSync(installed(s, 'settings.json'), odd);
-    const result = install(s, ['--replace']); ok(result);
-    assert.match(result.stdout, /settings version 2\) were kept exactly as they are/);
-    assert.doesNotMatch(result.stdout + result.stderr, /private\/old/);
-    assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), odd);
-  }
+  // A version written as a string is no version 2: refused as a file of no known layout.
+  writeFileSync(installed(s, 'settings.json'), JSON.stringify({ ...legacy, version: '2' }));
+  const string = install(s, ['--replace']); bad(string);
+  assert.match(string.stderr, /current version-3 layout/);
+  assert.doesNotMatch(string.stdout + string.stderr, new RegExp(MARKER));
+  // The installed code does not run such a file either: it refuses it with its own message.
+  const { validateSettings, EARLIER_SETTINGS } = await import(pathToFileURL(installed(s, 'config.mjs')).href);
+  assert.throws(() => validateSettings(legacy), error => error.message === EARLIER_SETTINGS);
   original(s); clean(s);
 });
 
@@ -356,7 +368,7 @@ test('a current settings file with the model names of 0.4.x is refused and prese
   for (const change of [
     // Documentation-only help is no setting of version 3, whatever it holds.
     settings => { settings.models._help = { functional: 'PRIVATE_HELP_VALUE' }; }, settings => { settings.models._help = null; }, settings => { settings.models._help = []; },
-    // The earlier layout under this version's number, or under none: an update could no longer find it.
+    // The earlier layout under this version's number, or under none: a file of neither layout.
     settings => { settings.models = earlier.models; }, settings => { settings.models = earlier.models; delete settings.version; },
     settings => { settings.models.review.verifier = 'team/PRIVATE_HELP_VALUE'; }, settings => { settings.models.quick = { reviewer: 'team/PRIVATE_HELP_VALUE' }; },
     settings => { settings.models.deep.reviewers = 'team/PRIVATE_HELP_VALUE'; },

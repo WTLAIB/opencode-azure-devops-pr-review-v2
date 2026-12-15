@@ -143,7 +143,7 @@ try {
   const host = /v(\d+\.\d+\.\d+)/.exec(spawnSync(binary, ['--version'], { encoding: 'utf8', env }).stdout)?.[1] ?? 'unknown';
   // One role per entry of models.review.reviewers, the duplicate check and the comment planners; rater: false leaves no rating role.
   assert.deepEqual((await api('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort(),
-    ['azpr-review-comment-plan', 'azpr-review-comment-plan-verified', 'azpr-review-dedupe', 'azpr-review-reviewer', 'azpr-review-reviewerb'],
+    ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-reviewer', 'azpr-review-reviewerb'],
     'The private roles follow the settings: two passes and no rating role.');
   // One pass's only session failed and the other pass reviewed every file: the review is COMPLETE and every file
   // was reviewed, none of them in every pass.

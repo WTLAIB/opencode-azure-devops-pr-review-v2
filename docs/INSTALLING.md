@@ -51,8 +51,8 @@ plugin entry that follows a version by itself
 (`…@latest`, a range such as `^0.5.0`, a Git branch, a `#semver:` range), when
 the service starts and every 24 hours, and loads the new version at once: a
 review that is running ends as `CANCELLED`, and coming from 0.4.x AZPR then
-waits for the [settings update](#upgrading-from-04x). An exact version and a
-Git tag are never changed that way.
+refuses its settings ([upgrading from 0.4.x](#upgrading-from-04x)). An exact
+version and a Git tag are never changed that way.
 
 OpenCode also loads AZPR again whenever a plugin that is loaded before it
 changes, another plugin's automatic update included, and that ends a running
@@ -93,8 +93,8 @@ AZPR's commands disappear until the package is available and the service
 restarts.
 
 External settings, the PAT file and review records stay in place; a working
-configuration needs no new `/pr-setup`, with one exception: the settings of
-0.4.x need an update that you confirm (see
+configuration needs no new `/pr-setup`, with one exception: this version
+refuses the settings of 0.4.x (see
 [upgrading from 0.4.x](#upgrading-from-04x)). Settings that a new version brings
 are written into your settings file, at their defaults, when OpenCode first
 loads that version: AZPR behaves as it did, and each new setting is in the
@@ -118,65 +118,28 @@ review command flag.
 
 ### Upgrading from 0.4.x
 
-0.5.0 reviews with a list of reviewer models per mode and has no verifier, so
-its settings file has another layout (`"version": 3`). A settings file of
-0.4.x (`"version": 2`) is kept exactly as it is and is not used until you
-have confirmed its update:
+This version neither reads nor changes settings of AZPR 0.4.x
+(`"version": 2`), and plans no comments for reviews that 0.4.x saved (they
+can still be listed and shown). With such a settings file, AZPR's commands
+answer `SETUP REQUIRED` with what to do, `/pr-setup` changes nothing, and
+`install.sh` refuses the file and replaces nothing: as the profile it is
+given, and as the settings an installation holds, also where `--settings`
+names another file to take their place. Either update the file
+with AZPR 0.6.1 first, whose `/pr-setup` shows the update and writes it
+([its guide](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/README.md#upgrading-from-04x)),
+then install this version; or move the file away and set AZPR up anew with
+`/pr-setup`. In an installation from source the file is
+`plugins/azpr-v2/settings.json`: move it out of that directory, which
+`install.sh --replace` removes with all it holds. The installer knows such a
+file as far as it can read it
+([the conditions](ARCHITECTURE.md#settings-of-04x-are-refused)).
 
-1. After the upgrade, AZPR's review commands only answer
-   `[AZPR] SETTINGS UPDATE REQUIRED`, and OpenCode's command list describes
-   them as `AZPR is not ready here; run /pr-setup to see what it needs`. No
-   review and no Azure request starts.
-2. Run `/pr-setup`. It shows what the update changes before anything is
-   written:
-   - for `/pr-review` and for `/pr-deep`, the functional and the risk model
-     become the mode's two passes, in that order, and the verifier model is
-     dropped;
-   - the quick reviewer becomes a list of one;
-   - a named `rater` stays. A mode without one gets its findings rated by its
-     first reviewer model from now on; `"rater": false` in the settings file
-     turns that off;
-   - a mode that was off stays off, also `/pr-deep` with only some of its
-     three models set;
-   - `workflow.shardFindings` and `models._help` are dropped, and every other
-     setting keeps its value. The update repairs nothing: a value 0.4.x could
-     not use, or a setting this version does not know, stays as it is, and
-     `/pr-setup` names it afterwards;
-   - where `afterReview` is `publish`, the comments of new reviews are posted
-     automatically as before, although no verifier confirmed their findings.
-     Set that mode to `preview` to read the comments first.
-3. Confirm. In OpenCode's terminal UI a list asks, and its first row, **Not
-   now**, keeps the file. In other clients `/pr-setup` prints the changes and
-   the command that confirms them:
-
-   ```text
-   /pr-setup --migrate <word>
-   ```
-
-   The word names the very change that was shown. When the settings file
-   changed since, or OpenCode was restarted, it fits no longer: run
-   `/pr-setup` again and use the word it shows. `--migrate` stands alone, and
-   every other option of `/pr-setup` is refused until the file is updated.
-4. The updated file is loaded at once by the OpenCode process that updated
-   it; `/pr-check <PR URL>` then shows each mode's passes and which model
-   rates. Another OpenCode process, or another project directory of the same
-   one, reads it after `opencode service restart`.
-
-Every settings file of 0.4.x takes this one way, also a file with a fault or
-one that was never completed, such as starter settings with a placeholder for
-a model. The update changes the layout and repairs nothing: the changes it
-shows then end with `After the update the settings still cannot be used: …`,
-and after the update `/pr-setup` sets what is missing.
-
-Nothing is changed until you confirm. The update replaces the file and keeps
-no copy, and 0.4.x refuses a version-3 file (`settings.version must be 2`),
-so copy the file first if you may want to go back. Reviews that 0.4.x saved
-stay: they can still be listed, shown, previewed and published, and their
-comments keep the wording of the version that made them.
-
-A source installation is replaced with `sh install.sh --replace` as before:
-the installer carries a version-2 settings file over exactly as it is and
-says so, and `/pr-setup` then updates it as above.
+A file with `"enabled": false` switches AZPR off in 0.6.1 as in this version:
+neither registers a command then, `/pr-setup` included, and nothing says that
+the settings are of 0.4.x. To update such a file, set `enabled` to `true`,
+restart OpenCode with AZPR 0.6.1 and run its `/pr-setup`; set it back
+afterwards if AZPR is to stay off. Or move the file away, restart OpenCode and
+set AZPR up anew.
 
 ## Other installation methods
 
@@ -200,8 +163,8 @@ conflicting legacy files, reserved command names and unowned packages. Run
 OpenCode.
 
 To replace an existing source installation (current settings are kept and new
-defaults are added; a settings file of 0.4.x is carried over exactly as it is,
-see [upgrading from 0.4.x](#upgrading-from-04x)):
+defaults are added; a settings file of 0.4.x is refused, see
+[upgrading from 0.4.x](#upgrading-from-04x)):
 
 ```sh
 sh install.sh --config-dir /absolute/path/to/v2-opencode-config --replace

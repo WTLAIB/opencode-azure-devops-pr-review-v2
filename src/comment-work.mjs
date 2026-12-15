@@ -1,5 +1,5 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
-import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf, reviewMethod } from './comments.mjs';
+import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
@@ -76,43 +76,17 @@ export function plansWithoutModel(review, cover) {
 }
 
 /**
- * Findings of a quick review that one comment might combine: inline-eligible
- * high or medium findings of different review sessions with the same
- * severity on overlapping lines of one HEAD file, joined into groups. Groups
- * larger than a planning page are not offered. Only a candidate: the planner
- * decides whether they state one defect, and the runtime checks the rules of
- * each combination it proposes.
- */
-export function mergeCandidates(findings, limit = PLANNING_FINDINGS_PER_PAGE) {
-  const located = findings.map(finding => ({ finding, at: parseLocation(finding.location) }))
-    .filter(({ finding, at }) => at?.side === 'head' && at.start && finding.inline !== false && finding.shard && ['high', 'medium'].includes(finding.severity));
-  const parent = new Map(located.map(({ finding }) => [finding.id, finding.id]));
-  const root = id => { while (parent.get(id) !== id) id = parent.get(id); return id; };
-  for (let i = 0; i < located.length; i++) for (let j = i + 1; j < located.length; j++) {
-    const a = located[i], b = located[j];
-    if (a.at.path === b.at.path && a.finding.severity === b.finding.severity && a.finding.shard !== b.finding.shard &&
-        a.at.start <= b.at.end && b.at.start <= a.at.end) parent.set(root(a.finding.id), root(b.finding.id));
-  }
-  const groups = new Map();
-  for (const { finding } of located) groups.set(root(finding.id), [...(groups.get(root(finding.id)) ?? []), finding.id]);
-  return [...groups.values()].filter(ids => ids.length > 1 && ids.length <= limit);
-}
-
-/**
  * The findings that may share a comment as one defect made at several places:
  * high and medium ones on lines of a HEAD file that the PR changes (`files`,
- * when given), whose place a list can hold as it is. A quick finding that
- * already is a merge candidate (the same lines, another session) is left to
- * that rule. Whether the lines exist in the file is for the caller, which
- * reads it (`prepareComments`).
+ * when given), whose place a list can hold as it is. Whether the lines exist
+ * in the file is for the caller, which reads it (`prepareComments`).
  */
-export function repeatEligible(findings, duplicates = [], files = null) {
-  const taken = new Set(duplicates.flat());
+export function repeatEligible(findings, files = null) {
   const changed = files && new Set(files.map(path => path.startsWith('/') ? path : '/' + path));
   return findings.filter(finding => {
     const at = parseLocation(finding.location);
     return ['high', 'medium'].includes(finding.severity) && finding.inline !== false && at?.side === 'head' && Boolean(at.start) && at.end >= at.start &&
-      (!changed || changed.has(at.path)) && listablePlace(placeOf(finding)) && !taken.has(finding.id);
+      (!changed || changed.has(at.path)) && listablePlace(placeOf(finding));
   });
 }
 
@@ -246,7 +220,6 @@ async function planningInput(review, store, findings, report, work, continuation
     ...(wholeDispositions ? {} : { allDispositions: await store.pack(dispositions, 0) }),
     reviewWarnings: await store.pack(review.final.reviewWarnings ?? []),
     ...(needsEvidence ? { evidenceIndex: await extras.evidenceIndex() } : {}),
-    ...(extras.mergeCandidates?.length ? { mergeCandidates: extras.mergeCandidates } : {}),
     ...(extras.repeatCandidates?.length ? { repeatCandidates: extras.repeatCandidates } : {}),
     // This page's own earlier reads; pages planned at the same time keep theirs. Their values were put in this
     // run and are what their put made them: whatever writes those files meanwhile writes the same.
@@ -306,11 +279,8 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     if (!all.length) return assemblePlan(review, known, numbering);
   }
   const adjustments = adjustmentInput(review);
-  // Only a quick review saved by 0.4.x, which merged no duplicates, offers candidate duplicates to the planner:
-  // a review of this pipeline had its duplicate check, and what that kept apart stays apart.
-  const twice = reviewMethod(review) === 'quick' ? mergeCandidates(all) : [];
   // Pages as they are without any repeated defect; they change only when the grouping pass proposes a group.
-  let paged = candidatePages(all, twice);
+  let paged = candidatePages(all, []);
   const sourceText = new Map();
   const source = path => {
     if (!fetchSource) return Promise.resolve(null);
@@ -323,7 +293,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
   // With several pages a group must share one: a finding that fits a page with no other one is left out here,
   // so that no file is read ahead for it and it takes none of the grouping pass's input.
   const usable = findings => paged.pages.length <= 1 ? findings : pairable(findings);
-  let eligible = usable(repeatEligible(all, twice, review.snapshot.files));
+  let eligible = usable(repeatEligible(all, review.snapshot.files));
   if (severitySets(eligible).length) {
     // As many reads at a time as pages are planned, so that one preview never puts all its files
     // ahead of what other conversations ask of Azure DevOps.
@@ -368,7 +338,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         // A stop that arrived while the pass was ending: no page is prepared.
         if (!active()) throw new Error('Comment planning was stopped.');
         repeats = boundedGroups(grouped.groups, all);
-        if (repeats.length) paged = candidatePages(all, [...twice, ...repeats]);
+        if (repeats.length) paged = candidatePages(all, repeats);
       } catch (error) {
         if (!active() || error?.failureClass === 'cancelled') throw error;
         repeats = [];
@@ -379,7 +349,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
   const { pages: groups, offered } = paged;
   // On one page the findings of equal severity are offered as they are; otherwise the groups that a page keeps whole.
   const kept = list => offered.filter(ids => list.some(group => group.length === ids.length && group.every(id => ids.includes(id))));
-  const offeredTwice = kept(twice), offeredRepeats = groups.length <= 1 ? repeats : kept(repeats);
+  const offeredRepeats = groups.length <= 1 ? repeats : kept(repeats);
   const reports = textPages(review.final.report ?? '');
   const count = Math.max(groups.length, reports.length, 1);
   async function excerpts(findings) {
@@ -426,10 +396,8 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     progress?.(`Planning comments, page ${index + 1} of ${count}`);
     do {
       const assigned = pending;
-      // Findings reported twice: groups whose findings are all still open on this page. One defect at
-      // several places: what is still open of each group, while two or more of its findings are.
+      // One defect at several places: what is still open of each group, while two or more of its findings are.
       const open = id => assigned.some(item => item.id === id);
-      const candidates = offeredTwice.filter(ids => ids.every(open));
       const repeatCandidates = offeredRepeats.map(ids => ids.filter(open)).filter(ids => twoPlaces(ids.map(id => assigned.find(item => item.id === id))));
       const sourceExcerpts = await excerpts(assigned);
       // Only the first page writes the summary note; a note from another page is dropped.
@@ -437,7 +405,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       const payload = await planningInput(review, pages, assigned, report,
         { kind: 'plan', page: index + 1, pages: count, allowSummary,
           ...(reports[index] ? { reportRange: { start: reports[index].start, end: reports[index].end } } : {}) },
-        continuation, { sourceExcerpts, discussions, reportSegments: reports.length, mergeCandidates: candidates, repeatCandidates, evidence: evidence(), adjustments, evidenceIndex });
+        continuation, { sourceExcerpts, discussions, reportSegments: reports.length, repeatCandidates, evidence: evidence(), adjustments, evidenceIndex });
       // Another page failed while this input was prepared: start no model work.
       if (failure) return parts;
       const scoped = async answer => {
@@ -451,7 +419,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         }
         return { ...review, toolText: [...fetched, ...await anchorObservations(store, review.toolText ?? [], comments, review.snapshot.head, wanted)] };
       };
-      const options = { assigned, candidates, repeats: repeatCandidates, sources: sourceExcerpts, discussions, posted, allowSummary };
+      const options = { assigned, repeats: repeatCandidates, sources: sourceExcerpts, discussions, posted, allowSummary };
       const page = await invoke(payload, {
         async evaluate(answer) {
           const { result, issues, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options });

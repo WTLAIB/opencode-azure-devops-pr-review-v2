@@ -1,8 +1,9 @@
 import { ROLES, MAX_ARCHIVE_MEGABYTES, isModelReference } from './config.mjs';
 // Deterministic attribution from invoked reviewer stages, not model-authored claims.
-// `comment` is the disclosure line of comments on a verified review saved by 0.4.x and `quick` the method named
-// for a quick review of 0.4.x: posted comments carry them, so they stay as they were. `reviewers` names the
-// method of every review of this pipeline.
+// `comment` is the disclosure line that AZPR 0.5.0 to 0.6.1 wrote on comments of a verified review saved by 0.4.x,
+// and `quick` the method they named for a quick review of 0.4.x: nothing writes them any more, but comments on a
+// PR carry them, so they stay as they were for the reader of such a comment (`commentAttributionLine`).
+// `reviewers` names the method of every review of this pipeline.
 const vocabulary = {
   en: { title: 'AI review provenance', disclaimer: 'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.',
     roles: { review: 'Review', dedupe: 'Duplicate check', rating: 'Severity rating' }, pass: n => ` (pass ${n})`, stage: 'Stage', model: 'Selected provider/model ID', sessions: 'Sessions', count: 'Findings reported', dispositions: 'Finding dispositions', finding: 'Finding', result: 'Result', merged: 'Merged into',
@@ -294,25 +295,22 @@ export function coverageNote(coverage, language) {
 }
 
 /**
- * The disclosure line of AZPR's comments, by the method of their review
- * (`reviewMethod` in comments.mjs). A review of this pipeline names its method
- * and, for the summary, incomplete coverage; so does a quick review saved by
- * 0.4.x, in its own words; a verified review saved by 0.4.x keeps the line it
- * always had. The models are those of the review stages and comment planning.
+ * The disclosure line of AZPR's comments: a review of this pipeline names its
+ * method and, for the summary, incomplete coverage. The models are those of
+ * the review stages and comment planning.
  * A review made with `--since` (`since`: its `method.since`) has a wording of its own, fixed per language, with no
  * ID, commit or number in it, so that the line is read back like the others (`commentAttributionLine`). Its models
  * are those of this run's stages and of the stages of the reviews it builds on, whose findings a comment may stand
  * for, and the comment model only where a planner session ran for the plan (`commentModel` null otherwise).
  */
-export function commentAttribution(provenance, language, commentModel, { method = 'reviewers', coverage, since = null } = {}) {
+export function commentAttribution(provenance, language, commentModel, { coverage, since = null } = {}) {
   if (!provenance) return '';
   const w = words(language);
-  const earlier = since && method === 'reviewers' ? (Array.isArray(since.models) ? since.models : []).filter(isModelReference) : [];
+  const earlier = since ? (Array.isArray(since.models) ? since.models : []).filter(isModelReference) : [];
   const models = [...new Set([...provenance.stages.map(s => s.model), ...earlier, ...(since && !commentModel ? [] : [commentModel])])].map(model => `\`${model}\``).join(', ');
-  if (method === 'verified') return `${w.comment} ${models}`;
   const gap = coverageNote(coverage, language);
   const brackets = pick(language, ['(', ')'], ['（', '）'], ['（', '）']);
-  return `${w.lead}${method === 'quick' ? w.quick : since ? w.sinceReviewers : w.reviewers}${gap ? `${w.separator}${w.coverage}${pick(language, ' ', '', '')}${brackets[0]}${gap}${brackets[1]}` : ''}${w.end}${w.models} ${models}`;
+  return `${w.lead}${since ? w.sinceReviewers : w.reviewers}${gap ? `${w.separator}${w.coverage}${pick(language, ' ', '', '')}${brackets[0]}${gap}${brackets[1]}` : ''}${w.end}${w.models} ${models}`;
 }
 
 // Presentation uses validated fields; it neither translates nor invents claims.
@@ -508,7 +506,9 @@ export function listedPlaces(content) {
 /**
  * Whether a line is the attribution `commentAttribution` writes for an inline
  * comment, in any language: its fixed wording for a review of this pipeline
- * (one made with `--since` has its own), or for a verified or a quick review of 0.4.x, then the models (references as settings take them), each in a code
+ * (one made with `--since` has its own), or the one AZPR 0.5.0 to 0.6.1 wrote
+ * for a verified or a quick review of 0.4.x, which comments on a PR still
+ * carry; then the models (references as settings take them), each in a code
  * span, and nothing else.
  */
 function commentAttributionLine(line) {
@@ -517,40 +517,25 @@ function commentAttributionLine(line) {
 }
 
 /**
- * The rows of the summary's index, in the order it lists them: findings that one comment combined on the same lines
- * share a row (the first one's text, `ids` all of them), and the rows are sorted high, medium, low, each level in the
- * order of the findings. `groups` are such combinations only: one defect made at several places keeps a row for each
- * place, so its findings are no group here. The summary's rendering and the order in which a publication sends its
- * comments both take it from here.
+ * The rows of the summary's index, in the order it lists them: a row for each finding, sorted high, medium, low, each
+ * level in the order of the findings. Every finding keeps its row: findings on the same lines have a comment and a row
+ * each, and one defect made at several places keeps a row for each place. The summary's rendering and the order in
+ * which a publication sends its comments both take it from here.
  */
-export function summaryRows(findings, groups = []) {
-  const groupOf = new Map(groups.flatMap(ids => ids.map(id => [id, ids])));
-  // The first finding of each ID, which gives a shared row its text, looked up once.
-  const byId = new Map();
-  for (const finding of findings) if (!byId.has(finding.id)) byId.set(finding.id, finding);
-  const entries = [], emitted = new Set();
-  for (const finding of findings) {
-    const ids = groupOf.get(finding.id);
-    if (ids && emitted.has(ids)) continue;
-    if (ids) emitted.add(ids);
-    entries.push({ ...(ids ? byId.get(ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
-  }
-  return entries.sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
+export function summaryRows(findings) {
+  return [...findings].sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
 }
 
 /** A compact index of existing claims, not another model-authored assessment. */
-export function renderReviewSummary(findings, language, introduction = '', { verification = 'independent', groups = [] } = {}) {
+export function renderReviewSummary(findings, language, introduction = '') {
   const w = reportWords(language);
   const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
   const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
-  // Findings that one comment combined share a row, and the counts follow the rows.
-  findings = summaryRows(findings, groups);
+  findings = summaryRows(findings);
   const counts = ['high', 'medium', 'low'].map(level => `${level}: ${findings.filter(f => f.severity === level).length}`).join(' · ');
-  // Only a verified review of 0.4.x speaks of confirmed defects: nothing else confirms anything.
-  const empty = verification === 'none'
-    ? pick(language, 'No defects reported; this does not establish that the code is bug-free.', '未回報缺陷；這不保證程式沒有問題。', '未报告缺陷；这不保证程序没有问题。')
-    : pick(language, 'No confirmed defects found; this does not establish that the code is bug-free.', '未發現可確認缺陷；這不保證程式沒有問題。', '未发现可确认缺陷；这不保证程序没有问题。');
-  const rows = findings.map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${f.ids.map(cell).join(', ')} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
+  // Nothing confirms a defect: the summary speaks of reported ones.
+  const empty = pick(language, 'No defects reported; this does not establish that the code is bug-free.', '未回報缺陷；這不保證程式沒有問題。', '未报告缺陷；这不保证程序没有问题。');
+  const rows = findings.map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${cell(f.id)} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
   return `## PR Review Summary\n\n${introduction ? `${introduction}\n\n` : ''}${counts}\n\n${rows ? `| Severity | Summary | ${w.location} |\n| --- | --- | --- |\n${rows}` : empty}`;
 }
 
@@ -684,7 +669,7 @@ export function renderFinalReport(final, language) {
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
   // The report in two parts, around the section of retired findings of a review made with `--since`: that section
   // lists what the rest of the report names, so it is given the rest as it is shown.
-  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language, '', { verification: 'none' }) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
+  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
   const after = `\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
   return `${before}${since ? renderRetired(`${before}${after}`, since, w) : ''}${after}`;
 }
