@@ -119,6 +119,10 @@ function runStep(script, { cwd, env = {}, stubs = {} }) {
 
 test('CI runs every host fixture, and the check that main requires passes only where every job passed', () => {
   const workflow = read('.github/workflows/ci.yml');
+  // A pull request's run tests a branch. A push starts a run on main and for a v* tag only, and the one on main must
+  // stay: the publication waits for a run that a push of the tagged commit started.
+  assert.equal(/^on:\n([\s\S]*?)\n(?=\S)/m.exec(workflow)?.[1].replace(/\n+$/, ''), "  push:\n    branches:\n      - main\n    tags:\n      - 'v*'\n  pull_request:",
+    'A push to main, a pushed v* tag and a pull request start it.');
   // Each host fixture run that CONTRIBUTING lists, once, whichever job runs it: moving runs between jobs loses none.
   const fixtures = text => [...text.matchAll(/^\s*(?:run: )?node (tests\/host-v2-[\w-]+\.mjs) "\$(?:AZPR_TEST_HOST|RUNNER_TEMP\/azpr-host\/node_modules\/\.bin\/opencode)"((?: --[\w-]+)*)$/gm)].map(match => match[1] + match[2]).sort();
   const listed = fixtures(read('CONTRIBUTING.md'));

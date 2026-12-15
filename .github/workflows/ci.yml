@@ -1,7 +1,13 @@
 name: CI
 
+# A branch is tested by the run of its pull request. A push starts a run only on main and for a v* tag: the
+# publication waits for a run that a push of the tagged commit started, which is the one of its push to main.
 on:
   push:
+    branches:
+      - main
+    tags:
+      - 'v*'
   pull_request:
 
 permissions:

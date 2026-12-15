@@ -127,7 +127,7 @@ function completedText(text) {
 /**
  * Session/command-scoped integration.
  * `options` (offline tests only): stateDirectory, azureTimeoutMs, retryDelayMs,
- * removeTimeoutMs, stageIdleMs, namingMs, namingUnloadMs, azureBaseUrl and fetch. A base URL override (also
+ * removeTimeoutMs, abortTimeoutMs, stageIdleMs, namingMs, namingUnloadMs, azureBaseUrl and fetch. A base URL override (also
  * AZPR_TEST_AZURE_BASE_URL for exact-host fixtures) must be a loopback test server.
  * setup.mjs passes settingsPath and settingsCompletion (what it added to the
  * settings file before this read, for /pr-check).
@@ -966,7 +966,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   // ----------------------------------------------------- cancellation
   async function abortSession(run, id) {
-    try { await deadline(signal => interruptSession(context, { sessionID: id, signal }), 5000); }
+    try { await deadline(signal => interruptSession(context, { sessionID: id, signal }), options.abortTimeoutMs ?? 5000); }
     catch { run.abortUnconfirmed = true; }
   }
   function abortRun(run, reason, status = 'CANCELLED') {
