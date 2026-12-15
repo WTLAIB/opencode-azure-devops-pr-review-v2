@@ -142,7 +142,7 @@ that names paths of the recording machine.
     {"start": 151, "end": 155, "seconds": 12, "title": "Read the actual review result"}
   ],
   "screenshots": [
-    {"at": 155, "name": "live-review.png", "title": "Actual OpenCode review result"}
+    {"at": 155, "name": "terminal-panel-report.png", "title": "The report in the terminal panel"}
   ]
 }
 ```
@@ -157,7 +157,7 @@ python3 docs/assets/render-terminal-demo.py \
 
 python3 docs/assets/render-terminal-demo.py \
   .local/live-demo/session.cast .local/live-demo/teaser-edit.json \
-  --output docs/assets/live-review-teaser.gif --gif --fps 5
+  --output docs/assets/terminal-panel-teaser.gif --gif --fps 5
 ```
 
 Upload the inspected MP4 as a release attachment; keep large raw recordings
@@ -172,9 +172,7 @@ drawing to the edges of their cells, as a terminal does: with the font's
 glyphs alone, a scroll bar or a border shows a gap at every row. The
 terminal panel's teaser and pictures were recorded again for 0.5.8; the
 project's other pictures and videos that show such characters were rendered
-again with this from their original casts, those of the recording of
-2026-10-22 with the renderer of that day (commit `c54c9c6`) and only this
-change.
+again with this from their original casts.
 
 Before distribution, verify the finished video, GIF, and screenshots, and scan
 them and their extracted text for secrets and unrelated private content. Keep
