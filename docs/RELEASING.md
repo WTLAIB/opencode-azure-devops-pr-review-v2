@@ -51,7 +51,7 @@ targets.
 
 | Document | What it gets | About how long |
 | --- | --- | --- |
-| `CHANGELOG.md` | What changes for a person who uses AZPR, and a link to the release notes | 15 lines, 30 with a new command or flag |
+| `CHANGELOG.md` | What changes for a person who uses AZPR, and a link to the release notes in the version's tag | 15 lines, 30 with a new command or flag |
 | `docs/releases/vVERSION.md` | What changed and what to do about it, and limitations that are new; then the sections every release has (installation, upgrading AZPR, compatibility and validation) with this version; links for the rest | 50 lines above those sections, 100 with a new command or flag; the sections are about 70 |
 | `docs/VALIDATION.md`: the release's record | What was run, on what and with which result, as a table where one fits; what was not verified; where a second model reviewed the change, its rounds and what they found in at most ten lines | 100 lines |
 | `docs/VALIDATION.md`: after publication | The tag, the package's integrity and provenance, the installations from the registry and from the tag | 20 lines |
@@ -69,9 +69,19 @@ A release that moves the tested OpenCode version also writes:
 | `docs/UPGRADING_OPENCODE.md` | Its commands run again as written, in a sandbox, between the two releases; "What was run" brought up to date | a few lines |
 | The release notes | What is particular to the two releases (the database, the order of upgrading) and a link to that page | 20 of the notes' lines |
 
-When `docs/VALIDATION.md` has grown past about 3,000 lines, move its oldest
-records to `docs/VALIDATION_HISTORY.md` in a commit that moves the text as it
-is and changes only links.
+When `docs/VALIDATION.md` has grown past about 3,000 lines, its oldest records
+leave `main`: a commit removes them as they are and changes only links, and
+`docs/VALIDATION_HISTORY.md` gets a row that links the page in the commit
+before. A link to such a record names that commit.
+
+`docs/releases/` holds the notes of the current version only. A release
+removes the notes of the version before it, which that version's GitHub
+Release holds, and the README then links that Release. The changelog links a
+version's notes where they stay: its GitHub Release, or for one of their
+sections the file in the version's tag
+(`blob/vVERSION/docs/releases/vVERSION.md#…`). The changelog itself keeps the
+entries from 0.5.0 on; the earlier ones are in the changelog of the `v0.6.1`
+tag.
 
 ## Publish the tested tree
 

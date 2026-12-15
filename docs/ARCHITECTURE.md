@@ -1498,7 +1498,7 @@ no such message, and neither does a call that names none.
 Reading a session's messages before every request costs what the session's
 size costs: about 3 ms for each million characters of its messages, measured
 on OpenCode 2.4.1 (see the
-[validation record](VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26)).
+[validation record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26)).
 
 ### A command that arrives as text
 

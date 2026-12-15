@@ -428,7 +428,7 @@ The benchmark's precision also counts accurate comments it does not list:
 and a verifier, were scored on ReviewBench's test set with its own judging
 pipeline, which we ran ourselves, so those are no leaderboard results either.
 The
-[summary of the three](docs/VALIDATION_HISTORY.md#035-to-037-on-reviewbenchs-test-set-as-the-readme-summarized-them)
+[summary of the three](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#035-to-037-on-reviewbenchs-test-set-as-the-readme-summarized-them)
 is in the validation history; the records are those of
 [0.3.6's instruction changes](docs/VALIDATION.md#defects-in-moved-code-and-unknown-intent-2026-11-09)
 and of [0.3.7's severity changes](docs/VALIDATION.md#severity-from-verified-harm-2026-11-11-and-12).
@@ -597,7 +597,7 @@ Completed reviews, previews and publication ledgers are saved privately and
 survive an OpenCode restart.
 
 See [current validation](docs/VALIDATION.md) for what was tested and what was
-not; earlier runs are kept in [validation history](docs/VALIDATION_HISTORY.md).
+not; [validation history](docs/VALIDATION_HISTORY.md) links earlier runs.
 
 </details>
 
@@ -719,25 +719,25 @@ it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates (2.4.0 and later).
 See the [0.6.1 release notes](docs/releases/v0.6.1.md) for the move from OpenCode 2.4.5 to 2.5.1, the
-[0.6.0 release notes](docs/releases/v0.6.0.md) for `--since`, the review of what changed since an earlier one, the
-[0.5.11 release notes](docs/releases/v0.5.11.md) for the record of the files each pass reviewed, the
-[0.5.10 release notes](docs/releases/v0.5.10.md) for the move to OpenCode 2.4.5, the
-[0.5.9 release notes](docs/releases/v0.5.9.md) for the summary posted last, the
-[0.5.8 release notes](docs/releases/v0.5.8.md) for the panel's scroll bar, the
-[0.5.7 release notes](docs/releases/v0.5.7.md) for how the npm package is published now, the
-[0.5.6 release notes](docs/releases/v0.5.6.md) for a review whose PR moved while it ran or before its comments were posted, the
-[0.5.5 release notes](docs/releases/v0.5.5.md) for what a command leaves when OpenCode ends while it runs, the
-[0.5.4 release notes](docs/releases/v0.5.4.md) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
-[0.5.3 release notes](docs/releases/v0.5.3.md) for a declined shell request that ends its turn, the
-[0.5.2 release notes](docs/releases/v0.5.2.md) for the move to OpenCode 2.4.2, the
-[0.5.1 release notes](docs/releases/v0.5.1.md) for the move to OpenCode 2.4.1, the
-[0.5.0 release notes](docs/releases/v0.5.0.md) for review passes in place of roles, the
-[0.4.6 release notes](docs/releases/v0.4.6.md) for one comment for a defect at several places, the
-[0.4.5 release notes](docs/releases/v0.4.5.md) for stopping a run from the panel, the
-[0.4.4 release notes](docs/releases/v0.4.4.md) for the steps at the panel's foot, the
-[0.4.3 release notes](docs/releases/v0.4.3.md) for setup in the terminal UI, the
-[0.4.0 release notes](docs/releases/v0.4.0.md) for commands without review IDs and the
-[0.2.0 release notes](docs/releases/v0.2.0.md) for automatic comments. A
+[0.6.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.0) for `--since`, the review of what changed since an earlier one, the
+[0.5.11 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.11) for the record of the files each pass reviewed, the
+[0.5.10 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.10) for the move to OpenCode 2.4.5, the
+[0.5.9 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.9) for the summary posted last, the
+[0.5.8 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.8) for the panel's scroll bar, the
+[0.5.7 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.7) for how the npm package is published now, the
+[0.5.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.6) for a review whose PR moved while it ran or before its comments were posted, the
+[0.5.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.5) for what a command leaves when OpenCode ends while it runs, the
+[0.5.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.4) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
+[0.5.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.3) for a declined shell request that ends its turn, the
+[0.5.2 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.2) for the move to OpenCode 2.4.2, the
+[0.5.1 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.1) for the move to OpenCode 2.4.1, the
+[0.5.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.0) for review passes in place of roles, the
+[0.4.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.6) for one comment for a defect at several places, the
+[0.4.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.5) for stopping a run from the panel, the
+[0.4.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.4) for the steps at the panel's foot, the
+[0.4.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.3) for setup in the terminal UI, the
+[0.4.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.0) for commands without review IDs and the
+[0.2.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.2.0) for automatic comments. A
 preview follows each COMPLETE review unless `afterReview` says otherwise;
 automatic publication stays off unless you configure it or request it with a
 review command flag.
@@ -1634,7 +1634,7 @@ after the reviewed commit, AZPR sends each inline comment for the lines its
 quoted code is on at the commit it read, and only where they are unchanged
 (on the maintainer's test PR, Azure DevOps showed such a comment on the update
 the publication read, at the lines sent; see
-[validation history](docs/VALIDATION_HISTORY.md#056-release-candidate-acceptance-2026-12-01)):
+[validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#056-release-candidate-acceptance-2026-12-01)):
 a comment whose quoted lines were
 edited, moved apart or repeated, or whose file is gone at that path, is not
 posted (`CHANGED`, with the reason), and the receipt names both commits. A

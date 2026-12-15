@@ -130,7 +130,7 @@ the last job of a pull request's run, and passes only where every one of them
 passed.
 
 For host compatibility or live acceptance evidence, record exact versions,
-environment and limitations in [current validation](docs/VALIDATION.md), and
-preserve superseded results in [validation history](docs/VALIDATION_HISTORY.md).
+environment and limitations in [current validation](docs/VALIDATION.md). Superseded
+results are never rewritten; [validation history](docs/VALIDATION_HISTORY.md) links them.
 Keep fake-service and live results distinct. Documentation-only changes need
 link and example checks; they do not require live reviews or publication.

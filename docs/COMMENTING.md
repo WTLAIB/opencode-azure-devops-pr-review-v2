@@ -146,7 +146,7 @@ publication after a review:
    text is checked as written, so `![` in such code still holds back. Fuzzing
    against commonmark.js and markdown-it found nothing skipped that renders
    as markup (see
-   [validation history](VALIDATION_HISTORY.md#automatic-comments-after-a-review-020-development-2026-10-22-and-23)).
+   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#automatic-comments-after-a-review-020-development-2026-10-22-and-23)).
 
    The receipt says `Automatic
    publication held back N item(s) for a person: …` with each item and why;
