@@ -263,7 +263,7 @@ first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
    that stays near 0% points at the host's cache affinity rather than at AZPR,
    whose requests keep a stable prefix (OpenCode 2.0.22 with ChatGPT token
    sharing sent no session headers; see
-   [validation history](VALIDATION_HISTORY.md#prompt-cache-with-a-chatgpt-subscription-2026-10-1617)). Stages
+   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#prompt-cache-with-a-chatgpt-subscription-2026-10-1617)). Stages
    that a cancellation interrupted have no `tokens`. From OpenCode 2.4.4,
    where a provider reports the size of a request's context, OpenCode records
    the prompt's counts (`input`, `cacheRead`, `cacheWrite`) sized to that

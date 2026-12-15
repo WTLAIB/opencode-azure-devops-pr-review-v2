@@ -8,12 +8,12 @@ Host integration, provider admission, source fidelity, model quality and
 publication are separate claims; a passing fixture establishes only the
 first.
 
-Earlier records are in [validation history](VALIDATION_HISTORY.md) as they
-were written: the acceptance of every release from 0.1.0 to 0.5.11, the
+Earlier records are not kept on `main`; [validation history](VALIDATION_HISTORY.md)
+links them as they were written: the acceptance of every release from 0.1.0 to 0.5.11, the
 comparisons of OpenCode releases up to 2.4.5, the live runs and measurements
 of those versions, and the MCP-based revisions before them. A record names
 the version it was made with and is not rewritten; when this page has grown
-again, its oldest records move there unchanged.
+again, its oldest records leave it unchanged and that page links them.
 
 ## Summary
 
@@ -48,7 +48,7 @@ again, its oldest records move there unchanged.
   notes' commands, and, on a test PR made for it, reviews with `--since`.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
-  [validation history](VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
+  [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
   The latest: with the 0.6.1 candidate, on an OpenCode service taken from
   2.4.5 to 2.5.1 with the release notes' commands, a gpt-6-luna review of
   the test PR made for 0.6.0 and its preview, COMPLETE and nothing posted,
@@ -66,7 +66,7 @@ again, its oldest records move there unchanged.
   catch and 74.2% of the High and Critical ones, scored with the benchmark's
   own pipeline and judge. That recall is higher than any of the 21 tools on
   the benchmark's dashboard; on its overall F2 score AZPR would place sixth.
-  The 0.4.6 candidate, [measured the same way](VALIDATION_HISTORY.md#martians-code-review-bench-measured-again)
+  The 0.4.6 candidate, [measured the same way](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#martians-code-review-bench-measured-again)
   on 2026-11-21, found 67.1% and 75.8%, again the highest recall, with an F2
   that would place eighth: one run each, and within one run's sampling error
   of 0.3.5. Both reviewed with two reviewers and a verifier. 0.5.0, with
@@ -540,7 +540,7 @@ passed at `a63c44c` without another round.
 ## OpenCode 2.5.1 compared with 2.4.5 (2026-12-12)
 
 The baseline is OpenCode 2.4.5, the tested host of 0.6.0 and the last
-version studied ([OpenCode 2.4.5 compared with 2.4.2](VALIDATION_HISTORY.md#opencode-245-compared-with-242-2026-12-06)).
+version studied ([OpenCode 2.4.5 compared with 2.4.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#opencode-245-compared-with-242-2026-12-06)).
 The study covers every release since: 2.4.6 (published on 2026-12-08, tag
 `v2.4.6`, commit `9f3763614`), 2.5.0 (2026-12-09, `e6b216fd8`) and 2.5.1
 (2026-12-09, `d98c6c183`), 389 commits after `v2.4.5`.
@@ -887,7 +887,7 @@ is new, and the package has one file more than the 35 of 0.5.11,
 Two scripted scenarios were run many times on 0.5.11 (`3f45f35`) and on the
 candidate, with the unit tests' stand-ins for the host, the models and Azure
 DevOps. The first is the scenario of
-[0.5.11's own comparison](VALIDATION_HISTORY.md#compared-with-0510): a `/pr-review` of three
+[0.5.11's own comparison](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#compared-with-0510): a `/pr-review` of three
 files in two parts and two passes with a follow-up turn, two duplicate
 checks and the rating, its preview, a publication to a PR that moved, and
 `/pr-comment --show`. The second is new: a review followed by its preview by
@@ -1277,7 +1277,7 @@ mean no effect.
 
 The [public benchmark](#martian-code-review-bench-2026-11-05-and-06) had been
 run with 0.3.5 and with the
-[0.4.6 candidate](VALIDATION_HISTORY.md#martians-code-review-bench-measured-again), both reviewing
+[0.4.6 candidate](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#martians-code-review-bench-measured-again), both reviewing
 with two reviewers and a verifier. 0.5.0 reviews with passes instead, so it
 was run again, with the model of those runs: with two passes (the default),
 three and four, one run each.
@@ -1291,7 +1291,7 @@ three and four, one run each.
   claude-agent session keeps a local process of about 200 MB until the host
   exits, and the three runs started about 1,200 model sessions; 2.4.0 stops
   the process when its session is deleted, which the runs showed between two
-  reviews. (Correction of 2026-11-26: the process ends five minutes after the session's last turn, not when the host exits; on 2.3.2 deleting the session does not end it earlier. See [the comparison of the hosts](VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26).) The five pull requests with 30 or more changed files were reviewed
+  reviews. (Correction of 2026-11-26: the process ends five minutes after the session's last turn, not when the host exits; on 2.3.2 deleting the session does not end it earlier. See [the comparison of the hosts](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26).) The five pull requests with 30 or more changed files were reviewed
   one at a time and the others two at a time; at most 31 such processes ran at
   once, and at least 1.6 GB of memory stayed free.
 - **All runs complete.** All 150 reviews were COMPLETE without a retry.
@@ -1557,7 +1557,7 @@ development builds of this change: one reviewer prompt (0.4.6's quick prompt
 with the guidance paragraphs of the two roles), N passes per shard, a
 duplicate check per file and no rating; later builds added a model per pass
 and a rating that was only recorded. The release candidate's own run is under
-[0.5.0 release candidate acceptance](VALIDATION_HISTORY.md#050-release-candidate-acceptance-2026-11-23).
+[0.5.0 release candidate acceptance](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#050-release-candidate-acceptance-2026-11-23).
 
 **Judge and measures.** The local judge of the earlier ReviewBench pages:
 Claude Opus 5.5 subagents applying ReviewBench's matcher and classifier
@@ -1730,7 +1730,7 @@ which is why the first entry of a list, or the named rater, matters.
 - A session of a `claude-agent` model keeps a local process of about 215 MB
   until the OpenCode process ends (OpenCode 2.3.2). A Sonnet run with four
   PRs at a time exhausted the 8 GB of the test machine; the rest of the
-  Sonnet runs used a new host process for every one to six PRs. (Correction of 2026-11-26: the process ends five minutes after the session's last turn, not when the host exits; on 2.3.2 deleting the session does not end it earlier. See [the comparison of the hosts](VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26).)
+  Sonnet runs used a new host process for every one to six PRs. (Correction of 2026-11-26: the process ends five minutes after the session's last turn, not when the host exits; on 2.3.2 deleting the session does not end it earlier. See [the comparison of the hosts](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26).)
 
 ## Severity from verified harm (2026-11-11 and 12)
 
@@ -1760,7 +1760,7 @@ few rules about what a finding states:
 Every run below used the 25 pull requests of the public
 [ReviewBench](https://github.com/review-bench/ReviewBench) test set, or the
 subset named, behind the Azure DevOps fixture of the
-[0.3.4 comparison](VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set),
+[0.3.4 comparison](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set),
 in an isolated profile; nothing was published. What a run was to show, and its
 thresholds, were written down before it started, and every configuration ran
 once unless stated. ReviewBench's judge scored the Claude Opus 5.5 run, after
@@ -1946,7 +1946,7 @@ behavior might be intended.
 The question in the summary was added after the measurements below, when a
 review of the release candidate found that it could otherwise be lost from
 the summary index; see the
-[0.3.6 acceptance](VALIDATION_HISTORY.md#036-release-candidate-acceptance-2026-11-10).
+[0.3.6 acceptance](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#036-release-candidate-acceptance-2026-11-10).
 
 The runtime changes are in `src/prompts/common.md` and `src/prompts/final.md`
 only. `npm run check` and the 424 offline tests passed, with the locked prompt hashes updated
@@ -1968,7 +1968,7 @@ scored by Claude Opus 5.5 with its own judging prompts (local scores, as in
 Opus 5.5 runs were scored with ReviewBench's own judging pipeline and the model
 that judges its leaderboard, and every run was also scored by the local judge
 of the
-[0.3.4 comparison](VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set).
+[0.3.4 comparison](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set).
 
 ### Martian's benchmark, which the wording was written from
 
@@ -1994,7 +1994,7 @@ reason.
 ### ReviewBench, which was not used to write it
 
 The harness is that of the
-[0.3.4 comparison](VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set):
+[0.3.4 comparison](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#reviewer-instructions-compared-on-the-reviewbench-test-set):
 `/pr-deep` on the 25 PRs of the public test set behind a fixture of the Azure
 DevOps API. Four measures were fixed in advance: recall of the reference
 issues, the share of findings judged valid, recall of the high and medium
@@ -2294,9 +2294,9 @@ token on OpenCode 2.0.32 with `e673889` installed.
   with. Other OpenCode 2.x versions get a note in
   the OpenCode row of `/pr-check` (a WARNING row until 0.5.1) and are not
   validated, apart from what the records of 0.4.1 (2.2.4), of
-  [0.5.1](VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26) (2.3.0 to 2.4.0), of
-  [0.5.2](VALIDATION_HISTORY.md#052-release-candidate-acceptance-2026-11-27) (2.3.0 to 2.4.1), of
-  [0.5.10](VALIDATION_HISTORY.md#0510-release-candidate-acceptance-2026-12-06) (2.4.2) and of
+  [0.5.1](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26) (2.3.0 to 2.4.0), of
+  [0.5.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#052-release-candidate-acceptance-2026-11-27) (2.3.0 to 2.4.1), of
+  [0.5.10](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#0510-release-candidate-acceptance-2026-12-06) (2.4.2) and of
   [0.6.1](#061-release-candidate-acceptance-2026-12-13) (2.4.5) say was run
   there; OpenCode 1.x is not supported. Other operating systems are
   not validated yet.
@@ -2443,13 +2443,13 @@ token on OpenCode 2.0.32 with `e673889` installed.
   desktop app and other clients show the refusal was not tried.
 - **0.5.0 with real models.** The candidate's real-model runs reviewed public
   pull requests against a local stand-in for Azure DevOps (see
-  [the record](VALIDATION_HISTORY.md#050-release-candidate-acceptance-2026-11-23)); no 0.5.0 review
+  [the record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#050-release-candidate-acceptance-2026-11-23)); no 0.5.0 review
   has run against Azure DevOps Services or posted there, and no real settings
   file of 0.4.x has been updated. Its review quality rests on one benchmark,
   scored by our local judge.
 - **OpenCode 2.3.0 with real models.** On 2.3.0, AZPR 0.4.1 has reviewed and
   previewed the 1-file and the 35-file test PR with gpt-6-luna, once each
-  (see [the record](VALIDATION_HISTORY.md#041-after-publication-live-reviews-and-session-cleanup-on-real-hosts-2026-11-16)).
+  (see [the record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#041-after-publication-live-reviews-and-session-cleanup-on-real-hosts-2026-11-16)).
   The 316-file PR, `/pr-quick`, `/pr-deep`, publication and other models have
   not run there, and the effect of sessions of their own on a provider's
   prompt cache is not measured: one run per case cannot separate it from the
@@ -2457,8 +2457,8 @@ token on OpenCode 2.0.32 with `e673889` installed.
 - **The terminal panel.** It is part of OpenCode's terminal UI and was
   exercised on OpenCode 2.3.0, 2.3.2 and, since 0.5.1, 2.4.1 in its new and
   its classic design, inside tmux with fake services (see
-  [the record](VALIDATION_HISTORY.md#042-release-candidate-acceptance-2026-11-17) and
-  [the comparison of the hosts](VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26)).
+  [the record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#042-release-candidate-acceptance-2026-11-17) and
+  [the comparison of the hosts](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26)).
   On 2.4.1 no review with a real model has run with it; other terminal
   emulators and their mouse reporting are untested, and the desktop app does
   not load it. The package carries its view compiled, which loads on OpenCode
@@ -2513,7 +2513,7 @@ token on OpenCode 2.0.32 with `e673889` installed.
   instructions and the options. They were exercised on OpenCode 2.3.0, 2.3.2
   and 2.4.1 inside
   tmux with fake services (see
-  [the record](VALIDATION_HISTORY.md#043-release-candidate-acceptance-2026-11-18)): pasting and
+  [the record](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#043-release-candidate-acceptance-2026-11-18)): pasting and
   typing in other terminal emulators are untested, Page Up and Page Down
   close the token dialog as they close OpenCode's own dialogs (nothing is
   saved then), and the dialogs have not
@@ -2536,7 +2536,7 @@ token on OpenCode 2.0.32 with `e673889` installed.
   later prompts that same conversation, its model reads the notices that
   wait together with the prompt, in one request (until 0.4.2 each notice
   took a request of its own; see
-  [0.4.3](VALIDATION_HISTORY.md#043-release-candidate-acceptance-2026-11-18)). The text of the
+  [0.4.3](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#043-release-candidate-acceptance-2026-11-18)). The text of the
   notices still enters that conversation's context once; a conversation used
   only for AZPR's commands never sends it to a model. A notice that arrives
   while the conversation's model is working is handed to it during that

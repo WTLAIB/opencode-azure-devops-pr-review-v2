@@ -3,7 +3,7 @@
 Tested with the OpenCode CLI release the README's
 [Compatibility](../README.md#compatibility) row names, the Azure DevOps
 Services REST API (api-version 7.1) and Ubuntu 22.04. [Current validation](VALIDATION.md) records what this revision was tested
-with; [validation history](VALIDATION_HISTORY.md) keeps earlier results.
+with; [validation history](VALIDATION_HISTORY.md) links earlier results.
 
 ## Implemented
 
@@ -330,7 +330,7 @@ in [validation](VALIDATION.md).
    on a real host. Still open with real models: how often the planner
    combines the right findings, combines different defects or leaves repeats
    apart, and a later plan of a PR that already carries such a comment (see
-   [validation](VALIDATION_HISTORY.md#limits-of-this-candidate)).
+   [validation](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#limits-of-this-candidate)).
 8. The pipeline of 0.5.0 (passes, the duplicate check, the blind rating) was
    measured with our own judge, not with the benchmarks' judges (see
    [validation](VALIDATION.md)). Open: the benchmarks' own judges, and models

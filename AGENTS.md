@@ -1635,9 +1635,10 @@ conflicts and test rollback and archival uninstall. Keep the README manual-copy
 list exact.
 
 Fake-service fixtures and live Azure/model runs establish different claims;
-record exact versions, environment and limitations in `docs/VALIDATION.md`, and
-move superseded validation pages to `docs/VALIDATION_HISTORY.md` instead of
-rewriting earlier results.
+record exact versions, environment and limitations in `docs/VALIDATION.md`. A
+superseded validation page leaves `main` as it was written, and
+`docs/VALIDATION_HISTORY.md` links it in the last commit that held it; never
+rewrite an earlier result.
 
 A release says each thing once. Its record in `docs/VALIDATION.md` says what
 was run, on what and with which result, and what was not verified; the
