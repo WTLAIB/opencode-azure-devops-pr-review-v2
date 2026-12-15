@@ -11,7 +11,8 @@
  */
 import { parsePullRequestUrl } from './azure.mjs';
 
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+/** An object that is no array; null is none. */
+export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const asText = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 export const canonicalKey = key => String(key).trim().replace(/[_\s-]/g, '').toLowerCase();

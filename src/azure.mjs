@@ -297,8 +297,6 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
  */
 export const noSuchFile = error => error?.kind === 'not-found' && error.code === 'GitItemNotFoundException';
 
-export const snapshotLabel = snapshot => `${snapshot.organization}/${snapshot.project}/${snapshot.repository}`;
-
 /**
  * Each AZPR marker in the live comments of live threads, with what `value` takes of the thread and comment that carry
  * it. AZPR opens a thread with the comment that carries its marker, so a thread whose opening comment holds a marker

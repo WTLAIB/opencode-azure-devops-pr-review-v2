@@ -10,7 +10,7 @@ import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.
 import { searchLimitation, stageName } from './attribution.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
 import { splitsWork } from './session.mjs';
-import { prepareSince } from './since.mjs';
+import { prepareSince, LOCATION } from './since.mjs';
 
 export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -149,7 +149,6 @@ async function describeMove(ctx, run, snapshot, freshness, reported) {
 
 // The prefix of finding IDs: an answer numbers its own findings F-1, F-2, …, and the review's IDs use it too.
 const LOCAL_PREFIX = 'F';
-const LOCATION = /^(?:(head|base):)?(\/[^:\n]+?)(?::(\d+)(?:-(\d+))?)?\s*$/;
 const lineCount = source => {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   if (lines.at(-1) === '') lines.pop();

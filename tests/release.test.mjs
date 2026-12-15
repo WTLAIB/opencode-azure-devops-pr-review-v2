@@ -16,8 +16,9 @@ test('the npm package is publishable and carries the runtime entry', () => {
   // The server part, and the part OpenCode's terminal UI loads by itself when the plugin is active.
   assert.deepEqual(pkg.exports, { '.': './server.js', './tui': './src/tui.js' });
   assert.equal(pkg.repository?.url, 'git+https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2.git');
-  // The runtime plus the README, changelog and license; npmjs.com resolves the README's links and images on GitHub.
-  assert.deepEqual(pkg.files, ['server.js', 'src/', 'README.md', 'CHANGELOG.md', 'LICENSE']);
+  // The runtime plus the README and license; npmjs.com resolves the README's links and images on GitHub, where the
+  // changelog it links stays.
+  assert.deepEqual(pkg.files, ['server.js', 'src/', 'README.md', 'LICENSE']);
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) assert.equal(pkg[field], undefined, field);
   for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack', 'prepublishOnly']) assert.equal(pkg.scripts?.[hook], undefined, hook);
   // Only the compiler of the terminal panel's JSX, at exact versions; npm installs none of it with the package.

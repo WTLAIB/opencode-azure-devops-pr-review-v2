@@ -12,9 +12,9 @@ import { listingOf, noSuchFile } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
 import { rangeMapper } from './diff.mjs';
+import { isObject } from './output.mjs';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const short = sha => String(sha).slice(0, 12);
 
 // ------------------------------------------------------------------ fingerprints and lists
@@ -191,7 +191,7 @@ function unfit(earlier) {
 // ------------------------------------------------------------------ carried findings
 
 // A location as the review check accepted it (`checkLocation` in review-work.mjs): no side is HEAD.
-const LOCATION = /^(?:(head|base):)?(\/[^:\n]+?)(?::(\d+)(?:-(\d+))?)?\s*$/;
+export const LOCATION = /^(?:(head|base):)?(\/[^:\n]+?)(?::(\d+)(?:-(\d+))?)?\s*$/;
 
 /** The earlier paths that the entries of a path give in a list (null for an entry that names none); empty where the list has no entry of it. */
 const earlierPaths = (list, path) => {
