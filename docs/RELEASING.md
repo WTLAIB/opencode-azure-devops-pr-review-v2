@@ -10,9 +10,7 @@ source tree and contain the same runtime.
    `docs/releases/vVERSION.md`. Update the install commands and download
    links of the quickstart, the README and `docs/INSTALLING.md` to that
    version.
-2. Run `npm ci`, `npm run check` and `npm test`. `npm run check` fails when
-   `src/tui.js` is not what `src/tui-view.jsx` compiles to; run
-   `npm run build:tui` and commit both files then. Follow `AGENTS.md` for
+2. Run `npm ci`, `npm run check` and `npm test`. Follow `AGENTS.md` for
    required host checks. Release validation includes fresh and replacement
    source installs, `host-v2-smoke.mjs --native`, `host-v2-comment-scale.mjs`
    and `host-v2-background-compaction.mjs`, the last two also with `--cleanup`,
@@ -20,8 +18,8 @@ source tree and contain the same runtime.
    without `--native` (they need `tmux`), on the exact documented host. Keep simulated services and live model/Azure results distinct.
 3. Inspect `npm pack --dry-run --json`: it holds only `package.json`, the
    entry, the runtime modules and prompts under `src/`, the terminal part
-   (the panel's model, what setup asks, the JSX source and the compiled
-   `src/tui.js`), the README and the license. `package.json` names no dependency and no
+   (the panel's model, what setup asks, what its steps do and the view's JSX
+   source, with no compiled copy), the README and the license. `package.json` names no dependency and no
    install script; the compiler under `devDependencies` is not installed with
    the package. The changelog, documentation pages, media, installers, the
    settings example and schema, private settings, `.local/`, credentials,

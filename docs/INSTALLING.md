@@ -260,7 +260,7 @@ src/store.mjs
 src/tui-model.mjs
 src/tui-setup.mjs
 src/tui-actions.mjs
-src/tui.js
+src/tui-view.jsx
 src/prompts/common.md
 src/prompts/review.md
 src/prompts/dedupe.md

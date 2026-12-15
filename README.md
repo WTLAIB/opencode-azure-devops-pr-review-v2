@@ -257,7 +257,7 @@ findings to vary between models and runs.
 
 | Component | Tested target |
 | --- | --- |
-| OpenCode | **OpenCode CLI 2.5.1** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. On another OpenCode 2.x, `/pr-check` notes the tested release in its OpenCode row and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). OpenCode 1.x is not supported. |
+| OpenCode | **OpenCode CLI 2.5.1** (`@opencode/cli`; V2 plugin API), the one release AZPR is tested with. AZPR needs **OpenCode 2.5.0 or later**: on an earlier release `/pr-check` warns in its OpenCode row. On a later one it notes the tested release there and reviews run: AZPR checks that the host provides what it needs and says what is missing ([what ran on other releases](docs/VALIDATION.md#known-limitations)). |
 | Operating system | **Ubuntu 22.04** (validation environment: WSL2). Other operating systems are not yet validated. |
 | Azure | **Azure DevOps Services**, REST API **7.1**. Azure DevOps Server is not supported by the current URL handling. |
 | Installation | OpenCode's plugin manager with the npm package or the versioned Git package, or the source installer with POSIX `sh` and Python 3; no plugin build step or npm dependencies. |

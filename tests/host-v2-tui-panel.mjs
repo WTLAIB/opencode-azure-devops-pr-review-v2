@@ -32,10 +32,9 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * them, and commands start all the same.
  * Last, a review made with --since after a push that changed no file of the PR: it runs no session,
  * and the panel shows the report its receipt encloses, with a review's steps under it.
- * With --native the package is installed by OpenCode's plugin manager: the compiled view must load
- * from there, and the compiler must not be installed with it (the package ships the compiled view
- * because OpenCode 2.3.x compiles no JSX of an installed package; 2.4.0 and later do, and load the
- * compiled view all the same).
+ * With --native the package is installed by OpenCode's plugin manager: the view must load from
+ * there, where the host compiles its JSX, and no compiler may be installed with it (the package
+ * ships the view's source and nothing compiled).
  * --package SPEC installs a published package (an npm version or a public Git commit) instead of
  * the one packed from this checkout.
  * Synthetic completions test the panel and the host, not model review quality.
@@ -159,7 +158,8 @@ if (native) {
   if (!spec) {
     // As published: npm's own packing, installed through OpenCode's plugin manager from an isolated Git commit.
     const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root }))[0];
-    assert.ok(packed.files.some(file => file.path === 'src/tui.js') && packed.files.some(file => file.path === 'src/tui-model.mjs'), 'The package carries the terminal part.');
+    assert.ok(packed.files.some(file => file.path === 'src/tui-view.jsx') && packed.files.some(file => file.path === 'src/tui-model.mjs'), 'The package carries the terminal part.');
+    assert.ok(!packed.files.some(file => file.path === 'src/tui.js'), 'The package carries no compiled view.');
     run('tar', ['-xzf', join(fixture, packed.filename), '-C', fixture]);
     const packageDirectory = join(fixture, 'package');
     for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Native package fixture']]) run('git', args, { cwd: packageDirectory });
@@ -1137,9 +1137,10 @@ try {
   assert.doesNotMatch(hostLog, /plugin operation failed/, 'The TUI loaded the plugin\'s terminal part without an error.');
   if (native) {
     const cached = await readdir(dirs.cache, { recursive: true });
-    assert.ok(cached.some(path => path.endsWith(join('node_modules', 'opencode-azure-devops-pr-review', 'src', 'tui.js'))), 'The TUI loaded the compiled view from the installed package.');
+    assert.ok(cached.some(path => path.endsWith(join('node_modules', 'opencode-azure-devops-pr-review', 'src', 'tui-view.jsx'))), 'The TUI loaded the view from the installed package.');
+    assert.ok(!cached.some(path => path.endsWith(join('node_modules', 'opencode-azure-devops-pr-review', 'src', 'tui.js'))), 'The installed package holds no compiled view.');
     assert.ok(!cached.some(path => /(^|\/)(@babel|babel-preset-solid)(\/|$)/.test(path)), 'The compiler is a development dependency: installing the package brings none of it.');
-    result.package = 'compiled view loaded from the package cache; no compiler installed';
+    result.package = 'the view\'s JSX loaded from the package cache; no compiler installed';
   }
   Object.assign(result, { reviewRun: review, previewRun: preview, providerRequests: requests.length - conversationTurns.length, conversationTurns: conversationTurns.length, azureCalls: azure.state.calls.length });
   console.log(JSON.stringify(result, null, 2));

@@ -36,7 +36,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 command -v python3 >/dev/null 2>&1 || die 'Python 3 is required for safe JSON settings merging. Install python3 and retry; no installation files were changed.'
-runtime_files='session.mjs runtime.mjs comment-data.mjs comment-work.mjs comments.mjs config.mjs output.mjs diagnostics.mjs attribution.mjs host.mjs tool-queue.mjs azure.mjs diff.mjs search.mjs review-tools.mjs review-work.mjs since.mjs store.mjs setup.mjs plugin.js tui-model.mjs tui-setup.mjs tui-actions.mjs tui.js'
+runtime_files='session.mjs runtime.mjs comment-data.mjs comment-work.mjs comments.mjs config.mjs output.mjs diagnostics.mjs attribution.mjs host.mjs tool-queue.mjs azure.mjs diff.mjs search.mjs review-tools.mjs review-work.mjs since.mjs store.mjs setup.mjs plugin.js tui-model.mjs tui-setup.mjs tui-actions.mjs tui-view.jsx'
 prompt_names='common review dedupe rating comment-policy comment-plan'
 command_names='pr-setup pr-check pr-review pr-deep pr-quick pr-stop pr-comment'
 require_file() { [ -f "$src/$1" ] && [ -r "$src/$1" ] || die "Incomplete package: $1 is missing or unreadable."; }
@@ -133,6 +133,9 @@ cp "$src/LICENSE" "$stage/new/$target/LICENSE"
 # OpenCode 2.0.22 resolves local package directories through server, then index.
 # Keep the entry inside the staged package so replacement and rollback own it.
 printf '%s\n' "export { default } from './plugin.js';" > "$stage/new/$target/server.js"
+# The directory's terminal part is its tui entry, as server is its server part. It hands on the JSX view,
+# which OpenCode compiles when it loads it; the view keeps the name it has in the package.
+printf '%s\n' "export { default } from './tui-view.jsx';" > "$stage/new/$target/tui.js"
 printf '%s\n' '{"type":"module","exports":"./server.js","private":true}' > "$stage/new/$target/package.json"
 for file in config/settings.schema.json README.md CHANGELOG.md uninstall.sh; do copy_optional "$file"; done
 if [ -d "$src/docs" ]; then

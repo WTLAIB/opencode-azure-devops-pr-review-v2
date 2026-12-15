@@ -29,7 +29,7 @@ import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './revie
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy } from './since.mjs';
 import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
-import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
+import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -1515,11 +1515,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         checks.push({ name, ok: true, warning: true, detail: `${passesOf(mode)}; ${ratingOf(mode)}. models.deep repeats models.review, so /pr-deep would only repeat /pr-review; set stronger models or more passes there for the PRs that need them.` });
       } else checks.push({ name, ok: true, detail: `${passesOf(mode)}; ${ratingOf(mode)}.` });
     }
-    // One OpenCode release is validated. Another one is noted, not warned of: reviews run on an OpenCode V2 host
-    // that provides what AZPR needs, which AZPR checks when it loads and when a command starts. What a host lacks
-    // is reported where it matters (the Project boundary row below, a command's own error, the host's plugin list).
+    // One OpenCode release is validated. Another one from the earliest supported release on is noted, not warned
+    // of: reviews run on an OpenCode V2 host that provides what AZPR needs, which AZPR checks when it loads and when
+    // a command starts. What a host lacks is reported where it matters (the Project boundary row below, a command's
+    // own error, the host's plugin list). A release before the earliest supported one is a warning, since AZPR no
+    // longer knows how such a host works; so little is said of a version that is no release number that it is a note.
     const host = capabilities.version === 'unknown' ? 'OpenCode did not report its version' : `OpenCode ${capabilities.version}`;
-    checks.push(capabilities.tested ? { name: 'OpenCode', ok: true, detail: `${host}, the tested version.` }
+    checks.push(capabilities.support === 'tested' ? { name: 'OpenCode', ok: true, detail: `${host}, the tested version.` }
+      : capabilities.support === 'earlier' ? { name: 'OpenCode', ok: true, warning: true, detail: `${host} is earlier than ${MINIMUM_HOST_VERSION}, the earliest release AZPR supports. Update OpenCode; AZPR is tested with ${TESTED_HOST_VERSION}.` }
       : { name: 'OpenCode', ok: true, detail: `${host}. Note: AZPR is tested with ${TESTED_HOST_VERSION}. Reviews run on an OpenCode V2 host that provides what AZPR needs; AZPR checks that when it loads and when a command starts, and refuses a command it cannot run.` });
     checks.push(await installationCheck(run));
     // Settings this version knows and the file left out: written into it when AZPR loaded, or the reason they were not.

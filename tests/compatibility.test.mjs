@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parseReviewRequest } from '../src/output.mjs';
 import { PACKAGE_NAME, REPOSITORY, validateSettings } from '../src/config.mjs';
-import { hostCapabilities, retriesSteps, hostInstructions, isInstructionLoad, isInstructionUpdate, promptOf, turnState, endsExecution, withoutHostMessages, withoutPlaceInstructions, withPart, withoutTools, requestSlots, claudeInstructions, claudeOption, HOST_FACT_SOURCES, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER, isHostContinuation, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, sessionProgress, tokenUsage, usageTotals, withoutCredentials, HOST_CONTINUATION_TEXT, PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
+import { hostCapabilities, hostSupport, MINIMUM_HOST_VERSION, retriesSteps, hostInstructions, isInstructionLoad, isInstructionUpdate, promptOf, turnState, endsExecution, withoutHostMessages, withoutPlaceInstructions, withPart, withoutTools, requestSlots, claudeInstructions, claudeOption, HOST_FACT_SOURCES, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER, isHostContinuation, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, sessionProgress, tokenUsage, usageTotals, withoutCredentials, HOST_CONTINUATION_TEXT, PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
 
 test('request parser preserves Unicode, multiline text, quotes and literal metacharacters', () => {
   const url = 'https://dev.azure.com/org/project/_git/repo/pullrequest/12';
@@ -143,10 +143,24 @@ test('host helpers normalize response shapes and detect capabilities', () => {
   assert.deepEqual(recordOf({ data: { a: 1 } }), { a: 1 });
   assert.deepEqual(recordOf({ a: 1 }), { a: 1 });
   const capabilities = hostCapabilities({ app: { version: TESTED_HOST_VERSION }, permission: { hook() {} }, tool: { transform() {} } });
-  assert.equal(capabilities.tested, true);
+  assert.equal(capabilities.support, 'tested');
   // One exact OpenCode 2.x release; the README shows it (tests/release.test.mjs).
   assert.match(TESTED_HOST_VERSION, /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
-  for (const version of ['2.0.32', '2.1.4', '2.2.4', '2.2.7', '2.3.0', '2.3.1', '2.3.2', '2.4.0', '2.4.1', '2.4.2', '2.4.3'].filter(version => version !== TESTED_HOST_VERSION)) assert.equal(hostCapabilities({ app: { version } }).tested, false, version);
+  // The earliest supported release is a plain release number that is not after the tested one, and the README names
+  // it (tests/release.test.mjs).
+  assert.match(MINIMUM_HOST_VERSION, /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
+  assert.ok(['tested', 'supported'].includes(hostSupport(MINIMUM_HOST_VERSION)) && hostSupport(TESTED_HOST_VERSION) === 'tested');
+  // Where a version stands to those two. Only a plain release number is compared, by its numbers and not as text
+  // (2.10.0 is after 2.5.0); build metadata is left out. A pre-release, a development build, a text that is no
+  // version and a host that names none are unknown: none of them is called earlier than a release.
+  const stands = Object.fromEntries(['1.14.0', '2.0.32', '2.2.7', '2.3.0', '2.4.6', '2.4.6+build.1', '2.4.99', '2.5.0', '2.5.0+sha.5114f85', '2.5.2', '2.10.0', '3.0.0',
+    '2.5.0-rc.1', '2.4.6-beta.1', '0.0.0-dev', '0.0.0-dev-202611260101', 'v2.4.6', ' 2.4.6', '2.4.6 ', '2.4', '2.4.x', '2.4.06', '2.04.6', '2.4.6+', '2.4.6.1', 'unknown', '', undefined, null, 2.4]
+    .filter(version => version !== TESTED_HOST_VERSION).map(version => [String(version), hostSupport(version)]));
+  assert.deepEqual(Object.entries(stands).filter(([, support]) => support === 'earlier').map(([version]) => version), ['1.14.0', '2.0.32', '2.2.7', '2.3.0', '2.4.6', '2.4.6+build.1', '2.4.99']);
+  assert.deepEqual(Object.entries(stands).filter(([, support]) => support === 'supported').map(([version]) => version), ['2.5.0', '2.5.0+sha.5114f85', '2.5.2', '2.10.0', '3.0.0'].filter(version => version !== TESTED_HOST_VERSION));
+  assert.ok(Object.values(stands).every(support => ['earlier', 'supported', 'unknown'].includes(support)));
+  assert.equal(hostCapabilities({ app: { version: '2.4.6' } }).support, 'earlier');
+  assert.equal(hostCapabilities({}).support, 'unknown');
   assert.equal(capabilities.permissionHook, true);
   assert.equal(capabilities.toolTransform, true);
   assert.equal(capabilities.eventSubscribe, false);

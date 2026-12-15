@@ -42,16 +42,15 @@ npm run check
 npm test
 ```
 
-The terminal panel's view is written in `src/tui-view.jsx` and compiled to
-`src/tui.js`, which is what OpenCode loads (see
-[architecture](docs/ARCHITECTURE.md#terminal-panel)). After changing the
-source, run `npm run build:tui` and commit both files; `npm run check` fails
-when they differ. It also fails on a name that a file reads but declares
+The terminal panel's view is `src/tui-view.jsx`, which OpenCode loads as it is
+and compiles itself (see [architecture](docs/ARCHITECTURE.md#terminal-panel)):
+nothing is built after changing it. `npm run check` parses it, and fails on a
+name that a file reads but declares
 nowhere, which `node --check` does not see: a test that calls a helper nobody
 defined could otherwise pass where the code under test swallows the error. What the panel shows is worked out in `src/tui-model.mjs`,
 what the steps at its foot do in `src/tui-actions.mjs` and what the setup dialogs ask in
-`src/tui-setup.mjs`; all three import nothing and have ordinary unit tests. `tests/tui-view.test.mjs` loads the compiled
-view itself, with stand-ins for what the host provides, for the wiring that
+`src/tui-setup.mjs`; all three import nothing and have ordinary unit tests. `tests/tui-view.test.mjs` compiles the
+view in memory as the host does and loads it, with stand-ins for what the host provides, for the wiring that
 draws nothing (which server part the dialogs talk to, when they open).
 
 Read [AGENTS.md](AGENTS.md) for the design rules and change-specific checks,

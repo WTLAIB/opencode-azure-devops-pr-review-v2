@@ -48,7 +48,7 @@ all that some agents are handed of it (`tests/release.test.mjs` holds that).
 | [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive, and a turn that fails for them or for the output limit; where a turn begins and ends (an interrupt, a decline) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
 | [Publication](docs/rules/publication.md) | Posting comments: the PR's head and a PR that moved, a PR that is completed or abandoned, the order of the requests, automatic publication and what it holds back, markers and attempt records, a person's adjustments, planning pages and the grouping pass, one comment for several places | `comments.mjs`, `comment-work.mjs`, `attribution.mjs`, `azure.mjs`, `runtime.mjs`, `diff.mjs`, `store.mjs`, `prompts/comment-plan.md` |
 | [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files and findings are carried; finding IDs along a chain; carried findings in the duplicate check and the rating; coverage, and COMPLETE without a session; its record and its texts; its comments around those already posted | `since.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
-| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the generated `src/tui.js`, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `tui.js`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
+| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the view's JSX, which the host compiles, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
 | [Setup](docs/rules/setup.md) | `/pr-setup`: its options and dialogs; the token, its file and its check; the organization; the RPC; a first setup that is loaded at once; the commands of a process without usable settings | `setup.mjs`, `tui-setup.mjs`, `tui-view.jsx`, `azure.mjs`, `runtime.mjs`, `config.mjs`, `tool-queue.mjs` |
 
 Some rules below are general, and an area's file holds what is particular to
@@ -314,7 +314,10 @@ process: it checks the TUI plugin API it uses at setup and reads theme tokens
 through fallbacks.
 - The tested host is one constant, `TESTED_HOST_VERSION`. CI, the installer and
   CONTRIBUTING read it; the README's badge and Compatibility row show it, and
-  `tests/release.test.mjs` holds the README to it. Name the tested version
+  `tests/release.test.mjs` holds the README to it. The earliest supported
+  host is another, `MINIMUM_HOST_VERSION`, which the same row names: on an
+  earlier release `/pr-check` warns in its OpenCode row and nothing is
+  refused. Code and documents carry nothing that only an earlier host needs. Name the tested version
   nowhere else outside dated records (the dated sections of VALIDATION and
   its history, the changelog, release notes): refer to the constant or link
   the Compatibility row.
@@ -336,8 +339,8 @@ through fallbacks.
 
 ## Verification and delivery
 
-Run `npm ci` once, then `npm run check` and `npm test`; `npm run check` compiles the
-terminal panel's source and fails when `src/tui.js` differs, and fails on a name
+Run `npm ci` once, then `npm run check` and `npm test`; `npm run check` parses the
+terminal panel's JSX and fails on a name
 that a source, script or test file reads but declares nowhere
 (`scripts/check-names.mjs`). For changes touching hooks, sessions, tools, Azure access or
 publication, also run `node tests/host-v2-smoke.mjs <opencode binary>` (fresh and

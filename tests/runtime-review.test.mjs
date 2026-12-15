@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { ROLES } from '../src/config.mjs';
-import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
+import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentData, commentStep, defaultAnswer,
@@ -1751,10 +1751,11 @@ test('/pr-check names the tested OpenCode version in its own row', async t => {
   assert.doesNotMatch(check, /Host notice/);
 });
 
-test('another OpenCode version, or one that reports none, is a note in /pr-check, not a warning; review receipts carry no host notice', async t => {
+test('another OpenCode version from the earliest supported one on, or one that is no release number or is not reported, is a note in /pr-check, not a warning; review receipts carry no host notice', async t => {
   // Reviews run on an OpenCode V2 host that provides what AZPR needs, which AZPR checks when it loads and when a
   // command starts: a warning would say that something is wrong where nothing is.
-  for (const [version, host] of [['2.2.5', 'OpenCode 2\\.2\\.5'], [null, 'OpenCode did not report its version']]) {
+  for (const version of [...(MINIMUM_HOST_VERSION === TESTED_HOST_VERSION ? [] : [MINIMUM_HOST_VERSION]), '2.99.0', '0.0.0-dev-202611260101', null]) {
+    const host = version === null ? 'OpenCode did not report its version' : `OpenCode ${version.replaceAll('.', '\\.')}`;
     const f = await fixture(t, { version });
     const check = await f.command('pr-check');
     assert.match(check, /\] READY/, String(version));
@@ -1766,6 +1767,20 @@ test('another OpenCode version, or one that reports none, is a note in /pr-check
     assert.doesNotMatch(check.split(f.directory).join('<directory>') + review, /Host notice|differs from the tested/, String(version));
     assert.doesNotMatch(review, /tested with|the tested version/, `${version}: a review receipt does not repeat the host version.`);
     for (const text of [version ?? 'did not report its version', TESTED_HOST_VERSION]) assert.ok(!review.includes(text), `${version}: the review receipt names ${text}.`);
+  }
+});
+
+test('an OpenCode release before the earliest supported one is a warning in /pr-check, which stays READY, and refuses nothing', async t => {
+  // AZPR no longer knows how such a host works, so it says so where a person checks; whether a command can run is
+  // still decided by what the host provides, and a review receipt says nothing of the host.
+  for (const version of ['2.4.6', '2.2.5', '2.4.6+build.1']) {
+    const f = await fixture(t, { version });
+    const check = await f.command('pr-check');
+    assert.match(check, /\] READY/, version);
+    assert.ok(check.includes(`| OpenCode | WARNING | OpenCode ${version} is earlier than ${MINIMUM_HOST_VERSION}, the earliest release AZPR supports. Update OpenCode; AZPR is tested with ${TESTED_HOST_VERSION}. |`), version);
+    const review = await f.command('pr-review', f.azure.prUrl(), 'review');
+    assert.match(review, /\] COMPLETE/, version);
+    assert.doesNotMatch(review, /earliest release|tested with|the tested version/, `${version}: a review receipt does not repeat the host version.`);
   }
 });
 

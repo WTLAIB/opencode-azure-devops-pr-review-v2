@@ -18,9 +18,9 @@
 // hand every answer to the server part over the plugin's RPC. They read and write no file and make no
 // request to Azure DevOps; a token is typed into a field that shows nothing of it, and is kept nowhere.
 //
-// This is the source. OpenCode loads src/tui.js, which scripts/build-tui.mjs compiles from it:
-// OpenCode 2.3.x compiles no JSX of a package it installed (2.4.0 and later do), so the package carries the
-// result, which every one of them loads.
+// OpenCode loads this file as it is and compiles its JSX itself (Solid's universal renderer from
+// @opentui/solid), also where it installed the package: nothing is built for it, in the repository or at
+// installation. The tests compile it the same way in memory (tests/tui-view.test.mjs).
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { MouseButton, SyntaxStyle, TextAttributes } from "@opentui/core"
 import { PANEL, buildPanel, conversationOf, createReader, opensPanel, toneOf } from "./tui-model.mjs"
