@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { isObject } from './output.mjs';
 import { REVIEW_TOOL_NAMES } from './review-tools.mjs';
 
 // One catalog owns mode, role, model slot, prompt, output kind and stage order.
@@ -157,7 +158,6 @@ const DEFAULTS = Object.freeze({
   workflow: SETTING_DEFAULTS.workflow,
 });
 const withDefault = (value, fallback) => value === undefined ? fallback : value;
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * `raw` with every setting it leaves out, at its default: what validation assumes for them anyway, so

@@ -197,12 +197,6 @@ async function caFileOf(answer) {
   await readCaCertificates(value);
   return value;
 }
-async function modelOf(context, answer) {
-  const value = text(answer).trim();
-  valid(SETTING_CHECKS.model, value, 'The model');
-  await checkModels(context, [value]);
-  return value;
-}
 /**
  * A mode's reviewer models from an answer: MODEL (the mode's usual number of passes of that model), or
  * entries separated by commas, each MODEL or MODEL*N, in the order of the passes (at most four in all);

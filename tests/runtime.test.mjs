@@ -7497,7 +7497,6 @@ test('a recovery that keeps sessions while debugging is followed by a pass that 
 // ------------------------------------------------------------------ a review of what changed since an earlier one (--since)
 const SINCE_HEAD = 'e'.repeat(40);
 const reviewFile = (f, id) => readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8');
-const stageOf = (f, sessionID) => ROLES[f.sessions.get(sessionID)?.agent]?.format;
 // What the terminal panel shows of the conversation once its first `count` notices arrived (all of them by default),
 // and of such a panel the run it is about, its status and the steps under it.
 const panelAt = (f, count = f.notices.length) => buildPanel(panelSource({ sessions: f.sessions, notices: f.notices.slice(0, count) }), 'ordinary');

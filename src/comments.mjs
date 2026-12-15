@@ -2,9 +2,8 @@
 import { createHash } from 'node:crypto';
 import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier } from './attribution.mjs';
 import { targetKey } from './azure.mjs';
-import { parseModelJSON, canonicalKey, parseRepairPrompt } from './output.mjs';
+import { parseModelJSON, canonicalKey, parseRepairPrompt, isObject } from './output.mjs';
 
-const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const nonempty = v => typeof v === 'string' && v.trim().length > 0;
 const positive = v => Number.isSafeInteger(v) && v > 0;
 export const INLINE_SOFT_LIMIT = 1200;

@@ -20,10 +20,9 @@ source tree and contain the same runtime.
 3. Inspect `npm pack --dry-run --json`: it holds only `package.json`, the
    entry, the runtime modules and prompts under `src/`, the terminal part
    (the panel's model, what setup asks, the JSX source and the compiled
-   `src/tui.js`), the README, the
-   changelog and the license. `package.json` names no dependency and no
+   `src/tui.js`), the README and the license. `package.json` names no dependency and no
    install script; the compiler under `devDependencies` is not installed with
-   the package. Documentation pages, media, installers, the
+   the package. The changelog, documentation pages, media, installers, the
    settings example and schema, private settings, `.local/`, credentials,
    diagnostics and recordings stay out; npmjs.com resolves the README's
    relative links and images against the GitHub repository. The native
