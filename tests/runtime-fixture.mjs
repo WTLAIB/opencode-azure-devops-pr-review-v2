@@ -19,7 +19,12 @@ export const ROOT = new URL('../', import.meta.url);
 export const clone = value => structuredClone(value);
 export const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-export const within = (promise, ms = 5000) => Promise.race([promise, sleep(ms)]);
+// What a promise settles with, or nothing once `ms` have passed. The timer goes when the promise settles first, so
+// that it does not keep the test's process alive until it runs out.
+export const within = (promise, ms = 5000) => {
+  let timer;
+  return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+};
 // For a test whose host never ends an interrupted session: how long the runtime waits for the interrupt to settle
 // before it goes on with the abort unconfirmed (five seconds outside tests). A shorter wait ends the same way.
 export const UNSETTLED_ABORT_MS = 100;
@@ -615,8 +620,8 @@ export const instructionLoad = (id = 'msg_load') => ({ id, type: 'synthetic', te
 export const runFiles = async f => (await readdir(join(f.stateDirectory, 'runs'))).sort();
 // Above the largest pid Linux hands out: no process has it.
 export const GONE = 4194305;
-// The record of a run that an earlier process left under way, in the form a run writes it (the first test below
-// holds that form).
+// The record of a run that an earlier process left under way, in the form a run writes it (the first test of
+// tests/runtime-records.test.mjs holds that form).
 export const leftRun = (directory, run, extra = {}) => ({ run, mode: 'review', conversation: 'ordinary', receiptSession: 'ordinary', place: { directory, workspaceID: null },
   process: { pid: GONE, host: hostname() }, startedAt: '2026-11-29T00:00:00.000Z', stages: [{ sessionID: `ses_left_${run}`, role: 'azpr-review-reviewer', status: 'RUNNING' }], ...extra });
 // A state directory with the settings the fixture writes, and the records of runs that an earlier process left.

@@ -31,7 +31,8 @@ source tree and contain the same runtime.
    settings.
 4. Review the complete diff and release notes, then commit and push the release
    branch and open its pull request. Verify the GitHub Actions run of that pull
-   request at that exact commit (a push to a branch starts no run of its own). In a disposable OpenCode
+   request for that commit: it tests the commit merged into `main`, and a push
+   to a branch other than `main` starts no run of its own. In a disposable OpenCode
    profile, install `github:WTLAIB/opencode-azure-devops-pr-review-v2#COMMIT` to
    verify public Git resolution before creating the tag.
 5. Extract a Git archive of the release candidate into a clean directory. Run
