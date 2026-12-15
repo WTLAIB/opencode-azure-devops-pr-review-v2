@@ -159,12 +159,14 @@ test('host helpers normalize response shapes and detect capabilities', () => {
   // Where a version stands to those two. Only a plain release number is compared, by its numbers and not as text
   // (2.10.0 is after 2.5.0); build metadata is left out. A pre-release, a development build, a text that is no
   // version and a host that names none are unknown: none of them is called earlier than a release.
-  const stands = Object.fromEntries(['1.14.0', '2.0.32', '2.2.7', '2.3.0', '2.4.6', '2.4.6+build.1', '2.4.99', '2.5.0', '2.5.0+sha.5114f85', '2.5.2', '2.10.0', '3.0.0',
-    '2.5.0-rc.1', '2.4.6-beta.1', '0.0.0-dev', '0.0.0-dev-202611260101', 'v2.4.6', ' 2.4.6', '2.4.6 ', '2.4', '2.4.x', '2.4.06', '2.04.6', '2.4.6+', '2.4.6.1', 'unknown', '', undefined, null, 2.4]
-    .filter(version => version !== TESTED_HOST_VERSION).map(version => [String(version), hostSupport(version)]));
-  assert.deepEqual(Object.entries(stands).filter(([, support]) => support === 'earlier').map(([version]) => version), ['1.14.0', '2.0.32', '2.2.7', '2.3.0', '2.4.6', '2.4.6+build.1', '2.4.99']);
-  assert.deepEqual(Object.entries(stands).filter(([, support]) => support === 'supported').map(([version]) => version), ['2.5.0', '2.5.0+sha.5114f85', '2.5.2', '2.10.0', '3.0.0'].filter(version => version !== TESTED_HOST_VERSION));
-  assert.ok(Object.values(stands).every(support => ['earlier', 'supported', 'unknown'].includes(support)));
+  // Each value is asked as it is: a string and a number that print alike are two cases.
+  const unknown = ['2.5.0-rc.1', '2.4.6-beta.1', '0.0.0-dev', '0.0.0-dev-202611260101', 'v2.4.6', ' 2.4.6', '2.4.6 ', '2.4', '2.4.x', '2.4.06', '2.04.6', '2.4.6+', '2.4.6.1', 'unknown', '', undefined, null, 2.4];
+  const earlier = ['1.14.0', '2.0.32', '2.2.7', '2.3.0', '2.4.6', '2.4.6+build.1', '2.4.99'];
+  const supported = ['2.5.0', '2.5.0+sha.5114f85', '2.5.2', '2.10.0', '3.0.0'].filter(version => version !== TESTED_HOST_VERSION);
+  const versions = [...earlier, ...supported, ...unknown];
+  for (const [support, expected] of [['earlier', earlier], ['supported', supported], ['unknown', unknown]]) {
+    assert.deepEqual(versions.filter(version => hostSupport(version) === support), expected, support);
+  }
   assert.equal(hostCapabilities({ app: { version: '2.4.6' } }).support, 'earlier');
   assert.equal(hostCapabilities({}).support, 'unknown');
   assert.equal(capabilities.permissionHook, true);
