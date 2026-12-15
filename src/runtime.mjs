@@ -1107,10 +1107,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     g.primaryPrepared = false;
     const before = { admitted: g.admitted, calls: g.calls };
     // The failures of steps the host retried in this turn with AZPR's consent, as the `context` hook saw them
-    // marked (from OpenCode 2.4.5 the host clears the mark once the retried step starts); retries allowed before
-    // this turn are no consent of it. Only a host that retries the step keeps such a record: one of the earlier
-    // protocol (before OpenCode 2.3.0) recovers a stream by a continuation message, and keeps its mark.
-    g.retriedFailures = capabilities.stepRetries ? new Set() : null;
+    // marked (the host clears the mark once the retried step starts); retries allowed before this turn are no
+    // consent of it.
+    g.retriedFailures = new Set();
     g.retriesSeen = g.retryEvents.length;
     touch(g, 'the prompt was sent');
     g.watch.waiting = true;
@@ -1118,10 +1117,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     try {
       answer = await bounded(() => requestReview(context, {
         sessionID, role: g.role, model: modelRef(g.model), text, metadata: { azprGrant: nonce },
-        // An interrupted stream that the host recovered: by a retried step, and by a continuation message only
-        // on a host that writes one (before OpenCode 2.3.0), since that message is known by its text alone.
-        signal, allowHostContinuations: capabilities.stepRetries ? 'steps' : true, settled: () => close(g), since: g.validated,
-        retriedFailures: g.retriedFailures,
+        // An interrupted stream that the host recovered by retrying the step counts by this record of the failure.
+        signal, settled: () => close(g), since: g.validated, retriedFailures: g.retriedFailures,
       }), signal);
       // An answer counts only where the host ran the hooks that a turn needs; nothing of one that did not is kept.
       if (g.admitted <= before.admitted || g.calls <= before.calls) throw new Error('Required V2 prompt/context hooks were not observed; the answer cannot be accepted.');
@@ -1250,10 +1247,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         }
         answerText = visibleText(answer);
         if (settings.debug.enabled) await run.debug.write(`${stem}.response${turn ? `-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}` : ''}.json`, diagnosticResponse(answer));
-        if (answer.continuation) {
-          record.hostContinuations = (record.hostContinuations ?? 0) + answer.continuation.count;
-          if (answer.continuation.restarts) record.continuationRestarts = (record.continuationRestarts ?? 0) + answer.continuation.restarts;
-        }
         if (answer.retriedSteps) record.hostStepRetries = (record.hostStepRetries ?? 0) + answer.retriedSteps;
         evaluation = await handler.evaluate(answerText, evaluation?.result, session);
         // What a handler can still use of an answer, whatever its items need: kept if a later turn fails or is unusable.

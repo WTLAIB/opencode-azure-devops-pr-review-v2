@@ -61,7 +61,7 @@ const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Pro
  * directory (`server`, whose methods a test replaces).
  */
 function tui(answers = [], { state = 'ready', without } = {}) {
-  const log = { calls: [], toasts: [], shown: [], invalidated: [], synced: [], unsubscribed: 0, stopped: 0 };
+  const log = { calls: [], toasts: [], shown: [], stopped: 0 };
   const queue = [...answers];
   const next = (kind, options) => {
     log.shown.push(`${kind}: ${options.title ?? ''}`);
@@ -75,8 +75,8 @@ function tui(answers = [], { state = 'ready', without } = {}) {
   ];
   const status = () => ({ version: 1, state, problem: '', editable: true, fileProblem: '', settingsFile: '/settings.json', settingsFileShown: '/settings.json', organization: 'fixture', rows });
   const server = { status: async () => status(), validate: async () => ({ ok: true, values: {}, shown: {} }), check: async input => ({ ok: true, organization: input.organization }), save: async () => ({ ok: true, status: status() }) };
-  const handlers = { listen: [], events: {}, command: null };
-  const rpc = { events: { on(name, handler) { handlers.events[name] = handler; return () => { log.unsubscribed++; }; } } };
+  const handlers = { listen: [], command: null };
+  const rpc = {};
   for (const method of ['status', 'validate', 'check', 'save']) {
     rpc[method] = async (input, options) => { log.calls.push({ method, directory: options?.location?.directory, ...(input.token ? { token: true } : {}) }); return server[method](input); };
   }
@@ -101,7 +101,7 @@ function tui(answers = [], { state = 'ready', without } = {}) {
         clear() { log.cleared = (log.cleared ?? 0) + 1; },
       },
     },
-    client: { rpc: definition => { assert.equal(definition.id, 'azpr.setup'); return rpc; } },
+    client: { rpc: definition => { assert.equal(definition.id, 'azpr.setup'); Object.entries(definition.methods); Object.entries(definition.events); return rpc; } },
     keymap: { layer(factory) { handlers.command = factory().commands[0]; } },
     data: {
       listen(handler) { handlers.listen.push(handler); return () => { log.stopped++; }; },
@@ -110,7 +110,6 @@ function tui(answers = [], { state = 'ready', without } = {}) {
         default: () => ({ directory: '/projects/default' }),
         model: { list: () => [], sync: async () => {} },
         provider: { list: () => [], sync: async () => {} },
-        command: { invalidate: at => log.invalidated.push(at?.directory), sync: async at => { log.synced.push(at?.directory); } },
       },
     },
   };
@@ -183,23 +182,10 @@ test('/pr-setup opens the dialogs only in the session on screen, and only for th
   assert.deepEqual(ui.places(), ['status@/projects/a']);
   assert.deepEqual(ui.log.shown, ['select: AZPR settings']);
   stop();
+  assert.equal(ui.log.stopped, 1, 'The listener is given back.');
   ui.notice('a', { azpr: { setup: true } });
   await settle();
   assert.deepEqual(ui.places(), ['status@/projects/a'], 'Nothing opens after the part was unloaded.');
-});
-
-test('a first setup that was loaded makes the terminal UI read the commands again, for the project it was loaded in', async t => {
-  const ui = tui();
-  const stop = plugin.setup(ui.context);
-  t.after(stop);
-  ui.handlers.events.loaded({});
-  await settle();
-  assert.deepEqual([ui.log.invalidated, ui.log.synced], [['/projects/a'], ['/projects/a']]);
-  stop();
-  ui.handlers.events.loaded({});
-  await settle();
-  assert.deepEqual([ui.log.invalidated, ui.log.synced], [['/projects/a'], ['/projects/a']], 'Not after the part was unloaded.');
-  assert.deepEqual([ui.log.unsubscribed, ui.log.stopped], [1, 1], 'The event subscription and the listener are given back.');
 });
 
 test('the hint is asked for a little after the terminal UI started, and no timer outlives the part', async t => {

@@ -168,7 +168,7 @@ install only plugins you trust with what a review reads.
 **Experiments of OpenCode that reach these sessions.** Four opt-in
 experiments of OpenCode concern AZPR's private sessions; all are off unless
 you turn them on. With `codemode_agents`
-(OpenCode 2.4.3 and later) and Code Mode on, the model of an ordinary
+and Code Mode on, the model of an ordinary
 conversation can start a session with any agent that is not a primary one.
 AZPR's private agents are primary ones, which OpenCode refuses there, and
 AZPR would refuse such a session's requests and tool calls all the same,
@@ -176,20 +176,16 @@ since no command of AZPR's granted them. With `sqlite_fts`, sessions are indexed
 search and ordinary conversations get tools that search and read them, among
 them the session that keeps a review's report (every session of a run while
 `debug.enabled` is on). With `home_memory`, a daily maintenance session reads
-recent conversations: through OpenCode 2.4.3 those under your home
-directory, from 2.4.4 those of every directory, which can include what AZPR's
+recent conversations of every directory, which can include what AZPR's
 private sessions hold (a review's prompts, its reviewers' answers, the
 session that keeps its report). With `env_secrets` (OpenCode 2.5.1 and
 later), the secrets stored in OpenCode reach every shell command (below).
-`full_codemode` concerned them through OpenCode 2.4.5, since only it let the
-model of an ordinary conversation interrupt another session; from 2.4.6 that
-needs no experiment (below). This is read from OpenCode's source, not
+This is read from OpenCode's source, not
 exercised.
 
 **Interrupting a review's sessions.** OpenCode has a tool with which a model
-interrupts another session. Through OpenCode 2.4.5 the model of an ordinary
-conversation is offered it only with the experiment `full_codemode`; from
-2.4.6 it is offered by default, through Code Mode's `execute`, or as a tool
+interrupts another session. The model of an ordinary conversation is offered
+it by default, through Code Mode's `execute`, or as a tool
 of its own where `execute` is denied to that model. The tool asks no
 permission for the session it stops, so only a permission rule that denies
 the tool as a whole takes it away. It takes the ID of any session but the
@@ -233,11 +229,10 @@ OpenCode's source, not exercised.
 **Managed policies.** Where your organization manages OpenCode's policies,
 they decide on the permission requests of OpenCode's own tools (a reviewer's
 native read or search, say): a managed `tool.use` deny refuses such a
-request, from OpenCode 2.4.4 before AZPR's permission hook is asked (through
-2.4.3 the deny is a permission hook of its own, beside AZPR's). AZPR's own
+request before AZPR's permission hook is asked. AZPR's own
 repository tools (`azpr_read_file` and the others) ask for no permission, so
-no managed policy stops them. From OpenCode 2.4.4 a managed
-`experimental.tool.auto` deny also turns a request that AZPR's hook did not
+no managed policy stops them. A managed `experimental.tool.auto` deny also
+turns a request that AZPR's hook did not
 refuse (a reviewer's read of the project, say) into a question for a person,
 after the hook. AZPR's reviewers run unattended and wait for an approval only
 there and for a shell request that the `shell` setting leaves to a person
@@ -248,26 +243,23 @@ stage as `idle`; the new session it is tried in once more meets the same
 question. What the managed policies do is read from OpenCode's source, not
 exercised.
 
-A managed `plugin.use` policy decides whether OpenCode loads a plugin. From
-OpenCode 2.5.0 it decides on what npm would install: a package of the npm
+A managed `plugin.use` policy decides whether OpenCode loads a plugin. It
+decides on what npm would install: a package of the npm
 registry by its name, and a Git or URL source as npm records it, tag
 included. An allow rule admits such a source only where it names it exactly
 or is a bare `*`: a wildcard no longer admits a source with a scheme. A deny
 rule also matches the entry as it is written. The last matching rule
-decides, and without a matching rule the policy lets the plugin load. Through
-OpenCode 2.4.6 the entry as written, less what follows its last `@` (a
-registry version; AZPR's `github:` entry below holds no `@` and was matched
-whole, tag included, while a source that holds one, such as
-`git+ssh://git@…`, was cut there), was matched by wildcard. For AZPR's two
+decides, and without a matching rule the policy lets the plugin load. For
+AZPR's two
 entries under `deny *`: the npm entry
 (`opencode-azure-devops-pr-review@<version>`) is admitted by its name on
 every release, by `allow opencode-azure-devops-pr-review` or
 `allow opencode-*`; the Git entry
-(`github:WTLAIB/opencode-azure-devops-pr-review-v2#v<version>`) is admitted
-by `allow github:WTLAIB/*` through 2.4.6 and not from 2.5.0, and on every
-release by a rule that names it exactly, tag included, which therefore has to
-change with each upgrade of AZPR; a rule that names another tag or no tag
-admits it on none; a rule on the npm package's name is the simpler one.
+(`github:WTLAIB/opencode-azure-devops-pr-review-v2#v<version>`) is not
+admitted by `allow github:WTLAIB/*`; a rule that names it exactly, tag
+included, admits it, and therefore has to change with each upgrade of AZPR; a
+rule that names another tag or no tag does not admit it; a rule on the npm
+package's name is the simpler one.
 `deny opencode-azure-devops-pr-review` blocks the npm
 entry and not the Git entry, and an allow rule followed by `deny *` admits
 neither. An entry that the policy blocks is left out, so AZPR's commands are
@@ -305,8 +297,8 @@ session per shard, and the duplicate checks, the rating and comment planning
 run with the first entry (the rating with `rater`, where one is named).
 Passes run side by side, so more passes mainly cost more. With OpenCode's
 `claude-agent` provider, each session has a local `claude` process of about
-200 MB that ends five minutes after the session's last turn; OpenCode 2.4.0
-and later also end it when AZPR deletes the session. A service that runs many
+200 MB that ends five minutes after the session's last turn; OpenCode also
+ends it when AZPR deletes the session. A service that runs many
 passes over many shards with such models needs memory for the sessions that
 run at once and for those of the last five minutes.
 
@@ -391,8 +383,8 @@ deleted by AZPR, and deleting local records does not delete provider records
 or published Azure comments.
 
 They are sessions of their own, not children of your conversation: OpenCode
-2.3.0 and later hand every answer of a child session to its parent and let the
-parent's model respond to it. OpenCode does not delete sessions by itself, so
+hands every answer of a child session to its parent and lets the parent's
+model respond to it. OpenCode does not delete sessions by itself, so
 AZPR removes them. A session whose deletion OpenCode refused stays a session
 of its review and goes with it. A session that should be gone and is not
 (OpenCode never answered its deletion, or refused it where no saved review
@@ -402,7 +394,7 @@ asked for and never saw answered goes with its review instead. While debug is
 enabled every session is kept until its review is evicted, so turn
 `debug.enabled` off for everyday use if the list gets long.
 
-From OpenCode 2.4.5 a new session that is given no model
+A new session that is given no model
 (`opencode run` without `-m`, an ACP or API client), and whose agent names
 none, takes the `model` of `opencode.json` where that model is enabled, and
 otherwise can take the model of the most recently updated top-level session
@@ -444,7 +436,7 @@ the one you click.
 With a `claude-agent` model there is one more local record, which AZPR does
 not manage: Claude Code keeps a transcript of every session under its own
 configuration directory (`~/.claude/projects/<working directory>/` by default;
-OpenCode 2.4.0 and later can name another directory for that provider). It
+OpenCode can name another directory for that provider). It
 holds what AZPR sent, source excerpts of the PR included, in files only the
 user can read. Deleting the OpenCode session does not delete the transcript.
 Claude Code's own cleanup removes it (after 30 days by default). Do not delete
@@ -454,7 +446,7 @@ that working directory, your own included. For code that must not stay that
 long, delete only the transcript files you have identified as a review's, or
 keep OpenCode's transcripts apart from your own from the start, in a
 configuration directory that only that provider uses (its `configDir`
-setting, OpenCode 2.4.0 and later); what lies there belongs to every OpenCode
+setting); what lies there belongs to every OpenCode
 conversation that uses the provider, not only to reviews.
 
 The [terminal panel](REVIEWING.md#terminal-panel) runs in OpenCode's terminal
@@ -497,8 +489,8 @@ Set up the first before `opencode plugin add`:
 | Azure DevOps | AZPR, inside the OpenCode service | `azure.proxy` and `azure.caFile` below; with an empty `azure.proxy`, the service environment's proxy variables apply |
 
 - The `opencode` command reaches the background service over the loopback
-  interface. OpenCode 2.3.0 adds `127.0.0.1,localhost,::1` to `NO_PROXY`
-  itself, so a terminal proxy no longer catches that connection; keep your
+  interface. OpenCode adds `127.0.0.1,localhost,::1` to `NO_PROXY` itself, so
+  a terminal proxy no longer catches that connection; keep your
   organization's existing exceptions in `NO_PROXY`.
 - A variable set with `opencode service set env` applies when the service
   starts; setting one stops the running service, so start it again with
@@ -514,17 +506,16 @@ Set up the first before `opencode plugin add`:
   when `opencode plugin add` makes it; when the service makes it, AZPR's
   commands disappear until the package is available and the service restarts
   (see [upgrading](INSTALLING.md#upgrading)).
-- OpenCode 2.4.2 and later can notify a phone paired with OpenCode's mobile
-  app, through OpenCode's own relay (2.4.4 also through relays that a program
-  embedding OpenCode names; from 2.4.5 through any `https` relay a phone is
-  registered with, with no credentials in its address).
+- OpenCode can notify a phone paired with OpenCode's mobile app, through
+  OpenCode's own relay (also through any `https` relay a phone is registered
+  with, with no credentials in its address).
   Only with a paired phone, the background service sends each notice there,
   sealed for that phone: the session's title and what the notice is about (a
   run that ended, a question, a permission request), for a question its text
   (AZPR's private sessions ask none), for a permission request what it asks
-  for, such as a reviewer's shell command under `shell: "ask"`, and from
-  OpenCode 2.4.3 for a run that ended the last 500 characters of the
-  session's last answer, which for AZPR's sessions is a reviewer's or a
+  for, such as a reviewer's shell command under `shell: "ask"`, and for a
+  run that ended the last 500 characters of the session's last answer, which
+  for AZPR's sessions is a reviewer's or a
   planner's (the host leaves it out where the notice would be too large).
   AZPR's private sessions are top-level ones, so one review can send several
   such notices (a phone newly registered without settings gets them all).

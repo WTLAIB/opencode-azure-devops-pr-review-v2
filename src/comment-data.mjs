@@ -84,9 +84,9 @@ export const pagesOf = text => rowLines(pageRows(text));
 
 // The name of a value's pages beside its object. This version's pages have a name of their own, since their
 // rows are its own layout, and the layout of a file must never change under a model that reads it row by row.
-// Versions before 0.5.1 wrote `.pages.jsonl` with rows of up to 3,000 characters of text, which the host's read
-// cuts: a file of that name is left as it is, for a process of such a version that may still read it. A version
-// that changes the layout gives its pages another name.
+// Versions before 0.5.1 wrote `.pages.jsonl` with rows of up to 3,000 characters of text, in another layout: a
+// file of that name is left as it is, for a process of such a version that may still read it. A version that
+// changes the layout gives its pages another name.
 const PAGES = '.rows.jsonl', EARLIER_PAGES = '.pages.jsonl';
 
 // A file's text, and nothing where it is not there or cannot be read.

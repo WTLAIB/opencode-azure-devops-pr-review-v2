@@ -251,14 +251,15 @@ export async function fixture(t, opts = {}) {
               await opts.declined?.({ session, role, turn, emit, invoke, model, next: () => `late_${++seq}` });
               return;
             }
-            // Like OpenCode 2.3.0 to 2.4.4: a step whose stream broke stays as an errored message marked for retry, and
-            // the retried step answers in a new assistant message. With `$unmarked`, like OpenCode 2.4.5 and later: for
-            // each cut the host asks the `retry` hook first (`hook: false` leaves that out; `decision` is the host's
-            // own proposal and `retryError` the error it names), marks the errored message (`mark` is another mark, and
-            // `false` none: a step that erred and was followed by another without a retry), prepares the retried
-            // attempt's request with the mark in view, and clears the mark when the retried step starts. `sameId` is a
-            // retry before any output: the host keeps the step's message unfinished (no error, no end), marks it, and
-            // the attempt after it answers under that message's own ID (`carried`), so that no errored message stays.
+            // Like OpenCode 2.4.5 to the tested version: a step whose stream broke stays as an errored message, and the
+            // retried step answers in a new assistant message. For each cut the host asks the `retry` hook first
+            // (`hook: false` leaves that out; `decision` is the host's own proposal and `retryError` the error it names),
+            // marks the errored message (`mark` is another mark, and `false` none: a step that erred and was followed by
+            // another without a retry), prepares the retried attempt's request with the mark in view, and clears the mark
+            // when the retried step starts (`clear: false` leaves it on the message). `sameId` is a retry before any
+            // output: the host keeps the step's message unfinished (no error, no end), marks it, and the attempt after it
+            // answers under that message's own ID (`carried`), so that no errored message stays. `posted` is a message
+            // that someone else posts into the session right after the cut.
             // `$cuts` lists the cuts; `$retried` alone is that many cuts as above.
             const cuts = result?.$cuts ?? Array.from({ length: result?.$retried ?? 0 }, () => ({}));
             let carried = null;
@@ -275,35 +276,18 @@ export async function fixture(t, opts = {}) {
               const message = cut.sameId ? { id, type: 'assistant', agent: role, model, time: { created: 1 }, content: [] }
                 : { id, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 }, error, content: [{ type: 'text', text: '{"status":"COM' }] };
               session.history.push(message);
-              if (!result.$unmarked) { message.retry = { attempt: index + 2, at: 3 }; continue; }
+              if (cut.posted) session.history.push({ id: `posted_${++seq}`, ...clone(cut.posted) });
               if (cut.hook !== false) {
                 await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: clone(cut.retryError ?? error), attempt: index + 2,
                   decision: clone(cut.decision ?? { retry: true, delay: 0 }) });
               }
               if (cut.mark !== false) message.retry = clone(cut.mark ?? { attempt: index + 2, at: 3 });
               await emit('session', 'context', { ...frame, messages: project(session.history) });
-              delete message.retry;
+              if (cut.clear !== false) delete message.retry;
               if (cut.sameId) carried = message;
               await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
             }
             if (cuts.length) result = result.answer ?? defaultAnswer({ role, packet });
-            // Like OpenCode 2.0.32 through 2.2.7: a text stream that broke stays as an errored message marked for
-            // retry, the host queues a message that asks the model to continue, and the next message is the rest.
-            // With `$asked`, the host asks the `retry` hook first and prepares the continuation's request with the
-            // marked fragment in view.
-            if (result?.$continued) {
-              const fragment = { id: `cut_${++seq}`, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 },
-                error: { type: 'provider.transport', message: 'fixture connection lost' }, retry: { attempt: 2, at: 3 }, content: [{ type: 'text', text: result.$continued[0] }] };
-              if (result.$asked) {
-                await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: clone(fragment.error), attempt: 2, decision: { retry: true, delay: 0 } });
-              }
-              session.history.push(fragment, { id: `continue_${++seq}`, type: 'synthetic', text: 'The previous response was interrupted. Continue from where you left off without repeating completed content.' });
-              if (result.$asked) {
-                await emit('session', 'context', { ...frame, messages: project(session.history) });
-                await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
-              }
-              result = result.$continued[1];
-            }
             // Like OpenCode 2.3.0 to the tested version: a response that reached the model's output limit ends its step
             // with finish "length"; with nothing else pending the host asks the model to go on in a message of its own,
             // and the next step answers, and after a third such step in a row it fails the step instead. `$length` is

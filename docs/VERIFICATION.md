@@ -28,7 +28,7 @@ approval: anything the host would ask about (for example a native read, glob
 or grep outside the local project, which is what a PR repository path like
 `/src/app.ts` looks like to OpenCode) is refused at once with an explanation.
 Where your organization manages OpenCode's policies, the host can still ask
-after AZPR has decided (from OpenCode 2.4.4; see the
+after AZPR has decided (see the
 [team guide](ENTERPRISE.md#what-the-selected-model-receives)).
 Reviewers read the PR repository only through AZPR's tools.
 

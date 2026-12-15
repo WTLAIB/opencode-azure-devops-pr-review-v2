@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, restartIndex, retryEvidence } from '../src/session.mjs';
+import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, retryEvidence } from '../src/session.mjs';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';
@@ -482,56 +482,25 @@ function continuationTurn() {
   { type: 'synthetic', text: continuationText },
   assistant({ content: [{ type: 'text', text: 'PLETE"}' }] }), idle()];
 }
-test('review text can complete through the pinned host continuation protocol without another plugin prompt', async () => {
+// A message that asks the model to continue an interrupted answer is known by its text alone, which anyone can post.
+// A host retries the step that broke and queues no such message, so it is always someone else's: also where the
+// caller saw the step before it fail marked, where an update of the instructions, which is no step, stands between
+// them, in other words, and before the notice of this session's own background command.
+test('a message that asks the model to continue an interrupted answer is someone else\'s, wherever it stands', async () => {
   const { context, calls } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...continuationTurn()] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
-  assert.equal(answer.continuation.count, 1);
-  assert.equal(answer.continuation.fragments[0].info.finish, 'error');
-  assert.equal(answer.continuation.fragments[0].parts[0].text, '{"status":"COM');
-  assert.doesNotMatch(JSON.stringify(answer), /PRIVATE_REASONING/);
-  assert.equal(calls.filter(call => call.name === 'prompt').length, 1);
   await assert.rejects(requestReview(context, { sessionID, text: input }), /another message during this turn/);
-  // That message is known by its text alone, which anyone can post. A host that retries the step (OpenCode 2.3.0
-  // and later) queues none, so there it is someone else's: also after an update of the instructions, which is
-  // no step, has made it stand next to the step that broke.
-  await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps' }), /another message during this turn/);
   const [fragment, posted, final, marker] = continuationTurn();
+  await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(fragment)]) }), /another message during this turn/);
+  assert.equal(calls.filter(call => call.name === 'prompt').length, 2, 'One prompt for each request, and no other.');
   const update = { id: 'msg_update', type: 'system', text: 'The instructions changed.', metadata: { notice: 'instructions' } };
   const { context: updated } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, fragment, update, { ...posted, id: 'msg_posted' }, final, marker] });
-  await assert.rejects(requestReview(updated, { sessionID, text: input, allowHostContinuations: 'steps' }), /another message during this turn/);
-  assert.equal((await requestReview(updated, { sessionID, text: input, allowHostContinuations: true })).continuation.count, 1, 'A host of the earlier protocol wrote it.');
-});
-test('host continuation cannot excuse foreign input, tool execution, binding changes or unfinished execution', async () => {
-  const mutations = [
-    turn => delete turn[0].retry,
-    turn => turn[0].retry.attempt = 0,
-    turn => delete turn[0].error,
-    turn => turn[0].finish = 'length',
-    turn => turn[0].content.push({ type: 'tool', id: 'unexpected' }),
-    turn => turn[1].text = 'foreign input',
-    turn => turn[1].type = 'user',
-    turn => turn[2].agent = 'build',
-    turn => turn[2].model = { ...model, id: 'changed' },
-    turn => turn[2].finish = 'tool-calls',
-    turn => turn[2].content.push({ type: 'tool', id: 'unexpected' }),
-    turn => turn[3].outcome = 'interrupted',
-    turn => turn.splice(2, 0, { type: 'synthetic', text: 'foreign input' }),
-  ];
-  for (const mutate of mutations) {
-    const turn = continuationTurn(); mutate(turn);
-    const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...turn] });
-    await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: true }));
-  }
-});
-
-test('host continuation is accepted for any provider error wording and a reworded host continuation', async () => {
-  const turn = continuationTurn();
-  turn[0].error = { type: 'provider.api', status: 502, message: 'Anthropic stream closed unexpectedly' };
-  turn[1].text = 'The previous response was interrupted; please continue where you stopped.';
-  const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...turn] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
+  await assert.rejects(requestReview(updated, { sessionID, text: input, retriedFailures: new Set([retryEvidence(fragment)]) }), /another message during this turn/);
+  const reworded = { ...posted, text: 'The previous response was interrupted; please continue where you stopped.' };
+  const { context: other } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, { ...fragment, error: { type: 'provider.api', status: 502, message: 'Anthropic stream closed unexpectedly' } }, reworded, final, marker] });
+  await assert.rejects(requestReview(other, { sessionID, text: input, retriedFailures: new Set([retryEvidence(fragment)]) }), /another message during this turn/);
+  const later = assistant({ id: 'msg_later', ...said('{"answer":"after the notice"}') });
+  const { context: woken } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, shellCall(), fragment, posted, final, shellNotice(), later, marker] });
+  await assert.rejects(requestReview(woken, { sessionID, text: input }), /another message during this turn/);
 });
 
 // OpenCode 2.3.0: a step whose stream broke stays as an errored message marked for retry, directly followed by the
@@ -544,19 +513,20 @@ function retriedTurn() {
 }
 test('a step the host retried after an interrupted stream leaves the retried answer alone, without another plugin prompt', async () => {
   const { context, calls } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...retriedTurn()] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
+  const answer = await requestReview(context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(retriedTurn()[0])]) });
   assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }], 'Nothing of the interrupted step is joined to the answer.');
   assert.equal(answer.retriedSteps, 1);
-  assert.equal(answer.continuation, undefined);
   assert.equal(answer.info.id, 'msg_answer');
   assert.doesNotMatch(JSON.stringify(answer), /PRIVATE_REASONING|COM"/);
   assert.equal(calls.filter(call => call.name === 'prompt').length, 1);
-  // Like a host continuation, it needs the caller's consent.
-  await assert.rejects(requestReview(context, { sessionID, text: input }), error => {
-    assert.match(error.message, /no complete, successful final assistant response/);
-    assert.equal(classifyFailure(error), 'transient');
-    return true;
-  });
+  // It needs the caller's record of that failure: the mark the session still holds counts for nothing by itself.
+  for (const retriedFailures of [undefined, new Set()]) {
+    await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures }), error => {
+      assert.match(error.message, /no complete, successful final assistant response/);
+      assert.equal(classifyFailure(error), 'transient');
+      return true;
+    });
+  }
 });
 test('retried steps may have run tools and may repeat; the answer is still the final message alone', async () => {
   const turn = retriedTurn();
@@ -565,11 +535,9 @@ test('retried steps may have run tools and may repeat; the answer is still the f
   const second = assistant({ id: 'msg_cut2', finish: 'error', error: turn[0].error, retry: { attempt: 3, at: 5, error: turn[0].error }, content: [{ type: 'text', text: '{"sta' }] });
   const toolStep = assistant({ id: 'msg_tools', finish: 'tool-calls', content: [{ type: 'tool', id: 'tool_2', state: { status: 'completed' } }] });
   const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, toolStep, turn[0], second, turn[1], turn[2]] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
+  const answer = await requestReview(context, { sessionID, text: input, retriedFailures: new Set([turn[0], second].map(retryEvidence)) });
   assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
   assert.equal(answer.retriedSteps, 2);
-  // The same where the caller consents to retried steps alone, as it does for a host that retries them.
-  assert.equal((await requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps' })).retriedSteps, 2);
 });
 test('a retried step cannot excuse a missing retry mark, a failed final answer, foreign input, binding changes or unfinished execution', async () => {
   const mutations = [
@@ -593,9 +561,10 @@ test('a retried step cannot excuse a missing retry mark, a failed final answer, 
     turn => turn.splice(1, 1),
   ];
   for (const mutate of mutations) {
+    // The caller's record is of the step as it saw it: without the mark it saw no retry.
     const turn = retriedTurn(); mutate(turn);
     const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...turn] });
-    await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: true }), undefined, mutate.toString());
+    await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(turn[0])]) }), undefined, mutate.toString());
   }
 });
 // From OpenCode 2.4.5 the host clears the retry mark of the errored message once the retried step starts: the
@@ -605,29 +574,27 @@ test('a retried step without the host\'s mark counts only for the failure the ca
   const unmarked = () => { const turn = retriedTurn(); delete turn[0].retry; return turn; };
   const seen = (...messages) => new Set(messages.map(retryEvidence));
   const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...unmarked()] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) });
+  const answer = await requestReview(context, { sessionID, text: input, retriedFailures: seen(retriedTurn()[0]) });
   assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
   assert.equal(answer.retriedSteps, 1);
   // No record; an empty one; that message failing at another time (a step the host started again under its ID); another
   // message's failure; the record as a list.
   const later = { ...retriedTurn()[0], time: { created: 2, completed: 9 } };
   for (const retriedFailures of [undefined, new Set(), seen(later), seen({ ...retriedTurn()[0], id: 'msg_other' }), [...seen(retriedTurn()[0])]]) {
-    await assert.rejects(requestReview(context, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures }), /no complete, successful final assistant response/, JSON.stringify([...(retriedFailures ?? [])]));
+    await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures }), /no complete, successful final assistant response/, JSON.stringify([...(retriedFailures ?? [])]));
   }
-  // Without the caller's consent to retried steps nothing is excused, whatever was seen.
-  await assert.rejects(requestReview(context, { sessionID, text: input, retriedFailures: seen(retriedTurn()[0]) }), /no complete, successful final assistant response/);
   // Each step needs its own failure seen.
   const turn = unmarked();
   const second = assistant({ id: 'msg_cut2', finish: 'error', error: turn[0].error, content: [{ type: 'text', text: '{"sta' }] });
   const { context: twice } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, turn[0], second, turn[1], turn[2]] });
-  await assert.rejects(requestReview(twice, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) }), /no complete, successful final assistant response/);
+  await assert.rejects(requestReview(twice, { sessionID, text: input, retriedFailures: seen(retriedTurn()[0]) }), /no complete, successful final assistant response/);
   const both = seen(retriedTurn()[0], { ...second, retry: { attempt: 3, at: 5 } });
-  assert.equal((await requestReview(twice, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: both })).retriedSteps, 2);
+  assert.equal((await requestReview(twice, { sessionID, text: input, retriedFailures: both })).retriedSteps, 2);
   // The rest of the rule stays: a failed final answer, an unfinished step or foreign input is not excused.
   for (const mutate of [turn => turn[1].finish = 'error', turn => delete turn[0].time.completed, turn => turn.splice(1, 0, { type: 'user', text: 'foreign input' }), turn => turn[2].outcome = 'failed']) {
     const changed = unmarked(); mutate(changed);
     const { context: other } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...changed] });
-    await assert.rejects(requestReview(other, { sessionID, text: input, allowHostContinuations: 'steps', retriedFailures: seen(retriedTurn()[0]) }), undefined, mutate.toString());
+    await assert.rejects(requestReview(other, { sessionID, text: input, retriedFailures: seen(retriedTurn()[0]) }), undefined, mutate.toString());
   }
 });
 test('retryEvidence names a marked errored step by its message and the time it failed, and nothing else', () => {
@@ -640,17 +607,6 @@ test('retryEvidence names a marked errored step by its message and the time it f
   }
   for (const other of [answer, idle(), undefined, null, 'msg_cut']) assert.equal(retryEvidence(other), null, String(other));
 });
-test('a retried step and a host continuation in one turn are each handled by their own rule', async () => {
-  // The continued fragment's own retry breaks once more and the host retries that step.
-  const [fragment, synthetic] = continuationTurn();
-  const cut = assistant({ id: 'msg_cut', finish: 'error', error: { type: 'provider.transport', message: 'lost' }, retry: { attempt: 2, at: 5 }, content: [{ type: 'text', text: 'PLE' }] });
-  const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, fragment, synthetic, cut, assistant({ content: [{ type: 'text', text: 'PLETE"}' }] }), idle()] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE"}' }]);
-  assert.equal(answer.continuation.count, 1);
-  assert.equal(answer.retriedSteps, 1);
-});
-
 test('a follow-up prompt in the same session only examines its own turn', async () => {
   const repair = 'AZPR runtime: correct your answer';
   const history = [{ id: 'msg_input', type: 'user', text: input }, assistant({ id: 'msg_first' }), idle(),
@@ -811,19 +767,6 @@ test('a response that reached the model\'s output limit fails its turn as output
   assert.equal((await accepted([prompt, assistant(), idle(), cut('msg_later')])).parts[0].text, '{"status":"COMPLETE"}');
 });
 
-test('a model that restarts its answer after a stream interruption keeps only the restarted text', async () => {
-  const turn = continuationTurn();
-  turn[0].error = { type: 'provider.transport', message: 'socket closed' };
-  turn[0].content = [{ type: 'text', text: '{"status":"COMPLETE","report":"first attempt cut off mid-sen' }];
-  turn[2].content = [{ type: 'text', text: '{"status":"COMPLETE","report":"complete second attempt"}' }];
-  const { context } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...turn] });
-  const answer = await requestReview(context, { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual(answer.parts, [{ type: 'text', text: '{"status":"COMPLETE","report":"complete second attempt"}' }]);
-  assert.equal(answer.continuation.restartedAt, 1);
-  assert.equal(restartIndex(['{"status":"COM', 'PLETE"}']), 0, 'A real continuation is joined.');
-  assert.equal(restartIndex(['{"a"', '{"a" again']), 0, 'Very short openings are not compared.');
-});
-
 // OpenCode 2.3.0 and later: after the native read tool read a file of the project, the host leaves the instruction
 // files near it in the session as a synthetic message of its own (AGENTS.md; from 2.3.1 also CLAUDE.md).
 test('what the host wrote of instructions into a session is no step of a turn and no one else\'s input; a message that only looks like a load is', async () => {
@@ -847,7 +790,7 @@ test('what the host wrote of instructions into a session is no step of a turn an
     ['both after the turn\'s marker', [prompt, reading(), assistant(), idle(), load(), update(), { ...idle(), id: 'msg_idle2', outcome: 'failed' }]],
   ]) {
     const { since, ...expected } = fields;
-    const answer = await requestReview(host({ context: async () => messages }).context, { sessionID, text: input, allowHostContinuations: true, ...(since ? { since } : {}) });
+    const answer = await requestReview(host({ context: async () => messages }).context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(cut)]), ...(since ? { since } : {}) });
     assert.deepEqual([answer.parts, answer.instructionLoads, answer.retriedSteps], [[{ type: 'text', text: '{"status":"COMPLETE"}' }], expected.instructionLoads, expected.retriedSteps], name);
   }
   // Someone else's messages still end the turn: a synthetic message without the host's list of paths, a user
@@ -869,7 +812,7 @@ test('what the host wrote of instructions into a session is no step of a turn an
   await assert.rejects(requestReview(both.context, { sessionID, text: input }), /another message during this turn/);
   // It excuses nothing else: the step that broke still needs its retry, and a turn without a marker is unfinished.
   const { context: unretried } = host({ context: async () => [prompt, cut, update(), idle()] });
-  await assert.rejects(requestReview(unretried, { sessionID, text: input, allowHostContinuations: true }), /no complete, successful final assistant response/);
+  await assert.rejects(requestReview(unretried, { sessionID, text: input, retriedFailures: new Set([retryEvidence(cut)]) }), /no complete, successful final assistant response/);
   const { context: unfinished } = host({ context: async () => [prompt, assistant(), update()] });
   await assert.rejects(requestReview(unfinished, { sessionID, text: input }), /did not finish successfully/);
 });
@@ -923,50 +866,8 @@ test('the host\'s notice that a background command of this session ended is no f
   // retried answer is still the one that directly follows.
   const cut = assistant({ id: 'msg_cut', finish: 'error', error: { type: 'provider.transport', message: 'lost' }, retry: { attempt: 1, at: 3 }, ...said('{"ans') });
   const { context: recovered } = host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, shellCall(), cut, shellNotice(), assistant({ id: 'msg_retried', ...said('{"answer":"retried"}') }), idle()] });
-  const retried = await requestReview(recovered, { sessionID, text: input, allowHostContinuations: true });
+  const retried = await requestReview(recovered, { sessionID, text: input, retriedFailures: new Set([retryEvidence(cut)]) });
   assert.deepEqual([retried.parts, retried.retriedSteps, retried.notices], [[{ type: 'text', text: '{"answer":"retried"}' }], 1, ['msg_notice_sh_1']]);
-});
-
-test('an answer that the host continued ends with the message that completed it, also where the session\'s own command woke the model once more', async () => {
-  // A host of the earlier protocol (OpenCode 2.0.x to 2.2.x) with shell allowed: the stream broke, the host
-  // asked the model to continue, the answer was completed, and then the notice of this session's background
-  // command woke the model once more before the session went idle. What it answers then is the turn's answer,
-  // like after any notice; the continuation message is the host's, and the fragments are not joined to an
-  // answer they do not belong to. The stream that was recovered is counted all the same.
-  const [fragment, posted, completed] = continuationTurn();
-  const later = assistant({ id: 'msg_later', ...said('{"answer":"after the notice"}') });
-  const turn = (...messages) => host({ context: async () => [{ id: 'msg_input', type: 'user', text: input }, shellCall(), ...messages, idle()] }).context;
-  const woken = await requestReview(turn(fragment, posted, completed, shellNotice(), later), { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual([woken.parts, woken.continuation, woken.notices], [[{ type: 'text', text: '{"answer":"after the notice"}' }], { count: 1, fragments: [] }, ['msg_notice_sh_1']]);
-  // The stream of that later answer can break and be continued as well: each recovery is the host's, and the
-  // turn's answer is the last one with its own fragments, none of the first.
-  const error = { type: 'provider.transport', message: 'lost' };
-  const again = assistant({ id: 'msg_fragment_2', finish: 'error', error, retry: { attempt: 1, at: 9, error }, ...said('{"answer":"aft') });
-  const twice = await requestReview(turn(fragment, posted, completed, shellNotice(), again, { ...posted, id: 'msg_posted_2' }, assistant({ id: 'msg_later', ...said('er both"}') })),
-    { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual([twice.parts, twice.continuation.count, twice.continuation.fragments.map(part => part.parts[0].text)], [[{ type: 'text', text: '{"answer":"after both"}' }], 2, ['{"answer":"aft', 'er both"}']]);
-  // An earlier answer that the model began anew after the interruption is counted as such, though it is not the
-  // answer that stands.
-  const anew = await requestReview(turn(fragment, posted, assistant({ id: 'msg_anew', ...said('{"status":"COMPLETE"}') }), shellNotice(), later), { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual([anew.parts, anew.continuation], [[{ type: 'text', text: '{"answer":"after the notice"}' }], { count: 1, fragments: [], restarts: 1 }]);
-  // And one answer may take several continuations.
-  const more = assistant({ id: 'msg_fragment_3', finish: 'error', error, retry: { attempt: 1, at: 9, error }, ...said('PLE') });
-  const long = await requestReview(turn(fragment, posted, more, { ...posted, id: 'msg_posted_3' }, assistant({ id: 'msg_end', ...said('TE"}') })), { sessionID, text: input, allowHostContinuations: true });
-  assert.deepEqual([long.parts, long.continuation.count], [[{ type: 'text', text: '{"status":"COMPLETE"}' }], 2]);
-  // Where the notice is the last thing before the turn ends, or lies inside the recovery, the completed answer is
-  // the turn's, with its fragments.
-  for (const messages of [[fragment, posted, completed, shellNotice()], [fragment, shellNotice(), posted, completed], [fragment, posted, shellNotice(), completed]]) {
-    const joined = await requestReview(turn(...messages), { sessionID, text: input, allowHostContinuations: true });
-    assert.deepEqual([joined.parts, joined.continuation.count, joined.notices], [[{ type: 'text', text: '{"status":"COMPLETE"}' }], 1, ['msg_notice_sh_1']]);
-  }
-  // Nothing else is excused by it: on a host that retries steps the message is someone else's, fragments without
-  // the answer that ends them are no recovery, and a later answer that failed fails the turn.
-  await assert.rejects(requestReview(turn(fragment, posted, completed, shellNotice(), later), { sessionID, text: input, allowHostContinuations: 'steps' }), /another message during this turn/);
-  await assert.rejects(requestReview(turn(fragment, posted, completed, shellNotice(), later), { sessionID, text: input }), /another message during this turn/);
-  const calling = assistant({ id: 'msg_calling', finish: 'tool-calls', content: [{ type: 'tool', id: 'call_more', name: 'azpr_read_file', state: { status: 'completed' } }] });
-  await assert.rejects(requestReview(turn(fragment, posted, calling, later), { sessionID, text: input, allowHostContinuations: true }), /another message during this turn/);
-  const failed = assistant({ id: 'msg_failed', finish: 'error', error: { type: 'provider.transport', message: 'lost' }, ...said('{"ans') });
-  await assert.rejects(requestReview(turn(fragment, posted, completed, shellNotice(), failed), { sessionID, text: input, allowHostContinuations: true }), /no complete, successful final assistant response/);
 });
 
 test('a command that ends after the answer wakes the session by itself; the answer before the turn\'s idle marker stands', async () => {

@@ -257,25 +257,20 @@ file that implements it, say so here.
   no usable answer. A stage of either class is not tried again in a new
   session as it was, and permanent failures and cancellations are not
   retried.
-- An interrupted stream that OpenCode recovered by itself costs no new session:
-  a step it retried (OpenCode 2.3.0 and later) or a continuation it queued
-  (earlier hosts). Accept an errored assistant message only with the host's retry mark
-  and a complete, successful final answer on the granted agent and model; a
-  retried step's answer is the final message alone. OpenCode 2.3.0 through
-  2.4.4 keep that mark; from 2.4.5 the host clears it once the retried step
-  starts, after it prepared that step's request: the mark counts where the
-  `context` hook saw that very failure marked (`retryEvidence`, its message
-  and the time it failed) while it prepared a request of the turn after a
-  retry that AZPR's `retry` hook allowed in that turn, each allowed retry used
-  up by the request that follows it. Never count a step by a number of
-  retries: one allowed retry before any output leaves no errored message,
-  and would stand for another step's error. The continuation message
-  of the earlier hosts is known by its text alone, which anyone can post:
-  accept it only on a host whose version names a release of that protocol
-  (`retriesSteps` in `host.mjs`: 2.0.x to 2.2.x; a host that does not say
-  its version, or says what is no release, is taken for a current one). A turn
-  can hold several continued answers; recognise each, wherever it stands, and
-  count every stream that was recovered (`continuedText`).
+- An interrupted stream that OpenCode recovered by itself, by retrying the
+  step, costs no new session. Accept an errored assistant message only as a
+  failure that the `context` hook saw marked for retry (`retryEvidence`, its
+  message and the time it failed) while it prepared a request of the turn
+  after a retry that AZPR's `retry` hook allowed in that turn, each allowed
+  retry used up by the request that follows it, and only with a complete,
+  successful final answer on the granted agent and model; a retried step's
+  answer is the final message alone. The host clears its mark once the
+  retried step starts, so a session's message shows none afterwards, and a
+  mark that is still there counts for nothing without that record. Never
+  count a step by a number of retries: one allowed retry before any output
+  leaves no errored message, and would stand for another step's error. A
+  message that asks the model to continue an interrupted answer is someone
+  else's message: its text is all that names it, and anyone can post it.
   The conditions: [Stage attempts](docs/ARCHITECTURE.md#stage-attempts).
 - A changed source commit changes no status: a review is COMPLETE where an
   answer was usable and PARTIAL otherwise, whatever the PR did meanwhile, and
@@ -329,7 +324,9 @@ through fallbacks.
   did, and the study of that release says which rows those were; a behaviour
   that ends gets a closed range then. Keep a measurement as measured ("measured
   on 2.3.0 and 2.4.1") and a change between two releases with both ("through
-  2.4.1 …; from 2.4.2 …").
+  2.4.1 …; from 2.4.2 …"). Of a change that every supported release has behind
+  it, the pages a person installs and works by say what holds now, without
+  the releases; the table, the rules' reasons and dated records keep them.
 - A study of a new host release starts from the last release studied, which is
   the tested one, and covers every release between the two; VALIDATION records
   each study. A study says what was measured and what AZPR does about it. A

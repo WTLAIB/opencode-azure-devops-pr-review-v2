@@ -28,15 +28,9 @@ export const SETUP_RPC = Object.freeze({
     /** Save answers; the server part writes the files. */
     save: Object.freeze({ input: anyObject, output: anyObject }),
   }),
-  events: Object.freeze({
-    /**
-     * A first setup was loaded: the review commands are the real ones now. OpenCode 2.3.0 to the tested version announce a
-     * change of commands that a plugin makes after it was loaded without saying where, and the full-screen terminal UI of
-     * 2.3.0 through 2.4.2 then keeps the list it has (from 2.4.3 it reads them again itself); the terminal part reads the
-     * commands again when it hears this.
-     */
-    loaded: Object.freeze({ schema: anyObject }),
-  }),
+  // The host's RPC takes a definition's events beside its methods, and loads no plugin whose definition leaves them
+  // out. Setup announces nothing.
+  events: Object.freeze({}),
 });
 
 /** Whether a notice is the server part's answer to /pr-setup without options: the terminal part then asks. */
@@ -65,9 +59,8 @@ const effective = value => text(value).replace(/#default$/, '');
  * @param {(options: {title: string, description: string, problem?: string, optional?: boolean}) => Promise<string | undefined>} host.secret a field that shows nothing of what is typed
  * @param {(options: {title?: string, message: string, variant?: string, duration?: number}) => void} host.toast
  * @param {() => Promise<Array<{id: string, name: string, provider: string, variants: string[]}>>} host.models models the host offers that can call tools
- * @param {() => void} [host.loaded] told when a first setup was loaded, so that the commands are read again
  * @param {() => (() => void)} [host.pin] called when a setup opens: from then until the function it returns
- *   is called, `call`, `models` and `loaded` must reach the same server part, whatever is on screen meanwhile
+ *   is called, `call` and `models` must reach the same server part, whatever is on screen meanwhile
  */
 export function createSetup(host) {
   let running = false, hinted = false, stopped = false;
@@ -83,7 +76,6 @@ export function createSetup(host) {
   const secret = live(options => host.secret(options));
   const models = live(() => host.models());
   const toast = options => { if (!stopped) host.toast(options); };
-  const loaded = () => { if (!stopped) host.loaded?.(); };
   const pin = () => host.pin?.();
 
   /**
@@ -270,7 +262,6 @@ export function createSetup(host) {
     const saved = await call('save', { changes: { organization: answers.organization, proxy: answers.proxy, ...(answers.caFile === undefined ? {} : { caFile: answers.caFile }), model },
       ...(token === undefined ? {} : { token }) });
     if (!saved?.ok) { failed(saved); return true; }
-    if (saved.status?.state === 'ready') loaded();
     await dialog.alert({ title: 'AZPR is set up', message: (saved.status?.state === 'ready'
       ? 'Check access to a pull request, then review it:\n\n/pr-check <PR URL>\n/pr-review <PR URL>\n\n/pr-setup shows and changes these settings.'
       : `The settings are saved${text(saved.status?.problem) ? `, but AZPR could not load them: ${saved.status.problem.replace(/\.$/, '')}` : ''}.\n\nRestart the OpenCode service (opencode service restart), then run /pr-check <PR URL>.`) +
@@ -292,7 +283,6 @@ export function createSetup(host) {
     if (choice !== 'update') return false;
     const saved = await call('save', { migrate: text(status.migration?.word) });
     if (!saved?.ok) { failed(saved); return true; }
-    if (saved.status?.state === 'ready') loaded();
     // A file that had a fault before the update still has it: say what is missing, and where it is set.
     const remaining = text(saved.remaining);
     await dialog.alert({ title: 'AZPR\'s settings are updated', message: saved.status?.state === 'ready'

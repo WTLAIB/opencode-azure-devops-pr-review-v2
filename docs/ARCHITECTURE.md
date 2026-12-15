@@ -17,7 +17,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/runtime.mjs` | Registration, hooks, grants, workflows, stage attempts (repair turns and retries), notices, cancellation and lifecycle. |
 | `src/host.mjs` | OpenCode compatibility layer: response-shape normalization, capability detection and host constants. |
 | `src/config.mjs` | Settings validation and defaults (`SETTING_DEFAULTS`), what a settings file of 0.4.x becomes (`migrateSettings`), roles (one reviewer role per position of a mode's model list), native tool rules, shared prompt policies, the two wordings of the comment prompts and agent compilation. |
-| `src/session.mjs` | Session create/admit/wait/correlate, host stream continuations and retried steps, failure classification, interrupt and synthetic notices. |
+| `src/session.mjs` | Session create/admit/wait/correlate, steps the host retried, failure classification, interrupt and synthetic notices. |
 | `src/tool-queue.mjs` | Bounded Azure DevOps concurrency with per-call timeouts that abort the request, shared by reviewer tools and runtime calls. |
 | `src/azure.mjs` | PR URL parsing, the REST client (PR, iterations, changes, items, threads, thread creation, and setup's access check), error classification, retries, the per-run file cache and snapshot construction. The only place with REST paths and the api-version. |
 | `src/review-tools.mjs` | The reviewers' read-only tools (`azpr_read_diff`, `azpr_read_file`, `azpr_search_code`, `azpr_find_files`, `azpr_list_files`, `azpr_pr_threads`): definitions, argument validation and bounded output. |
@@ -621,38 +621,31 @@ failed). The longest quiet stretch in 1,097 normal live stages was 151 s
 (stages of versions before 0.5.0).
 
 An interrupted model stream that OpenCode recovers by itself costs no new
-session, whatever the provider. OpenCode 2.3.0 and later retry the interrupted step:
+session, whatever the provider. OpenCode retries the interrupted step:
 the errored assistant message stays, marked for retry, and the retried step
-answers in the next assistant message. OpenCode 2.3.0 through 2.4.4 keep the
-mark; from 2.4.5 the host clears it once the retried step starts. It prepares
+answers in the next assistant message. The host clears the mark once the
+retried step starts (OpenCode 2.4.5 to the tested version). It prepares
 the retried step's request before that, so AZPR's `context` hook, which reads
 the session's messages for every request of a turn, sees the failure marked:
 where AZPR's `retry` hook allowed a retry of that turn since the turn's last
 request, the hook records the turn's latest assistant message if it carries
 the mark (by its ID and the time it failed), and the retry is used up. After
-the turn an errored message counts as a retried step where it carries the mark,
-or where its failure was recorded so. A retry before any output, which OpenCode
-makes under the errored message's own ID, leaves no errored message, and its
-record stands for no other one. The retry is sent with what the step
+the turn an errored message counts as a retried step only where its failure
+was recorded so: a mark that a session's message still carries says nothing
+by itself. A retry before any output, which OpenCode
+makes under the unfinished message's own ID, leaves no errored message: AZPR
+records no failure for it, and the retry it allowed is used up by the request
+that follows, so that it stands for no other step's error. The retry is sent
+with what the step
 had finished (its tool calls that ran and what came before them) and without
 the output the interruption cut off, so AZPR takes the final message alone
 as the answer and joins nothing of the errored one to it; the receipt counts
-these as `step-retries`. OpenCode through 2.2.x resumed with a continuation
-notice instead: an errored text-only assistant message that the host marked
-for retry, followed by that notice and a successful final text, is joined
-literally (`stream-continuations`), and when the model starts its answer over
-instead of continuing (a later fragment opens like the first), only the
-restarted text is used. The fragments belong to the answer that ended them:
-where the model answered once more afterwards, because the notice of its own
-background command woke it before the session went idle, that later answer
-is the turn's and stands alone. The continuation notice is known by its text alone, which anyone
-can post into a session, so it is taken for the host's only on a host whose
-version names a release of that protocol (2.0.x to 2.2.x): on OpenCode 2.3.0
-and later, and on a host that does not say its version or says what is no
-release, such a message is someone else's and fails the turn. Either way an
-errored message is excused only when the host marked it for retry (or, from
-2.4.5, AZPR saw it marked as above) and the turn still ends with a complete,
-successful final answer on the granted agent and model.
+these as `step-retries`. A message that asks the model to continue an
+interrupted answer is known by its text alone, which anyone can post into a
+session, and no supported host writes one: it is someone else's message and
+fails the turn. An errored message is excused only when AZPR saw it marked
+as above and the turn still ends with a complete, successful final answer on
+the granted agent and model.
 
 Before asking for a correction, a narrow local repair escapes unescaped double
 quotes inside closed single-line `code` spans. Corrections for syntax errors ask
@@ -1684,12 +1677,11 @@ new runs until the restart as for any changed file.
 
 OpenCode 2.3.0 to the tested version announce a change of commands that a
 plugin makes after it was loaded without the location. The full-screen
-terminal UI of 2.3.0 through 2.4.2 ignores such an event (`opencode mini`
-reads its commands again), so it would keep suggesting the commands as they
-were; from 2.4.3 it reads them again as well (measured on 2.4.3 and 2.4.5
-with AZPR's own reading switched off). For the hosts before that, the server
-part publishes an RPC event (`loaded`) when it has loaded a first setup, and
-the terminal part reads the commands again when it hears it.
+terminal UI reads its commands again all the same (OpenCode 2.4.3 to the
+tested version; measured on 2.4.3, 2.4.5, 2.5.0 and 2.5.1 with nothing of
+AZPR's reading them), so AZPR tells the terminal part nothing when a first
+setup was loaded: the setup fixture waits there for the suggestion of the
+real command.
 
 ## Terminal panel
 
@@ -2125,7 +2117,7 @@ says what to watch).
 ## Compatibility
 
 `host.mjs` normalizes list/record response shapes, detects optional capabilities
-(`permission.hook`, `plugin.list` and others) and holds the host continuation text.
+(`permission.hook`, `plugin.list` and others).
 What a host that lacks something shows a person:
 - Registration needs a set of methods, `tool.transform` among them
   (`requireMethods` in `runtime.mjs`). Where OpenCode starts with usable

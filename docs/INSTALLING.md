@@ -22,8 +22,8 @@ npm registry:
 opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'
 ```
 
-Add only one of them. OpenCode (2.3.0 and later) loads the plugin into a
-running OpenCode service within a few seconds; if `/pr-setup` does not appear in a new
+Add only one of them. OpenCode loads the plugin into a running OpenCode
+service within a few seconds; if `/pr-setup` does not appear in a new
 conversation, run `opencode service restart`. Then run `/pr-setup`: in the
 terminal UI it asks for what it needs, elsewhere it prints the instructions.
 Native packages
@@ -46,10 +46,10 @@ copy its settings to the external configuration path with owner-only
 permissions, archive the old installation with its uninstaller, then add the
 package. Keep the PAT file and private state directory in place.
 
-**Install an exact version, as the commands above do.** OpenCode 2.4.0 and
-later update a plugin entry that follows a version by themselves
+**Install an exact version, as the commands above do.** OpenCode updates a
+plugin entry that follows a version by itself
 (`…@latest`, a range such as `^0.5.0`, a Git branch, a `#semver:` range), when
-the service starts and every 24 hours, and load the new version at once: a
+the service starts and every 24 hours, and loads the new version at once: a
 review that is running ends as `CANCELLED`, and coming from 0.4.x AZPR then
 waits for the [settings update](#upgrading-from-04x). An exact version and a
 Git tag are never changed that way.
@@ -68,8 +68,7 @@ with a new version adds a second entry**: OpenCode keeps running the version
 listed first and reports the new one as `Duplicate plugin ID: azpr` (from
 0.3.1, `/pr-check` also warns about it). Upgrade when no AZPR command is
 running, since
-OpenCode (2.3.0 and later) replaces the running plugin as soon as its entry
-changes.
+OpenCode replaces the running plugin as soon as its entry changes.
 
 For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
@@ -109,27 +108,10 @@ the first one (`Unknown setting settings.terminalPanel`) instead of starting. `o
 show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
-and so do OpenCode's automatic plugin updates (2.4.0 and later).
-See the [0.6.1 release notes](releases/v0.6.1.md) for the move from OpenCode 2.4.5 to 2.5.1, the
-[0.6.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.0) for `--since`, the review of what changed since an earlier one, the
-[0.5.11 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.11) for the record of the files each pass reviewed, the
-[0.5.10 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.10) for the move to OpenCode 2.4.5, the
-[0.5.9 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.9) for the summary posted last, the
-[0.5.8 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.8) for the panel's scroll bar, the
-[0.5.7 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.7) for how the npm package is published now, the
-[0.5.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.6) for a review whose PR moved while it ran or before its comments were posted, the
-[0.5.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.5) for what a command leaves when OpenCode ends while it runs, the
-[0.5.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.4) for a finding's ID in the list of findings and an answer cut by the model's output limit, the
-[0.5.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.3) for a declined shell request that ends its turn, the
-[0.5.2 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.2) for the move to OpenCode 2.4.2, the
-[0.5.1 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.1) for the move to OpenCode 2.4.1, the
-[0.5.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.5.0) for review passes in place of roles, the
-[0.4.6 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.6) for one comment for a defect at several places, the
-[0.4.5 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.5) for stopping a run from the panel, the
-[0.4.4 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.4) for the steps at the panel's foot, the
-[0.4.3 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.3) for setup in the terminal UI, the
-[0.4.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.4.0) for commands without review IDs and the
-[0.2.0 release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.2.0) for automatic comments. A
+and so do OpenCode's automatic plugin updates.
+See the [0.6.1 release notes](releases/v0.6.1.md) for the move from OpenCode
+2.4.5 to 2.5.1, and the [changelog](../CHANGELOG.md) for earlier moves and
+releases. A
 preview follows each COMPLETE review unless `afterReview` says otherwise;
 automatic publication stays off unless you configure it or request it with a
 review command flag.

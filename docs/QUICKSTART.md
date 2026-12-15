@@ -40,12 +40,12 @@ opencode plugin add opencode-azure-devops-pr-review@0.6.1
 ```
 
 This is the host's native package installation; no npm account or separate
-build is needed. OpenCode (2.3.0 and later) loads the plugin into a running
-OpenCode service within a few seconds, and otherwise when OpenCode next
-starts. The plugin exposes `/pr-setup` even before its review configuration
-exists. Keep the exact version in the command: OpenCode 2.4.0 and later
-update an entry such as `…@latest` by themselves, which ends a review that is
-running ([installation](INSTALLING.md#native-package-npm-or-git)).
+build is needed. OpenCode loads the plugin into a running OpenCode service
+within a few seconds, and otherwise when OpenCode next starts. The plugin
+exposes `/pr-setup` even before its review configuration exists. Keep the
+exact version in the command: OpenCode updates an entry such as `…@latest`
+by itself, which ends a review that is running
+([installation](INSTALLING.md#native-package-npm-or-git)).
 
 To install the same release from Git instead of the npm registry, use
 `opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'`.
