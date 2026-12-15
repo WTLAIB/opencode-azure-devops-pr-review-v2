@@ -11,7 +11,7 @@
  */
 import { parsePullRequestUrl } from './azure.mjs';
 
-/** A plain record: an object that is no array. */
+/** An object that is no array; null is none. */
 export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const asText = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
