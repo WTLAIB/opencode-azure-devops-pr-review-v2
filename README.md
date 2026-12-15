@@ -207,7 +207,30 @@ in the [validation record](docs/VALIDATION.md).
 - **Martian's Code Review Bench** (50 pull requests, `/pr-deep` with two
   passes of Claude Opus 5.5): the highest recall, 73.4%, of the 21 tools on
   its dashboard, at 83% of 0.4.6's model cost. Its F2 would rank 6th: every
-  finding goes to a preview for you to choose from, so precision is low.
+  finding goes to a preview for you to choose from, so precision is low
+  ([why](docs/VALIDATION.md#why-precision-is-low)).
+
+| Tool | Issues found (recall) | High and Critical found | Comments on the benchmark's list (precision) | F2 |
+| :--- | ---: | ---: | ---: | ---: |
+| **AZPR 0.5.0 (`/pr-deep`, two passes of Claude Opus 5.5)** | **73.4%** 🏆 | **80.3%** 🏆 | **29.9%** | **56.9** |
+| copilot-v2 | 66.5% | 71.2% | 38.5% | 58.0 |
+| cubic-v2 | 65.8% | 72.7% | 61.5% | 64.9 |
+| augment | 65.2% | 74.2% | 59.5% | 64.0 |
+| qodo-extended-v2 | 64.6% | 74.2% | 67.1% | 65.1 |
+| qodo-v2 | 62.0% | 71.2% | 55.4% | 60.6 |
+| coderabbit | 59.5% | 63.6% | 32.6% | 51.1 |
+
+*Data as of 2026-11-25: AZPR 0.5.0 from npm on OpenCode 2.4.0, one run,
+scored with the benchmark's own pipeline and judge and counted as its
+published results count (precision 31.3% and F2 57.8 under the corrected
+counting of 2026-11-20). Other tools: the six with the highest recall in the
+default view of Martian's dashboard (core issues, judged by Claude Opus 4.5;
+published results of 2026-08-30, the latest on 2026-11-25), sorted by recall.
+The dashboard includes tools by their public GitHub review activity; AZPR
+reviews **Azure DevOps** pull requests, so we ran the official pipeline and
+judge ourselves, as Martian invites. Every run, including one with three
+passes, is in the
+[validation record](docs/VALIDATION.md#050-on-martians-code-review-bench-with-claude-opus-55-2026-11-25).*
 
 See the [summary of the measurements](docs/VALIDATION.md#summary).
 
