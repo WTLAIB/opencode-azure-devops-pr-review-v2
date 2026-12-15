@@ -499,9 +499,14 @@ test('saved reviews after a restart: a review of this version is commented on, a
   await store.save(withoutVerification(savedBy04(saved(current), 'aaaa0003', 'verified')));
   await store.save({ ...saved(current), id: 'aaaa0005', completedAt: new Date().toISOString(), method: { ...saved(current).method, version: 2 } });
   await store.save({ ...savedBy04(saved(deep), 'aaaa0006', 'verified'), plan: saved(current).plan });
-  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0006'];
+  // What 0.5.0 to 0.6.1 could save with such a review: a person's adjustments without a preview planned since,
+  // and adjustments with a preview whose publication had started.
+  await store.save({ ...savedBy04(saved(quick), 'aaaa0007', 'quick'), adjustments: { excluded: [], severity: { 'Q-1': 'low' } } });
+  await store.save({ ...savedBy04(saved(deep), 'aaaa0008', 'verified'), plan: saved(current).plan, adjustments: { excluded: ['R-9'], severity: { 'F-1': 'low' } },
+    publication: new Map([['m1', { state: 'POSTED' }]]) });
+  const legacy = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0006', 'aaaa0007', 'aaaa0008'];
   assert.deepEqual((await store.load()).filter(review => legacy.includes(review.id)).map(review => [review.id, Object.hasOwn(review, 'method'), review.verification ?? null]).sort(),
-    [['aaaa0001', false, 'independent'], ['aaaa0002', false, 'none'], ['aaaa0003', false, null], ['aaaa0006', false, 'independent']]);
+    [['aaaa0001', false, 'independent'], ['aaaa0002', false, 'none'], ['aaaa0003', false, null], ['aaaa0006', false, 'independent'], ['aaaa0007', false, 'none'], ['aaaa0008', false, 'independent']]);
   const h = await fixture(t, { directory: f.directory, azure: f.azure, settings: quickSettings });
   const planners = () => h.calls.filter(call => call.kind === 'create').map(call => call.agent);
   const refuse = (text, pattern) => assert.rejects(h.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text } }), pattern);
@@ -523,8 +528,16 @@ test('saved reviews after a restart: a review of this version is commented on, a
   assert.match(shown, /^\[AZPR\] Saved preview of review aaaa0006[^\n]*\nThis review does not say how its findings were produced in a way this version knows, so it cannot be posted; run a new review\.\n/);
   assert.doesNotMatch(shown, /undefined|--publish/);
   assert.equal(h.notices.findLast(notice => notice.text === shown).metadata?.azpr?.next, undefined);
-  // Planning, adjusting and posting are refused with that wording, which does not send a person to plan again; no
-  // model is asked and nothing is written.
+  // A saved preview that a person adjusted says what they set, without a level before it that this version
+  // cannot name; and it offers no step either.
+  const adjusted = await h.command('pr-comment', 'aaaa0008 --show');
+  assert.match(adjusted, /\nAdjusted by a person after the preview \(not stated on the PR\):\n- Excluded from publication: R-9\n- F-1: severity set to low\n/);
+  assert.doesNotMatch(adjusted, /undefined|--publish/);
+  assert.equal(h.notices.findLast(notice => notice.text === adjusted).metadata?.azpr?.next, undefined);
+  // Planning, adjusting and posting are refused with that wording, which does not send a person to plan again:
+  // also where the review was adjusted and has no preview since, or its publication had started, which would
+  // otherwise word the answer and advise a step that is refused in turn. No model is asked and nothing is written to
+  // Azure DevOps (the review a person named still becomes the conversation's current one, which is saved).
   for (const id of [...legacy, 'aaaa0005']) {
     for (const text of [id, `${id} --exclude F-1`, `${id} --severity F-1=low`, `${id} --publish`]) {
       await refuse(text, new RegExp(`^Error: \\[AZPR\\] Review ${id} does not say how its findings were produced in a way this version knows; run a new review before commenting\\.$`));

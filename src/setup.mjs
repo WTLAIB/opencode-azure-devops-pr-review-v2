@@ -620,15 +620,19 @@ export async function addMissingSettings(path, { waitMs = 3000, pauseMs = 100, p
   }
 }
 
-/** What /pr-setup alone and --help say. */
-async function guide(context, path, problem, environment) {
+/**
+ * What /pr-setup alone and --help say. `earlier`: the settings file holds settings of AZPR 0.4.x now. Where that
+ * is not already the problem of the load, the guide says it too: every option it lists would answer with it.
+ */
+async function guide(context, path, problem, environment, earlier = false) {
   let catalog = [], patFile;
   try { catalog = (listOf(await context.model.list()) ?? []).filter(item => item.enabled !== false && item.capabilities?.tools === true); } catch { /* Help remains usable before provider setup. */ }
   try { patFile = defaultPatFile(environment); } catch { patFile = '$XDG_CONFIG_HOME/azpr/pat'; }
   const models = catalog.slice(0, 12).map(item => `${item.providerID}/${item.id}`);
   const options = ROWS.filter(row => row.flag && row.flag !== '--organization').map(row => `${row.flag} ${row.other ? 'TAG' : row.kind === 'choice' ? row.choices.map(choice => choice.value).join('|')
     : row.kind === 'model' ? `MODELS${row.optional ? '|off' : ''}` : row.id === 'proxy' ? 'URL|none' : 'PATH|none'}`);
-  return `[AZPR] SETUP${problem ? ' REQUIRED' : ''}\nSettings: ${path}\n${problem ? `Problem when OpenCode loaded AZPR: ${problem}\n` : ''}\n` +
+  const now = earlier && problem !== EARLIER_SETTINGS ? `Problem now: ${EARLIER_SETTINGS}\n` : '';
+  return `[AZPR] SETUP${problem ? ' REQUIRED' : ''}\nSettings: ${path}\n${problem ? `Problem when OpenCode loaded AZPR: ${problem}\n` : ''}${now}\n` +
     'In OpenCode\'s terminal UI, /pr-setup alone asks for the organization, an optional proxy, the token and a model in dialogs, checks the token with Azure DevOps and saves it for you; afterwards it lists the settings to change. In other clients, or to script it:\n\n' +
     `1. Connect your provider in OpenCode and choose one tool-capable model ID (${models.length ? models.join(', ') : 'run opencode models'}).\n` +
     `2. Create an Azure DevOps PAT for one organization with Code (Read) and Pull Request Threads (Read & write). Keep it alone in a regular file owned by you, with mode 600 (by default ${patFile}); never paste it into this conversation.\n` +
@@ -676,10 +680,13 @@ async function settingsTextProblem(text) {
 
 /** A token as it may be compared and remembered: a digest, never the token. */
 const digestOf = token => createHash('sha256').update(token).digest('hex');
-/** The digest of the token in the file a settings text names; '' where it names none or the file cannot be read. */
+/**
+ * The digest of the token in the file a settings text names; '' where it names none or the file cannot be read, and
+ * for settings of AZPR 0.4.x, of which nothing is read: also not the file they name.
+ */
 async function tokenDigest(text) {
   try {
-    const file = settingsJSON(text).azure?.patFile;
+    const raw = settingsJSON(text), file = raw.version === 2 ? undefined : raw.azure?.patFile;
     if (typeof file === 'string' && file) return digestOf(await readPatFile(file));
   } catch { /* A text that is no settings, or a token file that cannot be read: no token to tell apart. */ }
   return '';
@@ -916,12 +923,13 @@ function createSetupService({ context, path, environment, options, loaded, saved
    * settings are not written: nothing names it.
    */
   async function save(input) {
+    // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update of settings of 0.4.x: nothing is saved
+    // for it, whatever else the request carries and whatever setup is doing.
+    if (input?.migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
     if (turn.busy) return { ok: false, problem: 'Another setup is being saved.' };
     turn.busy = true;
     try {
       textual(input, ['token', 'organization']);
-      // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update of settings of 0.4.x: nothing is saved for it.
-      if (input.migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
       const { previous, raw, fileProblem } = await current();
       if (raw === null) return { ok: false, problem: fileProblem };
       // Whether it is this save that makes the settings usable, judged on the text it replaces: only then are
@@ -1221,7 +1229,10 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
       try {
         const arguments_ = parseSetupArguments(event.prompt.text ?? '');
         if (arguments_ === null) {
-          text = await guide(context, path, use.blocked ? use.problem : '', environment);
+          // The file as it is now, which may have come after this process was loaded; a file setup would refuse
+          // to open (a symbolic link, say) is none it can name as settings of 0.4.x.
+          const earlier = await readExisting(path).then(previous => previous !== null && earlierSettings(previous), () => false);
+          text = await guide(context, path, use.blocked ? use.problem : '', environment, earlier);
           // /pr-setup alone: the terminal UI opens its dialogs when it sees this notice. --help only explains.
           if (!(event.prompt.text ?? '').trim()) metadata = { azpr: { setup: true } };
         } else {

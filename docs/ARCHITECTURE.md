@@ -552,7 +552,17 @@ saved review goes through it:
 | none | Anything else: a method this version does not know, fields that contradict each other, or a review that 0.4.x saved (no `method`) | None | — |
 
 A record of no known kind can be listed and shown; it is never planned,
-adjusted or published, and the command says that a new review is needed.
+adjusted or published, and the command says that a new review is needed. It
+says so before anything of the review's history words an answer: what an
+earlier version saved with it (a person's adjustments, a publication that had
+begun) would otherwise advise a step that is refused in turn. Its saved
+preview is shown as it was saved; of a level a person set, the preview names
+the level alone, since this version reads no finding of the review to name
+the one before. A notice that an earlier version left for such a review can
+still offer its steps in the terminal panel while it is the conversation's
+latest: they are that version's word, each is the command a person could
+type, and each is refused in the same way (`/pr-comment --show` leaves a
+notice that offers none).
 Posted comments are never edited, so a comment keeps the line it was posted
 with: `listedPlaces` also recognises the two lines that comments on reviews
 saved by 0.4.x carry, which nothing writes any more.
@@ -722,8 +732,7 @@ The planner's text must leave no block open that would take that list in (a
 code fence without its closing fence, raw HTML that waits for its own end):
 `openBlock` reads its lines as CommonMark reads blocks, and such a text is
 sent back.
-The summary index keeps one row per place; only findings reported twice on
-the same lines share a row. A grouping pass that fails is said in a progress
+The summary index keeps one row per finding, and so one per place. A grouping pass that fails is said in a progress
 notice and planning goes on without groups; a stopped run starts no page.
 `discussionDigest` reads the list back (`listedPlaces`) and gives the planner
 those places as `alsoAt`, since the list lies beyond the excerpt of a thread:
@@ -1583,17 +1592,35 @@ the file with AZPR 0.6.1, whose `/pr-setup` shows that update and writes it,
 or move it away and run `/pr-setup` to set AZPR up anew. The process then has
 no usable settings, and every command that says so names that text: the
 review commands answer `SETUP REQUIRED`, and so does `/pr-setup` alone. The
-completion of missing settings leaves the file byte for byte, and the
-installer refuses it and replaces nothing. Only `enabled: false` is read
-before the version: such a file switches AZPR off like any other.
+completion of missing settings leaves the file byte for byte. Only
+`enabled: false` is read before the version: such a file switches AZPR off
+like any other, and nothing is registered that could say what it is. Nothing
+the file names is opened either: not the token file, whose content setup
+otherwise compares to tell whether a save was its own.
+
+The installer refuses such a file and replaces nothing: as the profile it is
+given, and as the settings an installation holds before `--replace` takes
+that installation's place, also where a profile of this version would take
+theirs. A replacement keeps no copy of what it replaces, and the file is all
+that AZPR 0.6.1 can update.
 
 `/pr-setup` with options answers with the text and writes nothing, whatever
-the options, those of a first setup with `--replace` included. The RPC's
+the options, those of a first setup with `--replace` included. `/pr-setup`
+alone and `--help` name it as the problem of the load; where the file came
+after the load, they name it beside that one, as the problem now, since every
+option they list would answer with it. The RPC's
 `status` names it as the settings file's problem (`fileProblem`,
 `editable: false`), so the dialogs show the file as one that needs repair,
 and `validate`, `check` and `save` answer with it. A `save` that carries
 `migrate`, which the terminal part of 0.5.0 to 0.6.1 sent to confirm an
-update, answers `EARLIER_UPDATE` and saves nothing, whatever file is there.
+update, answers `EARLIER_UPDATE` and saves nothing: whatever file is there,
+whatever else the request carries and also while another save is under way.
+
+Two refusals come before the text, and neither reads the file. Setup knows a
+file as settings of 0.4.x only once it has opened it, and it opens no
+symbolic link, no file with a second name, no file of another owner and none
+over 1 MB: such a file is refused as what it is. And an answer of the RPC
+that is no text is refused as that.
 
 ### A first setup is loaded at once
 

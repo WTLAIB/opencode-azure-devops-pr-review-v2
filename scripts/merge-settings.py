@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Check settings and add defaults without exposing private values; settings of AZPR 0.4.x are refused."""
+"""Check settings and add defaults without exposing private values; settings of AZPR 0.4.x are refused.
+
+With --earlier FILE it only says whether FILE holds such settings: exit 1 and the reason on stderr where it does.
+"""
 import json
 import math
 import sys
@@ -89,9 +92,25 @@ def current_settings(existing):
         raise ValueError("Azure settings must be a JSON object.")
 
 
+def earlier(path):
+    """Whether a file holds settings of AZPR 0.4.x. One that cannot be read as settings holds none: the merge names its fault."""
+    try:
+        _, existing = load(path)
+        return settings_version(existing) == 2
+    except (ValueError, OSError, UnicodeError, RecursionError):
+        return False
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--earlier":
+        # Asked of the settings an installation holds before --replace takes its place: they are not replaced
+        # either, also not by a profile, since the file is all that AZPR 0.6.1 can update.
+        if earlier(sys.argv[2]):
+            print("ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them away and install again. No installed files were replaced.", file=sys.stderr)
+            return 1
+        return 0
     if len(sys.argv) != 4:
-        print("Usage: merge-settings.py DEFAULTS SOURCE DESTINATION", file=sys.stderr)
+        print("Usage: merge-settings.py DEFAULTS SOURCE DESTINATION | --earlier FILE", file=sys.stderr)
         return 2
     defaults_path, source_path, destination = sys.argv[1:]
     try:

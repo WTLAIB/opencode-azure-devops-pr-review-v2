@@ -261,8 +261,10 @@ export function describeAdjustments(review) {
   const { excluded, severity, active } = adjustmentsOf(review);
   if (!active) return '';
   const original = new Map(publishableFindings(review).map(finding => [finding.id, finding.severity]));
+  // A review of no known kind has no finding to publish, and so no level to name as the one before: the saved
+  // preview of such a review still says what the person set.
   const rows = [...(excluded.length ? [`- Excluded from publication: ${excluded.join(', ')}`] : []),
-    ...Object.entries(severity).map(([id, to]) => `- ${id}: severity ${original.get(id)} → ${to}`)];
+    ...Object.entries(severity).map(([id, to]) => original.has(id) ? `- ${id}: severity ${original.get(id)} → ${to}` : `- ${id}: severity set to ${to}`)];
   // The adjustments a review made with `--since` took over with its findings, until a command changes them.
   const from = nonempty(review.adjustments?.carried) ? review.adjustments.carried : '';
   return `${from ? `Adjustments carried from review ${from}` : 'Adjusted by a person after the preview'} (not stated on the PR):\n${rows.join('\n')}`;
@@ -433,17 +435,16 @@ export function publicationItems(plan) {
  * and the summary last. The Azure DevOps web UI lists a newer thread above an older one, so where each create lands
  * in the order it was sent, a reader of the threads one publication creates meets the summary first and the comments
  * under it in the index's order. The rows are the
- * index's as the summary was rendered (`summaryRows`: the review's findings as a person adjusted them, and the plan's
- * comments for several findings on the same lines, which share a row); a comment's row is the row of the finding it
+ * index's as the summary was rendered (`summaryRows`: the review's findings as a person adjusted them, a row each);
+ * a comment's row is the row of the finding it
  * stands at (`findingId`), also for one defect at several places, whose other places keep rows of their own. A comment
  * whose finding has no row, and every comment of a plan without a summary, is sent first, so that it is listed last;
  * such comments keep the reverse of their plan order among themselves. Only the order changes: the items are the ones
  * given.
  */
 export function sendingOrder(review, items) {
-  const groups = (review?.plan?.comments ?? []).filter(c => c.findingIds?.length > 1 && !c.otherPlaces).map(c => c.findingIds);
-  const rows = review?.plan?.summary ? summaryRows(commentFindings(review), groups) : [], rowOf = new Map();
-  rows.forEach((row, index) => { for (const id of row.ids) if (!rowOf.has(id)) rowOf.set(id, index); });
+  const rows = review?.plan?.summary ? summaryRows(commentFindings(review)) : [], rowOf = new Map();
+  rows.forEach((row, index) => { if (!rowOf.has(row.id)) rowOf.set(row.id, index); });
   const rank = item => rowOf.get(item.findingId) ?? rows.length;
   // The reverse of the plan's order first: the sort is stable, so comments of one rank keep it.
   const inline = items.filter(item => item.kind !== 'summary').reverse().sort((a, b) => rank(b) - rank(a));
@@ -1394,7 +1395,7 @@ export function groupingRepairPrompt(issues, { parseOnly = false } = {}) {
   return `AZPR runtime: this grouping needs correction before it can be used.\n${listed}\n\nReturn the complete corrected JSON object (status, groups). When unsure whether findings are one defect, leave them out of every group.`;
 }
 
-function summaryComment(review, note, details, inlineMarkers, groups = []) {
+function summaryComment(review, note, details, inlineMarkers) {
   const chinese = /^zh(?:-|$)/i.test(review.outputLanguage ?? '');
   const traditional = chinese && new Intl.Locale(review.outputLanguage).maximize().script === 'Hant';
   const heading = chinese ? traditional ? '審查說明' : '审查说明' : 'Review notes';
@@ -1414,9 +1415,8 @@ function summaryComment(review, note, details, inlineMarkers, groups = []) {
     ? `${chinese ? traditional ? `自 \`${earlier}\` 的審查之後新回報：` : `自 \`${earlier}\` 的审查之后新报告：` : `Reported new since the review of \`${earlier}\`: `}${fresh.join(chinese ? '、' : ', ')}`
     : left ? chinese ? traditional ? `這裡列出的發現沒有一個是自 \`${earlier}\` 的審查之後新回報的。` : `这里列出的发现没有一个是自 \`${earlier}\` 的审查之后新报告的。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
     : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
-  // Only combinations the plan accepted share an index row.
-  const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes, { groups });
-  // The summary's disclosure may add incomplete coverage of a quick review.
+  const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes);
+  // The summary's disclosure may add that coverage was incomplete.
   const attribution = review.summaryAttribution ?? review.attribution;
   const disclosure = attribution ? `🤖 ${attribution}\n\n` : '';
   const marker = summaryMarker(review.target, review.snapshot.head, inlineMarkers);
@@ -1477,8 +1477,5 @@ export function assemblePlan(review, pages, { reserved = null } = {}) {
   const skipped = pages.flatMap(page => page.skipped);
   const intro = pages.map(page => page.summary).find(Boolean);
   const details = [...new Set(pages.map(page => page.summaryDetails).filter(nonempty))].join('\n\n');
-  // Findings reported twice on the same lines share an index row; the places of
-  // one repeated defect are findings of their own and keep their rows.
-  const groups = comments.filter(c => c.findingIds?.length > 1 && !c.otherPlaces).map(c => c.findingIds);
-  return { summary: summaryComment(review, intro, details, comments.map(c => c.marker), groups), comments, skipped };
+  return { summary: summaryComment(review, intro, details, comments.map(c => c.marker)), comments, skipped };
 }

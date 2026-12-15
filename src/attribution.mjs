@@ -517,38 +517,25 @@ function commentAttributionLine(line) {
 }
 
 /**
- * The rows of the summary's index, in the order it lists them: findings that one comment combined on the same lines
- * share a row (the first one's text, `ids` all of them), and the rows are sorted high, medium, low, each level in the
- * order of the findings. `groups` are such combinations only: one defect made at several places keeps a row for each
- * place, so its findings are no group here. The summary's rendering and the order in which a publication sends its
- * comments both take it from here.
+ * The rows of the summary's index, in the order it lists them: a row for each finding, sorted high, medium, low, each
+ * level in the order of the findings. Every finding keeps its row: findings on the same lines have a comment and a row
+ * each, and one defect made at several places keeps a row for each place. The summary's rendering and the order in
+ * which a publication sends its comments both take it from here.
  */
-export function summaryRows(findings, groups = []) {
-  const groupOf = new Map(groups.flatMap(ids => ids.map(id => [id, ids])));
-  // The first finding of each ID, which gives a shared row its text, looked up once.
-  const byId = new Map();
-  for (const finding of findings) if (!byId.has(finding.id)) byId.set(finding.id, finding);
-  const entries = [], emitted = new Set();
-  for (const finding of findings) {
-    const ids = groupOf.get(finding.id);
-    if (ids && emitted.has(ids)) continue;
-    if (ids) emitted.add(ids);
-    entries.push({ ...(ids ? byId.get(ids[0]) ?? finding : finding), ids: ids ?? [finding.id] });
-  }
-  return entries.sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
+export function summaryRows(findings) {
+  return [...findings].sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
 }
 
 /** A compact index of existing claims, not another model-authored assessment. */
-export function renderReviewSummary(findings, language, introduction = '', { groups = [] } = {}) {
+export function renderReviewSummary(findings, language, introduction = '') {
   const w = reportWords(language);
   const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
   const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
-  // Findings that one comment combined share a row, and the counts follow the rows.
-  findings = summaryRows(findings, groups);
+  findings = summaryRows(findings);
   const counts = ['high', 'medium', 'low'].map(level => `${level}: ${findings.filter(f => f.severity === level).length}`).join(' · ');
   // Nothing confirms a defect: the summary speaks of reported ones.
   const empty = pick(language, 'No defects reported; this does not establish that the code is bug-free.', '未回報缺陷；這不保證程式沒有問題。', '未报告缺陷；这不保证程序没有问题。');
-  const rows = findings.map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${f.ids.map(cell).join(', ')} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
+  const rows = findings.map(f => `| ${severityIcons[f.severity] ?? ''} ${cell(f.severity)} | ${cell(f.id)} — ${cell(f.summary)} | ${cell(displayLocation(f.location))} |`).join('\n');
   return `## PR Review Summary\n\n${introduction ? `${introduction}\n\n` : ''}${counts}\n\n${rows ? `| Severity | Summary | ${w.location} |\n| --- | --- | --- |\n${rows}` : empty}`;
 }
 

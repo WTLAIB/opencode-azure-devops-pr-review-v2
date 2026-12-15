@@ -633,9 +633,8 @@ was created by an earlier attempt or waits for an earlier attempt's unknown
 outcome is recorded and saved before anything is sent, so the order of the
 requests changes the record of none of these. The Azure DevOps web UI's Overview lists newer threads first, so
 after a publication that posts the whole preview it shows the summary at the
-top and the comments under it in the index's order (a comment for findings
-reported on the same lines takes their shared row, a comment for one defect
-at several places the row of the place it stands at). That holds where each
+top and the comments under it in the index's order (a comment for one defect
+at several places takes the row of the place it stands at). That holds where each
 create landed in the order it was sent: one whose outcome was unknown
 (`UNCERTAIN`) can land after the summary and stand above it. A comment that a
 later publication adds (an item that failed and is sent again, one held for

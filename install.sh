@@ -15,8 +15,9 @@ Usage: sh install.sh [--settings FILE] [--replace] [--config-dir DIR]
                 and add missing defaults. A version-2 profile of AZPR 0.4.x is refused:
                 update it with AZPR 0.6.1 first.
   --replace     Replace this V2 integration without keeping an installation backup.
-                Preserve operational settings and add missing defaults (version-2
-                settings of AZPR 0.4.x are refused, and nothing is replaced).
+                Preserve operational settings and add missing defaults. Installed
+                version-2 settings of AZPR 0.4.x are refused, with or without
+                --settings, and nothing is replaced.
   --config-dir  OpenCode configuration directory (default: XDG_CONFIG_HOME/opencode).
 Python 3 (standard library only) is required to merge JSON safely.
 No npm install, pip packages, jq, sudo, or network access is required.
@@ -140,6 +141,10 @@ printf '%s\n' '{"type":"module","exports":"./server.js","private":true}' > "$sta
 for file in config/settings.schema.json README.md CHANGELOG.md uninstall.sh; do copy_optional "$file"; done
 if [ -d "$src/docs" ]; then
   cp -R "$src/docs" "$stage/new/plugins/azpr-v2/docs" || printf 'WARNING: Could not copy optional docs directory.\n' >&2
+fi
+# Settings of AZPR 0.4.x that an installation holds are not replaced, also not by a profile.
+if [ "$replace" -eq 1 ] && [ -f "$root/plugins/azpr-v2/settings.json" ]; then
+  python3 -I "$src/scripts/merge-settings.py" --earlier "$root/plugins/azpr-v2/settings.json"
 fi
 if [ -n "$profile" ]; then
   settings_source=$profile

@@ -13,7 +13,7 @@
     },
     "version": {
       "const": 3,
-      "description": "The settings layout of AZPR 0.5.0 and later. A file with version 2 (AZPR 0.4.x) is not used as it is: /pr-setup shows what an update changes and writes the new file after you confirm."
+      "description": "The settings layout of AZPR 0.5.0 and later. A file with version 2 (AZPR 0.4.x) is refused: update it with AZPR 0.6.1, whose /pr-setup shows the update and writes it, or move the file away and set AZPR up anew with /pr-setup."
     },
     "models": {
       "type": "object",

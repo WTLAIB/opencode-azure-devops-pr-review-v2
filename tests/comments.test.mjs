@@ -178,6 +178,19 @@ test('anchors are restored from observed HEAD text; ambiguous quotes are reporte
   assert.ok(page.issues.some(issue => /appears several times/.test(issue)));
 });
 
+test('the markers are the ones AZPR 0.6.1 made: a comment that version posted is found again and not posted twice', () => {
+  // What `comments.mjs` of 0.6.1 made of these inputs (its release tag, run on 2026-12-16). A marker is how a
+  // publication knows a comment that is already on the PR, so a change of any of them posts every such comment
+  // once more: change one only with a way to still find the comments that carry the earlier form.
+  const pr = { organization: 'fixture', project: 'proj', repository: 'repo', pullRequestId: 123, repositoryId: '11111111-2222-3333-4444-555555555555' };
+  const comment = { findingId: 'F-1', path: '/src/Main.java', startLine: 7, endLine: 8, anchor: '    int total = a + b;\n    return total;' };
+  const several = { ...comment, findingIds: ['F-1', 'F-4'], otherPlaces: [{ findingId: 'F-4', place: '/src/Other.java:4' }] };
+  const inline = [inlineMarker(pr, comment), inlineMarker(pr, comment, 1), sharedMarker(pr, several), sharedMarker(pr, several, 1), linesMarker(pr, comment)];
+  assert.deepEqual(inline, ['3fe4a943ce2dc890dec5a30d6e4ec340', 'dfc9d21bfd2edf698b7bcc75e9e22b60', '0d32bb1c94660bd1aa4670bcc8b83a3f', '0f964965d1b785a0f5c56fd897698205',
+    '60d9b2859cdcbcfdd2c65b79bcafffad'].map(digest => `<!-- azpr-comment:${digest} -->`));
+  assert.equal(summaryMarker(pr, 'a'.repeat(40), inline.slice(0, 3)), '<!-- azpr-comment:255ed1693765f2c3ac024cc04e15880b -->');
+});
+
 test('inline markers depend on PR, path and anchor only; summaries on head and inline markers', () => {
   const a = inlineMarker(target, { path: '/src/a.ts', anchor: 'const  value = load();' });
   assert.equal(a, inlineMarker(target, { path: '/src/a.ts', anchor: '   const value = load();  ' }), 'Whitespace changes keep the fingerprint.');
@@ -655,13 +668,13 @@ test('a comment for several places leaves no block open that would take the list
   assert.deepEqual([single.issues, single.result.comments.map(c => c.findingId)], [[], ['F-1', 'F-2']]);
 });
 
-test('a comment for several places quotes lines the file has, also in a review whose single comments need not', () => {
+test('a comment quotes lines the file has: one for several places, and a single one like it', () => {
   const r = repeated(), assigned = publishableFindings(r), repeats = [['F-1', 'F-2', 'F-3']];
   // /src/b.ts has three lines; the comment claims lines 3-4 and invents the fourth. Its lines would touch F-2 (lines 2-3).
   const invented = combined(['F-1', 'F-2', 'F-3'], { path: '/src/b.ts', startLine: 3, endLine: 4, anchor: 'third\nfourth' });
   const refused = evaluatePlanPage(answer([invented]), { review: r, assigned, repeats, sources: shown });
   assert.match(refused.issues.join('\n'), /combined comment for F-1, F-2, F-3: the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts/);
-  // A single comment of a review whose findings no stage verified needs the quote like the comment for several places.
+  // A single comment needs the quote like the comment for several places.
   const single = evaluatePlanPage(answer([comment({ severity: 'medium', startLine: 9, endLine: 9, anchor: 'not in the file', body: '🟡 medium: One\n\nBody.' }), combined(['F-2', 'F-3'], { path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'second' })]),
     { review: r, assigned, repeats, sources: shown });
   assert.deepEqual([single.issues, single.result.comments.map(c => [c.findingId, c.startLine])],

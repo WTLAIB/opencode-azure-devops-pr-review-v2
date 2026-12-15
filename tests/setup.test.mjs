@@ -1629,6 +1629,11 @@ test('a process that found no usable settings loads nothing by itself: settings 
   assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*could not be used when OpenCode loaded AZPR: azure\.pat must be an Azure DevOps personal access token/);
   // So are settings of 0.4.x that someone puts there meanwhile: they are not what was found at load either, and this version refuses them.
   await writeFile(f.path, JSON.stringify(legacyMinimal(f)), { mode: 0o600 });
+  // /pr-setup alone and --help say what the file is now beside what was found at load: every option they list would answer with it.
+  for (const text of ['', '--help']) {
+    assert.ok((await f.invoke('pr-setup', text)).startsWith(`[AZPR] SETUP REQUIRED\nSettings: ${f.path}\nProblem when OpenCode loaded AZPR: there is no settings file yet.\nProblem now: ${EARLIER_SETTINGS}\n\nIn OpenCode's terminal UI, `), text);
+  }
+  assert.equal(await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}" --replace`), `[AZPR] ${EARLIER_SETTINGS}`);
   assert.equal(await f.invoke('pr-review', f.azure.prUrl()), `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} could not be used when OpenCode loaded AZPR: ${EARLIER_SETTINGS} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
   await rm(f.path);
   // Another OpenCode process (or the same one, for another project directory) completes a first setup, or
@@ -1877,7 +1882,9 @@ test('one setup saves at a time, whichever way it comes in, until the load that 
   const text = await readFile(f.path, 'utf8');
   assert.equal(await f.invoke('pr-setup', '--language ja'), '[AZPR] Another setup is active.');
   assert.deepEqual(await f.rpc.handlers.save({ changes: { language: 'ja' } }), { ok: false, problem: 'Another setup is being saved.' });
-  assert.equal(await readFile(f.path, 'utf8'), text, 'Neither changed what is being loaded.');
+  // The word of an earlier terminal part gets its one answer here too: nothing is saved for it at any time.
+  assert.deepEqual(await f.rpc.handlers.save({ migrate: '0123456789ab', changes: { language: 'ja' } }), { ok: false, problem: EARLIER_UPDATE });
+  assert.equal(await readFile(f.path, 'utf8'), text, 'None of them changed what is being loaded.');
   release();
   const saved = await first;
   f.context.command.list = list;
@@ -2022,6 +2029,12 @@ async function outdated(t, make = legacySettings, write = settingsText) {
 test('settings of AZPR 0.4.x are neither used nor touched: the commands say that this version does not read them, and loading AZPR completes nothing', async t => {
   const f = await fixture(t), environment = environmentOf(f), directory = join(f.root, 'private config');
   await mkdir(directory, { mode: 0o700 });
+  // Nothing such settings name is used either: the token file is opened by `readPatFile` alone, and every open of it is counted.
+  const open = fsPromises.open;
+  let tokenOpens = 0;
+  fsPromises.open = async (file, ...rest) => { if (String(file) === f.pat) tokenOpens++; return open(file, ...rest); };
+  syncBuiltinESMExports();
+  t.after(() => { fsPromises.open = open; syncBuiltinESMExports(); });
   assert.match(EARLIER_SETTINGS, /^settings\.json is from AZPR 0\.4\.x \(settings version 2\), which this version does not read or change\. Update it with AZPR 0\.6\.1, whose \/pr-setup shows the update and writes it, or move the file away and run \/pr-setup to set AZPR up anew\.$/);
   // As 0.4.6 left them, and as 0.4.1's /pr-setup wrote them (what it asked for and nothing else): 0.4.x could use both.
   for (const legacy of [legacySettings(f), legacyMinimal(f)]) {
@@ -2053,14 +2066,24 @@ test('settings of AZPR 0.4.x are neither used nor touched: the commands say that
       assert.equal((await lstat(f.path)).ino, before.ino);
       assert.deepEqual(await readdir(directory), ['settings.json'], 'No lock or temporary file was made.');
       assert.equal(f.azure.state.calls.length, 0);
+      // The token file they name was not opened: not at load, not for a command, the status or /pr-setup.
+      assert.equal(legacy.azure.patFile, f.pat);
+      assert.match(await f.invoke('pr-setup', '--help'), /^\[AZPR\] SETUP REQUIRED\n/);
+      assert.equal(tokenOpens, 0, 'The token file that the refused settings name was never opened.');
     } finally { await cleanup(); }
     assert.equal(f.commands.size, 0);
   }
   // Switched off, such settings are left alone like any others: nothing is registered, also not /pr-setup.
   const off = JSON.stringify({ ...legacySettings(f), enabled: false });
   await writeFile(f.path, off);
-  t.after(await f.setup({ environment }));
+  const disabled = await f.setup({ environment });
   assert.deepEqual([f.commands.size, f.agents.size, f.rpc.handlers, await readFile(f.path, 'utf8')], [0, 0, null, off]);
+  assert.equal(tokenOpens, 0, 'Nor for settings of 0.4.x that are switched off.');
+  await disabled();
+  // Settings of this version that name the same file are what opens it: the count above is of opens that happen.
+  await writeFile(f.path, JSON.stringify(minimalSettings(f)), { mode: 0o600 });
+  t.after(await f.setup({ environment }));
+  assert.ok(tokenOpens > 0 && f.agents.size > 0, 'Usable settings read their token file.');
   assert.ok(f.reports.every(report => !report.includes(FAKE_PAT)));
 });
 
@@ -2094,14 +2117,19 @@ test('/pr-setup alone and --help show the guide with the message for settings of
 
 test('the dialogs\' server part lists nothing to change for settings of 0.4.x, and checks, sends and saves nothing for them, also not for the word of an earlier terminal part', async t => {
   const { f, environment, text } = await outdated(t);
+  // The token file as it is before anything is asked of setup: what follows may not write, replace or touch it.
+  const tokenFile = await lstat(f.pat);
   t.after(await f.setup({ environment }));
   const { status, validate, check, save } = f.rpc.handlers;
   const refused = await status({});
   assert.deepEqual([refused.version, refused.state, refused.problem, refused.editable, refused.fileProblem, refused.settingsFile, Object.hasOwn(refused, 'migration')],
     [1, 'required', EARLIER_SETTINGS, false, EARLIER_SETTINGS, f.path, false]);
-  // The rows are those of no settings at all: nothing of the file is read into them.
-  assert.deepEqual([refused.organization, rowsOf(refused).reviewModel.value, rowsOf(refused).language.value, rowsOf(refused).token.saved, rowsOf(refused).token.value], ['', rowsOf(refused).reviewModel.value, 'en', false, 'not set']);
-  assert.notEqual(rowsOf(refused).reviewModel.value, 'model + model#high');
+  // The rows are those of no settings at all: nothing of the file is read into them, not its organization, its
+  // language (zh-TW) or one of its models.
+  assert.deepEqual([refused.organization, rowsOf(refused).language.value, rowsOf(refused).token.saved, rowsOf(refused).token.value], ['', 'en', false, 'not set']);
+  assert.deepEqual(['reviewModel', 'quickModel', 'deepModel'].map(id => { const { value, current, entries } = rowsOf(refused)[id]; return [value, current, entries]; }),
+    [['not set', '', []], ['off', '', []], ['off', '', []]]);
+  assert.ok(!JSON.stringify(refused).includes('fixture/'), 'No model of the file is anywhere in the answer.');
   // Nothing is checked, sent or saved for such settings: not a setting, not a first setup, not a token.
   const REFUSAL = { ok: false, problem: EARLIER_SETTINGS }, NO_UPDATE = { ok: false, problem: EARLIER_UPDATE };
   for (const changes of [{ language: 'ja' }, { reviewModel: 'fixture/model' }, { deepModel: 'off' }, { organization: 'fixture', model: 'fixture/model' }, {}]) {
@@ -2115,14 +2143,17 @@ test('the dialogs\' server part lists nothing to change for settings of 0.4.x, a
     assert.deepEqual(await check(input), { ok: false, fix: '', problem: EARLIER_SETTINGS }, JSON.stringify(Object.keys(input)));
   }
   // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update: whatever word it carries, alone or with
-  // other answers, it saves nothing.
+  // other answers, also answers that are no text, it saves nothing.
   for (const input of [{ migrate: '0123456789ab' }, { migrate: '' }, { migrate: true }, { migrate: null }, { migrate: { word: 'x' } }, { migrate: '0123456789ab', changes: { language: 'ja' } },
-    { migrate: '0123456789ab', token: NEW_TOKEN, organization: 'fixture' }]) {
+    { migrate: '0123456789ab', token: NEW_TOKEN, organization: 'fixture' }, { migrate: '0123456789ab', token: 7 }, { migrate: '0123456789ab', organization: ['fixture'] }]) {
     assert.deepEqual(await save(input), NO_UPDATE, JSON.stringify(input));
   }
-  const tokenFile = await lstat(f.pat);
+  // Without that word, an answer that is no text is refused as that, before the file is looked at.
+  assert.deepEqual([await save({ token: 7 }), await check({ organization: 7 })], Array(2).fill({ ok: false, fix: '', problem: 'Setup takes each answer as text.' }));
+  const tokenAfter = await lstat(f.pat);
   assert.equal(await readFile(f.path, 'utf8'), text, 'Nothing was written for any of them');
-  assert.deepEqual([await readFile(f.pat, 'utf8'), (await lstat(f.pat)).mtimeMs, await readdir(join(f.root, 'private config'))], [FAKE_PAT, tokenFile.mtimeMs, ['settings.json']], 'also not the token, a lock or a file beside the settings.');
+  assert.deepEqual([await readFile(f.pat, 'utf8'), tokenAfter.ino, tokenAfter.mtimeMs, tokenAfter.ctimeMs, await readdir(join(f.root, 'private config'))],
+    [FAKE_PAT, tokenFile.ino, tokenFile.mtimeMs, tokenFile.ctimeMs, ['settings.json']], 'also not the token, a lock or a file beside the settings.');
   await assert.rejects(lstat(join(environment.XDG_CONFIG_HOME, 'azpr')), { code: 'ENOENT' });
   assert.deepEqual([f.azure.state.calls.length, f.agents.size, f.notices.length], [0, 0, 0]);
 
@@ -2232,6 +2263,8 @@ test('settings of 0.4.x that take the place of settings in use: the runtime keep
   assert.deepEqual(await h.rpc.handlers.save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
   assert.equal(await h.invoke('pr-setup', '--language ja'), `[AZPR] ${EARLIER_SETTINGS}`);
   assert.equal(await h.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${h.pat}" --replace`), `[AZPR] ${EARLIER_SETTINGS}`);
+  // The guide of a process whose own settings are in use names no problem of the load, and says what the file is now.
+  for (const options of ['', '--help']) assert.ok((await h.invoke('pr-setup', options)).startsWith(`[AZPR] SETUP\nSettings: ${h.path}\nProblem now: ${EARLIER_SETTINGS}\n\nIn OpenCode's terminal UI, `), options);
   assert.equal(await readFile(h.path, 'utf8'), text);
   // The runtime refuses new runs over a settings file that changed since it read it, as for any change.
   await h.invoke('pr-check', h.azure.prUrl());

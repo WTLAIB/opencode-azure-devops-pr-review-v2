@@ -122,11 +122,20 @@ This version neither reads nor changes settings of AZPR 0.4.x
 (`"version": 2`), and plans no comments for reviews that 0.4.x saved (they
 can still be listed and shown). With such a settings file, AZPR's commands
 answer `SETUP REQUIRED` with what to do, `/pr-setup` changes nothing, and
-`install.sh` refuses the file and replaces nothing. Either update the file
+`install.sh` refuses the file and replaces nothing: as the profile it is
+given, and as the settings an installation holds, also where `--settings`
+names another file to take their place. Either update the file
 with AZPR 0.6.1 first, whose `/pr-setup` shows the update and writes it
 ([its guide](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/README.md#upgrading-from-04x)),
 then install this version; or move the file away and set AZPR up anew with
 `/pr-setup`.
+
+A file with `"enabled": false` switches AZPR off in 0.6.1 as in this version:
+neither registers a command then, `/pr-setup` included, and nothing says that
+the settings are of 0.4.x. To update such a file, set `enabled` to `true`,
+restart OpenCode with AZPR 0.6.1 and run its `/pr-setup`; set it back
+afterwards if AZPR is to stay off. Or move the file away, restart OpenCode and
+set AZPR up anew.
 
 ## Other installation methods
 

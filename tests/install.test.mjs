@@ -290,6 +290,8 @@ const earlierSettings = () => ({ $schema: './settings.schema.json', version: 2,
 
 /** What the installer says of settings of AZPR 0.4.x, on stderr, and nothing else of them. */
 const EARLIER_REFUSED = 'ERROR: These settings are from AZPR 0.4.x (settings version 2), which this version does not read or change. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or install without them and set AZPR up anew with /pr-setup. No installed files were replaced.\n';
+// What refuses to replace an installation that holds such settings, whatever takes their place.
+const INSTALLED_REFUSED = 'ERROR: The installed settings are from AZPR 0.4.x (settings version 2), which this version does not read, change or replace. Update them with AZPR 0.6.1 first, whose /pr-setup shows the update and writes it, or move them away and install again. No installed files were replaced.\n';
 /** Every file under a directory with its bytes, and every symbolic link with its target: what a refusal must leave as it was. */
 function tree(directory, base = directory) {
   return Object.fromEntries(readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
@@ -314,13 +316,15 @@ test('settings of AZPR 0.4.x (version 2) are refused: nothing is installed or re
   assert.equal(readFileSync(file, 'utf8'), raw, 'The source file is unchanged.');
   assert.ok(!existsSync(installed(s, '')), 'Nothing was installed.');
   original(s); clean(s);
-  // An installation whose settings a person replaced with them: --replace, alone and with --settings, replaces nothing.
+  // An installation whose settings a person replaced with them: --replace replaces nothing, alone, with them as the
+  // profile, and with a profile of this version, which would otherwise take their place and leave no copy of them.
   ok(install(s));
   writeFileSync(installed(s, 'settings.json'), raw, { mode: 0o600 });
-  const before = tree(installed(s, ''));
-  for (const args of [['--replace'], ['--replace', '--settings', file]]) {
+  const before = tree(installed(s, '')), current = profile(s), currentText = readFileSync(current, 'utf8');
+  for (const args of [['--replace'], ['--replace', '--settings', file], ['--replace', '--settings', current]]) {
     const result = install(s, args); bad(result);
-    assert.deepEqual([result.stdout, result.stderr], ['', EARLIER_REFUSED], args.join(' '));
+    assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], args.join(' '));
+    assert.equal(readFileSync(current, 'utf8'), currentText);
     assert.deepEqual(tree(installed(s, '')), before, `${args.join(' ')}: the installed directory is unchanged.`);
     assert.equal(readFileSync(file, 'utf8'), raw);
     original(s); clean(s);
@@ -334,7 +338,7 @@ test('settings of AZPR 0.4.x (version 2) are refused: nothing is installed or re
     writeFileSync(installed(s, 'settings.json'), text, { mode: 0o600 });
     const snapshot = tree(installed(s, ''));
     const result = install(s, ['--replace']); bad(result);
-    assert.deepEqual([result.stdout, result.stderr], ['', EARLIER_REFUSED], text);
+    assert.deepEqual([result.stdout, result.stderr], ['', INSTALLED_REFUSED], text);
     assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), text);
     assert.deepEqual(tree(installed(s, '')), snapshot, text);
     writeFileSync(file, text);

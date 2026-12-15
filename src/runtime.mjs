@@ -2039,10 +2039,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (next) output.extra = { next };
       return;
     }
+    // A review of no known kind (one that 0.4.x saved, say) has nothing to adjust, plan or publish. Every request
+    // but --show is told so here, before anything of the review's history words the answer: what an earlier
+    // version saved of adjustments or of a publication would otherwise advise a step that is refused in turn.
+    // (Planning checks it again under the comment lock.)
+    if (!reviewMethod(review)) throw new Error(unknownMethod(review));
     if (request.adjust) {
-      // Checked here to answer at once, and again under the comment lock before anything is saved. A review of no
-      // known kind (one that 0.4.x saved, say) is refused as for planning: it has nothing to adjust.
-      if (!reviewMethod(review)) throw new Error(unknownMethod(review));
+      // Checked here to answer at once, and again under the comment lock before anything is saved.
       if (publicationStarted(review)) throw new Error(adjustmentsClosed(review));
       if (resolveAdjustments(review, request.adjust).unchanged) {
         output.text = `[AZPR] Review ${review.id} already has these adjustments; nothing was planned. /pr-comment ${review.id} --show shows the saved preview, and /pr-comment ${review.id} plans it again.${await kept ? '' : UNSAVED_CHOICE}`;
