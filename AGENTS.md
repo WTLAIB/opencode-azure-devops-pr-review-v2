@@ -44,19 +44,19 @@ all that some agents are handed of it (`tests/release.test.mjs` holds that).
 | Area | Its rules are about | Source files they chiefly concern |
 | --- | --- | --- |
 | [Authorization](docs/rules/authorization.md) | What starts a private session and what such a session may run; sessions of their own, and notices that wake no model; the conversation, its name and a command that arrives as text; settings read once, a first setup, the defaults a version brings and the update of settings of 0.4.x; private agents and shell; the reach of `/pr-comment` and `/pr-stop`, and which review is a conversation's current one | `runtime.mjs`, `config.mjs`, `setup.mjs`, `host.mjs`, `store.mjs`, `session.mjs`, `attribution.mjs`, `tui-setup.mjs` |
-| [Persistence and privacy](docs/rules/persistence.md) | Saved reviews and the pages a model reads of them; saved observations, and a list that its run no longer wants; the private state directory; a run's record, its sessions and their deletion; a run whose process ended; what a receipt says was not saved; when a review may be evicted; what diagnostics may record | `store.mjs`, `comment-data.mjs`, `runtime.mjs`, `host.mjs`, `diagnostics.mjs`, `comment-work.mjs`, `review-tools.mjs`, `attribution.mjs` |
-| [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive; where a turn begins and ends (an interrupt, a decline, the output limit) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
+| [Persistence and privacy](docs/rules/persistence.md) | Saved reviews; the pages in which a model reads a large private value (what a run hands its models, what their tools returned, a saved review's observations), and a list that its run no longer wants; the private state directory; a run's record, its sessions and their deletion; a run whose process ended; what a receipt says was not saved; when a review may be evicted; what diagnostics may record | `store.mjs`, `comment-data.mjs`, `runtime.mjs`, `host.mjs`, `diagnostics.mjs`, `comment-work.mjs`, `review-tools.mjs`, `review-work.mjs`, `attribution.mjs` |
+| [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive, and a turn that fails for them or for the output limit; where a turn begins and ends (an interrupt, a decline) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
 | [Publication](docs/rules/publication.md) | Posting comments: the PR's head and a PR that moved, a PR that is completed or abandoned, the order of the requests, automatic publication and what it holds back, markers and attempt records, a person's adjustments, planning pages and the grouping pass, one comment for several places | `comments.mjs`, `comment-work.mjs`, `attribution.mjs`, `azure.mjs`, `runtime.mjs`, `diff.mjs`, `store.mjs`, `prompts/comment-plan.md` |
 | [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files and findings are carried; finding IDs along a chain; carried findings in the duplicate check and the rating; coverage, and COMPLETE without a session; its record and its texts; its comments around those already posted | `since.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
-| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word it carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the generated `src/tui.js`, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `tui.js`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
+| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the generated `src/tui.js`, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `tui.js`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
 | [Setup](docs/rules/setup.md) | `/pr-setup`: its options and dialogs; the token, its file and its check; the organization; the RPC; a first setup that is loaded at once; the commands of a process without usable settings | `setup.mjs`, `tui-setup.mjs`, `tui-view.jsx`, `azure.mjs`, `runtime.mjs`, `config.mjs`, `tool-queue.mjs` |
 
 Some rules below are general, and an area's file holds what is particular to
 that area. Before relying on one of these, read the file named with it:
 
 - Finding IDs, duplicates, the rating's input, coverage and when a review is
-  COMPLETE, for a review that carries findings of an earlier one:
-  [Reviews made with `--since`](docs/rules/since.md).
+  COMPLETE, for a review made with `--since`, which carries files and findings
+  of an earlier one: [Reviews made with `--since`](docs/rules/since.md).
 - Which reads count for a finding, which tools a request lists, a turn that
   failed (someone else's message, an interrupt, the output limit) and the
   messages a turn may hold, next to the rule on recovered streams:
@@ -72,7 +72,7 @@ Two subjects have rules in the files of several areas:
 - Which review a conversation's commands act on:
   [Authorization](docs/rules/authorization.md) (who chooses it, and that the
   choice is saved), [Terminal panel](docs/rules/terminal-panel.md) (a
-  `REPLACED` receipt chooses none; the word of a step, `--seen`),
+  `REPLACED` receipt chooses none; the word of a comment step, `--seen`),
   [Persistence and privacy](docs/rules/persistence.md) (a run's record is
   retired before the choice) and
   [Reviews made with `--since`](docs/rules/since.md) (the PR of a command
