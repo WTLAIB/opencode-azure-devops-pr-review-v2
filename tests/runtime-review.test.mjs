@@ -1778,9 +1778,11 @@ test('an OpenCode release before the earliest supported one is a warning in /pr-
     const check = await f.command('pr-check');
     assert.match(check, /\] READY/, version);
     assert.ok(check.includes(`| OpenCode | WARNING | OpenCode ${version} is earlier than ${MINIMUM_HOST_VERSION}, the earliest release AZPR supports. Update OpenCode; AZPR is tested with ${TESTED_HOST_VERSION}. |`), version);
-    const review = await f.command('pr-review', f.azure.prUrl(), 'review');
+    // A receipt names its debug directory, below the fixture's: that path is the machine's, no word about the host.
+    const review = (await f.command('pr-review', f.azure.prUrl(), 'review')).split(f.directory).join('<directory>');
     assert.match(review, /\] COMPLETE/, version);
-    assert.doesNotMatch(review, /earliest release|tested with|the tested version/, `${version}: a review receipt does not repeat the host version.`);
+    assert.doesNotMatch(review, /Host notice|earliest release|tested with|the tested version/, `${version}: a review receipt does not repeat the host version.`);
+    for (const text of [version, MINIMUM_HOST_VERSION, TESTED_HOST_VERSION]) assert.ok(!review.includes(text), `${version}: the review receipt names ${text}.`);
   }
 });
 

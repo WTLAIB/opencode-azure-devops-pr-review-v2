@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, hostSupport } from '../src/host.mjs';
+import { TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
+import { compiledView } from './view-compiled.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const pkg = JSON.parse(read('package.json'));
@@ -40,7 +41,6 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
   // The earliest supported release is MINIMUM_HOST_VERSION, which the same row names; /pr-check warns below it.
   const least = /^\| OpenCode \| .* AZPR needs \*\*OpenCode ([^* ]+) or later\*\*: on an earlier release `\/pr-check` warns in its OpenCode row\./m.exec(readme);
   assert.equal(least?.[1], MINIMUM_HOST_VERSION, 'The Compatibility row names the earliest supported release.');
-  assert.ok(['tested', 'supported'].includes(hostSupport(TESTED_HOST_VERSION)) && hostSupport(MINIMUM_HOST_VERSION) !== 'earlier', 'The earliest supported release is not after the tested one.');
   // A host version written into the workflow or the contributor's command, or the latest one, is another selection.
   const reads = "import('./src/host.mjs').then(m => process.stdout.write(m.TESTED_HOST_VERSION))";
   for (const [path, variable] of [['.github/workflows/ci.yml', 'version'], ['CONTRIBUTING.md', 'AZPR_HOST_VERSION']]) {
@@ -52,13 +52,19 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
 });
 
 test('the terminal part is shipped as its JSX source and binds only what OpenCode provides', () => {
-  const view = read('src/tui-view.jsx');
+  assert.ok(existsSync(new URL('../src/tui-view.jsx', import.meta.url)), 'The package\'s terminal part is the view\'s source.');
+  // What is checked is the view as the host's compiler leaves it, in the compiler's formatting: a check of the
+  // source's own text is passed by writing the same thing another way (a line break, a space before a dot).
+  const view = compiledView();
   const imports = [...view.matchAll(/^import\s+(?:\{([^}]*)\}|[\w$]+)\s+from\s+"([^"]+)";?$/gm)].map(([, names = '', source]) => ({ source, names: names.split(',').map(name => name.trim().split(/\s+as\s+/)[0]).filter(Boolean) }));
-  assert.equal(imports.length, [...view.matchAll(/^import\b/gm)].length, 'Every import has the plain form the host rewrites to its own modules.');
+  assert.equal(imports.length, [...view.matchAll(/^\s*import\b/gm)].length, 'Every import has the plain form the host rewrites to its own modules.');
   assert.doesNotMatch(view, /\bimport\(|\brequire\(/, 'The view loads nothing at run time.');
-  // The host hands a plugin its own copies of these; a copy of its own would be a second renderer. The renderer's
-  // helpers (@opentui/solid) are the compiler's to import: the host adds them when it compiles the JSX.
-  assert.deepEqual([...new Set(imports.map(item => item.source))].sort(), ['./tui-actions.mjs', './tui-model.mjs', './tui-setup.mjs', '@opentui/core', 'solid-js']);
+  // The host hands a plugin its own copies of these; a copy of its own would be a second renderer.
+  assert.deepEqual([...new Set(imports.map(item => item.source))].sort(), ['./tui-actions.mjs', './tui-model.mjs', './tui-setup.mjs', '@opentui/core', '@opentui/solid', 'solid-js']);
+  // Of the renderer the view takes what the compiler puts in for its JSX, and nothing by a name of its own.
+  const helpers = new Set(['createComponent', 'createElement', 'createTextNode', 'effect', 'insert', 'insertNode', 'memo', 'mergeProps', 'setProp', 'spread', 'use']);
+  for (const name of imports.filter(item => item.source === '@opentui/solid').flatMap(item => item.names)) assert.ok(helpers.has(name), `@opentui/solid: ${name} is one of the universal renderer's helpers`);
+  assert.doesNotMatch(read('src/tui-view.jsx'), /@opentui\/solid["']/, 'The source imports nothing of the renderer itself: its helpers are the compiler\'s to add.');
   // Solid's control flow comes from solid-js: the compiler would otherwise expect it from the renderer.
   const solid = imports.filter(item => item.source === 'solid-js').flatMap(item => item.names);
   for (const name of ['For', 'Show']) assert.ok(solid.includes(name), `${name} is imported from solid-js`);

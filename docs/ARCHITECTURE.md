@@ -2150,10 +2150,15 @@ What a host that lacks something shows a person:
   plugin ID; a host without it gets an information row.
 
 `/pr-check` names the detected OpenCode version in a row of its own. On another
-release than the tested one (`TESTED_HOST_VERSION`), and on a host that reports
-no version, that row is `ok` with a note naming the tested release: reviews run
-on an OpenCode V2 host that provides what AZPR needs, which AZPR checks as above.
-Until 0.5.1 that row was a WARNING. Other receipts do not repeat the version.
+release than the tested one (`TESTED_HOST_VERSION`) from the earliest supported
+one on (`MINIMUM_HOST_VERSION`), on a version that is no plain release number
+and on a host that reports no version, that row is `ok` with a note naming the
+tested release: reviews run on an OpenCode V2 host that provides what AZPR
+needs, which AZPR checks as above. On a release before the earliest supported
+one the row is a WARNING that names both releases; the check stays READY and
+no command is refused for it, since what a command needs of the host is
+checked as above. (Until 0.5.1 the row was a WARNING on every release but the
+tested one.) Other receipts do not repeat the version.
 REST paths and the pinned api-version live only in `azure.mjs`; see
 [Azure DevOps access](AZURE_DEVOPS.md) for the API list and version policy.
 

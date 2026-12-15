@@ -130,6 +130,8 @@ severities, the **Deep models**
 row says whether `/pr-deep` is set up (see below), and the **AZPR** row names
 the installation that answered. The **OpenCode** row names the host version,
 with a note when it is not the tested release; reviews run there as usual.
+On a release before the earliest one AZPR supports the row is a WARNING:
+update OpenCode.
 
 On a host without `permission.hook`, **Project boundary WARNING** means the
 host's own permission rules control where native read tools can read; reviews

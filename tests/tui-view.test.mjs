@@ -1,24 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import babel from '@babel/core';
-import solid from 'babel-preset-solid';
+import { VIEW, compiledView } from './view-compiled.mjs';
 
-// OpenCode compiles the view's JSX when it loads it, with the settings OpenTUI uses for plugin JSX: Solid's
-// universal renderer, imported from @opentui/solid. A test compiles it the same way, in memory, with the
-// compiler the repository has as a development dependency; nothing compiled is kept.
+// The view is compiled in memory as the host compiles it (view-compiled.mjs).
 // The compiled view imports what the host provides (@opentui/solid, @opentui/core, solid-js), which a test has
 // not. Stand-ins take their place: elements are plain objects that keep their properties and children, a
 // signal is a value, an effect runs once, and a component that would be created is noted with its properties.
 // That is enough for what draws nothing (the wiring of setup) and for one component a test runs itself: the
 // field a token is typed into.
-const VIEW = new URL('../src/tui-view.jsx', import.meta.url);
-const { code: source } = await babel.transformAsync(await readFile(VIEW, 'utf8'), {
-  filename: fileURLToPath(VIEW), configFile: false, babelrc: false, sourceType: 'module', compact: false, comments: true,
-  presets: [[solid, { moduleName: '@opentui/solid', generate: 'universal' }]],
-});
+const source = compiledView();
 const imported = {};
 for (const [, list, from] of source.matchAll(/^import \{([^}]+)\} from "(@opentui\/solid|@opentui\/core|solid-js)";$/gm)) {
   for (const item of list.split(',')) (imported[from] ??= new Set()).add(item.trim().split(/\s+as\s+/)[0]);

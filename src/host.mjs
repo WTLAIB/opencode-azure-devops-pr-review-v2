@@ -85,7 +85,8 @@ export function retriesSteps(version) {
 /**
  * Where a host's version stands to the releases AZPR supports: 'tested' for the tested release, 'earlier' for a
  * release before the minimum, 'supported' for another release from the minimum on, and 'unknown' for anything
- * else. Only a plain release number is compared (three numbers without a leading zero, perhaps with build
+ * else. The tested release is the one the host names exactly so: with build metadata it is another build of it, and
+ * 'supported'. Only a plain release number is compared (three numbers without a leading zero, perhaps with build
  * metadata, which is left out): a pre-release, a development build, a text that is no version and a host that
  * names none say nothing about what the host does, so none of them is called earlier.
  */

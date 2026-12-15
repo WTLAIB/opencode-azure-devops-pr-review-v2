@@ -208,8 +208,9 @@ Python 3's standard library. From that source directory:
 sh install.sh --config-dir /absolute/path/to/v2-opencode-config
 ```
 
-The installer creates `plugins/azpr-v2/` with a generated ESM `package.json`
-and a `server.js` entry that re-exports `plugin.js`. It never edits the main
+The installer creates `plugins/azpr-v2/` with a generated ESM `package.json`,
+a `server.js` entry that re-exports `plugin.js` and a `tui.js` entry that
+re-exports `tui-view.jsx`. It never edits the main
 OpenCode configuration, provider choices or MCP connections, and it refuses
 conflicting legacy files, reserved command names and unowned packages. Run
 `/pr-setup` in the terminal UI to complete the generated starter settings

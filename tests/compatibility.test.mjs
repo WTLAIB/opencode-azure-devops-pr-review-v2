@@ -118,7 +118,9 @@ test('removed settings cannot configure a V1 transport; the retired mcp section 
 });
 
 test('Azure DevOps REST paths and the api-version live only in azure.mjs; no MCP tool names remain', async () => {
-  const files = (await readdir(new URL('../src/', import.meta.url))).filter(name => /\.m?js$/.test(name));
+  // Every source file, the terminal view's JSX among them.
+  const files = (await readdir(new URL('../src/', import.meta.url))).filter(name => /\.(?:m?js|jsx)$/.test(name));
+  assert.ok(files.includes('tui-view.jsx') && files.includes('azure.mjs'));
   for (const file of files) {
     const source = await readFile(new URL('../src/' + file, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /['"`]repo_(?:pull_request|file)\w*['"`]/, file);
@@ -149,7 +151,11 @@ test('host helpers normalize response shapes and detect capabilities', () => {
   // The earliest supported release is a plain release number that is not after the tested one, and the README names
   // it (tests/release.test.mjs).
   assert.match(MINIMUM_HOST_VERSION, /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
-  assert.ok(['tested', 'supported'].includes(hostSupport(MINIMUM_HOST_VERSION)) && hostSupport(TESTED_HOST_VERSION) === 'tested');
+  // Compared by their numbers, apart from `hostSupport`: that answers 'tested' for the tested release before it compares anything.
+  const [least, tested] = [MINIMUM_HOST_VERSION, TESTED_HOST_VERSION].map(version => version.split('.').map(Number));
+  assert.ok((least.map((number, index) => number - tested[index]).find(difference => difference !== 0) ?? 0) <= 0, 'The earliest supported release is not after the tested one.');
+  assert.equal(hostSupport(TESTED_HOST_VERSION), 'tested');
+  assert.notEqual(hostSupport(MINIMUM_HOST_VERSION), 'earlier');
   // Where a version stands to those two. Only a plain release number is compared, by its numbers and not as text
   // (2.10.0 is after 2.5.0); build metadata is left out. A pre-release, a development build, a text that is no
   // version and a host that names none are unknown: none of them is called earlier than a release.

@@ -2327,8 +2327,10 @@ token on OpenCode 2.0.32 with `e673889` installed.
 - **Tested environment.** The OpenCode CLI release that the README's
   [Compatibility](../README.md#compatibility) row names (V2 plugin API), on
   Ubuntu 22.04 under WSL2; each release's record names the one it was tested
-  with. Other OpenCode 2.x versions get a note in
-  the OpenCode row of `/pr-check` (a WARNING row until 0.5.1) and are not
+  with. Another OpenCode release gets a note in the OpenCode row of
+  `/pr-check` from the earliest supported one on, which the same row of the
+  README names, and a WARNING before it (until 0.5.1 every other 2.x release
+  had a WARNING row, and from then to 0.6.1 a note); none of them is
   validated, apart from what the records of 0.4.1 (2.2.4), of
   [0.5.1](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#051-release-candidate-acceptance-2026-11-26) (2.3.0 to 2.4.0), of
   [0.5.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#052-release-candidate-acceptance-2026-11-27) (2.3.0 to 2.4.1), of
@@ -2497,8 +2499,9 @@ token on OpenCode 2.0.32 with `e673889` installed.
   [the comparison of the hosts](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#opencode-231-to-241-compared-with-230-2026-11-24-to-26)).
   On 2.4.1 no review with a real model has run with it; other terminal
   emulators and their mouse reporting are untested, and the desktop app does
-  not load it. The package carries its view compiled, which loads on OpenCode
-  2.3.0 to 2.4.1.
+  not load it. Through 0.6.1 the package carried its view compiled, which
+  loaded on OpenCode 2.3.0 to 2.4.1; it now carries the view's JSX, which the
+  host compiles (the table of dated host behaviour above has the row).
   Two things are as they were on 2.3.0: a panel that fills a narrow terminal
   shows bands of the Markdown's background, and the second line of a
   question's row is cut at the dialog's width. (Until 0.5.4, what was typed
