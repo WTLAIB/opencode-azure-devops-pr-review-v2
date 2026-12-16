@@ -181,6 +181,34 @@ and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 
+## 0.6.2 after publication (2026-12-16)
+
+- **The tag and the release.** The annotated tag `v0.6.2` points at the merge
+  commit `aa69a1f`, whose tree is the candidate `dc6973f` that passed the
+  review. The GitHub Release's archive matches its checksum, is
+  byte-identical to GitHub's archive of the tag and installed with the
+  installer. The CI of `main` and of the tag passed.
+- **Published by the workflow** once the CI run of the push to `main` had
+  passed, after its own checks and the 955 tests: a clean export of the tag,
+  with npm 11.21.3, through trusted publishing and with no npm token. The
+  registry's integrity is that of the workflow's pack and of a pack of the
+  tag's export on the maintainer's machine; the registry's tarball has it,
+  its 34 files are the tag's, and `latest` names 0.6.2. The provenance names
+  this repository, `publish.yml` at `refs/tags/v0.6.2`, the tag's commit,
+  the run and the package's SHA-512.
+- **Installed from the registry and from the tag**, on OpenCode 2.5.1: each
+  passed the native smoke (151 model requests, 269 Azure DevOps calls), the
+  panel (47, 82) and the setup (0, 16), as the candidate installed from
+  GitHub had before the tag; a clean export of it had passed `npm ci`,
+  `npm run check` and the 955 tests, and its archive had installed.
+- **On one real machine.** The maintainer's machine went from 0.6.1 to
+  0.6.2 with the two plugin commands, with no restart of its OpenCode
+  service (2.5.1) and its settings file unchanged; its installed files are
+  the tag's (34 the same, none different). One `/pr-check` there, against
+  Azure DevOps Services, was READY in 4 s with every row `ok`, among them
+  "Running opencode-azure-devops-pr-review@0.6.2."; it ran no model and
+  wrote nothing to Azure DevOps.
+
 ## 0.6.2 release candidate acceptance (2026-12-16)
 
 Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
@@ -223,6 +251,21 @@ fault that the unit tests had not: with the RPC event of a first setup gone,
 the RPC definition had lost its `events` list, without which OpenCode loads
 no plugin. The definition keeps an empty list, and the stand-ins of the unit
 tests read a definition as the host does.
+
+### Reviews by a second model
+
+A second model (GPT-6.3 Astra at its highest reasoning effort through the
+Codex CLI 0.177.3, in a read-only sandbox on a clean clone each time)
+reviewed two designs before any code (the rule files, and the three changes
+that end support), six of the nine pull requests and the release's own; the
+three that only move or remove documents had no such review. Each change
+that ends support had two independent reviews and a last one. The first
+round of the last of them found faults in the program, the gravest that
+`install.sh --replace` with new settings deleted installed settings of
+0.4.x; all were fixed and tested before its last round. The last rounds
+found documents, tests and the wording of a message, and the release's
+round six points on its documents, of which I judged four must-fix; all six
+are fixed.
 
 ### Not verified
 
