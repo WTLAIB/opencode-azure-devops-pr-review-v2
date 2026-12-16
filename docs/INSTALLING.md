@@ -12,14 +12,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.6.1
+opencode plugin add opencode-azure-devops-pr-review@0.6.2
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.2'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -34,7 +34,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.6.1",
+    "package": "opencode-azure-devops-pr-review@0.6.2",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -74,7 +74,7 @@ For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.6.1 &&
+opencode plugin add opencode-azure-devops-pr-review@0.6.2 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -109,9 +109,11 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates.
-See the [0.6.1 release notes](releases/v0.6.1.md) for the move from OpenCode
-2.4.5 to 2.5.1, and the [changelog](../CHANGELOG.md) for earlier moves and
-releases. A
+See the [0.6.2 release notes](releases/v0.6.2.md) for what this version no
+longer supports (OpenCode before 2.5.0, settings and reviews of AZPR 0.4.x),
+[upgrading OpenCode](UPGRADING_OPENCODE.md) for the commands that move
+OpenCode with a backup, and the [changelog](../CHANGELOG.md) for every
+release before. A
 preview follows each COMPLETE review unless `afterReview` says otherwise;
 automatic publication stays off unless you configure it or request it with a
 review command flag.
@@ -119,7 +121,7 @@ review command flag.
 ### Upgrading from 0.4.x
 
 This version neither reads nor changes settings of AZPR 0.4.x
-(`"version": 2`), and plans no comments for reviews that 0.4.x saved (they
+(`"version": 2`), and plans no comments for reviews saved before 0.5.0 (they
 can still be listed and shown). With such a settings file, AZPR's commands
 answer `SETUP REQUIRED` with what to do, `/pr-setup` changes nothing, and
 `install.sh` refuses the file and replaces nothing: as the profile it is
@@ -127,10 +129,12 @@ given, and as the settings an installation holds, also where `--settings`
 names another file to take their place. Either update the file
 with AZPR 0.6.1 first, whose `/pr-setup` shows the update and writes it
 ([its guide](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.1/README.md#upgrading-from-04x)),
-then install this version; or move the file away and set AZPR up anew with
-`/pr-setup`. In an installation from source the file is
-`plugins/azpr-v2/settings.json`: move it out of that directory, which
-`install.sh --replace` removes with all it holds. The installer knows such a
+then install this version; or move the file away, install this version, and
+only then set AZPR up anew with its `/pr-setup` (that of 0.4.x would write
+such a file again). In an installation from source the file is
+`plugins/azpr-v2/settings.json`: move it out of that directory before you run
+`install.sh --replace`, which removes the directory with all it holds and
+installs settings to start from. The installer knows such a
 file as far as it can read it
 ([the conditions](ARCHITECTURE.md#settings-of-04x-are-refused)).
 
@@ -138,15 +142,15 @@ A file with `"enabled": false` switches AZPR off in 0.6.1 as in this version:
 neither registers a command then, `/pr-setup` included, and nothing says that
 the settings are of 0.4.x. To update such a file, set `enabled` to `true`,
 restart OpenCode with AZPR 0.6.1 and run its `/pr-setup`; set it back
-afterwards if AZPR is to stay off. Or move the file away, restart OpenCode and
-set AZPR up anew.
+afterwards if AZPR is to stay off. Or move the file away, install this
+version, restart OpenCode and set AZPR up anew.
 
 ## Other installation methods
 
 ### Source archive or checkout
 
-Download the [v0.6.1 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.6.1.tar.gz)
-and extract it, or check out tag `v0.6.1`. The installer needs POSIX `sh` and
+Download the [v0.6.2 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.6.2.tar.gz)
+and extract it, or check out tag `v0.6.2`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -232,6 +236,6 @@ sh uninstall.sh --config-dir /absolute/path/to/v2-opencode-config --apply
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.6.1` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.1'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.6.2` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.2'`;
 the external settings, PAT file and private review state remain available.
