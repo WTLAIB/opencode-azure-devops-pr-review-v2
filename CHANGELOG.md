@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.2 — 2026-12-16
+
+AZPR needs OpenCode 2.5.0 or later and no longer supports settings and
+reviews of AZPR 0.4.x. On OpenCode 2.5.0 and 2.5.1, with settings of 0.5.0 or
+later, a review runs as with 0.6.1: every role is given the same system
+prompt, byte for byte, no setting is new or has another default, and
+settings, the PAT file, saved reviews and saved previews are used as they
+are. The
+[release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.2/docs/releases/v0.6.2.md#before-you-upgrade)
+say what to do before upgrading.
+
+- **OpenCode 2.5.0 is the earliest supported release.** On an earlier one
+  `/pr-check` shows a WARNING in its OpenCode row and no command is refused,
+  but what only those releases needed is no longer in the code: update
+  OpenCode first, or keep AZPR 0.6.1 there. AZPR is tested with 2.5.1, as
+  before.
+- **Settings of 0.4.x (`"version": 2`) are refused**, by AZPR's commands and
+  by `install.sh`, and `/pr-setup --migrate` is no option any more: update
+  the file with AZPR 0.6.1 first, or move it away and set AZPR up anew
+  ([upgrading from 0.4.x](docs/INSTALLING.md#upgrading-from-04x)). A review
+  that 0.4.x saved can be listed and shown, and nothing more: run a new
+  review before commenting.
+- **The package carries the terminal panel as JSX source**, which OpenCode
+  compiles when it loads it, and no changelog: 34 files, 36 before. In the
+  manual-copy list `src/tui-view.jsx` takes the place of `src/tui.js`.
+- A receipt no longer has the counters `stream-continuations` and
+  `continuation-restarts`, which no supported OpenCode produced.
+- The README is an entry page; what it held is in
+  [installing](docs/INSTALLING.md), [settings](docs/SETTINGS.md) and
+  [reviews](docs/REVIEWING.md).
+
 ## 0.6.1 — 2026-12-13
 
 AZPR is tested with OpenCode 2.5.1 instead of 2.4.5. OpenCode 2.5.1 was

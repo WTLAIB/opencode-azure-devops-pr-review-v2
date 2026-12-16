@@ -181,6 +181,59 @@ and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 
+## 0.6.2 release candidate acceptance (2026-12-16)
+
+Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
+3.2a; OpenCode CLI 2.5.1 and 2.5.0 installed from npm into disposable
+prefixes, as CI installs them, with isolated OpenCode profiles and the fake
+model and Azure DevOps services. No live model was run and no Azure DevOps
+organization was reached.
+
+0.6.2 takes out what only earlier versions needed and adds nothing. It is
+nine pull requests on `63a0d53` (0.6.1 and its record), merged as `975107e`,
+and the release's own, which sets the version and writes documents. Three of
+the nine change what AZPR does: the earliest supported OpenCode and the
+panel as JSX source (`bd41316`), the code that only an OpenCode before 2.5.0
+needed (`3184f33`), and the end of the support for settings and reviews of
+AZPR 0.4.x (`975107e`). The other six change documents, tests and CI; one
+of them takes the changelog and four unused pieces of code out of the
+package, and one lets a test set the time that the interrupt of a session
+is given. The runs below are of the candidate at `d786697`, which is
+`975107e` with the version 0.6.2 and the install commands that name it; the
+commits after it changed documents only.
+
+| What was run | On | Result |
+| --- | --- | --- |
+| `npm run check` and `npm test` | the candidate | Pass; 955 tests, all passing (1,028 in 0.6.1: the tests of the update of 0.4.x settings, of verified reviews, of merge candidates and of the earlier hosts' protocols went with their subjects) |
+| What a role is given, compared with 0.6.1 (its tag) | 144 settings: `shell` deny, ask and inherit; four output languages; the rater unset, named and off; one to four reviewers per mode | 2,232 agents: the system prompt, the model, the permission rules and the allowed tools are the same for every one. The two planner roles for a verified review of 0.4.x are the only roles that went. The comparison reported a change made to one prompt file on purpose |
+| Settings, compared with 0.6.1 | `SETTING_DEFAULTS`, the settings example, the schema | The defaults are equal and the example is identical; the schema differs in the description of `version` alone |
+| Comment markers | the unit test that holds the markers of fixed inputs to the values 0.6.1's `comments.mjs` made, run from its tag | Pass: a comment that 0.6.1 posted is found again |
+| Each refusal broken on purpose, one at a time | the nine of the change that ended the support for 0.4.x: the version-2 check at load, at a save and in the RPC, a record without a known method, the two checks before adjusting and planning, the installer's refusal, the `migrate` guard, the retired planner names | Every one fails at least one unit test |
+| The host fixture runs that [CONTRIBUTING](../CONTRIBUTING.md#work-locally) lists | OpenCode 2.5.1, fourteen runs | All pass: the smoke fresh 145 model requests and 260 Azure DevOps calls, with `--replace` 124 and 230, native 151 and 276; comment scale 36 and 125, with debug off 36 and 121; the background summary 6 model requests, with debug off 12; decline 13 and output limit 13; the panel 47 and 82 in both runs; setup none and 16 in both runs; the restart fixture reports neither count. These are the counts of 0.6.1's acceptance |
+| The fixtures that a host's protocol decides | OpenCode 2.5.0, six runs: the smoke in a copy whose constant names 2.5.0 (the fixture requires the tested host), decline, output limit, the panel, and setup from source and as the packed package | All pass: the smoke 145 and 260; decline 13 and output limit 13; the panel 47 and 82; setup none and 16 in both runs |
+| `npm pack --dry-run --json` | the candidate | 34 files (36 in 0.6.1): `package.json`, `server.js`, the README, the license and 30 files under `src/`, among them `tui-view.jsx` and no `tui.js`; no dependency and no install script |
+| The Markdown links of every tracked document | the candidate | Relative links, anchors, and links to this repository at a commit or a tag all resolve, those to the tag `v0.6.2` checked against the candidate; the README's link to the GitHub Release of 0.6.2 resolves once the release is made |
+
+The fixtures were also run on each of the three changes' own commits, on
+both releases, before it was merged. One run failed and found a
+fault that the unit tests had not: with the RPC event of a first setup gone,
+the RPC definition had lost its `events` list, without which OpenCode loads
+no plugin. The definition keeps an empty list, and the stand-ins of the unit
+tests read a definition as the host does.
+
+### Not verified
+
+- **No live run.** No model and no Azure DevOps organization: every role is
+  given the system prompt it had, and the release only takes code out. The
+  first review with a real model on 0.6.2 is a person's.
+- **OpenCode before 2.5.0.** Nothing was run there with this version. That
+  `/pr-check` warns on such a release is held by unit tests of the row.
+- **Settings of 0.4.x before a real OpenCode.** The refusal is held by unit
+  tests and the installer's tests; no host was started with such a file.
+- **Going back to 0.6.1** with a review or a preview that 0.6.2 saved.
+- **The panel under another JSX transform** than that of the two releases
+  run ([roadmap](ROADMAP.md#the-terminal-panel-and-the-hosts-jsx-compiler)).
+
 ## 0.6.1 after publication (2026-12-13)
 
 - **The tag and the release.** The annotated tag `v0.6.1` points at the merge
