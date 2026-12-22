@@ -182,6 +182,38 @@ and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 
+## 0.7.0 after publication (2026-12-23)
+
+The annotated [`v0.7.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.0) points to `bda2dbe`.
+Its tree matches `0d25254`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133283221),
+`npm run check`, 983 tests and all 14 host runs. CI passed on main and the tag.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133983537) produced the same
+integrity as a local pack with npm 11.21.3, the registry and the downloaded
+tarball. All 34 files matched. The provenance named the tag, workflow,
+commit and package digest. The source asset matched `SHA256SUMS` and
+GitHub's archive of the tag. Fresh and replacement source installs passed.
+
+Registry integrity was `sha512-mw3UFOV9+1Lo12pNeG0784nu228JxfBGKMruEdBntzwtMlOUwivVFKsRoDXegBnQ0rJXufHgXakMssAtNx2jMg==`.
+
+| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
+
+The npm and Git upgrade commands each left one entry at 0.7.0.
+The npm website returned HTTP 403 to the command-line check.
+
+### Independent review of the change
+
+Three independent Claude Fable 5.2 sessions reviewed [#110](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/110)
+at `6b5630f`. None marked a blocker. A local reproduction showed that a
+command could enter a session due for deletion during the metrics write.
+The author required a fix and tests for the deadline, stream events and
+read rounds. Correction reviews checked the move past cleanup at `4a7fa3a`
+and the upstream integration at `249d977`. One full review at `f427f3a`
+found no blocker. The remaining test and documentation changes at
+`0d25254` included cancellation and preview save order. Runtime behaviour
+did not change after that review.
+
 ## 0.7.0 release candidate acceptance (2026-12-23)
 
 Tree `7d59354` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
@@ -204,6 +236,38 @@ Tree `7d59354` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
 These observations do not measure provider latency, actual charges or review
 accuracy. The usage counts come from a simulated provider.
 
+## 0.6.4 after publication (2026-12-23)
+
+The annotated [`v0.6.4` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.4) points to `853fa3c`.
+Its tree matches `4e89b07`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51124999084),
+`npm run check`, 967 tests and all 14 host runs. CI passed on main and the tag.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51125679427) produced the same
+integrity as a local pack with npm 11.21.3, the registry and the downloaded
+tarball. All 34 files matched. The provenance named the tag, workflow,
+commit and package digest. The source asset matched `SHA256SUMS` and
+GitHub's archive of the tag. Fresh and replacement source installs passed.
+
+Registry integrity was `sha512-zrzmFr/E2pXkaFQKVO+kMETqUM6Ah0pgWxDb8dfE+hr2BWJoY8qfPwkDDUhh+70Ym2+HvBuNC6BSw6P3xk/Zdw==`.
+
+| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
+
+The npm and Git upgrade commands each left one entry at 0.6.4.
+The npm website returned HTTP 403 to the command-line check.
+
+### Independent review of the change
+
+Two independent Claude Fable 5.2 sessions reviewed [#108](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/108)
+at `a6d4aa2`. Both found that tests could miss a cache left on a finished
+run. Local mutations also exposed missing assertions for empty and
+oversized responses. A correction review through `6430626` checked the
+tests and integration with the new scheduler. One full review at `df19d15`
+flagged missing HEAD retry coverage as advisory. Removing that check
+passed all 965 tests. The author required a test, which failed on that
+copy. The tests and deferred wording were completed at `4e89b07` without
+another review. Runtime code did not change.
+
 ## 0.6.4 release candidate acceptance (2026-12-23)
 
 Tree `8637a70` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
@@ -223,6 +287,37 @@ and their release by `abortRun`.
 The checks exercised reuse and output, without measuring process memory,
 model quality or wall-clock improvement. AZPR made no live model or Azure
 DevOps requests in these checks.
+
+## 0.6.3 after publication (2026-12-23)
+
+The annotated [`v0.6.3` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.3) points to `03b23d4`.
+Its tree matches `361521f`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51118549833),
+`npm run check`, 962 tests and all 14 host runs. CI passed on main and the tag.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51119370608) produced the same
+integrity as a local pack with npm 11.21.3, the registry and the downloaded
+tarball. All 34 files matched. The provenance named the tag, workflow,
+commit and package digest. The source asset matched `SHA256SUMS` and
+GitHub's archive of the tag. Fresh and replacement source installs passed.
+
+Registry integrity was `sha512-WUth13K32umRAzgEFx4nsDZoJdjxYP+5v5+PRpURy/qet2gDmwGVZeA3xMYSnT9er56aPKhuwHtuTa7+yEBX7w==`.
+
+| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
+
+The npm and Git upgrade commands each left one entry at 0.6.3.
+The registry initially returned 404. The npm install passed after propagation.
+The npm website returned HTTP 403 to the command-line check.
+
+### Independent review of the change
+
+Two independent Claude Fable 5.2 sessions reviewed [#109](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/109)
+at `aed88fd`. Neither reported a blocker. A local mutation showed that
+children could jump the queue undetected. A new test checks FIFO dispatch.
+One fresh full review at `3d516b6` found no blocker. The deferred edits at
+`9a225db` added tests for receipt labels, stop and two-slot dispatch, plus
+comments and documentation. The release test rejected a relative link in
+the notes. A correction review of just that link passed at `361521f`.
 
 ## 0.6.3 release candidate acceptance (2026-12-23)
 
