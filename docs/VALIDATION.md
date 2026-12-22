@@ -48,11 +48,11 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.6.1 candidate, on an OpenCode service taken from
-  2.4.5 to 2.5.1 with the release notes' commands, a gpt-6-luna review of
-  the test PR made for 0.6.0 and its preview, COMPLETE and nothing posted,
-  and right after it a `--since` refused without a session (nothing changed)
-  ([0.6.1 acceptance](#061-release-candidate-acceptance-2026-12-13)).
+  The latest: with the 0.7.1 candidate, on an OpenCode service taken from
+  2.5.1 to 2.6.7 with the documented commands, a gpt-6-luna review of the
+  test PR made for 0.6.0 and its preview, COMPLETE and nothing posted, and
+  right after it a `--since` refused without a session (nothing changed)
+  ([0.7.1 acceptance](#071-release-candidate-acceptance-2026-12-23)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -181,6 +181,30 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.7.1 after publication (2026-12-23)
+
+The annotated [`v0.7.1` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.1) points to `9645dea`,
+whose tree is that of `1e4c6ac`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51174150708), and from its archive
+the installer, `npm run check` and 991 tests. CI passed on main and on the
+tag. The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51175416537)
+published through trusted publishing with npm 11.21.3. The registry's
+integrity is that of the downloaded tarball and of a local pack of the tag,
+its 34 files are the tag's, and the provenance names the tag, the workflow,
+the commit and the package's digest. The release's archive matched
+`SHA256SUMS` and GitHub's archive of the tag, and installed.
+
+Registry integrity: `sha512-TIYLZZtY3WlStddcBiPbH8ZWrprHODf123hpOvUtbetyY8XBgAr0hL0wcXFyGtDJ+mcc6KZ3Y786weGOnQUQdQ==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version five minutes after the publish run ended. The
+maintainer's machine then moved from the candidate to npm 0.7.1 without a
+restart: its 34 files are the tag's, its settings unchanged, and `/pr-check`
+was READY with every row `ok`.
+
 ## 0.7.1 release candidate acceptance (2026-12-23)
 
 Commit `f797117` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -202,8 +226,39 @@ The change from `9f064a1` moves the tested host to 2.6.7 and
 | Installation | `opencode plugin add` and `plugin remove` in eight cases on 2.5.0, 2.5.1 and 2.6.7, and the [upgrade commands](UPGRADING_OPENCODE.md#what-was-run) between 2.5.1 and 2.6.7, as the pages write them. |
 | Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.0. |
 
-A live run on the reviewed commit and the reviews by a second model are added
-to this record on `main` after publication.
+### Live, on Azure DevOps Services
+
+- **The upgrade on a real machine.** The maintainer's OpenCode service went
+  from 2.5.1 to 2.6.7 with the [upgrade page's](UPGRADING_OPENCODE.md)
+  commands as written, with `sudo` before `npm`. They backed up its database
+  (171 MB), which then held 80 migrations instead of 75. AZPR 0.7.0 ran on it
+  first: `/pr-check` was READY with every row `ok`.
+- **The candidate.** `1e4c6ac` was installed from GitHub with the two plugin
+  commands and without a restart; its 34 files are those of the commit.
+  `/pr-check` was READY in 3 s with every row `ok`, among them "OpenCode
+  2.6.7, the tested version."
+- **A review, its preview and `--since`.** `/pr-review <URL> --preview` on
+  the test PR of 7 files, with gpt-6-luna twice, was COMPLETE in 72 s, every
+  file reviewed in both passes. The duplicate check merged four of ten
+  findings, and the rating left five medium and one low. The preview followed
+  in 45 s with a summary and five inline comments. `--since` right after it
+  was refused in 3 s without a session: nothing had changed.
+- **Nothing was posted.** The PR's 14 threads were the same before and after,
+  and every request to Azure DevOps was a GET. All 17 model requests were
+  authorized and checked against their turn; none was retried or refused, and
+  no answer needed a correction.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code, and then [#112](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/112).
+The design review confined the rule for the host's own message to the turn it
+stands in. Two separate sessions on `4363820` found two tests that did not
+hold their rule and a time that a shortened text cut off. The full review of
+`891eeac` found four points: upgrade commands without the case of an entry
+with options, that time again after a cut answer, a setup dialog that offered
+a saved `persistent` pass, and a promise about private sessions that went too
+far. The review of the corrections (`24c7c26`) found nothing to fix.
 
 ### Not verified
 
