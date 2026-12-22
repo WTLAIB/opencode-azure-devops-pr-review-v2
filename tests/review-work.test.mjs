@@ -236,6 +236,19 @@ test('nested splits use spare lanes, keep the global limit, and have the same fi
   assert.deepEqual(await review(2), await review(1));
 });
 
+test('a split queues its children behind waiting shards even with a single slot', async t => {
+  const f = await context(t, { files: ['/a', '/b', '/c'], workflow: { shardFiles: 2, parallelSessions: 1 },
+    behave: async ({ payload, read }) => {
+      const { files } = payload.assignment;
+      if (files.length > 1) throw Object.assign(new Error('split'), { failureClass: 'overflow' });
+      read(files[0]);
+      return answer(payload, []);
+    } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/2', '2/2', '1/2a', '1/2b']);
+  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/2a', '1/2b', '2/2']);
+});
+
 test('stopping a split review drains active children and starts no queued child', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
   const f = await context(t, { files, workflow: { parallelSessions: 1 }, behave: async ({ payload }) => {
