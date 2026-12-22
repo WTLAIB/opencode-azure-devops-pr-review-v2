@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.4 — 2026-12-23
+
+AZPR can reuse the text of file and diff pages that reviewers or comment
+planners request again. Repeated reads still count for the session that
+asked for them.
+
+This saves local rendering work. No setup change is needed. The amount
+saved depends on which pages the sessions request.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.4) ·
+[How it works](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.4/docs/ARCHITECTURE.md#rendered-source-pages)
+
 ## 0.6.3 — 2026-12-23
 
 A review can use spare capacity when a shard splits. The two parts used to
