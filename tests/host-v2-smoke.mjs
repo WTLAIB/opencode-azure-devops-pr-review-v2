@@ -1087,8 +1087,8 @@ try {
   // an earlier host has no type for it, so that part is left out there). AZPR refuses the retry that OpenCode proposes
   // for the first, starts no new session, names the limit and says what to do.
   const limits = [
-    ['workspace-limit-smoke', 'provider.chatgpt-workspace-limit', "ChatGPT reports the usage limit set by the workspace's admin as reached", /Choose another model in the settings, or wait: the provider asks to try again after about (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(UTC([+-]\d{2}:\d{2})\)\. /],
-    ['go-active-smoke', 'provider.go-active', 'OpenCode refuses its free models while an OpenCode Go plan is active', /Choose another model in the settings, such as one of OpenCode Go\. /],
+    ['workspace-limit-smoke', 'provider.chatgpt-workspace-limit', "ChatGPT reports the usage limit set by the workspace's admin as reached", / and asks to try again after about (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(UTC([+-]\d{2}:\d{2})\), so a new session would fail the same way and is not started\. Choose another model in the settings or wait until then\. /],
+    ['go-active-smoke', 'provider.go-active', 'OpenCode refuses its free models while an OpenCode Go plan is active', /^[^,]*, so a new session would fail the same way and is not started\. Choose another model in the settings, such as one of OpenCode Go\. /],
   ].filter(([word]) => word !== 'go-active-smoke' || releasedSince(hostVersion, '2.6.0'));
   for (const [word, type, named, advice] of limits) {
     const limitOrigin = await newOrigin(`Used-up limit: ${word}`);
@@ -1108,7 +1108,7 @@ try {
     const limited = await latest(limitOrigin);
     assert.match(limited, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, limited);
     const line = /\n- azpr-quick-reviewer: FAILED; session=ses_\w+; model=fixture\/quick; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 429; 0 tool calls observed\)\. ([^\n]*)/.exec(limited)?.[1];
-    assert.ok(line?.startsWith(`${named} (${type}), so a new session would fail the same way and is not started. `), limited);
+    assert.ok(line?.startsWith(`${named} (${type})`), limited);
     assert.match(line, advice);
     const [, minute, offset] = advice.exec(line);
     if (minute) {

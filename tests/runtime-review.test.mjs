@@ -676,7 +676,7 @@ test('a used-up quota is not retried in a new session although its status is 429
 test('the receipt says about when the wait for a used-up limit ends, where the provider named one, and what to do about a free model beside a Go plan', async t => {
   const failing = answer => fixture(t, { answer({ role }) { return role === 'azpr-review-reviewerb' ? answer : undefined; } });
   const waiting = await failing({ $provider: 429, $providerType: 'provider.go-limit', $retryAfterMs: 18000000 });
-  assert.match(await waiting.command(), /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED[^\n]*failure=permanent[^\n]*reached \(provider\.go-limit\), so a new session would fail the same way and is not started\. Choose another model in the settings, or wait: the provider asks to try again after about \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)\. /);
+  assert.match(await waiting.command(), /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED[^\n]*failure=permanent[^\n]*reached \(provider\.go-limit\) and asks to try again after about \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\), so a new session would fail the same way and is not started\. Choose another model in the settings or wait until then\. /);
   const refused = await failing({ $provider: 429, $providerType: 'provider.go-active' });
   const receipt = await refused.command();
   assert.equal(refused.sessionsFor('azpr-review-reviewerb').length, 1);

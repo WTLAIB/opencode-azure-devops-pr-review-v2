@@ -38,8 +38,12 @@ export function releasedSince(version, first) {
 /**
  * What a run left behind, for the fixture runs with debug off (`--cleanup`):
  * the session IDs a receipt's stage lines name, whether a session still exists
- * on the host, the private sessions the host lists (their titles), and AZPR's
- * session records under the state directory (record ID -> session IDs).
+ * on the host, the private sessions the host lists (their titles), AZPR's
+ * session records under the state directory (record ID -> session IDs), and the
+ * sessions that a saved review's own record names: those it keeps and those
+ * whose deletion it still waits for. `failed` names, while a run is under way,
+ * the sessions of its stages that failed: AZPR writes that on the run's record
+ * once it has closed the session.
  */
 export function privateSessions(raw, stateDirectory) {
   return {
@@ -57,6 +61,15 @@ export function privateSessions(raw, stateDirectory) {
         found[name.slice(name.lastIndexOf('-') + 1, -'.json'.length)] = JSON.parse(await readFile(join(directory, name), 'utf8'));
       }
       return found;
+    },
+    async saved(review) {
+      const file = join(stateDirectory, 'opencode', 'azpr-v2', 'reviews', `${review}.json`);
+      const { reportSessions, closingSessions = [] } = JSON.parse(JSON.parse(await readFile(file, 'utf8')).body);
+      return { kept: reportSessions, closing: closingSessions };
+    },
+    async failed(run) {
+      const record = await readFile(join(stateDirectory, 'opencode', 'azpr-v2', 'runs', `${run}.json`), 'utf8').then(JSON.parse);
+      return record.stages.filter(stage => stage.status === 'FAILED').map(stage => stage.sessionID);
     },
   };
 }

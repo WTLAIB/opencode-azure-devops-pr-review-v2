@@ -342,7 +342,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       } catch (error) {
         if (!active() || error?.failureClass === 'cancelled') throw error;
         repeats = [];
-        progress?.(`Planning comments: the grouping failed (${String(error?.message ?? error).slice(0, 200)}); planning goes on without grouping repeated places.`);
+        progress?.(`Planning comments: the grouping failed (${String(error?.message ?? error).slice(0, 300)}); planning goes on without grouping repeated places.`);
       }
     }
   }

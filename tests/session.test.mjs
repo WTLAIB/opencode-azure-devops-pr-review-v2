@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, retryEvidence } from '../src/session.mjs';
-import { HOST_CONTINUE_TEXT } from '../src/host.mjs';
+import { HOST_CONTINUE_TEXT, USED_UP_LIMITS } from '../src/host.mjs';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';
@@ -407,35 +407,46 @@ test('a used-up limit names about when the wait ends that the provider asked for
       context: async () => [{ id: 'msg_input', type: 'user', text: input }, assistant({ finish: 'error', time, error: { status: 429, message: 'PRIVATE', ...error } }), { ...idle(), outcome: 'failed' }] });
     return requestReview(context, { sessionID, text: input }).then(() => assert.fail('The turn failed.'), failure => failure);
   };
-  const advice = error => / is not started\. (.*?) Reviewer execution/.exec(error.message)?.[1];
-  const waiting = time => `Choose another model in the settings, or wait: the provider asks to try again after about ${time}.`;
+  const said = error => /observed\)\. (.*?) Reviewer execution/.exec(error.message)?.[1];
+  const quota = 'The provider reports the usage quota as used up (provider.quota)', next = ', so a new session would fail the same way and is not started. Choose another model in the settings';
+  const waiting = (time, named = quota) => `${named} and asks to try again after about ${time}${next} or wait until then.`;
+  const unknown = `${quota}${next} or wait until the limit resets.`;
   for (const [name, shown] of [['UTC', '2026-12-23 08:00 (UTC+00:00)'], ['Asia/Taipei', '2026-12-23 16:00 (UTC+08:00)'], ['Asia/Kathmandu', '2026-12-23 13:45 (UTC+05:45)'],
     ['America/St_Johns', '2026-12-23 04:30 (UTC-03:30)'], ['Pacific/Kiritimati', '2026-12-23 22:00 (UTC+14:00)']]) {
     process.env.TZ = name;
     const error = await failed({ type: 'provider.quota', retryAfterMs: 5 * hours });
-    assert.equal(advice(error), waiting(shown), name);
+    assert.equal(said(error), waiting(shown), name);
     assert.deepEqual(error.execution.provider, { status: 429, exhausted: 'provider.quota', waitEndsAt: '2026-12-23T07:59:10.001Z', toolCallsObserved: 0 });
     assert.equal(classifyFailure(error), 'permanent');
   }
   process.env.TZ = 'Asia/Taipei';
   // A full minute stays as it is, and the day, the month and the year are those of the time zone too.
-  assert.equal(advice(await failed({ type: 'provider.go-limit', retryAfterMs: 9 * days }, { created: 2, completed: Date.UTC(2026, 11, 22, 20, 0) })), waiting('2027-01-01 04:00 (UTC+08:00)'));
+  assert.equal(said(await failed({ type: 'provider.go-limit', retryAfterMs: 9 * days }, { created: 2, completed: Date.UTC(2026, 11, 22, 20, 0) })),
+    waiting('2027-01-01 04:00 (UTC+08:00)', 'OpenCode Go reports its usage limit as reached (provider.go-limit)'));
   // The offset is the one at that time, not the one at the failure or now: New York's clocks change in between.
   process.env.TZ = 'America/New_York';
   for (const [day, shown] of [[Date.UTC(2026, 2, 7, 20, 0), '2026-03-08 16:00 (UTC-04:00)'], [Date.UTC(2026, 9, 31, 20, 0), '2026-11-01 15:00 (UTC-05:00)']]) {
-    assert.equal(advice(await failed({ type: 'provider.quota', retryAfterMs: days }, { created: 2, completed: day })), waiting(shown));
+    assert.equal(said(await failed({ type: 'provider.quota', retryAfterMs: days }, { created: 2, completed: day })), waiting(shown));
   }
   process.env.TZ = 'Asia/Taipei';
   // The shortest and the longest wait that count, and what is no plausible wait: the text is what it was without one.
-  for (const [retryAfterMs, shown] of [[60_000, '2026-12-23 11:01 (UTC+08:00)'], [366 * days, '2027-12-24 11:00 (UTC+08:00)']]) assert.equal(advice(await failed({ type: 'provider.quota', retryAfterMs })), waiting(shown));
+  for (const [retryAfterMs, shown] of [[60_000, '2026-12-23 11:01 (UTC+08:00)'], [366 * days, '2027-12-24 11:00 (UTC+08:00)']]) assert.equal(said(await failed({ type: 'provider.quota', retryAfterMs })), waiting(shown));
   for (const retryAfterMs of [undefined, null, 0, -1, 59_999, 366 * days + 1, Infinity, NaN, '18000000', { ms: 18000000 }]) {
     const error = await failed({ type: 'provider.quota', retryAfterMs });
-    assert.equal(advice(error), 'Choose another model in the settings or wait until the limit resets.', String(retryAfterMs));
+    assert.equal(said(error), unknown, String(retryAfterMs));
     assert.deepEqual(error.execution.provider, { status: 429, exhausted: 'provider.quota', toolCallsObserved: 0 });
   }
-  for (const time of [null, { created: 2 }, { completed: 'soon' }, { completed: 1e300 }]) assert.equal(advice(await failed({ type: 'provider.quota', retryAfterMs: 5 * hours }, time)), 'Choose another model in the settings or wait until the limit resets.');
-  // No wait ends the refusal of a free model beside a Go plan, and one that another failure carries is not told: that stage is tried again.
-  assert.equal(advice(await failed({ type: 'provider.go-active', retryAfterMs: 5 * hours })), 'Choose another model in the settings, such as one of OpenCode Go.');
+  for (const time of [null, { created: 2 }, { completed: 'soon' }, { completed: 1e300 }]) assert.equal(said(await failed({ type: 'provider.quota', retryAfterMs: 5 * hours }, time)), unknown);
+  // No wait ends the refusal of a free model beside a Go plan: its answer may name one, and neither the text nor the record does.
+  const refused = await failed({ type: 'provider.go-active', retryAfterMs: 5 * hours });
+  assert.equal(said(refused), `OpenCode refuses its free models while an OpenCode Go plan is active (provider.go-active)${next}, such as one of OpenCode Go.`);
+  assert.deepEqual(refused.execution.provider, { status: 429, exhausted: 'provider.go-active', toolCallsObserved: 0 });
+  // Where an earlier answer stands, the first 300 characters of the failure are what is kept: they hold the time whole.
+  for (const type of Object.keys(USED_UP_LIMITS).filter(name => name !== 'provider.go-active')) {
+    const { message } = await failed({ type, retryAfterMs: 5 * hours });
+    assert.ok(message.slice(0, 300).includes(' and asks to try again after about 2026-12-23 16:00 (UTC+08:00), so '), message);
+  }
+  // A wait that another failure carries is not told: that stage is tried again.
   const limited = await failed({ type: 'provider.rate-limit', retryAfterMs: 5 * hours });
   assert.deepEqual([limited.execution.provider, classifyFailure(limited)], [{ status: 429, toolCallsObserved: 0 }, 'transient']);
   assert.doesNotMatch(limited.message, /UTC|wait/);

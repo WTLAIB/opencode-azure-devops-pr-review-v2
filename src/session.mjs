@@ -155,11 +155,12 @@ function localMinute(time) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())} (UTC${offset < 0 ? '-' : '+'}${two(Math.floor(ahead / 60))}:${two(ahead % 60)})`;
 }
 
-// What a person can do about a used-up limit. No wait ends the refusal of a free model beside an OpenCode Go plan.
-function limitAdvice({ exhausted, waitEndsAt }) {
-  if (exhausted === GO_ACTIVE) return 'Choose another model in the settings, such as one of OpenCode Go.';
-  return waitEndsAt === undefined ? 'Choose another model in the settings or wait until the limit resets.'
-    : `Choose another model in the settings, or wait: the provider asks to try again after about ${localMinute(waitEndsAt)}.`;
+// A used-up limit and what a person can do about it. The time comes early: a stage's record of a later turn that
+// failed, and the notice of a grouping that failed, hold only the first 300 characters of the failure.
+function limitReached({ exhausted, waitEndsAt }) {
+  const wait = waitEndsAt === undefined ? '' : ` and asks to try again after about ${localMinute(waitEndsAt)}`;
+  const advice = exhausted === GO_ACTIVE ? ', such as one of OpenCode Go' : ` or wait until ${wait ? 'then' : 'the limit resets'}`;
+  return `${USED_UP_LIMITS[exhausted]} (${exhausted})${wait}, so a new session would fail the same way and is not started. Choose another model in the settings${advice}.`;
 }
 
 // Bounded host metadata only; provider bodies can contain private request data.
@@ -169,7 +170,8 @@ function providerFailure(final, assistants) {
   const exhausted = Object.hasOwn(USED_UP_LIMITS, error.type);
   const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
   if (status === undefined && !exhausted) return undefined;
-  const waitEndsAt = exhausted ? waitEnds(final) : undefined;
+  // No wait ends the refusal of a free model beside an OpenCode Go plan, whatever its answer says.
+  const waitEndsAt = exhausted && error.type !== GO_ACTIVE ? waitEnds(final) : undefined;
   return { ...(status === undefined ? {} : { status }), ...(exhausted ? { exhausted: error.type } : {}), ...(waitEndsAt === undefined ? {} : { waitEndsAt }),
     toolCallsObserved: assistants.reduce((count, message) => count +
       (Array.isArray(message.content) ? message.content.filter(part => part?.type === 'tool').length : 0), 0) };
@@ -431,7 +433,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     if (final?.finish === OUTPUT_LIMIT_FINISH && (!recorded || recorded.type === OUTPUT_LIMIT_ERROR)) execution.outputLimit = true;
     if (cuts) execution.outputLimitResponses = cuts;
     const hint = provider?.exhausted
-      ? ` ${USED_UP_LIMITS[provider.exhausted]} (${provider.exhausted}), so a new session would fail the same way and is not started. ${limitAdvice(provider)}`
+      ? ` ${limitReached(provider)}`
       : [401, 403].includes(provider?.status) ? ' Check provider access and the role\'s tool permissions.' : '';
     const detail = provider
       ? `Model provider request failed (${provider.status ? `HTTP ${provider.status}; ` : ''}${provider.toolCallsObserved} tool calls observed).${hint} `

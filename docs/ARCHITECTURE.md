@@ -627,12 +627,14 @@ subscription, from the plan's window), the stage's failure also names about
 when that wait ends, wherever that failure is named: the time the failed
 response was completed plus the wait, rounded up to the minute, in the time
 zone of the OpenCode process and with its offset from UTC (`waitEnds` in
-`session.mjs`; `waitEndsAt` in the stage's debug record). It is what the
-provider asks for, not a promise that the limit is reset then. A wait of less
-than a minute or more than 366 days names no time, and neither does an error
-without one: OpenCode takes none from the text of a provider's answer. Nothing
-ends the refusal beside a Go plan but another model, so that one names no time
-either.
+`session.mjs`; `waitEndsAt` in the stage's debug record). It stands early in
+the text, because a stage's record of a later turn that failed and the notice
+of a grouping that failed hold only the first 300 characters of the failure.
+It is what the provider asks for, not a promise that the limit is reset then.
+A wait of less than a minute or more than 366 days names no time, and neither
+does an error without one: OpenCode takes none from the text of a provider's
+answer. Nothing ends the refusal beside a Go plan but another model, so that
+one names no time, whatever wait its answer carries.
 
 A **stage inactivity watchdog** (`workflow.stageIdleSeconds`, default 600, 0
 turns it off) covers a model stream, a tool or the host that stops responding.

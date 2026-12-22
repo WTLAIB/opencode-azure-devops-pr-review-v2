@@ -53,8 +53,8 @@ const fixture = await mkdtemp(join(root, '.local/host-v2-background-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = Array.from({ length: 4 }, (_, i) => `/src/file-${i}.ts`);
-// What the third review of the --cleanup run waits for.
-let held = false, released = false, letGo;
+// The third review of the --cleanup run: whether the second pass's last request waits, and what lets it go on.
+let secondWaits = false, released = false, letGo;
 const release = new Promise(done => { letGo = done; });
 const requests = [], receipts = [];
 let child, logs = '';
@@ -88,7 +88,7 @@ const provider = createServer(async (request, response) => {
       } else if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '') && !released) {
         // The third review of the --cleanup run: the second pass's answer waits until the fixture has deleted the first
         // pass's session.
-        held = true;
+        secondWaits = true;
         await release;
         usage = large;
         final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
@@ -202,15 +202,15 @@ try {
     assert.equal((await sessions.listed()).length, 2, 'The host lists two private sessions: the report of each review.');
     assert.deepEqual(await sessions.records(), { [idOf(unusable)]: [second.holder] }, "The unfinished run's record names the session it keeps, and nothing is left to delete.");
     assert.deepEqual(['first', 'second'].map(model => requests.filter(r => r.model === model).length), [6, 6], 'No summary request reached the provider.');
-    // Once more, and the first pass's session, which has failed, is deleted on the host while the second pass still
-    // works. The run's own deletion then finds no such session: it needs no further attempt, so no record names it.
+    // Once more, and the first pass's session, whose stage has failed and ended, is deleted on the host while the second
+    // pass still works. The run's own deletion then finds no such session: it counts as deleted, so nothing names it
+    // any more, the saved review's own record included.
     const running = review(`${prUrl} deleted-meanwhile`);
     running.catch(() => {});
-    const failed = async () => (await rawApi('/api/session')).data.find(session => session.agent === 'azpr-review-reviewer' && !first.created.includes(session.id) && !second.created.includes(session.id))?.id;
     let gone;
-    for (const end = Date.now() + 60000; !(held && gone); await new Promise(done => setTimeout(done, 50))) {
-      assert.ok(Date.now() < end, 'The second pass did not reach its last request.');
-      gone = await failed();
+    for (const end = Date.now() + 30000; !gone; await new Promise(done => setTimeout(done, 50))) {
+      assert.ok(Date.now() < end, "The first pass's stage did not end while the second pass waited.");
+      if (secondWaits) [gone] = await sessions.failed(idOf((await notices()).findLast(text => text.includes('] STARTED '))));
     }
     const deleted = await fetch(`${url}/api/session/${gone}`, { method: 'DELETE', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'x-opencode-directory': dirs.work } });
     assert.ok(deleted.ok, `The host deleted the session: ${deleted.status}`);
@@ -218,9 +218,11 @@ try {
     released = true; letGo();
     const third = await running, after = await kept(third);
     assert.match(third, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, third);
+    assert.match(third, FAILED_PASS, third);
     assert.deepEqual([after.created.includes(gone), after.left], [true, [after.holder]], 'The receipt names the session, and only the one holding the report is left.');
-    assert.doesNotMatch(third, /could not be deleted/, third);
-    assert.deepEqual(await sessions.records(), { [idOf(unusable)]: [second.holder] }, 'Nothing is recorded as still to be deleted: OpenCode said that the session does not exist, and AZPR understood it.');
+    assert.match(third, /\nSession notice: 1 reviewer session\(s\) of this run were deleted/, 'OpenCode said that the session does not exist, which is as good as deleted.');
+    assert.deepEqual(await sessions.saved(idOf(third)), { kept: [after.holder], closing: [] }, "The saved review names the report's session alone.");
+    assert.deepEqual(await sessions.records(), { [idOf(unusable)]: [second.holder] }, 'Nothing is recorded as still to be deleted.');
     console.log(JSON.stringify({ status: 'PASS', mode: 'cleanup', host, review: 'COMPLETE', reviewSessions: first.created.length, deletedAfterReview: first.created.length - 1, privateSessionsLeft: first.left.length,
       unsavedReview: 'PARTIAL', unsavedReviewSessions: second.created.length, keptByUnfinishedRun: second.left.length, deletedMeanwhile: 'no record names the session', providerRequests: requests.length }, null, 2));
   } else {

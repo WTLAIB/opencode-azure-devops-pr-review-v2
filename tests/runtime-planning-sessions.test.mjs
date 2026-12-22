@@ -337,7 +337,8 @@ test('a grouping pass that fails costs only the grouping; /pr-stop during it sta
   const entered = deferred();
   let hold = false;
   const f = await fixture(t, { files,
-    answer: input => input.role === 'azpr-review-comment-plan' && input.packet.commentWork.kind === 'group' && failing ? { $provider: 401 } : reviewers(input),
+    answer: input => input.role === 'azpr-review-comment-plan' && input.packet.commentWork.kind === 'group' && failing
+      ? { $provider: 429, $providerType: 'provider.chatgpt-workspace-limit', $retryAfterMs: 18000000 } : reviewers(input),
     async during({ session, role, packet, turn }) {
       // The pass's request is under way until AZPR interrupts its session: the stop ends it, no clock does.
       if (hold && role === 'azpr-review-comment-plan' && packet.commentWork.kind === 'group' && !turn) { entered.resolve(); await new Promise(resolve => { session.onInterrupt = resolve; }); }
@@ -345,7 +346,7 @@ test('a grouping pass that fails costs only the grouping; /pr-stop during it sta
   await f.command();
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW/);
-  assert.ok(f.notices.some(n => /PROGRESS — Planning comments: the grouping failed \([^\n]*\); planning goes on without grouping repeated places\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Planning comments: the grouping failed \([^\n]* and asks to try again after about \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\), [^\n]*\); planning goes on without grouping repeated places\./.test(n.text)), 'The notice holds the time to wait for.');
   assert.match(preview, /Inline comments prepared: 6\n/);
   assert.doesNotMatch(preview, /Also at/);
   const stages = (await stageRecords(preview)).filter(stage => stage.stage === 'comment-plan');
