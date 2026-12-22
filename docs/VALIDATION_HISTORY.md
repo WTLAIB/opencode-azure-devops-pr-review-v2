@@ -13,8 +13,10 @@ publication authorization, or establish model accuracy for other PRs.
 | Records | Where they are |
 | --- | --- |
 | The acceptance of each release from 0.1.0 to 0.5.11, the comparisons of OpenCode releases up to 2.4.5, the live runs and measurements of those versions, and the MCP-based revisions before them | [Validation history as of 2026-12-14](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md), in commit `63a0d53` |
+| The acceptance of 0.6.0 and what was checked after its publication | [Validation as of 2026-12-23](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/b49fa322f5634f6d2b3889b93e04730467da7241/docs/VALIDATION.md#060-after-publication-2026-12-08), in commit `b49fa32` |
 
-In a clone, `git show 63a0d53:docs/VALIDATION_HISTORY.md` prints that page.
+In a clone, `git show 63a0d53:docs/VALIDATION_HISTORY.md` prints the first of these pages and
+`git show b49fa32:docs/VALIDATION.md` the second.
 
 Records that leave the current page later get a row here, which links the page that held them in the commit
 before they left.
