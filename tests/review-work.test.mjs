@@ -206,6 +206,72 @@ test('finding IDs follow place and source: neither the order sessions finish in 
   assert.deepEqual(results[0].dispositions.map(d => d.localId), ['F-2', 'F-2', 'F-3', 'F-1', 'F-1', 'F-7', 'F-3', 'F-1', 'F-1', 'F-4']);
 });
 
+test('nested splits use spare lanes, keep the global limit, and have the same findings and coverage as serial work', { timeout: 5000 }, async t => {
+  const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
+  async function review(limit) {
+    const both = Promise.withResolvers();
+    let active = 0, peak = 0;
+    const f = await context(t, { files, workflow: { parallelSessions: limit }, models: { reviewers: ['p/a', 'p/b'] },
+      behave: async ({ payload, read, pass }) => {
+        const { files: assigned, shard } = payload.assignment;
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          if (!pass && assigned.length > 1) throw Object.assign(new Error('split'), { failureClass: assigned.length === 4 ? 'overflow' : 'output-limit' });
+          // Only pass 1 splits. Its two leftmost leaves must run together
+          // even after the other pass has drained its lane.
+          if (limit > 1 && !pass && shard === '1/1aa') await both.promise;
+          if (shard === '1/1ab') both.resolve();
+          for (const path of assigned) read(path);
+          return answer(payload, assigned.map((path, index) => finding(`F-${index + 1}`, `head:${path}:1`, `Pass ${pass} at ${path}`)));
+        } finally { active--; }
+      } });
+    const final = await runReview(f.ctx, f.run, f.request);
+    assert.equal(peak, limit);
+    assert.equal(final.coverageSummary.reviewedByAll, 4);
+    assert.equal(final.dispositions.length, 8);
+    assert.deepEqual(final.initialReports.map(r => r.shard), ['1/1aa', '1/1ab', '1/1ba', '1/1bb', '1/1']);
+    return { ...final, freshness: { ...final.freshness, checkedAt: undefined } };
+  }
+  assert.deepEqual(await review(2), await review(1));
+});
+
+test('stopping a split review drains active children and starts no queued child', async t => {
+  const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
+  const f = await context(t, { files, workflow: { parallelSessions: 1 }, behave: async ({ payload }) => {
+    if (payload.assignment.files.length === 4) throw Object.assign(new Error('split'), { failureClass: 'overflow' });
+    f.run.active = false;
+    f.run.reason = 'cancelled in child';
+    return answer(payload, []);
+  } });
+  await assert.rejects(runReview(f.ctx, f.run, f.request), /cancelled in child/);
+  assert.deepEqual(f.of('review').map(row => row.payload.assignment.shard), ['1/1', '1/1a']);
+});
+
+test('cancelling a parallel split waits for the other child before rejecting', { timeout: 5000 }, async t => {
+  const waiting = Promise.withResolvers(), stopped = Promise.withResolvers(), release = Promise.withResolvers();
+  const f = await context(t, { files: ['/a', '/b'], workflow: { parallelSessions: 2 }, behave: async ({ payload }) => {
+    const shard = payload.assignment.shard;
+    if (shard === '1/1') throw Object.assign(new Error('split'), { failureClass: 'output-limit' });
+    if (shard === '1/1a') {
+      waiting.resolve();
+      await release.promise;
+      return answer(payload, []);
+    }
+    await waiting.promise;
+    f.run.active = false;
+    stopped.resolve();
+    throw new Error('stopped in child b');
+  } });
+  let settled = false;
+  const result = assert.rejects(runReview(f.ctx, f.run, f.request).finally(() => { settled = true; }), /stopped in child b/);
+  await stopped.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  try { assert.equal(settled, false); } finally { release.resolve(); }
+  await result;
+  assert.equal(f.calls.length, 3);
+});
+
 test('a shard that overflows its context is split in half, and both halves stay parts of their pass', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
   const f = await context(t, { files, workflow: { shardFiles: 4 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ role, payload, pass, read }) => {

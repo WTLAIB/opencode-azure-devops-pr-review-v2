@@ -89,7 +89,7 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
     };
     try {
       const result = await runStage(run, task.role, payload, handlerFor(task), { label: sessionLabel(task) });
-      return [{ task, result }];
+      return { task, result };
     } catch (error) {
       if (!run.active) throw error;
       if (splitsWork(error?.failureClass) && task.files.length > 1) {
@@ -97,12 +97,47 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
         const reached = error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit';
         progress(run, `${stageName(ROLES[task.role].label, sessionLabel(task))} ${reached} on ${task.files.length} files; splitting that part in two.`);
         const halves = [task.files.slice(0, middle), task.files.slice(middle)].map((files, half) => ({ ...task, files, part: `${task.part ?? ''}${half ? 'b' : 'a'}` }));
-        return [...await reviewTask(halves[0]), ...await reviewTask(halves[1])];
+        return { children: halves };
       }
-      return [{ task, error }];
+      return { task, error };
     }
   }
   return reviewTask;
+}
+
+// A split releases its slot. Both children join the same FIFO as the other passes,
+// even if all but one lane had already finished. Keep the original pass/shard/part
+// order for reports, IDs and coverage irrespective of the order in which they ran.
+async function runReviewerPool(run, tasks, limit, worker) {
+  const queue = [...tasks], outcomes = [];
+  let next = 0, active = 0, failure;
+  await new Promise((resolve, reject) => {
+    async function execute(task) {
+      active++;
+      try {
+        const outcome = await worker(task);
+        if (outcome.children) queue.push(...outcome.children);
+        else outcomes.push(outcome);
+      } catch (error) {
+        failure ??= error || new Error('Review task failed.');
+      } finally {
+        active--;
+        pump();
+      }
+    }
+    function pump() {
+      if (!run.active) failure ??= new Error(run.reason || 'Review stopped.');
+      while (run.active && !failure && active < limit && next < queue.length) void execute(queue[next++]);
+      // On cancellation wait for in-flight sessions to settle before cleanup.
+      if (!active) {
+        if (failure) reject(failure);
+        else resolve();
+      }
+    }
+    pump();
+  });
+  return outcomes.sort(({ task: a }, { task: b }) => a.pass - b.pass || a.index - b.index ||
+    (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
 }
 
 /**
@@ -485,7 +520,7 @@ export async function runReview(ctx, run, request) {
     // Only a shard of several files can be split: one of one file keeps an answer it gave before its context overflowed.
     splittable: task.files.length > 1,
   }) });
-  const outcomes = (await runPool(tasks, settings.workflow.parallelSessions, reviewTask)).flat();
+  const outcomes = await runReviewerPool(run, tasks, settings.workflow.parallelSessions, reviewTask);
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
