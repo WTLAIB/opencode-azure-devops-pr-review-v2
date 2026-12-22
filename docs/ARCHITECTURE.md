@@ -178,6 +178,21 @@ mode's models. Review commands refuse a PR
 URL whose organization differs from `azure.organization` before any request.
 After preflight, hooks never re-read settings or catalogs.
 
+### Rendered source pages
+
+Within a run, `azpr_read_file` and `azpr_read_diff` share a 6 MiB budget
+for rendered pages. Each key and its rendered text cost two bytes per
+UTF-16 code unit, plus 256 bytes per entry for metadata. This estimates
+retained cache data. Heap and process memory can differ. A hit renews
+the page's place. An insertion evicts the least recently used pages
+until it fits. A page over budget bypasses the cache.
+The key includes the commit or pair of commits,
+paths and display options. The Azure reads still run through the existing
+download cache. A failed lookup cannot create a cached one-sided diff.
+Only pages that showed source fit for a tool response enter the cache.
+Each invocation builds its own read evidence. Ending or stopping the run
+clears the pages, and a late download cannot restore them.
+
 ### Review
 
 `/pr-review`, `/pr-deep` and `/pr-quick` run one pipeline, `runReview` in
