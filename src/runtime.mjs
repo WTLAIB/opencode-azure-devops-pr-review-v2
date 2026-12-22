@@ -972,6 +972,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   function abortRun(run, reason, status = 'CANCELLED') {
     if (run.stopping) return run.stopping;
     run.active = false;
+    run.renderCache = undefined;
     run.reason = reason;
     run.stopStatus = status;
     run.controller.abort(new Error(reason));

@@ -20,7 +20,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/session.mjs` | Session create/admit/wait/correlate, steps the host retried, failure classification, interrupt and synthetic notices. |
 | `src/tool-queue.mjs` | Bounded Azure DevOps concurrency with per-call timeouts that abort the request, shared by reviewer tools and runtime calls. |
 | `src/azure.mjs` | PR URL parsing, the REST client (PR, iterations, changes, items, threads, thread creation, and setup's access check), error classification, retries, the per-run file cache and snapshot construction. The only place with REST paths and the api-version. |
-| `src/review-tools.mjs` | The reviewers' read-only tools (`azpr_read_diff`, `azpr_read_file`, `azpr_search_code`, `azpr_find_files`, `azpr_list_files`, `azpr_pr_threads`): definitions, argument validation and bounded output. |
+| `src/review-tools.mjs` | The reviewers' read-only tools (`azpr_read_diff`, `azpr_read_file`, `azpr_search_code`, `azpr_find_files`, `azpr_list_files`, `azpr_pr_threads`): definitions, argument validation, [rendered page reuse](#rendered-source-pages) and bounded output. |
 | `src/diff.mjs` | Line diffs (Myers) with both line numbers, more context before a change than after, the enclosing block's start, and folding of repeated changes. |
 | `src/search.mjs` | Content search: reads the repository zip of one commit once per run (stored or deflated entries; bounded inflation; ZIP64 and encrypted archives refused), keeps its text files in memory and finds literal text, bounded per file and in total. An archive it cannot search is remembered for the run, which states the limit in the review's warnings and the receipt. |
 | `src/review-work.mjs` | The review of every mode: sharded reviewer passes, overflow splitting, the checks of each finding's location and source, the review's finding IDs, the duplicate check across reviewer sessions, the severity rating and the final version recheck. |
@@ -178,6 +178,21 @@ mode's models. Review commands refuse a PR
 URL whose organization differs from `azure.organization` before any request.
 After preflight, hooks never re-read settings or catalogs.
 
+### Rendered source pages
+
+Within a run, `azpr_read_file` and `azpr_read_diff` share a 6 MiB budget
+for rendered pages. Each key and its rendered text cost two bytes per
+UTF-16 code unit, plus 256 bytes per entry for metadata. This estimates
+retained cache data. Heap and process memory can differ. A hit renews
+the page's place. An insertion evicts the least recently used pages
+until it fits.
+The key includes the commit or pair of commits,
+paths and display options. The Azure reads still run through the existing
+download cache. A failed lookup cannot create a cached one-sided diff.
+A page must show source and fit within the tool's output limit to enter
+the cache. Each invocation builds its own read evidence. Ending or stopping
+the run clears the pages. Calls that finish later cannot restore them.
+
 ### Review
 
 `/pr-review`, `/pr-deep` and `/pr-quick` run one pipeline, `runReview` in
@@ -276,6 +291,15 @@ never whether a defect is real.
    fails as `output-limit` is not run again in a new session, since the same
    input is likely to reach the limit again, so a shard of one file, and any
    other stage, fail then.
+
+   A split releases its slot. Both halves join the end of the same queue
+   as the original shards, so they can start together within the existing
+   `workflow.parallelSessions` limit. Each has its own session and reads.
+   The runtime collects outcomes in pass, shard and split-part order.
+   Cancellation stops dispatch. The pool waits for its active AZPR workers
+   to return. A host request can still be in progress.
+   The order of requests and the host load can change when shards split.
+   [Debug file numbers](DEBUGGING.md#enable-diagnostics) follow stage creation order.
 4. **The runtime's checks** — `evaluateReview` accepts each answer by its form
    and source only, never by whether a defect is real:
    - the answer contract with a required `location`; a parsed answer is a
@@ -1209,7 +1233,8 @@ on, when a person stops a call whose tool read it. The call then ends at once
 and the Azure DevOps request only it waits for (a folder listing of one level,
 the PR's threads) is aborted, while a read the run's sessions share (a file, a
 recursive listing, the repository archive) goes on for the others and stays in
-the run's cache.
+the run's cache. File and diff tools can also reuse
+[rendered source pages](#rendered-source-pages).
 
 Every Azure DevOps call — runtime or tool — goes through one queue
 (`azure.concurrency`) with a per-call timeout that aborts the HTTP request.

@@ -66,7 +66,7 @@ mouse. Waiting time is shortened, so the length is not the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.6.2
+   opencode plugin add opencode-azure-devops-pr-review@0.6.4
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -298,14 +298,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.6.2
+opencode plugin add opencode-azure-devops-pr-review@0.6.4
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.2'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.6.4'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -332,7 +332,7 @@ For an entry that `opencode plugin add` created, add the new version and,
 only when that succeeds, remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.6.2 &&
+opencode plugin add opencode-azure-devops-pr-review@0.6.4 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -445,7 +445,7 @@ To remove AZPR, see [removal](docs/INSTALLING.md#removal). Never commit
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.6.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.2)
+release scope, [v0.6.4](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.4)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.

@@ -654,6 +654,14 @@ test('the other places of one defect are a plain list of the findings\' own file
   assert.doesNotMatch(odd, /<details|<summary|\]\(http/);
 });
 
+test('nested split labels keep the parent, retries and halves in logical receipt order', () => {
+  const stages = ['', '1a', '1a', '1aa', '1ab', '1b'].map((part, i) => ({
+    role: 'azpr-review-reviewer', label: part ? `part ${part} of 1` : '', sessionID: `ses_${i}`, attempt: i === 2 ? 2 : 1,
+  }));
+  const created = [5, 4, 1, 2, 3, 0].map(index => stages[index]);
+  assert.deepEqual(stagesInOrder(created), stages);
+});
+
 // A run records a stage when OpenCode has created its session, and sessions that start side by side are created
 // in whichever order the host answers. What a person reads must not follow that order.
 test('a receipt and an unfinished review\'s draft list the stages in the pipeline\'s order, however their sessions were created', () => {

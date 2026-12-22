@@ -19,6 +19,42 @@ import {
   twoPullRequests, until, within
 } from './runtime-fixture.mjs';
 
+test('completion and /pr-stop release the rendered pages of a live review', async t => {
+  for (const stop of [false, true]) {
+    const ready = deferred(), release = deferred();
+    const f = await fixture(t, { files: ['/src/Main.java'], interrupting() { release.resolve(); }, async during({ role, session, invoke }) {
+      if (ROLES[role].format !== 'initial') return;
+      await invoke(session, 'azpr_read_file', { path: '/src/Main.java' });
+      ready.resolve();
+      await release.promise;
+    } });
+    // Hold the run beyond its removal from the registry to observe the release.
+    let run;
+    const set = Map.prototype.set;
+    const registration = t.mock.method(Map.prototype, 'set', function (key, value) {
+      if (typeof key === 'string' && value?.id === key && value.controller instanceof AbortController && value.active) {
+        run = value;
+        registration.mock.restore();
+      }
+      return set.call(this, key, value);
+    });
+    const result = f.command();
+    try {
+      await ready.promise;
+      assert.ok(run.renderCache.pages.size > 0);
+      if (stop) {
+        const atAbort = [];
+        run.controller.signal.addEventListener('abort', () => atAbort.push(run.renderCache), { once: true });
+        assert.match(await f.command('pr-stop', run.id), /cancellation requested/);
+        assert.deepEqual(atAbort, [undefined]);
+      }
+    } finally { release.resolve(); }
+    const receipt = await result;
+    assert.match(receipt, stop ? /\] CANCELLED/ : COMPLETE);
+    assert.equal(run.renderCache, undefined);
+  }
+});
+
 test('a review returns STARTED, progress notices and one COMPLETE receipt, and persists the review', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'] });
   const receipt = await f.command();
@@ -835,6 +871,32 @@ test('a review without findings is COMPLETE with the reviewers\' own checks and 
   const saved = await savedReview(f, reviewId(receipt));
   assert.deepEqual(saved.final.dispositions, []);
   assert.deepEqual([saved.final.method.duplicateCheck, saved.final.method.rating], [{ groups: 0, failed: 0, merged: 0, refused: 0 }, { state: 'first', model: 'fixture/review-a', sessions: 0, failed: 0, rated: 0, kept: 0 }]);
+});
+
+test('stopping during the first half of a split cannot start the queued half', async t => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture(t, {
+    files: ['/a.ts', '/b.ts'],
+    settings(s) {
+      s.workflow.parallelSessions = 1;
+      s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+    },
+    async during({ role, packet, compact }) {
+      if (role !== 'azpr-review-reviewer') return;
+      if (packet.assignment.files.length > 1) return compact();
+      entered.resolve();
+      await release.promise;
+    },
+    interrupting() { release.resolve(); },
+  });
+  t.after(() => release.resolve());
+  const running = f.command();
+  await entered.promise;
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  assert.match(await running, /\] CANCELLED/);
+  assert.deepEqual(f.sessionsFor('azpr-review-reviewer').map(s => s.packet.assignment.files), [
+    ['/a.ts', '/b.ts'], ['/a.ts'],
+  ]);
 });
 
 test('a compaction the host attempts marks context overflow and the shard is split', async t => {
