@@ -276,6 +276,15 @@ never whether a defect is real.
    fails as `output-limit` is not run again in a new session, since the same
    input is likely to reach the limit again, so a shard of one file, and any
    other stage, fail then.
+
+   A split releases its slot. Both halves join the end of the same queue
+   as the original shards, so they can start together within the existing
+   `workflow.parallelSessions` limit. Each has its own session and reads.
+   The runtime collects outcomes in pass, shard and split-part order.
+   Cancellation stops dispatch. The pool waits for its active AZPR workers
+   to return. A host request can still be in progress.
+   The order of requests and the host load can change when shards split.
+   [Debug file numbers](DEBUGGING.md#enable-diagnostics) follow stage creation order.
 4. **The runtime's checks** — `evaluateReview` accepts each answer by its form
    and source only, never by whether a defect is real:
    - the answer contract with a required `location`; a parsed answer is a

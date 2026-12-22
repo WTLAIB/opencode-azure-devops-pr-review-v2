@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.3 — 2026-12-23
+
+A review can use spare capacity when a shard splits. The two parts used to
+run one after the other on the same worker.
+
+The order of requests can change on a split. Your existing settings
+and the initial division of files stay the same.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.3) ·
+[How it works](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.6.3/docs/ARCHITECTURE.md#review)
+
 ## 0.6.2 — 2026-12-16
 
 AZPR needs OpenCode 2.5.0 or later and no longer supports settings and
