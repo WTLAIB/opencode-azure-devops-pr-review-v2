@@ -1,9 +1,9 @@
-import { withCommandCompletion } from './host-command.mjs';
+import { releasedSince, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
-/** Opt-in exact-host fixture for a reviewer's answer that reaches the model's output limit.
+/** Opt-in exact-host fixture for a reviewer's answer that reaches the model's output limit, and for one with nothing to see.
  * node tests/host-v2-output-limit.mjs /absolute/path/opencode
- * Two reviews of one pull request of two files in one shard, one pass, no rating, one after another in one
- * host. The model's answer ends with finish reason "length":
+ * Three reviews of one pull request of two files in one shard, one pass, no rating, one after another in one
+ * host. In the first two the model's answer ends with finish reason "length":
  * - split: the first answer of the shard of two files is cut; OpenCode asks the model to go on, and it answers
  *   the rest, so the turn's marker says it succeeded. AZPR takes no output of that turn, fails it as
  *   output-limit (not for another message), and splits the shard in two; each half answers whole, and the
@@ -11,6 +11,10 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * - exhausted: every answer is cut, until OpenCode gives up and fails the step. The shard of two files fails as
  *   output-limit and is split; each half of one file fails the same way, once: it is not split and not tried
  *   in a new session. The review is INCOMPLETE.
+ * - empty: the first answer ends with finish reason "stop" and holds nothing. From 2.6.5 on OpenCode asks the model
+ *   again by itself, in the same execution and with a message of its own, whose words the fixture holds; before, the
+ *   turn ended there and AZPR's correction turn asked. Either way one session answers for both files, and the review
+ *   is COMPLETE.
  * The fixture also holds the forms of the host that AZPR tells such a turn by: an assistant message of the
  * turn with finish "length", and the error of type "output-limit" on the marker of an execution that OpenCode
  * ended because its answers kept reaching the limit.
@@ -25,6 +29,8 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { HOST_CONTINUE_TEXT } from '../src/host.mjs';
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), binary = process.argv[2];
 assert.ok(binary?.startsWith('/'));
 assert.equal(process.argv[3], undefined, 'The fixture takes no option.');
@@ -33,7 +39,7 @@ const fixture = await mkdtemp(join(root, '.local/host-v2-output-limit-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = ['/src/a.ts', '/src/b.ts'];
-const SCENARIOS = ['split', 'exhausted'];
+const SCENARIOS = ['split', 'exhausted', 'empty'];
 const requests = [], receipts = [];
 let child, logs = '';
 const textOf = content => typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text ?? '').join('') : '';
@@ -43,11 +49,11 @@ const provider = createServer(async (request, response) => {
     const input = JSON.parse(body);
     const users = input.messages.filter(m => m.role === 'user');
     let payload; try { payload = JSON.parse(textOf(users[0]?.content)); } catch { /* not a reviewer prompt */ }
-    const scenario = /\boutput-limit-(split|exhausted)\b/.exec(payload?.userContext ?? '')?.[1];
+    const scenario = /\boutput-limit-(split|exhausted|empty)\b/.exec(payload?.userContext ?? '')?.[1];
     // OpenCode's message that asks the model to go on is a user message of the request.
     const continued = users.slice(1).some(m => /output token limit/.test(textOf(m.content)));
     const assigned = payload?.assignment?.files ?? [];
-    const entry = { scenario: scenario ?? null, reviewer: Boolean(payload?.assignment), files: assigned.length, continued };
+    const entry = { scenario: scenario ?? null, reviewer: Boolean(payload?.assignment), files: assigned.length, continued, users: users.length };
     let final, finish = 'stop';
     // A cut answer and the rest of it, which together are a whole answer: what joins them is not what AZPR goes by.
     const cut = `{"status":"COMPLETE","coverage":{"files":${JSON.stringify(assigned).slice(0, -1)}`;
@@ -55,7 +61,8 @@ const provider = createServer(async (request, response) => {
     if (payload?.assignment?.files && scenario) {
       // A shard of two files is cut first in both scenarios; in "exhausted" every answer is. In "split" the model then
       // goes on where it was cut.
-      if (scenario === 'exhausted' || (assigned.length > 1 && !continued)) { final = cut; finish = 'length'; }
+      if (scenario === 'empty') final = users.length > 1 ? { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: 'Reviewed (empty, asked again).' } : '';
+      else if (scenario === 'exhausted' || (assigned.length > 1 && !continued)) { final = cut; finish = 'length'; }
       else if (assigned.length > 1) final = rest;
       else final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Reviewed (${scenario}).` };
     } else {
@@ -173,10 +180,23 @@ try {
   assert.deepEqual(exhausted.reviewers.map(stage => stage.label ?? ''), ['', 'part 1a of 1', 'part 1b of 1']);
   assert.equal(of('exhausted').length, 9, 'Three cut answers in each of the three sessions.');
 
+  // empty: one session answers for both files, whoever asked the model again.
+  const empty = outcomes.empty, byHost = releasedSince(host, '2.6.5');
+  assert.match(empty.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, empty.receipt);
+  assert.doesNotMatch(empty.receipt, /another message|attempt=2/, empty.receipt);
+  assert.deepEqual(empty.reviewers.map(stage => [stage.label ?? '', stage.status, stage.failureClass ?? '']), [['', 'COMPLETE', '']], 'One session, and it did not fail.');
+  const asked = steps(empty.messages[empty.reviewers[0].sessionID]);
+  assert.deepEqual(shapes(asked), byHost ? ['user', 'assistant:stop', 'synthetic', 'assistant:stop', 'idle:succeeded']
+    : ['user', 'assistant:stop', 'idle:succeeded', 'user', 'assistant:stop', 'idle:succeeded'], byHost ? 'OpenCode asked the model again in the same execution.' : 'AZPR asked again in a correction turn.');
+  if (byHost) assert.deepEqual([asked[2].text, asked[2].metadata], [HOST_CONTINUE_TEXT, undefined], 'OpenCode\'s own message, word for word as AZPR knows it, without metadata.');
+  assert.deepEqual(asked.filter(message => message.type === 'assistant').map(textParts), ['', JSON.stringify(answered(files, 'Reviewed (empty, asked again).'))]);
+  assert.deepEqual(of('empty').map(entry => [entry.files, entry.users]), [[2, 1], [2, 2]], 'Two requests, the second with the question.');
+
   // The conversation's own model was asked nothing: every request was a reviewer's.
   assert.ok(requests.every(entry => entry.reviewer && entry.scenario), JSON.stringify(requests));
   console.log(JSON.stringify({ status: 'PASS', host, split: 'the cut turn FAILED as output-limit (its marker said it succeeded); the shard split in two; COMPLETE',
-    exhausted: 'OpenCode gave up after two continuations; the shard FAILED as output-limit and was split; each half FAILED once; INCOMPLETE', providerRequests: requests.length }, null, 2));
+    exhausted: 'OpenCode gave up after two continuations; the shard FAILED as output-limit and was split; each half FAILED once; INCOMPLETE',
+    empty: `an answer with nothing to see: ${byHost ? 'OpenCode asked again by itself, and AZPR took the answer after it' : 'AZPR asked again in a correction turn'}; one session; COMPLETE`, providerRequests: requests.length }, null, 2));
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
   provider.closeAllConnections(); await new Promise(done => provider.close(done));

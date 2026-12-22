@@ -29,6 +29,12 @@ export function withCommandCompletion(raw, milliseconds = 90000) {
   };
 }
 
+/** Whether one OpenCode release (x.y.z) is another or a later one, for a step that holds what the host does from a release on. */
+export function releasedSince(version, first) {
+  const [is, from] = [version, first].map(text => text.split('.').map(Number)), at = is.findIndex((part, index) => part !== from[index]);
+  return at < 0 || is[at] > from[at];
+}
+
 /**
  * What a run left behind, for the fixture runs with debug off (`--cleanup`):
  * the session IDs a receipt's stage lines name, whether a session still exists

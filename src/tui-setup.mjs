@@ -129,7 +129,9 @@ export function createSetup(host) {
       options: [...(off ? [{ title: row.optional.label, value: '', description: row.optional.description, category: 'Off' }] : []),
         ...list.map(model => ({ title: model.name, value: model.id, description: model.id, category: model.provider }))] });
     if (picked === undefined || picked === '') return picked;
-    const variants = list.find(model => model.id === picked)?.variants ?? [];
+    // A variant that AZPR runs no session with is not offered: the server part names those, and would refuse one.
+    const unusable = Array.isArray(row.unusableVariants) ? row.unusableVariants : [];
+    const variants = (list.find(model => model.id === picked)?.variants ?? []).filter(name => !unusable.includes(name));
     if (!variants.length) return picked;
     const variant = await dialog.select({ title: `Variant of ${picked}`, ...(text(row.variantPrompt) ? { placeholder: row.variantPrompt } : {}), current: picked === current ? variantOf(start) : '',
       options: [{ title: 'Default', value: '', description: 'The model\'s own default' }, ...variants.map(name => ({ title: name, value: name }))] });

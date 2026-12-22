@@ -29,8 +29,11 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * report. A second review follows in which the second pass reviews nothing, so
  * that no session gives a usable answer. It saves no review (PARTIAL), so its
  * run keeps the session holding its report and deletes the other: the fixture
- * checks that on the host and in the run's record of kept sessions. The checks
- * that read debug records belong to the default mode.
+ * checks that on the host and in the run's record of kept sessions. In a third
+ * review the failed pass's session is deleted on the host while the second pass
+ * still works: when the run then deletes its sessions, OpenCode says that this
+ * one does not exist, and AZPR keeps no record of it. The checks that read debug
+ * records belong to the default mode.
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';
@@ -50,6 +53,9 @@ const fixture = await mkdtemp(join(root, '.local/host-v2-background-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = Array.from({ length: 4 }, (_, i) => `/src/file-${i}.ts`);
+// What the third review of the --cleanup run waits for.
+let held = false, released = false, letGo;
+const release = new Promise(done => { letGo = done; });
 const requests = [], receipts = [];
 let child, logs = '';
 const textOf = content => typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text ?? '').join('') : '';
@@ -79,6 +85,13 @@ const provider = createServer(async (request, response) => {
       if (results < reads && fileTool) {
         call = { name: fileTool, arguments: fileTool === 'azpr_read_diff' ? { path: assigned[results] } : { path: assigned[results], version: 'head' } };
         if (results === 1) usage = large;
+      } else if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '') && !released) {
+        // The third review of the --cleanup run: the second pass's answer waits until the fixture has deleted the first
+        // pass's session.
+        held = true;
+        await release;
+        usage = large;
+        final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
       } else if (/\bnothing-reviewed\b/.test(payload.userContext ?? '')) {
         // The second review of the --cleanup run: an answer that names no reviewed file is not a usable review.
         usage = large;
@@ -189,8 +202,27 @@ try {
     assert.equal((await sessions.listed()).length, 2, 'The host lists two private sessions: the report of each review.');
     assert.deepEqual(await sessions.records(), { [idOf(unusable)]: [second.holder] }, "The unfinished run's record names the session it keeps, and nothing is left to delete.");
     assert.deepEqual(['first', 'second'].map(model => requests.filter(r => r.model === model).length), [6, 6], 'No summary request reached the provider.');
+    // Once more, and the first pass's session, which has failed, is deleted on the host while the second pass still
+    // works. The run's own deletion then finds no such session: it needs no further attempt, so no record names it.
+    const running = review(`${prUrl} deleted-meanwhile`);
+    running.catch(() => {});
+    const failed = async () => (await rawApi('/api/session')).data.find(session => session.agent === 'azpr-review-reviewer' && !first.created.includes(session.id) && !second.created.includes(session.id))?.id;
+    let gone;
+    for (const end = Date.now() + 60000; !(held && gone); await new Promise(done => setTimeout(done, 50))) {
+      assert.ok(Date.now() < end, 'The second pass did not reach its last request.');
+      gone = await failed();
+    }
+    const deleted = await fetch(`${url}/api/session/${gone}`, { method: 'DELETE', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'x-opencode-directory': dirs.work } });
+    assert.ok(deleted.ok, `The host deleted the session: ${deleted.status}`);
+    assert.equal(await sessions.exists(gone), false);
+    released = true; letGo();
+    const third = await running, after = await kept(third);
+    assert.match(third, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, third);
+    assert.deepEqual([after.created.includes(gone), after.left], [true, [after.holder]], 'The receipt names the session, and only the one holding the report is left.');
+    assert.doesNotMatch(third, /could not be deleted/, third);
+    assert.deepEqual(await sessions.records(), { [idOf(unusable)]: [second.holder] }, 'Nothing is recorded as still to be deleted: OpenCode said that the session does not exist, and AZPR understood it.');
     console.log(JSON.stringify({ status: 'PASS', mode: 'cleanup', host, review: 'COMPLETE', reviewSessions: first.created.length, deletedAfterReview: first.created.length - 1, privateSessionsLeft: first.left.length,
-      unsavedReview: 'PARTIAL', unsavedReviewSessions: second.created.length, keptByUnfinishedRun: second.left.length, providerRequests: requests.length }, null, 2));
+      unsavedReview: 'PARTIAL', unsavedReviewSessions: second.created.length, keptByUnfinishedRun: second.left.length, deletedMeanwhile: 'no record names the session', providerRequests: requests.length }, null, 2));
   } else {
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
     const result = JSON.parse(await readFile(join(debug, 'result.json'), 'utf8'));

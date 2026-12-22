@@ -132,7 +132,9 @@ one request; it gives each queued item a turn of its own, so a review's
 notices would cost one request per notice, each carrying the whole
 conversation, the next time a person prompts there. A notice that arrives
 while the conversation's model is working reaches it at its next step, or in
-one further request when its last step was already under way.
+one further request when its last step was already under way; from OpenCode
+2.6.5 on also when that step failed, where through 2.6.4 the notice waited for
+the person's next prompt.
 
 A review command takes at most one flag right after the PR URL (`--preview`,
 `--publish`, `--no-comment`); it sets `afterReview` for that run (the setting
@@ -164,7 +166,8 @@ Each workflow first runs one **preflight**: `settings.json`, and the PAT file
 when `azure.patFile` is set, must be unchanged since load, reserved commands must still be ours, the private agents of the
 command's profile are pinned and the models the command uses must exist
 (and offer the variant when a model is set as
-`provider/model#variant`): every reviewer model, which must support tools, and
+`provider/model#variant`, which must be one a private session can run with):
+every reviewer model, which must support tools, and
 a named rater, which needs none. A comment run that plans needs the first
 reviewer model of the review's mode; one that only posts a saved preview
 checks no model and needs no enabled mode. Pinning and the model check are per profile, so a
@@ -612,11 +615,24 @@ up to 15 minutes); it prepares every resend again, so the resend passes the
 retries for a used-up usage or spend limit (`provider.quota`,
 `provider.free-limit`, `provider.chatgpt-limit`,
 `provider.chatgpt-workspace-limit`, `provider.go-limit`,
-`provider.budget-limit`, `provider.model-budget-limit`), which fails the
+`provider.budget-limit`, `provider.model-budget-limit`) and for a free model
+that OpenCode refuses while the workspace has an OpenCode Go plan
+(`provider.go-active`, from OpenCode 2.6.0 on), which fails the
 stage as permanent and is named in the receipt. The workspace limit is the one
-a ChatGPT workspace's admin sets for a member; OpenCode 2.4.0 and later report
-it as a type of its own, and earlier ones as a rate limit or a quota,
-depending on the provider's wording.
+a ChatGPT workspace's admin sets for a member.
+
+Where the error of such a limit says how long to wait (`retryAfterMs`, which
+OpenCode takes from the provider's `Retry-After` header or, for a Claude
+subscription, from the plan's window), the stage's failure also names about
+when that wait ends, wherever that failure is named: the time the failed
+response was completed plus the wait, rounded up to the minute, in the time
+zone of the OpenCode process and with its offset from UTC (`waitEnds` in
+`session.mjs`; `waitEndsAt` in the stage's debug record). It is what the
+provider asks for, not a promise that the limit is reset then. A wait of less
+than a minute or more than 366 days names no time, and neither does an error
+without one: OpenCode takes none from the text of a provider's answer. Nothing
+ends the refusal beside a Go plan but another model, so that one names no time
+either.
 
 A **stage inactivity watchdog** (`workflow.stageIdleSeconds`, default 600, 0
 turns it off) covers a model stream, a tool or the host that stops responding.
@@ -626,7 +642,7 @@ activity (an announced retry wait is added to the window), and a running AZPR
 tool counts until it returns because its Azure calls have their own timeouts.
 Streamed output reaches no hook, so while a stage is watched AZPR follows
 OpenCode's session events (`event.subscribe`): the answer text and reasoning
-as they stream (OpenCode publishes what is pending every 100 ms and when a
+as they stream (OpenCode publishes what is pending within 100 ms and when a
 part ends), and the start and end of a tool call's input, whose chunks in
 between it does not publish. AZPR asks for
 those progress types only; OpenCode 2.2.0 and later deliver nothing else. A
@@ -1016,8 +1032,10 @@ no session is forgotten and none is taken from a command that needs it:
   has ended. A save of a review that was evicted is refused instead of
   bringing its record back.
 - A session leaves the records only when it is gone: OpenCode confirmed its
-  deletion, or answered the deletion or a read of it with
-  `Session.NotFoundError`. Any other failure settles nothing.
+  deletion, or answered the deletion or a read of it with its error for a
+  session that does not exist (`isSessionNotFound` in `host.mjs`, which knows
+  the name of that error through 2.5.1 and the one from 2.6.0 on). Any other
+  failure settles nothing.
 - Sessions that are still to be deleted and belong to no saved review are on
   records of their own (`sessions/…-retry<id>.json`), apart from the sessions
   a run keeps on purpose: those an unfinished run is deleting, a late session
@@ -1268,7 +1286,9 @@ say of themselves. All but the first two tell an agent how to work in the
 local directory, which is not the PR's repository; with a large instruction
 file they also multiply the size of every private request. The `context` hook
 therefore rebuilds that part from the date and the environment alone
-(`withoutPlaceInstructions` in `host.mjs`). It can do so because OpenCode
+(`withoutPlaceInstructions` in `host.mjs`); the temporary directory that
+OpenCode asks an agent to prefer, a line of the environment through 2.6.1 and
+a source of its own from 2.6.3 on, goes with the others. It can do so because OpenCode
 2.3.0 to the tested version keep each source as `{ key, text }` in the part's
 `metadata.experimental.instructions`, a field the host marks as experimental:
 where no part has that form, more than one has it, or a part's text is not its
@@ -1399,6 +1419,25 @@ A notice for a shell the session did not start, a second one, or one without
 those marks fails the turn like any other message. Nothing proves who wrote a
 message, so this rests on the host's metadata; with `shell: "deny"`, the
 default, a private role has no shell call and no such notice is accepted.
+
+A response can finish `stop` with nothing to see in it: no tool call, and no
+text but blanks (reasoning alone, say). OpenCode 2.6.5 to the tested version
+then writes a message of fixed words into the session and asks the same model
+again, in the same execution; through 2.6.4 the turn ended there, and AZPR's
+correction turn asked. `requestReview` takes that message as no one else's
+input (`hostContinuations` in `session.mjs`) where it is a synthetic message
+of exactly those words (`HOST_CONTINUE_TEXT`), without metadata, and stands
+in the turn directly after such a response of the turn. The turn's answer is
+its last message alone, as ever, so an answer that comes then costs no new
+session, and a correction turn only where it cannot be used. This is the one
+message a model saw that passes by its text and its place. Nothing proves
+that the host wrote it, and nothing rests on that, on an earlier release
+either, where only someone else can have written it: the words are a constant
+that says nothing of the review and asks for no more than a visible answer to
+the prompt that is there. The same words anywhere else, other words there,
+and a message with metadata fail the turn like any other message. After a
+third such response in a row OpenCode ends the execution as failed, and the
+stage is treated as after any execution that failed.
 
 ### A turn, and what is open during it
 

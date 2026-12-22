@@ -127,7 +127,8 @@ instruction file and what a request holds of it, the session's messages read
 from inside a hook (the prompt is among them by the turn's first request,
 with the nonce it was sent with, and no idle marker follows it while the
 turn runs), the assistant message that OpenCode names to a tool for a call,
-the error type of a used-up limit, a prompt that is one of AZPR's commands,
+the error types of two used-up limits and the wait that one of them carries,
+a prompt that is one of AZPR's commands,
 and the line length the native read returns; the decline fixture holds the
 form of a step that a person ended by declining a shell request without a
 message (the host's error on its message, the marker of a person's stop
@@ -136,8 +137,11 @@ executions the host starts by itself after a turn for a notice that a
 person's stop or a failure of the turn left waiting, and for one that came
 after the run; the
 output-limit fixture holds the finish the host records on a step whose
-response reached the model's output limit, and the error it records on the
-marker of an execution it ended because its answers kept reaching the limit;
+response reached the model's output limit, the error it records on the
+marker of an execution it ended because its answers kept reaching the limit,
+and the words with which it asks again after an answer with nothing to see;
+the background-compaction fixture with `--cleanup` holds its error for a
+session that does not exist;
 the restart fixture holds what the managed service (`opencode serve
 --service`) does at boot in a session whose execution a killed process left
 under way (its restart message, and the failed marker of the request AZPR

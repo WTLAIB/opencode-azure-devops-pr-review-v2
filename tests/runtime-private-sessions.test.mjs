@@ -183,6 +183,41 @@ test('a place of a request that cannot be written, or a list in it that cannot b
   assert.deepEqual([other.placeInstructions, other.placeInstructionsNotToldApart], [undefined, 2]);
 });
 
+test('a response with nothing to see that OpenCode follows up by itself costs no new session and no correction turn; three in a row fail the session, which is tried once more', async t => {
+  const reviewer = answers => ({ role, session }) => role === 'azpr-review-reviewer' ? answers(session) : undefined;
+  const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 1\/1 file\(s\) in every pass; verification none\n/;
+  // The model is asked again in the same execution, with the host's own words in the request, and answers.
+  for (const empties of [[[]], [[{ type: 'text', text: ' \n' }], [{ type: 'reasoning', text: 'PRIVATE_REASONING' }]]]) {
+    const f = await fixture(t, { files: ['/src/Main.java'], answer: reviewer(() => ({ $empty: empties })) });
+    const receipt = await f.command();
+    assert.match(receipt, COMPLETE, receipt);
+    const [session, ...more] = f.sessionsFor('azpr-review-reviewer');
+    assert.deepEqual([more.length, f.calls.filter(call => call.kind === 'prompt' && call.sessionID === session.id).length], [0, 1], 'One session, and AZPR prompted it once.');
+    assert.deepEqual(session.history.map(message => message.type), ['user', 'assistant', ...empties.flatMap(() => ['assistant', 'synthetic']), 'assistant', 'idle'], 'After the message whose tools read the file.');
+    const stage = (await stageRecords(receipt)).find(item => item.sessionID === session.id);
+    assert.deepEqual([stage.status, stage.attempt, stage.failureClass], ['COMPLETE', 1, undefined]);
+    assert.doesNotMatch(receipt, /another message|PRIVATE_REASONING/);
+  }
+  // What the host asks takes nothing from AZPR's own corrections and stands for none: with none allowed the answer after
+  // it counts, and one that cannot be used is corrected in the same session, where the same can happen again.
+  const none = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.workflow.repairAttempts = 0; }, answer: reviewer(() => ({ $empty: [[]] })) });
+  assert.match(await none.command(), COMPLETE);
+  assert.deepEqual(none.sessionsFor('azpr-review-reviewer').map(session => session.history.filter(message => message.type === 'user').length), [1]);
+  const turns = new Map();
+  const corrected = await fixture(t, { files: ['/src/Main.java'], answer: reviewer(session => { turns.set(session.id, (turns.get(session.id) ?? 0) + 1); return { $empty: [[]], ...(turns.get(session.id) === 1 ? { answer: 'No JSON here.' } : {}) }; }) });
+  const repaired = await corrected.command();
+  assert.match(repaired, COMPLETE, repaired);
+  assert.deepEqual(corrected.sessionsFor('azpr-review-reviewer').map(session => session.history.map(message => message.type).join(' ')), ['user assistant assistant synthetic assistant idle user assistant synthetic assistant idle']);
+  assert.match(repaired, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; [^\n]*repair-turns=1/, repaired);
+  // The host gives up after the third one: that execution failed, and the stage is tried once more in a new session.
+  let first;
+  const g = await fixture(t, { files: ['/src/Main.java'], answer: reviewer(session => { first ??= session.id; return session.id === first ? { $empty: [[], [], []] } : undefined; }) });
+  const receipt = await g.command();
+  assert.match(receipt, COMPLETE, receipt);
+  assert.match(receipt, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=transient; error=\[AZPR\] Reviewer execution did not finish successfully \(session=failed; terminal=failed; assistantResponses=4; finish=stop\)/);
+  assert.equal(g.sessionsFor('azpr-review-reviewer').length, 2);
+});
+
 test('what the host wrote of instructions is taken out of a request where it is as the host builds it; what another hook changed goes out as it is and is counted; a message that only looks like a load is someone else\'s', async t => {
   const load = instructionLoad(), update = { id: 'msg_update', type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED RULES', metadata: { notice: 'instructions' } };
   const FOREIGN = /azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=transient; error=\[AZPR\] The session received another message during this turn/;

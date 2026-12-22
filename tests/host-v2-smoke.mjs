@@ -1,4 +1,4 @@
-import { withCommandCompletion } from './host-command.mjs';
+import { releasedSince, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 import { fakeProxy } from './fake-proxy.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
@@ -154,6 +154,8 @@ await writeFile(join(directories.work, 'nested', 'notes.txt'), `${NESTED_NOTE}\n
 // apart only where they have a model each ('first' and 'second'); two passes of one model get the same answers.
 const requests = [];
 const overloaded = new Set();
+// How many seconds the fake provider asks to wait where it reports a used-up limit.
+const RETRY_AFTER = 7200;
 let child, logs = '', stall = null, longStream = null, commentImage = false, commentDiscussed = false;
 const cut = new Set();
 // Texts that a step asks about, which it knows only while it runs (the ID of a review, say): which of them a
@@ -162,10 +164,11 @@ const watched = [];
 const lastUser = messages => messages?.findLast(message => message.role === 'user')?.content;
 const firstUser = messages => messages?.find(message => message.role === 'user')?.content;
 const textOf = content => typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text ?? '').join('') : '';
-// The groups of tools that the Code Mode catalog in a request's system text lists, one line each (OpenCode 2.4.2:
-// "- generate_image (1 tool)", "- generate_video (1 tool, none shown)", "- opencode (9 tools, 5 shown) // …").
+// What the Code Mode catalog in a request's system text lists, one line each: groups of tools (OpenCode 2.4.2:
+// "- generate_image (1 tool)", "- generate_video (1 tool, none shown)", "- opencode (9 tools, 5 shown) // …"), and from
+// 2.6.0 on tools with what they take ("- tools.generate_image({ …").
 const catalogOf = messages => [...(messages ?? []).filter(message => message.role === 'system').map(message => textOf(message.content)).join('\n')
-  .matchAll(/^- ([\w-]+) \(\d+ tools?(?:, (?:\d+|none) shown)?\)(?: \/\/ .*)?$/gm)].map(match => match[1]);
+  .matchAll(/^- (?:([\w-]+) \(\d+ tools?(?:, (?:\d+|none) shown)?\)(?: \/\/ .*)?$|tools\.([\w-]+)\()/gm)].map(match => match[1] ?? match[2]);
 // The line of a request's environment that names the project folder ("Workspace root folder: <path>", OpenCode
 // 2.3.0 to the tested version), in the request's JSON text: up to the end of its line or of its string, whatever the
 // path holds.
@@ -208,8 +211,14 @@ const provider = createServer(async (request, response) => {
   }
   // Every request of the review is refused the way ChatGPT answers a member whose workspace admin set a usage limit.
   if (payload?.userContext?.includes('workspace-limit-smoke') && kind === 'review') {
-    response.writeHead(429, { 'content-type': 'application/json' });
+    response.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(RETRY_AFTER) });
     response.end(JSON.stringify({ error: { code: 'subscription_sharing_workplace_individual_usage_limit_exceeded', message: 'The limit your workspace admin set was reached.' } }));
+    return;
+  }
+  // And the way OpenCode Console answers a client on a free model while the workspace has a Go plan.
+  if (payload?.userContext?.includes('go-active-smoke') && kind === 'review') {
+    response.writeHead(429, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ type: 'error', error: { type: 'FreeLimitGoActiveError', message: 'OpenCode Go is active. Switch to an OpenCode Go model to keep going.' } }));
     return;
   }
   // The stream of the first session of the first review pass starts and then stops sending.
@@ -1072,34 +1081,51 @@ try {
   assert.equal(cutStage.result.findings.length, 1, 'The answer is the retried one, whole.');
   results.streamCut = `a quick answer cut mid-stream was retried by OpenCode in the same session (${cutRequests.length} requests, step-retries=1); COMPLETE without a new session`;
 
-  // 4b3. The usage limit a ChatGPT workspace's admin set for a member is used up (OpenCode 2.4.0 and later report it
-  // as a provider error type of its own): another attempt fails the same way, so AZPR refuses OpenCode's retry,
-  // starts no new session and names the limit.
-  const limitOrigin = await newOrigin('Workspace usage limit');
-  const beforeLimit = requests.length;
-  // Where the limit is not recognized, OpenCode goes on retrying the refused request for minutes: a second request
-  // ends this step at once, with the reason.
-  let limitSettled = false;
-  const askedAgain = async () => {
-    while (!limitSettled) {
-      if (requests.length > beforeLimit + 1) throw new Error('The provider was asked again after it reported the used-up workspace limit: the retry was not refused (is provider.chatgpt-workspace-limit still the error type this OpenCode reports?).');
-      await new Promise(resolveLater => setTimeout(resolveLater, 50));
+  // 4b3. Two limits that no other attempt gets past, each with a provider error type of its own: the usage limit a
+  // ChatGPT workspace's admin set for a member (OpenCode 2.4.0 and later), with the provider's word on how long to
+  // wait, and an OpenCode free model that is refused because the workspace has an OpenCode Go plan (2.6.0 and later:
+  // an earlier host has no type for it, so that part is left out there). AZPR refuses the retry that OpenCode proposes
+  // for the first, starts no new session, names the limit and says what to do.
+  const limits = [
+    ['workspace-limit-smoke', 'provider.chatgpt-workspace-limit', "ChatGPT reports the usage limit set by the workspace's admin as reached", /Choose another model in the settings, or wait: the provider asks to try again after about (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(UTC([+-]\d{2}:\d{2})\)\. /],
+    ['go-active-smoke', 'provider.go-active', 'OpenCode refuses its free models while an OpenCode Go plan is active', /Choose another model in the settings, such as one of OpenCode Go\. /],
+  ].filter(([word]) => word !== 'go-active-smoke' || releasedSince(hostVersion, '2.6.0'));
+  for (const [word, type, named, advice] of limits) {
+    const limitOrigin = await newOrigin(`Used-up limit: ${word}`);
+    const beforeLimit = requests.length, startedAt = Date.now();
+    // Where the limit is not recognized, OpenCode goes on retrying the refused request for minutes: a second request
+    // ends this step at once, with the reason.
+    let limitSettled = false;
+    const askedAgain = async () => {
+      while (!limitSettled) {
+        if (requests.length > beforeLimit + 1) throw new Error(`The provider was asked again after it reported the used-up limit (${word}): the retry was not refused (is ${type} still the error type this OpenCode reports?).`);
+        await new Promise(resolveLater => setTimeout(resolveLater, 50));
+      }
+    };
+    const limitRun = api(`/api/session/${limitOrigin}/command`, { name: 'pr-quick', text: `${prUrl} ${word}`, delivery: 'steer' });
+    limitRun.catch(() => {});
+    try { await Promise.race([limitRun, askedAgain()]); } finally { limitSettled = true; }
+    const limited = await latest(limitOrigin);
+    assert.match(limited, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, limited);
+    const line = /\n- azpr-quick-reviewer: FAILED; session=ses_\w+; model=fixture\/quick; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 429; 0 tool calls observed\)\. ([^\n]*)/.exec(limited)?.[1];
+    assert.ok(line?.startsWith(`${named} (${type}), so a new session would fail the same way and is not started. `), limited);
+    assert.match(line, advice);
+    const [, minute, offset] = advice.exec(line);
+    if (minute) {
+      // Two hours after the refusal, which came while this step ran, up to the next minute.
+      const ends = Date.parse(`${minute.replace(' ', 'T')}:00${offset}`);
+      assert.ok(ends >= startedAt + RETRY_AFTER * 1000 && ends <= Date.now() + RETRY_AFTER * 1000 + 60_000, `The provider asked to wait ${RETRY_AFTER} seconds: ${line}`);
     }
-  };
-  const limitRun = api(`/api/session/${limitOrigin}/command`, { name: 'pr-quick', text: `${prUrl} workspace-limit-smoke`, delivery: 'steer' });
-  limitRun.catch(() => {});
-  try { await Promise.race([limitRun, askedAgain()]); } finally { limitSettled = true; }
-  const limited = await latest(limitOrigin);
-  assert.match(limited, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, limited);
-  assert.match(limited, /\n- azpr-quick-reviewer: FAILED; session=ses_\w+; model=fixture\/quick; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 429; 0 tool calls observed\)\. ChatGPT reports the usage limit set by the workspace's admin as reached \(provider\.chatgpt-workspace-limit\), so a new session would fail the same way and is not started\. Choose another model in the settings or wait until the limit resets\. /, limited);
-  assert.equal(limited.match(/^- azpr-/gm).length, 1, 'One session, and nothing after it.');
-  assert.doesNotMatch(limited, /attempt=2|Retry notice/, 'No new session was started.');
-  const limitRequests = requests.slice(beforeLimit);
-  assert.deepEqual([limitRequests.length, new Set(limitRequests.map(request => request.sessionID)).size], [1, 1], 'The provider was asked once: OpenCode\'s retry of the request was refused.');
-  const [limitStage] = await stageRecords(limited);
-  assert.deepEqual([limitStage.failureClass, limitStage.execution?.provider?.exhausted, limitStage.requestObservations.retries.map(retry => [retry.proposed, retry.allowed, retry.usedUp])],
-    ['permanent', 'provider.chatgpt-workspace-limit', [[true, false, 'provider.chatgpt-workspace-limit']]], JSON.stringify([limitStage.execution, limitStage.requestObservations]));
-  results.usageLimit = 'a used-up ChatGPT workspace limit (HTTP 429): one request, OpenCode\'s retry refused, no new session, the receipt names the limit';
+    assert.equal(limited.match(/^- azpr-/gm).length, 1, 'One session, and nothing after it.');
+    assert.doesNotMatch(limited, /attempt=2|Retry notice/, 'No new session was started.');
+    const limitRequests = requests.slice(beforeLimit);
+    assert.deepEqual([limitRequests.length, new Set(limitRequests.map(request => request.sessionID)).size], [1, 1], 'The provider was asked once: OpenCode\'s retry of the request was refused.');
+    const [limitStage] = await stageRecords(limited);
+    assert.deepEqual([limitStage.failureClass, limitStage.execution?.provider?.exhausted, Boolean(limitStage.execution?.provider?.waitEndsAt), limitStage.requestObservations.retries.map(retry => [retry.allowed, retry.usedUp])],
+      ['permanent', type, Boolean(minute), [[false, type]]], JSON.stringify([limitStage.execution, limitStage.requestObservations]));
+    if (minute) assert.equal(limitStage.requestObservations.retries[0].proposed, true, 'OpenCode would have asked again.');
+  }
+  results.usageLimit = `${limits.map(([, type]) => type).join(' and ')}, HTTP 429: one request each and no new session; the receipt names the limit, and until about when to wait where the provider says so`;
 
   // 4c. The stage inactivity watchdog (workflow.stageIdleSeconds: 60), two reviews
   // at once: a model stream that stops sending is stopped, interrupted on the

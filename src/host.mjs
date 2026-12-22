@@ -16,15 +16,15 @@ import { types } from 'node:util';
  */
 // The one OpenCode release AZPR is tested with. CI, the installer and CONTRIBUTING read it from here, and the
 // README shows it (tests/release.test.mjs holds the two together).
-export const TESTED_HOST_VERSION = '2.5.1';
+export const TESTED_HOST_VERSION = '2.6.7';
 // The earliest OpenCode release AZPR supports. The package carries the terminal part as JSX, which the host
 // compiles when it loads it, and the runtime knows the session protocol of the releases from this one on.
 // Nothing is refused on an earlier host: /pr-check warns in its OpenCode row (`hostSupport`).
 export const MINIMUM_HOST_VERSION = '2.5.0';
 
 // The error OpenCode 2.3.0 to the tested version give a tool call that a person declined without a message, with
-// the type `aborted`. They write it only for such a decline while the session's location is open, and that decline
-// ends the step's execution (see `endsExecution`).
+// the type `aborted`. They write it only for such a decline, and that decline ends the step's execution (see
+// `endsExecution`).
 export const HOST_DECLINE_TEXT = 'The user declined this tool call';
 
 // The finish OpenCode 2.3.0 to the tested version record on the assistant message of a step whose response reached
@@ -37,6 +37,12 @@ export const OUTPUT_LIMIT_FINISH = 'length';
 // the three latest responses all reached the model's output limit (two continuations did not finish the answer). A
 // failure of another type on such a marker is what ended that execution, after a cut response or not.
 export const OUTPUT_LIMIT_ERROR = 'output-limit';
+
+// What OpenCode 2.6.5 to the tested version write into a session, word for word, after a response that finished `stop`
+// with nothing to see in it (no text but blanks and no tool call): a synthetic message without metadata, with which
+// they ask the same model again in the same execution. `requestReview` takes it for the host's only directly after
+// such a response.
+export const HOST_CONTINUE_TEXT = 'Your previous response had no visible output. Continue and produce a visible response.';
 
 // Context message types that mean someone other than the admitted prompt
 // changed the conversation. Unknown future types are tolerated.
@@ -145,7 +151,7 @@ export function pluginSourceLabel(source) {
 
 /**
  * Session events that show a turn progressing while no hook runs. OpenCode 2.3.0 to the tested version (2.0.0 too)
- * publish the answer text and reasoning a model streams as delta events, what is pending every 100 ms and when a
+ * publish the answer text and reasoning a model streams as delta events, what is pending within 100 ms and when a
  * part ends, and of a tool call's input only its start and its end (source); the projected session context has a
  * text part from its start, with an empty text, and its text only once that part has ended. So a model that
  * streams nothing but one tool call's input for longer than a stage's idle window shows no progress meanwhile;
@@ -224,8 +230,12 @@ export function usageTotals(requests) {
  * of its own. OpenCode sent such a turn again neither then nor now (its
  * Claude Code provider lets the host replay none of its turns: Claude Code
  * retries by itself), and AZPR took that error for a transient failure, so
- * a stage that failed with it was tried once more in a new session.
+ * a stage that failed with it was tried once more in a new session. From
+ * 2.6.0 OpenCode's free models are refused with a type of their own while the
+ * workspace has an OpenCode Go plan (`GO_ACTIVE`): no wait ends that one, only
+ * another model does.
  */
+export const GO_ACTIVE = 'provider.go-active';
 export const USED_UP_LIMITS = Object.freeze({
   'provider.quota': 'The provider reports the usage quota as used up',
   'provider.free-limit': "OpenCode reports the free model's usage limit as reached",
@@ -234,7 +244,19 @@ export const USED_UP_LIMITS = Object.freeze({
   'provider.go-limit': 'OpenCode Go reports its usage limit as reached',
   'provider.budget-limit': 'OpenCode reports the workspace usage limit as reached',
   'provider.model-budget-limit': "OpenCode reports this model's spend limit as reached",
+  [GO_ACTIVE]: 'OpenCode refuses its free models while an OpenCode Go plan is active',
 });
+
+/**
+ * The model variants no private session can run with, whatever model offers them, and why. With `persistent` (OpenCode
+ * 2.6.0 to the tested version) the host writes reminders of its own into the session while the model works, and a turn
+ * of AZPR's accepts nobody's messages but the few that `requestReview` names.
+ */
+export const UNUSABLE_VARIANTS = Object.freeze({
+  persistent: 'OpenCode then writes messages of its own into a review session, which AZPR does not accept there',
+});
+/** Why AZPR runs no session with this variant of a model, or undefined for a variant it can run. */
+export const unusableVariant = variant => Object.hasOwn(UNUSABLE_VARIANTS, variant ?? '') ? UNUSABLE_VARIANTS[variant] : undefined;
 
 /**
  * The longest row of AZPR's private data pages, as it is written. A model reads those pages with OpenCode's native
@@ -246,11 +268,11 @@ export const USED_UP_LIMITS = Object.freeze({
 export const HOST_READ_LINE_CHARACTERS = 2000;
 
 /**
- * Whether a rejected session call says the session does not exist. OpenCode
- * 2.2.4 to the tested version reject `session.get` and `session.remove` of such a session
- * with an error whose `_tag` and `name` are `Session.NotFoundError`.
+ * Whether a rejected session call says the session does not exist. OpenCode rejects `session.get` and
+ * `session.remove` of such a session with an error whose `_tag` and `name` are `SessionNotFoundError` (2.6.0 to the
+ * tested version) or `Session.NotFoundError` (through 2.5.1).
  */
-export const isSessionNotFound = error => (error?._tag ?? error?.name) === 'Session.NotFoundError';
+export const isSessionNotFound = error => ['SessionNotFoundError', 'Session.NotFoundError'].includes(error?._tag ?? error?.name);
 
 /**
  * Whether a session still has the name OpenCode shows for one that nobody named. OpenCode 2.3.0 to the tested version

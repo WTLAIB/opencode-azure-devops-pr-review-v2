@@ -6,7 +6,7 @@ import { EARLIER_SETTINGS, EARLIER_UPDATE } from '../src/config.mjs';
 const TOKEN = 'tui-setup-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const MODELS = [
   { id: 'fixture/fast', name: 'Fast', provider: 'Fixture AI', variants: [] },
-  { id: 'fixture/strong', name: 'Strong', provider: 'Fixture AI', variants: ['low', 'high'] },
+  { id: 'fixture/strong', name: 'Strong', provider: 'Fixture AI', variants: ['low', 'persistent', 'high'] },
 ];
 
 // A mode's models as the server part keeps, takes and shows them: a list with one entry per pass; as text MODEL*N
@@ -30,7 +30,7 @@ function server(start = {}) {
   const checks = [];
   const optional = { quickModel: { label: 'Off', description: '/pr-quick stays off' }, deepModel: { label: 'Off', description: '/pr-deep stays off' } };
   const models = (id, label, command, more = {}) => ({ id, group: 'Models', label, kind: 'model', title: `Model for /pr-${command}`, hint: `for /pr-${command}`, ...more, ...(optional[id] ? { optional: optional[id] } : {}),
-    value: listShown(state[id], optional[id] ? 'off' : 'not set'), current: listText(state[id]), entries: [...state[id]], usual: USUAL[id], most: MOST });
+    value: listShown(state[id], optional[id] ? 'off' : 'not set'), current: listText(state[id]), entries: [...state[id]], usual: USUAL[id], most: MOST, unusableVariants: ['persistent'] });
   const status = () => ({ version: 1, state: state.state, problem: state.problem ?? (state.state === 'required' ? 'there is no settings file yet.' : ''), editable: state.editable,
     fileProblem: state.editable ? '' : state.fileProblem ?? 'The settings file is not valid JSON.',
     settingsFile: '/home/user/.config/azpr/settings.json', settingsFileShown: '~/.config/azpr/settings.json', organization: state.organization,
@@ -351,7 +351,7 @@ test('a mode\'s models start with a model from the host\'s list and its variant,
   assert.deepEqual(h.shown[1].options, [{ title: 'Fast', value: 'fixture/fast', description: 'fixture/fast', category: 'Fixture AI' }, { title: 'Strong', value: 'fixture/strong', description: 'fixture/strong', category: 'Fixture AI' }]);
   // The dialog starts on the model of the first pass.
   assert.deepEqual([h.shown[1].title, h.shown[1].current, h.shown[1].placeholder], ['Model for /pr-review', 'fixture/fast', 'Search models']);
-  assert.deepEqual(h.shown[2].options.map(option => option.value), ['', 'low', 'high']);
+  assert.deepEqual(h.shown[2].options.map(option => option.value), ['', 'low', 'high'], 'A variant the server part names as unusable is not offered.');
   assert.equal(h.shown[2].title, 'Variant of fixture/strong');
   // Then the passes: one model named for /pr-review is two of them, and the first row takes them as they are.
   assert.deepEqual([h.shown[3].kind, h.shown[3].title, h.shown[3].options[0]], ['select', 'Model for /pr-review: 2 passes', { title: 'Use these 2 passes', value: 'done', description: 'strong#high, strong#high' }]);
