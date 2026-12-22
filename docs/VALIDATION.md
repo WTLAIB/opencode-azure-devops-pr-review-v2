@@ -146,7 +146,7 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | 2.4.0 and later ask for every directory (`*`) for a shell command they cannot analyse | `runtime.mjs`; DEBUGGING | source: `packages/core/src/shell/permissions.ts` (`requests`) |
 | A managed `tool.use` deny refuses a permission request before a plugin's hook from 2.4.4 (a hook of its own through 2.4.3); from 2.4.4 a managed `experimental.tool.auto` deny turns a request the hooks did not refuse into a question | `runtime.mjs`; ARCHITECTURE; ENTERPRISE; VERIFICATION | source: `packages/core/src/managed-policy.ts` (`toolPolicy`) and `packages/core/src/permission.ts` (`evaluateInput`) |
 | Through 2.4.6 a managed `plugin.use` policy matched a plugin entry as written, less what follows its last `@`, wildcards included; from 2.5.0 it decides on what npm would install: a registry package by its name, and a Git or URL source as npm records it, tag included, which an allow rule must name exactly (or be a bare `*`) | ENTERPRISE | source: `packages/core/src/managed-policy.ts` and `packages/util/src/npm.ts` are the files of 2.5.1, whose rule was run on the two entries under thirteen policies [for 0.6.1](#what-was-run); no host was started with a managed policy |
-| Image generation (`generate_image`, from 2.2.2) and video generation (`generate_video`, from 2.4.0) offered to ordinary sessions, as tools of their own through 2.4.1 and as Code Mode tools from 2.4.2; with Code Mode's `execute` denied, a Code Mode MCP server's tools listed directly (2.2.0 and later); the list of Code Mode's tools in the instructions, from 2.6.0 with each tool's signature | tests | the smoke's positive control and its step for tool scopes; source: `packages/core/src/tool/plugin/image-generate.ts` (`generate_image`, `codemode`), `packages/core/src/tool/plugin/video-generate.ts` (`generate_video`, `codemode`) and `packages/core/src/tool.ts` (`codeModeAvailable`, `Tool.snapshot`) |
+| Image generation (`generate_image`, from 2.2.2) and video generation (`generate_video`, from 2.4.0) offered to ordinary sessions, as tools of their own through 2.4.1 and as Code Mode tools from 2.4.2; with Code Mode's `execute` denied, a Code Mode MCP server's tools listed directly (2.2.0 and later); the list of Code Mode's tools in the instructions, which 2.6.0 writes another way | tests | the smoke's positive control and its step for tool scopes; source: `packages/core/src/tool/plugin/image-generate.ts` (`generate_image`, `codemode`), `packages/core/src/tool/plugin/video-generate.ts` (`generate_video`, `codemode`) and `packages/core/src/tool.ts` (`codeModeAvailable`, `Tool.snapshot`) |
 | What the managed service does at boot in a session whose execution a killed process left under way | CONTRIBUTING | the restart fixture, as the service and as `opencode serve`; source: `packages/core/src/session/execution/restart.ts` (`RESUME_EXHAUSTED`, `CONTINUE_AFTER_SERVER_RESTART`): 2.6.5 also wakes a session whose prompt was admitted and not begun (upstream PR 67630) and leaves this path as it was |
 | What the Claude Code provider's own `context` hook leaves in its instructions option before any plugin's hook runs (measured on 2.3.0, 2.4.1, 2.4.2, 2.4.5, 2.5.1 and 2.6.7) | `host.mjs`; ARCHITECTURE; tests | `ca` probe on 2.5.1 and 2.6.7, with a stand-in for the Claude Code program; source: `packages/core/src/plugin/provider/claude-agent/instructions.ts` (`ClaudeInstructions.register`) and `packages/core/src/plugin/provider/claude-agent/language-model/system-prompt.ts` (`INSTRUCTIONS_OPTION`) |
 | 2.3.0 and later hand every answer of a child session to its parent and wake the parent's model | `rules/authorization.md`; `session.mjs`; ARCHITECTURE; ENTERPRISE; tests | source: `packages/core/src/session/execution/subagent-report.ts` (`deliverReport`, `wake`), `packages/core/src/session/subagent-completion.ts` (`formatBody`) and `packages/core/src/session/subagent-job.ts` (`start`); a flag that holds the report back (`subagent_join`, 2.6.0) is off in releases |
@@ -183,12 +183,11 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.7.1 release candidate acceptance (2026-12-23)
 
-Commit `41e8d2c` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `f797117` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.1 and 2.5.0; what follows it in the release changes the version, a
-comment and documents alone.
-The change from `9f064a1` moves the tested host to 2.6.7
-and [corrects what no longer fitted it](#what-071-corrects-for-it).
+on 2.5.1 and 2.5.0; what follows it in the release changes documents alone.
+The change from `9f064a1` moves the tested host to 2.6.7 and
+[corrects what no longer fitted it](#what-071-corrects-for-it).
 
 | Check | Result |
 | --- | --- |
@@ -197,9 +196,9 @@ and [corrects what no longer fitted it](#what-071-corrects-for-it).
 | An answer with nothing to see, 2.6.7 and 2.5.1 | A first answer of reasoning alone, one with no content, and an empty answer to a correction: COMPLETE in one session each time. OpenCode asked again on 2.6.7, AZPR's correction turn did on 2.5.1. A model that never gave a visible answer left the review INCOMPLETE after two sessions on 2.6.7, and PARTIAL with no file reviewed on 2.5.1. |
 | The variant `persistent`, 2.6.7 and 2.5.1 | Where the settings named it, `/pr-deep` ended before a session or a model request and gave the reason. The same model with `high` was COMPLETE. |
 | A free model beside an OpenCode Go plan, 2.6.7 | Asked once, in one session. The receipt said to choose another model. |
-| A used-up limit that names a wait, 2.6.7 and 2.5.1 | A stand-in for Claude Code reported a plan that resets at 06:21:45, and the receipt said about 06:22 with the offset from UTC. An HTTP 429 with `retry-after` gave a time too. Without a wait the text was that of 0.7.0. |
+| A used-up limit that names a wait, 2.6.7 and 2.5.1 | A stand-in for Claude Code reported a plan that resets at 06:21:45, and the receipt said about 06:22 with the offset from UTC. An HTTP 429 with `retry-after` gave a time too, also after an answer that the output limit had cut. Without a wait the text was that of 0.7.0. |
 | A session that was already gone, 2.6.7 and 2.5.1 | A reviewer's session was deleted through OpenCode's API while the review ran. No record named it afterwards. |
-| Deliberately broken copies | 51 single faults in the new rules, one at a time: 50 failed a unit test. The other takes a wait given as text, which OpenCode's type does not allow. The cleanup fixture failed with 0.7.0's rule for a session that does not exist. |
+| Deliberately broken copies | 61 single faults in the new rules, one at a time: 60 failed a unit test. The other takes a wait given as text, which OpenCode's type does not allow. The cleanup fixture failed with 0.7.0's rule for a session that does not exist. |
 | Installation | `opencode plugin add` and `plugin remove` in eight cases on 2.5.0, 2.5.1 and 2.6.7, and the [upgrade commands](UPGRADING_OPENCODE.md#what-was-run) between 2.5.1 and 2.6.7, as the pages write them. |
 | Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.0. |
 

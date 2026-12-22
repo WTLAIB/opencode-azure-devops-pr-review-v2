@@ -622,21 +622,21 @@ stage as permanent and is named in the receipt. The workspace limit is the one
 a ChatGPT workspace's admin sets for a member.
 
 Where the error of such a limit says how long to wait (`retryAfterMs`, which
-OpenCode takes from the provider's `retry-after-ms` or `Retry-After` header or,
-for a Claude subscription, from the plan's window), the stage's failure also names about
-when that wait ends, wherever that failure is named: the time the failed
-response was completed plus the wait, rounded up to the minute, in the time
-zone of the OpenCode process and with its offset from UTC (`waitEnds` in
-`session.mjs`; `waitEndsAt` in the stage's debug record). In the failure's
+OpenCode takes from the provider's `retry-after-ms` or `Retry-After` header
+or, for a Claude subscription, from the plan's window), the stage's failure
+also names about when that wait ends, wherever that failure is named: the time
+the failed response was completed plus the wait, rounded up to the minute, in
+the time zone of the OpenCode process and with its offset from UTC (`waitEnds`
+in `session.mjs`; `waitEndsAt` in the stage's debug record). In the failure's
 text the provider's answer, with the time early in it, stands before anything
 else of the turn, a response cut by the output limit included: a stage's
 record of a later turn that failed and the notice of a grouping that failed
 hold only the first 300 characters of the failure. The time is what the
 provider asks for, not a promise that the limit is reset then. A wait of less
 than a minute or more than 366 days names no time, and neither does an error
-without one: OpenCode takes none from the text of a provider's answer.
-Nothing ends the refusal beside a Go plan but another model, so that one
-names no time, whatever wait its answer carries.
+without one: OpenCode takes none from the text of a provider's answer. Nothing
+ends the refusal beside a Go plan but another model, so that one names no
+time, whatever wait its answer carries.
 
 A **stage inactivity watchdog** (`workflow.stageIdleSeconds`, default 600, 0
 turns it off) covers a model stream, a tool or the host that stops responding.
@@ -1281,28 +1281,27 @@ Reviewers have no Azure DevOps write tool at all; only the runtime writes.
 
 ### What a private session is not told
 
-OpenCode builds the second system
-part of every request from sources: the date, the environment, the
-instruction files of the conversation's directory and above (`AGENTS.md`; from
-OpenCode 2.3.1 also `CLAUDE.md`, the user's own included; the files a
-configuration lists), and what MCP servers, references, skills and CodeMode
-say of themselves. All but the first two tell an agent how to work in the
-local directory, which is not the PR's repository; with a large instruction
-file they also multiply the size of every private request. The `context` hook
-therefore rebuilds that part from the date and the environment alone
-(`withoutPlaceInstructions` in `host.mjs`); the temporary directory that
+OpenCode builds the second system part of every request from sources: the
+date, the environment, the instruction files of the conversation's directory
+and above (`AGENTS.md`; from OpenCode 2.3.1 also `CLAUDE.md`, the user's own
+included; the files a configuration lists), and what MCP servers, references,
+skills and CodeMode say of themselves. All but the first two tell an agent how
+to work in the local directory, which is not the PR's repository; with a large
+instruction file they also multiply the size of every private request. The
+`context` hook therefore rebuilds that part from the date and the environment
+alone (`withoutPlaceInstructions` in `host.mjs`); the temporary directory that
 OpenCode asks an agent to prefer goes with the others where it is a source of
 its own, from 2.6.3 on; through 2.6.1 it is a line of the environment and
-stays. The hook can do so because OpenCode
-2.3.0 to the tested version keep each source as `{ key, text }` in the part's
+stays. The hook can do so because OpenCode 2.3.0 to the tested version keep
+each source as `{ key, text }` in the part's
 `metadata.experimental.instructions`, a field the host marks as experimental:
 where no part has that form, more than one has it, or a part's text is not its
 sources joined, the parts stay as they are and the stage's debug record counts
 the request (`placeInstructionsNotToldApart`); what was left out is named
-there too (`placeInstructions`). Ordinary sessions are not touched. This
-keeps the host's collected instructions out; it does not make a review the
-same in every directory, since the environment names the directory and a
-reviewer can read local files.
+there too (`placeInstructions`). Ordinary sessions are not touched. This keeps
+the host's collected instructions out; it does not make a review the same in
+every directory, since the environment names the directory and a reviewer can
+read local files.
 
 OpenCode's own Claude Code provider (`claude-agent`) does not send the system
 parts. Its hook, which runs before any plugin's and before the built-in hooks
