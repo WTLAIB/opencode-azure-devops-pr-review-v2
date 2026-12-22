@@ -137,9 +137,9 @@ export async function fixture(t, opts = {}) {
     app: opts.version === null ? {} : { version: opts.version ?? TESTED_HOST_VERSION },
     location: { directory },
     // Like a host catalog, each configured model once, however many passes or modes name it: every reviewer, and
-    // a rater that is named.
+    // a rater that is named. `opts.variants` are the variants each of them offers.
     model: opts.modelList === false ? {} : { async list() { return { data: [...new Set(Object.values(settings.models).flatMap(group => [...(group.reviewers ?? []), group.rater]).filter(value => typeof value === 'string' && value)
-      .map(value => value.split('#')[0]))].map(reference => ({ providerID: reference.slice(0, reference.indexOf('/')), id: reference.slice(reference.indexOf('/') + 1), enabled: true, capabilities: { tools: true }, variants: [{ id: 'high' }] })) }; } },
+      .map(value => value.split('#')[0]))].map(reference => ({ providerID: reference.slice(0, reference.indexOf('/')), id: reference.slice(reference.indexOf('/') + 1), enabled: true, capabilities: { tools: true }, variants: (opts.variants ?? ['high']).map(id => ({ id })) })) }; } },
     ...(opts.permissionHook === false ? {} : { permission: { hook: hook('permission') } }),
     ...(opts.plugins ? { plugin: { async list() { return typeof opts.plugins === 'function' ? opts.plugins() : { data: clone(opts.plugins) }; } } } : {}),
     ...(opts.events === false ? {} : { event: { subscribe(options) {

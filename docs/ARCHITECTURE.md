@@ -622,8 +622,8 @@ stage as permanent and is named in the receipt. The workspace limit is the one
 a ChatGPT workspace's admin sets for a member.
 
 Where the error of such a limit says how long to wait (`retryAfterMs`, which
-OpenCode takes from the provider's `Retry-After` header or, for a Claude
-subscription, from the plan's window), the stage's failure also names about
+OpenCode takes from the provider's `retry-after-ms` or `Retry-After` header or,
+for a Claude subscription, from the plan's window), the stage's failure also names about
 when that wait ends, wherever that failure is named: the time the failed
 response was completed plus the wait, rounded up to the minute, in the time
 zone of the OpenCode process and with its offset from UTC (`waitEnds` in
@@ -1291,8 +1291,9 @@ local directory, which is not the PR's repository; with a large instruction
 file they also multiply the size of every private request. The `context` hook
 therefore rebuilds that part from the date and the environment alone
 (`withoutPlaceInstructions` in `host.mjs`); the temporary directory that
-OpenCode asks an agent to prefer, a line of the environment through 2.6.1 and
-a source of its own from 2.6.3 on, goes with the others. It can do so because OpenCode
+OpenCode asks an agent to prefer goes with the others where it is a source of
+its own, from 2.6.3 on; through 2.6.1 it is a line of the environment and
+stays. The hook can do so because OpenCode
 2.3.0 to the tested version keep each source as `{ key, text }` in the part's
 `metadata.experimental.instructions`, a field the host marks as experimental:
 where no part has that form, more than one has it, or a part's text is not its

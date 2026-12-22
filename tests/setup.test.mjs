@@ -1217,6 +1217,15 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
     assert.doesNotMatch(problem, /fixture|Fixture|REPLACE/, 'What was answered is not quoted.');
   }
   assert.equal(await readFile(f.path, 'utf8'), initial, 'Checking answers writes nothing.');
+  // Nor does a save that names a variant no session can run with, from the dialog or by an option, whatever else it brings.
+  const token = await readFile(f.pat, 'utf8'), refused = `AZPR cannot use the variant persistent: ${PERSISTENT}`;
+  for (const id of ['model', 'reviewModel', 'quickModel', 'deepModel']) {
+    assert.deepEqual(await save({ changes: { language: 'ja', [id]: `${A}#persistent` }, token: `${FAKE_PAT}2` }), { ok: false, fix: '', problem: refused }, id);
+  }
+  for (const options of [{ ...f.args, '--replace': true, '--model': `${A}#persistent` }, ...['--review-model', '--quick-model', '--deep-model'].map(option => ({ '--language': 'ja', [option]: `${A}#persistent` }))]) {
+    await assert.rejects(saveSetup(f.context, f.path, options, environment), { message: `[AZPR] ${refused}` }, Object.keys(options).at(-1));
+  }
+  assert.deepEqual([await readFile(f.path, 'utf8'), await readFile(f.pat, 'utf8')], [initial, token], 'The settings and the token file stay as they were.');
 
   // Saved, a list is one entry per pass in the settings; who rates in that mode stays as it was.
   const first = await save({ changes: { reviewModel: `${A}*2,${B}`, quickModel: B, deepModel: `${B},${A}#high` } });

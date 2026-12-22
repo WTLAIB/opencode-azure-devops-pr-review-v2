@@ -684,24 +684,26 @@ test('the receipt says about when the wait for a used-up limit ends, where the p
   assert.ok(!refused.notices.some(n => /retrying in a new session/.test(n.text)));
 });
 
-test('a used-up ChatGPT usage limit: OpenCode\'s retry is refused, no new session starts and the receipt names the limit', async t => {
-  let retry;
-  const f = await fixture(t, {
-    async during({ session, role, turn, emit }) {
-      if (role !== 'azpr-review-reviewerb' || turn) return;
-      // OpenCode 2.2.3 types the limit, which arrives as a 429, and proposes a retry after its retry-after.
-      retry = await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), attempt: 2,
-        error: { type: 'provider.chatgpt-limit', status: 429 }, decision: { retry: true, delay: 900000 } });
-    },
-    answer({ role }) { return role === 'azpr-review-reviewerb' ? { $provider: 429, $providerType: 'provider.chatgpt-limit' } : undefined; },
-  });
-  const receipt = await f.command();
-  assert.deepEqual(retry.decision, { retry: false });
-  assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
-  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
-  assert.match(receipt, /ChatGPT reports the subscription usage limit as reached \(provider\.chatgpt-limit\), so a new session would fail the same way and is not started/);
-  const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
-  assert.deepEqual(secondPass.requestObservations.retries, [{ attempt: 2, proposed: true, allowed: false, usedUp: 'provider.chatgpt-limit' }]);
+test('a used-up limit, and a free model beside a Go plan: OpenCode\'s retry is refused, no new session starts and the receipt names it', async t => {
+  for (const [type, named] of [['provider.chatgpt-limit', 'ChatGPT reports the subscription usage limit as reached'], ['provider.go-active', 'OpenCode refuses its free models while an OpenCode Go plan is active']]) {
+    let retry;
+    const f = await fixture(t, {
+      async during({ session, role, turn, emit }) {
+        if (role !== 'azpr-review-reviewerb' || turn) return;
+        // The host types the refusal, which arrives as a 429, and proposes a retry after its retry-after.
+        retry = await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), attempt: 2,
+          error: { type, status: 429 }, decision: { retry: true, delay: 900000 } });
+      },
+      answer({ role }) { return role === 'azpr-review-reviewerb' ? { $provider: 429, $providerType: type } : undefined; },
+    });
+    const receipt = await f.command();
+    assert.deepEqual(retry.decision, { retry: false }, type);
+    assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
+    assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
+    assert.ok(receipt.includes(`${named} (${type}), so a new session would fail the same way and is not started. `), receipt);
+    const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
+    assert.deepEqual(secondPass.requestObservations.retries, [{ attempt: 2, proposed: true, allowed: false, usedUp: type }]);
+  }
 });
 
 test('a permanent provider failure is not retried and the other pass continues; the receipt says that not every pass reviewed the file', async t => {
@@ -1791,9 +1793,9 @@ test('a configured model variant is bound to its reviewer sessions; an unknown v
   assert.equal(g.sessions.size, 0, 'No pass starts, also not the one whose model is fine.');
 });
 
-test('the variant persistent is refused before a session starts, whatever model names it, and only the modes that name it are held up', async t => {
+test('the variant persistent is refused before a session starts, also of a model that offers it, and only the modes that name it are held up', async t => {
   const why = 'names the variant persistent, which AZPR cannot use: OpenCode then writes messages of its own into a review session, which AZPR does not accept there. Choose another variant in the settings.';
-  const f = await fixture(t, { settings(s) { s.models.review.reviewers[1] = 'fixture/review-b#persistent'; s.models.deep.rater = 'fixture/absent#persistent'; s.models.quick.reviewers = ['fixture/review-a']; } });
+  const f = await fixture(t, { variants: ['high', 'persistent'], settings(s) { s.models.review.reviewers[1] = 'fixture/review-b#persistent'; s.models.deep.rater = 'fixture/rate#persistent'; s.models.quick.reviewers = ['fixture/review-a']; } });
   const check = await f.command('pr-check');
   assert.ok(check.includes(`| Model | FAILED | The selected review.reviewers[1] model ${why} |`), check);
   assert.ok(check.includes(`The selected deep.rater model ${why} /pr-deep is unavailable until it is fixed; other commands are not affected. |`), check);

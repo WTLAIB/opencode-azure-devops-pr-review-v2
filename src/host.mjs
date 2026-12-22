@@ -250,7 +250,8 @@ export const USED_UP_LIMITS = Object.freeze({
 /**
  * The model variants no private session can run with, whatever model offers them, and why. With `persistent` (OpenCode
  * 2.6.0 to the tested version) the host writes reminders of its own into the session while the model works, and a turn
- * of AZPR's accepts nobody's messages but the few that `requestReview` names.
+ * of AZPR's accepts nobody's messages but the few that `requestReview` names. It does so for the models of the provider
+ * `openai` and for a variant of that name with the reasoning effort `disabled`; AZPR goes by the name alone.
  */
 export const UNUSABLE_VARIANTS = Object.freeze({
   persistent: 'OpenCode then writes messages of its own into a review session, which AZPR does not accept there',
