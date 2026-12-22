@@ -9,13 +9,14 @@
  * orphaned data are removed. Several OpenCode processes may share this
  * directory, so cleanup only touches clearly stale or evicted entries.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants, readFileSync } from 'node:fs';
 import { chmod, link, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
 export const REVIEW_LIMIT = 20;
+const METRICS_LIMIT = 20;
 /** A boot ID as Linux writes it (`/proc/sys/kernel/random/boot_id`): a UUID in lower case. */
 export const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RECEIPT_LIMIT = 50;
@@ -185,6 +186,38 @@ async function writeAtomic(path, content) {
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temporary, content, { mode: 0o600 });
   await rename(temporary, path);
+}
+
+// One file per command, with no shared index to lose in a concurrent write.
+// An automatic comment step replaces its own review's summary in place.
+export async function savePerformance(root, summary, signal) {
+  const dir = join(root, 'metrics');
+  await privateDirectory(dir);
+  const key = `azpr-${Date.parse(summary.endedAt)}-${summary.id}.json`;
+  const owned = /^azpr-\d{13}-[a-f0-9]{8}\.json$/;
+  if (!owned.test(key)) throw new Error('Invalid performance record name.');
+  const temporary = join(dir, `.azpr-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify(summary, null, 2) + '\n', { mode: 0o600, flag: 'wx', signal });
+    signal?.throwIfAborted();
+    await rename(temporary, join(dir, key));
+  } catch (error) {
+    if (error.code !== 'EEXIST') await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+  // All writers use the same total order, even for simultaneous completions.
+  const records = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    if (owned.test(entry.name)) records.push(entry.name);
+    // A process may have exited between the write and the rename.
+    else if (/^\.azpr-[a-f0-9-]{36}\.tmp$/.test(entry.name)) {
+      const path = join(dir, entry.name);
+      const file = await lstat(path).catch(() => null);
+      if (file && Date.now() - file.mtimeMs > STALE_DATA_MS) await rm(path, { force: true });
+    }
+  }
+  for (const old of records.sort().reverse().slice(METRICS_LIMIT)) await rm(join(dir, old), { force: true });
 }
 
 /**

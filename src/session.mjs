@@ -1,6 +1,6 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
@@ -287,7 +287,7 @@ export const splitsWork = failureClass => failureClass === 'overflow' || failure
  * tool calls are the turn's (`assistants`), and the notices of this session's commands that were looked at
  * (`notices`).
  */
-export async function requestReview(context, { sessionID, text, role, model, metadata, signal, retriedFailures, since, settled }) {
+export async function requestReview(context, { sessionID, text, role, model, metadata, signal, retriedFailures, since, settled, onUsage }) {
   const api = sessionApi(context, ['prompt', 'wait', 'context', 'get']);
   if (!textValue(sessionID) || !textValue(text) || !textValue(role)) throw new Error('[AZPR] A session, role and literal prompt are required.');
   const selectedModel = modelRef(model);
@@ -347,6 +347,10 @@ export async function requestReview(context, { sessionID, text, role, model, met
   const retried = retriedSteps(turn, retriedFailures);
   const terminal = turn.at(-1);
   const assistants = turn.filter(message => message?.type === 'assistant');
+  // A repair sees the preceding turns again. Count only this turn, even when it failed.
+  if (onUsage) {
+    try { onUsage(tokenUsage(assistants)); } catch { /* Missing usage cannot change the turn. */ }
+  }
   const final = assistants.at(-1);
   const answer = final && Array.isArray(final.content) ? normalizeAnswer(final, sessionID) : undefined;
   // A response of the turn that reached the model's output limit is the turn's own outcome: its answer is not whole,

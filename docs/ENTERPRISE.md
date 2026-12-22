@@ -462,7 +462,10 @@ file, contact neither Azure DevOps nor a model, and store nothing. What they
 are told of the settings never includes the PAT or a proxy's user name and
 password.
 
-Diagnostics are off by default (`debug.enabled: false`). When enabled, they
+Check the [performance counter settings and retention](DEBUGGING.md#performance-counters)
+when auditing local state.
+
+Debug logs are off by default (`debug.enabled: false`). When enabled, they
 can include source, PR details, prompts, answers and secrets echoed in them.
 The default location is `…/opencode/azpr-v2-debug/`, separate from review state;
 `debug.directory` changes it and `debug.keepRuns` defaults to 20 (`0` keeps all).

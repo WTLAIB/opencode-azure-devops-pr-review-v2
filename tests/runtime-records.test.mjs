@@ -13,6 +13,80 @@ import {
   sleep, slowStages, until, within
 } from './runtime-fixture.mjs';
 
+test('metrics for a cancellation or a manual preview are written after session cleanup', async t => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture(t, {
+    settings(s) {
+      s.performanceMetrics = true;
+      s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+      delete s.debug;
+    },
+    async during({ role }) {
+      if (ROLES[role].format !== 'initial') return;
+      entered.resolve();
+      await release.promise;
+    },
+    interrupting() { release.resolve(); },
+  });
+  t.after(() => release.resolve());
+  const observed = [];
+  const write = fsPromises.writeFile;
+  fsPromises.writeFile = async (path, data, options) => {
+    if (String(path).startsWith(join(f.stateDirectory, 'metrics', '.azpr-'))) {
+      observed.push([JSON.parse(data).status, [...f.sessions.keys()]]);
+    }
+    return write(path, data, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    const stopped = f.command();
+    await entered.promise;
+    assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+    assert.match(await stopped, /\] CANCELLED/);
+    const receipt = await f.command();
+    const report = reportSession(receipt);
+    assert.match(await f.command('pr-comment', reviewId(receipt)), /\] PREVIEW/);
+    assert.deepEqual(observed, [['CANCELLED', []], ['COMPLETE', [report]], ['PREVIEW', [report]]]);
+  } finally {
+    fsPromises.writeFile = write;
+    syncBuiltinESMExports();
+  }
+});
+
+test('a stalled metrics write stops holding the receipt after one second and cannot prevent cleanup', { timeout: 5000 }, async t => {
+  const f = await fixture(t, { settings(s) { s.performanceMetrics = true; delete s.debug; } });
+  const entered = deferred(), release = deferred();
+  const write = fsPromises.writeFile;
+  let signal;
+  fsPromises.writeFile = async (path, data, options) => {
+    if (!String(path).startsWith(join(f.stateDirectory, 'metrics', '.azpr-'))) return write(path, data, options);
+    signal = options?.signal;
+    entered.resolve();
+    await release.promise;
+    throw new Error('Late refusal');
+  };
+  syncBuiltinESMExports();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const result = f.command();
+    await entered.promise;
+    assert.equal(f.sessionsFor('azpr-review-reviewer').length, 0);
+    assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 0);
+    t.mock.timers.tick(999);
+    assert.equal(signal?.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signal.aborted, true);
+    t.mock.timers.reset();
+    const receipt = await result;
+    assert.match(receipt, COMPLETE);
+    assert.deepEqual([...f.sessions.keys()], [reportSession(receipt)]);
+  } finally {
+    release.resolve();
+    fsPromises.writeFile = write;
+    syncBuiltinESMExports();
+  }
+});
+
 test('a run is on record before its STARTED notice and every session before its prompt, and the record goes right before its receipt', async t => {
   const at = [];
   let f, form, created = 0;

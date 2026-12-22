@@ -17,7 +17,7 @@ import { randomUUID, X509Certificate } from 'node:crypto';
 import { createReviewSession, requestReview, interruptSession, appendReport, classifyFailure, retryEvidence } from './session.mjs';
 import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem } from './config.mjs';
 import { parseUniqueJSON, parseReviewRequest, parseCommentRequest, visibleText } from './output.mjs';
-import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations } from './diagnostics.mjs';
+import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations, createReadMetrics, phaseTimings, performanceSummary } from './diagnostics.mjs';
 import { createCommentData, captureObservation, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
 import { prepareComments, plansWithoutModel, publishPlan, discussionDigest, PLANNING_PARALLEL_PAGES } from './comment-work.mjs';
 import { automaticPublicationProblems, automaticPublicationRepeats, automaticPublicationNothingNew, publicationItems, publishableFindings, reviewMethod, sinceOf,
@@ -28,7 +28,7 @@ import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCe
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy } from './since.mjs';
-import { createReviewStore, createReviewWrites, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
+import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
 
@@ -1034,7 +1034,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       try {
         for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
           const progress = sessionProgress(next.value);
-          if (progress) touch(grants.get(progress.sessionID), progress.activity);
+          if (progress) {
+            const grant = grants.get(progress.sessionID);
+            touch(grant, progress.activity);
+            if (progress.streamStarted) grant?.timing?.streamStarted();
+          }
         }
       } catch { /* The feed ended; the next watched stage subscribes again. */ }
       if (eventFeed === iterator) eventFeed = null;
@@ -1120,6 +1124,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         sessionID, role: g.role, model: modelRef(g.model), text, metadata: { azprGrant: nonce },
         // An interrupted stream that the host recovered by retrying the step counts by this record of the failure.
         signal, settled: () => close(g), since: g.validated, retriedFailures: g.retriedFailures,
+        onUsage: g.usage ? rows => { for (const row of rows) g.usage.push(row); } : undefined,
       }), signal);
       // An answer counts only where the host ran the hooks that a turn needs; nothing of one that did not is kept.
       if (g.admitted <= before.admitted || g.calls <= before.calls) throw new Error('Required V2 prompt/context hooks were not observed; the answer cannot be accepted.');
@@ -1204,7 +1209,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // assistant message that asked for the call, until that message's turn is looked at.
       reads: new Set(), readsBy: new Map(),
       toolErrorDetails: settings.debug.enabled ? [] : undefined,
-      timing: settings.debug.enabled ? createStageTiming() : undefined,
+      timing: settings.debug.enabled || run.readMetrics ? createStageTiming() : undefined,
+      usage: run.readMetrics ? [] : undefined,
+      readMetrics: spec.format === 'initial' ? run.readMetrics?.session(role) : undefined,
     };
     grants.set(made.id, g);
     const record = { role, profile: spec.mode, stage: spec.stage, label, model: idModel, sessionID: made.id, title, attempt,
@@ -1353,6 +1360,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       record.durationMs = Date.parse(record.endedAt) - Date.parse(record.startedAt);
       record.remainingRunMsAtEnd = remainingRunMs(run);
       if (g.timing) record.timing = g.timing.finish();
+      if (g.readMetrics) record.readMetrics = g.readMetrics.summary();
+      if (g.usage?.length) record.measuredTokens = { ...usageTotals(g.usage), requests: g.usage.length };
       if (settings.debug.enabled && !runSignal.aborted) {
         try {
           const requests = tokenUsage(await deadline(() => context.session.context({ sessionID: made.id }), 5000));
@@ -1397,6 +1406,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     await run.debug.write('result.json', { id: run.id, status, reportKind: run.draft ? 'incomplete-draft' : report ? 'report' : 'none',
       error: failure || undefined, abortUnconfirmed: Boolean(run.abortUnconfirmed), endedAt: new Date().toISOString(),
       readiness: run.readiness, azureCalls: run.azureCalls ?? 0, azureRetries: run.azureRetries ?? 0,
+      ...(run.readMetrics ? { phaseTimings: phaseTimings(run.stages), readMetrics: run.readMetrics.summary() } : {}),
       ...(run.afterReview ? { afterReview: run.afterReview } : {}),
       ...(run.auto ? { automatic: { ...run.auto, sourceReview: run.review?.id, heldBack: run.heldBack ?? [], ...(run.nothingNew ? { nothingNew: run.nothingNew } : {}) } } : {}),
       ...(run.searchUnavailable?.size ? { searchUnavailable: [...run.searchUnavailable.keys()] } : {}),
@@ -1412,6 +1422,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     requireMethods(context, ['session.create', 'session.get', 'session.prompt', 'session.wait', 'session.context', 'session.interrupt', 'session.synthetic'], 'the review workflow');
     let id; do { id = randomUUID().slice(0, 8); } while (runs.has(id) || completed.has(id));
     const run = { ...details, id, active: true, controller: new AbortController(), stages: [], toolText: new Map(), observations: new Map(),
+      readMetrics: settings.performanceMetrics && details.mode !== 'check' ? createReadMetrics() : undefined,
       deadlineAt: settings.runTimeoutSeconds === null ? null : Date.now() + settings.runTimeoutSeconds * 1000,
       startedAt: new Date().toISOString(), changes: new Map(), deleted: new Set() };
     runs.set(id, run);
@@ -1449,12 +1460,27 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       runs.delete(id);
       sourceRuns.delete(run.origin);
       if (run.lockKey) commentLocks.delete(run.lockKey);
-      if (run.debug) await finishDiagnostics(run, outcome.status, outcome.report, outcome.failure);
-      else run.debug = { directory: '', warnings: [] };
+      if (run.readMetrics) {
+        // Measure through the end of the workflow, before cleanup or the receipt.
+        // Defer the metrics write until sessions due for deletion are closed to commands.
+        try {
+          const summary = performanceSummary(run, outcome.status);
+          run.performance = run.parentMetrics ? { ...run.parentMetrics, automaticComment: summary } : summary;
+        } catch { /* Optional local statistics. */ }
+      }
+      if (!run.debug) run.debug = { directory: '', warnings: [] };
+      else if (settings.debug.enabled) await finishDiagnostics(run, outcome.status, outcome.report, outcome.failure);
       // Data of reviews that did not complete is private scratch; keep it only for debugging.
       if (!run.review && outcome.status !== 'COMPLETE' && !settings.debug.enabled) await discardData(run);
     }
     return { run, ...outcome };
+  }
+
+  // A failed or slow save cannot hold session cleanup. Finish waiting before
+  // retiring the run, so no wait separates the review choice from its save.
+  async function saveCounters(run) {
+    try { await deadline(signal => savePerformance(store.root, run.performance, signal), 1000); }
+    catch { /* Best effort. */ }
   }
 
   // ----------------------------------------------------- command bodies
@@ -1856,6 +1882,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const named = await rememberReview(run, review);
       const finished = await finishCleanup(run, review, obsolete);
       const cleaned = finished.changed ? await persistReview(review) : named;
+      if (run.performance) await saveCounters(run);
       // Its sessions are on the review's record once a save names them (the first names them all), and those whose
       // deletion OpenCode did not answer on the run's own record of what is still to be deleted. Otherwise the run's
       // record stays, and a later load deletes what the run chose to delete.
@@ -1868,6 +1895,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       void releaseExpired();
     } else {
       await releaseUnfinished(run, output);
+      if (run.performance) await saveCounters(run);
       await run.journal.retire(run.settled !== false);
     }
     // A review stopped while its report was delivered stays COMPLETE, but its comment step is off,
@@ -1883,7 +1911,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     output.text = renderReceipt(run, enclosed, status, failure, settings);
     // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
-    if (handsOn) output.next = { review, after };
+    if (handsOn) output.next = { review, after, parentMetrics: run.performance };
     // Where no preview follows by itself (afterReview: none, a review that was stopped, or one without findings to
     // comment on, which the step skips), the panel offers what the receipt names: a preview, and the findings to
     // adjust before it. Where one follows, its own notices are what the panel shows next.
@@ -2088,7 +2116,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   function unknownMethod(review) {
     return `[AZPR] Review ${review.id} does not say how its findings were produced in a way this version knows; run a new review before commenting.`;
   }
-  async function commentRun(review, { publish, notifySession, auto, adjust, seen }, output, dispatch) {
+  async function commentRun(review, { publish, notifySession, auto, adjust, seen, parentMetrics }, output, dispatch) {
     // A saved review whose method cannot be established is never commented on.
     if (!reviewMethod(review)) throw new Error(unknownMethod(review));
     // Planning needs the first reviewer model of the review's mode; posting a saved preview needs no model.
@@ -2100,7 +2128,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const step = auto && `(automatic ${auto.mode === 'publish' ? 'publication' : 'preview'} after review ${review.id} completed; ${auto.source})`;
     const { run, status, report, failure } = await workflow({ origin: review.origin, notifySession, mode: 'comment', planning, publishes: Boolean(publish),
       profile: review.profile, review, lockKey: targetKey(review.target), startNote: ` It acts on ${describeReview(review)}.`,
-      ...(auto ? { auto, startLabel: step } : adjust ? { startLabel: `(adjusting the findings of review ${review.id})` } : {}) }, async run => {
+      ...(auto ? { auto, startLabel: step, parentMetrics } : adjust ? { startLabel: `(adjusting the findings of review ${review.id})` } : {}) }, async run => {
       run.snapshot = review.snapshot;
       // Under the comment lock, where no other comment command of this PR runs: the review's comments are still
       // the ones this command was picked for.
@@ -2252,6 +2280,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const named = await persistReview(review);
     const finished = await finishCleanup(run, review, obsolete);
     const cleaned = finished.changed ? await persistReview(review) : named;
+    if (run.performance) await saveCounters(run);
     // The run's own record goes now, before the choice of the current review: nothing is awaited between that choice
     // and the receipt but its save.
     await run.journal.retire(!deletesSessions || !survivorsOf(run).length || ((named || cleaned) && finished.recorded));
@@ -2422,7 +2451,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * findings to comment on gets one notice instead and no planning or model; a
    * stopping plugin starts nothing; a busy conversation or PR skips the step.
    */
-  async function commentAfterReview(sessionID, { review, after }) {
+  async function commentAfterReview(sessionID, { review, after, parentMetrics }) {
     if (disposed) return;
     const step = after.mode === 'publish' ? 'publication' : 'preview';
     const manual = `/pr-comment ${review.id}${after.mode === 'publish' ? `, then /pr-comment ${review.id} --publish` : ''}`;
@@ -2431,7 +2460,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         await deliver(sessionID, `[AZPR ${review.id}] Automatic ${step} skipped: the review has no findings to comment on, so nothing was planned or posted and no model was used. /pr-comment ${review.id} still previews a summary-only comment.`, review.id);
         return;
       }
-      await launch('pr-comment', sessionID, (output, dispatch) => commentOn(review, { publish: after.mode === 'publish', notifySession: sessionID, auto: after }, output, dispatch));
+      await launch('pr-comment', sessionID, (output, dispatch) => commentOn(review, { publish: after.mode === 'publish', notifySession: sessionID, auto: after, parentMetrics }, output, dispatch));
     } catch (error) {
       if (disposed) return;
       await deliver(sessionID, error?.busy
@@ -2454,11 +2483,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // that a call a person stops ends by itself. The call then ends at once and the request only it waits for is
     // aborted, while reads the run's other sessions share go on.
     const given = execution.signal, stop = given instanceof AbortSignal ? given : undefined;
-    let outcome;
+    let outcome, args;
     // Bounded by the Azure DevOps call timeouts, so the inactivity watchdog waits for it.
     g.watch.toolsRunning++;
     try {
-      outcome = await scoped(() => runReviewTool(name, clone(input ?? {}), { azure, run: g.run, snapshot, signal: stop }), stop);
+      outcome = await scoped(() => {
+        args = clone(input ?? {});
+        return runReviewTool(name, args, { azure, run: g.run, snapshot, signal: stop });
+      }, stop);
     } catch (error) {
       if (!g.run.active || g.run.controller.signal.aborted || stop?.aborted) throw error;
       if (error?.kind === 'timeout') g.toolTimeouts++;
@@ -2490,6 +2522,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // A call the host stopped ends here: it showed the session nothing, so nothing is credited to it.
     if (stop?.aborted) throw abortError(stop);
     if (observation) g.run.toolText.set(observation.key, observation);
+    g.readMetrics?.read(name, args, outcome);
     // Only contents this call showed at the reviewed commits count as this session's reads, and only once the
     // turn of the assistant message that asked for the call is looked at (`ask`): OpenCode names that message
     // to the tool. A call that names none is credited to no turn.
@@ -2719,6 +2752,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         g.primaryPrepared = false;
         g.calls++;
         g.timing?.modelRequest();
+        g.readMetrics?.request();
         touch(g, `model request ${g.calls} was sent`);
       } catch (error) {
         if (observed) observed.rejectedRequests++;

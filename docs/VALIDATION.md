@@ -120,6 +120,7 @@ the host (interrupting another session, above); 0.6.1 corrects both.
 
 | Behaviour | Said in | Checked on 2.5.1 by |
 | --- | --- | --- |
+| Usage in assistant messages for the simulated review on OpenCode 2.5.1, including its overflow attempt | [Performance counters](DEBUGGING.md#performance-counters), `src/host.mjs` | `host-v2-comment-scale.mjs`, which compared the review counters and debug totals on 2026-12-23 |
 | A request's instruction part, built from sources kept as `{ key, text }` and joined with a blank line; what the host adds for a conversation's place to every request | `host.mjs`; ARCHITECTURE; tests | `ca` probe; `parts` and `form` controls; the smoke's step for the configured instruction file; the request comparison |
 | The message the host leaves after a native read beside an instruction file, and the files its metadata names; which files it loads (`AGENTS.md`, from 2.3.1 also `CLAUDE.md`, from 2.4.4 at most 512 KiB and also after a read on a paired machine) | `host.mjs`; ARCHITECTURE; tests | `n1` probe; `hide` control; the smoke's step for the nested file; source: `packages/core/src/instruction-discovery.ts` (`filenames`) and `packages/core/src/session/instructions.ts` (`MAX_BYTES`, `SessionInstructions.discover`) for which files are loaded |
 | The line of a request's environment that names the project folder ("Workspace root folder: <path>", 2.3.0 to the tested version) | tests | the smoke, which normalises that line in the request bodies it compares; source: `packages/core/src/instructions/builtins.ts` (`environment`) |
@@ -180,6 +181,28 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
+
+## 0.7.0 release candidate acceptance (2026-12-23)
+
+Tree `7d59354` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
+22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1. The change from
+`853fa3c` adds [optional performance counters](DEBUGGING.md#performance-counters).
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 982 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services. |
+| 120-file fixture | The review recorded 26 requests, 26 usage rows, 59,025 input tokens and 37 source reads, with debug on and off. The review with debug on matched the debug token totals. The run with cleanup kept just the report session after review. |
+| Repeated reads | A simulated runtime review with four reads recorded two repeats and one cross-pass read. The enabled and disabled cases made the same number of host context reads and prompts. |
+| Command records | The tests checked the automatic preview in its review's record, the separate manual preview, a check with no record, cancellation, missing usage and the absence of private fixture markers. |
+| Local storage | The store tests checked replacement, pruning, stale temporary files, private permissions and symlinks. In a separate local probe 32 Node processes started together, each saving a review and then its automatic step, with four IDs per timestamp. The newest 20 complete pairs remained. |
+| Delayed or refused writes | A blocked write reached the controlled one-second deadline after reviewer sessions had already been removed. The receipt was complete. A refused directory also left the review and cleanup intact. |
+| Deliberately broken copies | Tests rejected removing the deadline, changing it to 1 or 2,000 ms, omitting the abort signal, dropping stream start events, losing the read round boundary and keeping records in reverse age order. |
+| Settings | With debug both on and off, loading complete 0.6.4 settings added just the new default. The 0.6.4 validator rejected the extra key with either value and accepted the file after its removal. |
+| User commands | The counter listing printed the latest record in both scale profiles. The service restart command succeeded on an isolated loopback service. |
+
+These observations do not measure provider latency, actual charges or review
+accuracy. The usage counts come from a simulated provider.
 
 ## 0.6.4 release candidate acceptance (2026-12-23)
 

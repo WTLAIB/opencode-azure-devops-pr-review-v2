@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23
+
+Use the new `performanceMetrics` setting to see where reviews spend time,
+how many tokens OpenCode reported and how often reads repeated. You can
+collect these counts with debug logging off.
+
+Existing version 3 settings still work. See
+[upgrading](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.7.0/docs/INSTALLING.md#upgrading)
+before returning to an earlier version.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.0) ·
+[How it works](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.7.0/docs/DEBUGGING.md#performance-counters)
+
 ## 0.6.4 — 2026-12-23
 
 During a review or comment run, AZPR can reuse the text of file and diff

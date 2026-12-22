@@ -70,7 +70,7 @@ test('every setting with a default is in the example, the schema and the complet
   // New names follow the ones a file has, in the order of the example.
   assert.deepEqual(Object.keys(settings), ['version', 'models', 'azure', ...Object.keys(example).filter(key => !['$schema', 'version', 'models', 'azure'].includes(key))]);
   assert.deepEqual(added, ['models.review.rater', 'models.deep', 'models.quick', 'enabled', 'returnReport', 'debug', 'outputLanguage', 'runTimeoutSeconds', 'shell',
-    'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'afterReview', 'azure.pat', 'azure.concurrency', 'azure.callTimeoutSeconds', 'azure.archiveMegabytes',
+    'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure.pat', 'azure.concurrency', 'azure.callTimeoutSeconds', 'azure.archiveMegabytes',
     'azure.proxy', 'azure.caFile', 'azure.verifyTls', 'workflow'], 'A group added as a whole is named once.');
   // Every default has a schema entry with the same default. A list is one value.
   const defaultsOf = (node, at) => Object.entries(node).flatMap(([key, value]) => value !== null && typeof value === 'object' && !Array.isArray(value) ? defaultsOf(value, [...at, key]) : [[[...at, key], value]]);
@@ -153,6 +153,19 @@ test('an unknown key is named only when it looks like a setting name, so a paste
     const raw = container === 'settings' ? { ...input(), [pasted]: '' } : { ...input(), azure: { ...input().azure, [pasted]: '' } };
     assert.throws(() => validateSettings(raw), error => error.message.startsWith(`Unknown setting in ${container} (its name is not shown`) && !error.message.includes(pasted.slice(0, 20)));
   }
+});
+
+test('performance counters default off independently of debug and accept only a boolean', () => {
+  const raw = input();
+  delete raw.performanceMetrics;
+  assert.equal(validateSettings(raw).performanceMetrics, false);
+  for (const enabled of [false, true]) {
+    assert.equal(validateSettings({ ...raw, debug: { enabled } }).performanceMetrics, false);
+    const settings = validateSettings({ ...raw, debug: { enabled }, performanceMetrics: !enabled });
+    assert.equal(settings.performanceMetrics, !enabled);
+    assert.equal(settings.debug.enabled, enabled);
+  }
+  for (const value of [0, 'true', {}, null]) assert.throws(() => validateSettings({ ...raw, performanceMetrics: value }), /performanceMetrics must be boolean/);
 });
 
 test('defaults: no whole-run timeout, shell denied, bounded Azure DevOps calls and sharded workflow', () => {

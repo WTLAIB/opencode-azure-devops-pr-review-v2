@@ -232,6 +232,161 @@ test('debug records keep each stage\'s per-request token usage and the run\'s ca
   assert.equal(run.tokens.cachedInputShare, Number((900 / (900 + 1000 * requests.length)).toFixed(4)));
 });
 
+async function performanceRecords(f) {
+  const dir = join(f.stateDirectory, 'metrics');
+  return Promise.all((await readdir(dir)).sort().map(async name => JSON.parse(await readFile(join(dir, name), 'utf8'))));
+}
+
+test('opt-in metrics reuse the turn, count repairs once and never keep private sessions or debug data', async t => {
+  let lookups = 0;
+  const options = {
+    files: ['/private/Sensitive.java'],
+    settings(s) { s.performanceMetrics = true; delete s.debug; },
+    reading() { lookups++; },
+    tokens: ({ turn }) => ({ input: 3, output: 2, reasoning: 1, cache: { read: turn ? 42 : 0, write: 4 } }),
+    async during({ role, session, invoke }) {
+      if (ROLES[role].format === 'initial') await invoke(session, 'azpr_read_file', { path: '/private/Sensitive.java' });
+    },
+    answer({ role, packet, turn }) {
+      if (ROLES[role].format !== 'dedupe') return undefined;
+      const [first, second] = packet.assignment.findingIds;
+      return { status: 'COMPLETE', merged: [{ id: second, mergedInto: turn ? first : second, reason: 'private evidence' }], report: 'sensitive comment' };
+    },
+  };
+  const f = await fixture(t, options);
+  const receipt = await f.command('pr-review', f.azure.prUrl() + ' confidential-context');
+  assert.match(receipt, /\] COMPLETE/);
+  assert.doesNotMatch(receipt, /Private debug directory/);
+  const [m, extra] = await performanceRecords(f);
+  assert.equal(extra, undefined);
+  assert.deepEqual([m.id, m.mode, m.status], [reviewId(receipt), 'review', 'COMPLETE']);
+  assert.ok(m.durationMs >= m.phaseTimings.reviewers.spanMs);
+  assert.deepEqual([m.requests, m.requestsWithUsage, m.phaseTimings.dedupe.requestsWithUsage], [5, 5, 2]);
+  assert.deepEqual(m.tokens, { input: 15, output: 10, reasoning: 5, cacheRead: 42, cacheWrite: 20, cachedInputShare: 0.5455 });
+  assert.deepEqual([m.readMetrics.reads, m.readMetrics.repeatedReads, m.readMetrics.crossPassReads], [4, 2, 1]);
+  assert.doesNotMatch(JSON.stringify(m), /Sensitive|fixture|private evidence|sensitive comment|confidential-context|sessionID|payload|instructions|toolCalls|ordinary|https:|sha256|\.java/i);
+  assert.deepEqual([...f.sessions.keys()], [reportSession(receipt)]);
+  assert.ok(!JSON.stringify(m).includes(reportSession(receipt)));
+  const observed = lookups;
+  lookups = 0;
+  const off = await fixture(t, { ...options, settings(s) { delete s.debug; delete s.performanceMetrics; } });
+  const plain = await off.command('pr-review', off.azure.prUrl() + ' confidential-context');
+  assert.equal(lookups, observed, 'Collecting counters issues no extra host context calls.');
+  assert.equal(off.prompts().length, f.prompts().length);
+  assert.deepEqual([...off.sessions.keys()], [reportSession(plain)]);
+  await assert.rejects(readdir(join(off.stateDirectory, 'metrics')), { code: 'ENOENT' });
+});
+
+test('a preview shares one metrics record with its review, unknown usage stays unknown and checks take no slot', async t => {
+  const f = await fixture(t, { settings(s) { delete s.debug; s.performanceMetrics = true; s.afterReview.review = 'preview'; } });
+  await f.command('pr-check');
+  await assert.rejects(readdir(join(f.stateDirectory, 'metrics')), { code: 'ENOENT' });
+  const receipt = await f.command();
+  const step = await commentStep(f, receipt);
+  const [m, extra] = await performanceRecords(f);
+  assert.equal(extra, undefined);
+  assert.equal(m.id, reviewId(receipt));
+  assert.equal(m.tokens, null);
+  assert.equal(m.requestsWithUsage, 0);
+  assert.equal(m.automaticComment.id, step.run);
+  assert.ok(m.automaticComment.phaseTimings['comment-plan'].sessions > 0);
+  assert.deepEqual([...f.sessions.keys()], [reportSession(receipt)]);
+  await f.command('pr-comment', m.id);
+  assert.equal((await performanceRecords(f)).length, 2);
+});
+
+test('a reviewer repair counts another read round but only one stream start per request', async t => {
+  const path = '/src/Main.java';
+  const f = await fixture(t, { files: [path], settings(s) {
+    s.performanceMetrics = true;
+    s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+    delete s.debug;
+  }, async during({ session, turn, role, invoke, publish }) {
+    if (ROLES[role].format !== 'initial') return;
+    for (const type of ['session.text.started', 'session.tool.input.started']) publish({ type, data: { sessionID: session.id } });
+    if (turn) await invoke(session, 'azpr_read_file', { path, version: 'head' });
+  }, answer: args => args.turn === 0 ? garbled(args) : undefined });
+  assert.match(await f.command(), /COMPLETE; coverage complete; verification none/);
+  const [m] = await performanceRecords(f);
+  const phase = m.phaseTimings.reviewers;
+  assert.equal(phase.requests, 2);
+  assert.equal(phase.streamsObserved, 2);
+  assert.ok(Number.isFinite(phase.meanFirstStreamMs));
+  assert.equal(m.readMetrics.readRounds, 2);
+  assert.equal(m.readMetrics.repeatOnlyRounds, 1);
+  assert.equal(m.readMetrics.repeatedReads, 1);
+});
+
+test('stopping a reviewer still records the cancelled workflow without retaining debug sessions', async t => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture(t, {
+    settings(s) {
+      s.performanceMetrics = true;
+      s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+      delete s.debug;
+    },
+    async during({ role }) {
+      if (ROLES[role].format !== 'initial') return;
+      entered.resolve();
+      await release.promise;
+    },
+    interrupting() { release.resolve(); },
+  });
+  t.after(() => release.resolve());
+  const running = f.command();
+  await entered.promise;
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  assert.match(await running, /\] CANCELLED/);
+  const [m, extra] = await performanceRecords(f);
+  assert.equal(extra, undefined);
+  assert.equal(m.status, 'CANCELLED');
+  assert.equal(f.sessions.size, 0);
+  assert.equal(m.mode, 'review');
+  assert.doesNotMatch(JSON.stringify(m), /sessionID|fixture|ordinary/);
+});
+
+test('an unavailable metrics directory does not change a review or its cleanup', async t => {
+  const f = await fixture(t, { settings(s) { delete s.debug; s.performanceMetrics = true; } });
+  await writeFile(join(f.stateDirectory, 'metrics'), 'unrelated file');
+  const receipt = await f.command();
+  assert.match(receipt, /\] COMPLETE/);
+  assert.deepEqual([...f.sessions.keys()], [reportSession(receipt)]);
+  assert.equal(await readFile(join(f.stateDirectory, 'metrics'), 'utf8'), 'unrelated file');
+});
+
+test('debug can run on its own when compact statistics are disabled', async t => {
+  const f = await fixture(t, { settings(s) { s.performanceMetrics = false; } });
+  const receipt = await f.command();
+  assert.ok((await stageRecords(receipt)).every(stage => stage.timing && !stage.readMetrics));
+  await assert.rejects(readdir(join(f.stateDirectory, 'metrics')), { code: 'ENOENT' });
+});
+
+test('debug with performance counters separates same-session repeated reads from overlap between passes', async t => {
+  const path = '/src/Main.java';
+  const f = await fixture(t, { files: [path], settings(s) { s.performanceMetrics = true; }, async during({ role, session, invoke }) {
+    if (ROLES[role].format !== 'initial') return;
+    // The fixture also reads HEAD once after this hook.
+    await invoke(session, 'azpr_read_file', { path });
+    await invoke(session, 'azpr_read_file', { path, startLine: 99999 });
+    await invoke(session, 'azpr_read_file', { path, startLine: -1 });
+  } });
+  const receipt = await f.command();
+  const run = JSON.parse(await readFile(join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], 'result.json'), 'utf8'));
+  const reviewers = run.stages.filter(s => ROLES[s.role].format === 'initial');
+  assert.equal(reviewers.length, 2);
+  assert.equal(run.phaseTimings.reviewers.sessions, 2);
+  assert.equal(run.phaseTimings.reviewers.requests, 2);
+  assert.equal(run.readMetrics.crossPassReads, 1);
+  for (const stage of reviewers) {
+    assert.equal(stage.sessionReads, 1);
+    assert.equal(stage.readMetrics.reads, 2);
+    assert.equal(stage.readMetrics.repeatedReads, 1);
+    assert.equal(stage.readMetrics.repeatOnlyRounds, 0);
+    assert.equal(stage.readMetrics.repeatedBytes, run.readMetrics.crossPassBytes);
+    assert.equal(stage.readMetrics.bytes, 2 * stage.readMetrics.repeatedBytes);
+  }
+});
+
 test('stage records omit token usage when the host reports none', async t => {
   const f = await fixture(t);
   const receipt = await f.command();

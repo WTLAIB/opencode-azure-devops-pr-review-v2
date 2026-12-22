@@ -58,6 +58,7 @@ conversations and verifies that `/pr-stop` cancels from that same TUI.
 | `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/reviews/` | Persisted completed reviews (plans and publication ledgers included). |
 | `…/azpr-v2/receipts/` | Receipts that could not be queued to the conversation after three attempts. |
 | `…/azpr-v2/data/` | Private source excerpts and large comment inputs for persisted reviews. |
+| `…/azpr-v2/metrics/` | Optional [performance counters](#performance-counters). |
 | Debug directory (below) | Optional per-run diagnostics. |
 
 ## The terminal panel does not appear
@@ -117,6 +118,54 @@ The panel reads AZPR's notices as text. A notice that was edited, or another
 plugin's message that begins like one, can show up in it; the panel never acts
 on what it shows.
 
+## Performance counters
+
+Performance counters are off by default. To enable them, set
+`performanceMetrics` to `true` in the settings file and run
+`opencode service restart`. AZPR then tries to write one small JSON file
+per review or manual comment workflow under `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/metrics/`.
+Look up the eight-character run ID in the receipt. To see the latest on
+Ubuntu with the default state directory, run
+
+```sh
+ls -1 "${XDG_STATE_HOME:-$HOME/.local/state}/opencode/azpr-v2/metrics" | grep '^azpr-.*\.json$' | sort -r | head -1
+```
+
+Writing these files is best effort. Each save waits at most one second
+for storage. A refusal or timeout leaves the workflow result and session
+cleanup unchanged. A file can be missing or contain just the review.
+One writer replaces one file by rename. Concurrent writers prune files
+in the same order, assuming a common host clock. An interrupted write can
+leave extra records or a temporary file. The next successful save prunes
+again and tries to remove abandoned temporary files older than a day.
+
+The latest 20 commands are kept, ordered by the end of the review or manual
+comment workflow and then by run ID. An automatic preview or publication
+appears under `automaticComment` in the review's file. Each has its own
+duration and totals. A check, a refusal before a workflow begins or a command that
+only displays a saved review takes no slot. A workflow that fails its
+preflight can have a record even if no stage ran.
+
+The summaries contain the command ID, mode, status, timestamps and
+aggregate counters. They include no paths, PR text, source, model names,
+prompts, answers, credentials, error messages or private session IDs.
+Normal review storage and session cleanup are unchanged. Set
+`performanceMetrics` to `false` and restart the service to stop saving them. This
+leaves earlier summaries in place. You can remove the metrics files
+without affecting saved reviews.
+
+`durationMs` runs from the start of the workflow through the report,
+before statistics, session cleanup and receipt delivery. See
+[phase timings and reads](#where-a-run-spent-time-and-repeated-reads).
+`meanFirstStreamMs` uses the requests for which a start was observed.
+`tokens` sums the usage OpenCode returned in each turn, including repairs.
+No extra model request or session lookup is made. `requests` counts
+authorized requests. `requestsWithUsage` counts assistant messages with
+token counts, including all-zero counts. With no usage rows the total is
+`null`. A stopped run can have missing request counts and partial totals
+if stages or messages are still outstanding. These counts do not
+measure subscription charges.
+
 ## Enable diagnostics
 
 In the settings file shown by `/pr-setup` (external configuration for native
@@ -162,6 +211,41 @@ passes and shards run in parallel, and so do the duplicate checks and the
 rating sessions. `ROLE` is the private agent: `azpr-<mode>-reviewer` for the
 first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
 `-dedupe`, `-rating` and `-comment-plan`.
+
+### Where a run spent time and repeated reads
+
+With `performanceMetrics` on, the compact summary and, when debugging,
+`result.json` group sessions in `phaseTimings` by
+`reviewers` (all passes and split attempts), `dedupe`, `rating` or
+`comment-plan` as applicable. The comment command has its own run.
+`spanMs` runs from the earliest session start to the last end, including
+gaps. `sessionSumMs`, `toolSumMs` and `outsideToolSumMs` add work across
+sessions and can exceed that span. `lastEnding` describes a session that
+finished last. Its `stageNumber` matches the numeric prefix on that stage's
+debug files. Missing measurements are `null`.
+
+In a stage's `timing.modelRounds`, `firstStreamMs` measures from the request
+hook to the first observed start of text, reasoning or tool input for that
+session. Events can arrive late or be unavailable. With
+`workflow.stageIdleSeconds` set to `0`, AZPR does not watch for them.
+Neither this interval nor `outsideToolMs` isolates provider queue or
+inference time.
+
+The compact summary adds up `readMetrics` across reviewer stages.
+Debug records show them per stage. They count file and diff answers
+that showed source, including [reused pages](ARCHITECTURE.md#rendered-source-pages).
+`repeatedReads` and `repeatedBytes` count further copies
+of the same tool output for the same commits, paths and window in one
+session. `readRounds` counts rounds returning source, `diffRounds` those
+returning diffs and `repeatOnlyRounds` those with only repeats among the
+source reads. Other tools may also have run in those rounds.
+`replayBytesIfRetained` estimates extra copies in later requests if all
+source answers stayed in context after their first send. The run's own
+`readMetrics.crossPassReads` and `crossPassBytes` count each additional
+reviewer pass receiving an identical page once, even across retries.
+These counters use UTF-8 bytes. Consult `tokens` for host-reported usage.
+Only the counts and sizes are recorded by these metrics. They give no
+session credit for another session's reads.
 
 ## Diagnosis order
 

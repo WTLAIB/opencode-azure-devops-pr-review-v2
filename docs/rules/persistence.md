@@ -123,8 +123,9 @@ written, and write a new one there, not here.
   write creates the file only where none of that name exists, and STARTED
   waits for that write; a session's prompt waits for its write, and a run
   stopped meanwhile sends none; writes go one after another, and none follows
-  the record's retirement. It is retired once the cleanup's last state is
-  saved and before the run chooses the current review, so that nothing is
+  the record's retirement. It is retired after cleanup and any
+  [counter save](../DEBUGGING.md#performance-counters), before the run
+  chooses the current review, so that nothing is
   awaited between that choice and the receipt but its save: it goes where
   every session the run created that is still there is on another record (or
   sessions are not deleted), and otherwise stays, marked as ended. Where a
@@ -191,5 +192,7 @@ written, and write a new one there, not here.
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
   step it hands on. A save of an evicted review must not bring its record back.
+- Follow the [performance counter rules](../DEBUGGING.md#performance-counters)
+  for observations, local writes, cleanup and retention.
 - Diagnostics are opt-in and never record reasoning, headers or provider
   configuration.
