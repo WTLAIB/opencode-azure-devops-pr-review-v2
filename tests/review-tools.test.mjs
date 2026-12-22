@@ -225,7 +225,10 @@ test('cached pages preserve evidence, isolate windows, path and version, and ret
   assert.ok(before > 0);
   assert.equal(renders, before, 'A repeated diff reuses the rendered page without reading BASE text again.');
   assert.doesNotMatch((await diff({ context: 0 })).text, /shared/);
+  const rendered = run.renderCache.pages.size;
   assert.deepEqual((await diff({ fromHunk: 2 })).reads, []);
+  assert.deepEqual((await source({ startLine: 99 })).reads, []);
+  assert.equal(run.renderCache.pages.size, rendered);
   assert.match((await source({ version: 'base' })).text, /2 \| a/);
   assert.match((await source({ version: 'head' })).text, /2 \| b/);
   assert.doesNotMatch((await source({ endLine: 1 })).text, /third/);
@@ -360,9 +363,11 @@ test('a tool call counts as a read only for the versions whose source it showed'
   const far = `/${'文'.repeat(999)}`, near = `/${'舊'.repeat(999)}`;
   sources[`${snapshot.base}:${near}`] = long('old');
   sources[`${snapshot.head}:${far}`] = long('new');
+  const beforeCut = context.run.renderCache.pages.size;
   const cut = await runReviewTool('azpr_read_diff', { path: far }, { ...context, snapshot: { ...context.snapshot, changes: [{ path: far, changeType: ['rename', 'edit'], originalPath: near }] } });
   assert.match(cut.text, /\[Output cut to the tool-output limit; request a narrower range\.\]$/);
   assert.deepEqual(cut.reads, []);
+  assert.equal(context.run.renderCache.pages.size, beforeCut);
   // The observation used for comment anchors is the file read itself, whatever the answer showed.
   assert.equal((await runReviewTool('azpr_read_file', { path: '/src/a.ts', startLine: 99 }, context)).observation.text, sources[`${snapshot.head}:/src/a.ts`]);
 });

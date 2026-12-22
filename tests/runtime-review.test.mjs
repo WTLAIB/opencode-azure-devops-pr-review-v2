@@ -19,6 +19,40 @@ import {
   twoPullRequests, until, within
 } from './runtime-fixture.mjs';
 
+test('completion and /pr-stop release the rendered pages of a live review', async t => {
+  for (const stop of [false, true]) {
+    const ready = deferred(), release = deferred();
+    const f = await fixture(t, { files: ['/src/Main.java'], interrupting() { release.resolve(); }, async during({ role, session, invoke }) {
+      if (ROLES[role].format !== 'initial') return;
+      await invoke(session, 'azpr_read_file', { path: '/src/Main.java' });
+      ready.resolve();
+      await release.promise;
+    } });
+    // Hold the run beyond its removal from the registry to observe the release.
+    let run;
+    const set = Map.prototype.set;
+    const registration = t.mock.method(Map.prototype, 'set', function (key, value) {
+      if (typeof key === 'string' && value?.id === key && value.controller instanceof AbortController && value.active) {
+        run = value;
+        registration.mock.restore();
+      }
+      return set.call(this, key, value);
+    });
+    const result = f.command();
+    try {
+      await ready.promise;
+      assert.ok(run.renderCache.pages.size > 0);
+      if (stop) {
+        assert.match(await f.command('pr-stop', run.id), /cancellation requested/);
+        assert.equal(run.renderCache, undefined);
+      }
+    } finally { release.resolve(); }
+    const receipt = await result;
+    assert.match(receipt, stop ? /\] CANCELLED/ : COMPLETE);
+    assert.equal(run.renderCache, undefined);
+  }
+});
+
 test('a review returns STARTED, progress notices and one COMPLETE receipt, and persists the review', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'] });
   const receipt = await f.command();
