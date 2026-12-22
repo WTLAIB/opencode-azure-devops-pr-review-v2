@@ -63,6 +63,8 @@ plugin while a review runs.
 
 ## Upgrading
 
+Check [host compatibility](releases/v0.6.3.md#compatibility-and-validation) first.
+
 Keep one AZPR entry in the `plugins` list. **Running only `opencode plugin add`
 with a new version adds a second entry**: OpenCode keeps running the version
 listed first and reports the new one as `Duplicate plugin ID: azpr` (from

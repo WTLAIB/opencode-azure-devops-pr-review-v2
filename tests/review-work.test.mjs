@@ -249,7 +249,23 @@ test('a split queues its children behind waiting shards even with a single slot'
   assert.deepEqual(final.initialReports.map(report => report.shard), ['1/2a', '1/2b', '2/2']);
 });
 
-test('stopping a split review drains active children and starts no queued child', async t => {
+test('a split leaves waiting shards ahead of its children while another slot is busy', async t => {
+  const last = Promise.withResolvers();
+  const f = await context(t, { files: ['/a', '/b', '/c', '/d', '/e'], workflow: { shardFiles: 2, parallelSessions: 2 },
+    behave: async ({ payload, read }) => {
+      const { files, shard } = payload.assignment;
+      if (shard === '1/3') throw Object.assign(new Error('split'), { failureClass: 'overflow' });
+      if (shard === '2/3') await last.promise;
+      if (shard === '3/3') last.resolve();
+      for (const file of files) read(file);
+      return answer(payload, []);
+    } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/3', '2/3', '3/3', '1/3a', '1/3b']);
+  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/3a', '1/3b', '2/3', '3/3']);
+});
+
+test('stopping a split review drains the active child and starts no queued child', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
   const f = await context(t, { files, workflow: { parallelSessions: 1 }, behave: async ({ payload }) => {
     if (payload.assignment.files.length === 4) throw Object.assign(new Error('split'), { failureClass: 'overflow' });

@@ -181,9 +181,9 @@ and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 
-## 0.6.3 release candidate acceptance
+## 0.6.3 release candidate acceptance (2026-12-23)
 
-On 2026-12-23, tree `383cd02` was tested on Ubuntu 22.04.5 under WSL2,
+Tree `383cd02` was tested on Ubuntu 22.04.5 under WSL2,
 Node.js 22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1.
 The runtime change from `7d453f4` is confined to
 [review scheduling](ARCHITECTURE.md#review) in `src/review-work.mjs`.

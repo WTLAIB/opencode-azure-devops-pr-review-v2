@@ -682,6 +682,32 @@ test('a review without findings is COMPLETE with the reviewers\' own checks and 
   assert.deepEqual([saved.final.method.duplicateCheck, saved.final.method.rating], [{ groups: 0, failed: 0, merged: 0, refused: 0 }, { state: 'first', model: 'fixture/review-a', sessions: 0, failed: 0, rated: 0, kept: 0 }]);
 });
 
+test('stopping during the first half of a split cannot start the queued half', async t => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture(t, {
+    files: ['/a.ts', '/b.ts'],
+    settings(s) {
+      s.workflow.parallelSessions = 1;
+      s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+    },
+    async during({ role, packet, compact }) {
+      if (role !== 'azpr-review-reviewer') return;
+      if (packet.assignment.files.length > 1) return compact();
+      entered.resolve();
+      await release.promise;
+    },
+    interrupting() { release.resolve(); },
+  });
+  t.after(() => release.resolve());
+  const running = f.command();
+  await entered.promise;
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  assert.match(await running, /\] CANCELLED/);
+  assert.deepEqual(f.sessionsFor('azpr-review-reviewer').map(s => s.packet.assignment.files), [
+    ['/a.ts', '/b.ts'], ['/a.ts'],
+  ]);
+});
+
 test('a compaction the host attempts marks context overflow and the shard is split', async t => {
   const f = await fixture(t, { files: ['/a.ts', '/b.ts'], async during({ role, packet, compact }) {
     if (role === 'azpr-review-reviewer' && packet.assignment.files.length > 1) await compact();

@@ -105,9 +105,11 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
   return reviewTask;
 }
 
-// A split releases its slot. Both children join the same FIFO as the other passes,
-// even if all but one lane had already finished. Keep the original pass/shard/part
-// order for reports, IDs and coverage irrespective of the order in which they ran.
+/**
+ * A split releases its slot. Both children join the same FIFO as the other passes,
+ * even if all but one lane had already finished. Keep the original pass/shard/part
+ * order for reports, IDs and coverage irrespective of the order in which they ran.
+ */
 async function runReviewerPool(run, tasks, limit, worker) {
   const queue = [...tasks], outcomes = [];
   let next = 0, active = 0, failure;
@@ -128,7 +130,7 @@ async function runReviewerPool(run, tasks, limit, worker) {
     function pump() {
       if (!run.active) failure ??= new Error(run.reason || 'Review stopped.');
       while (run.active && !failure && active < limit && next < queue.length) void execute(queue[next++]);
-      // On cancellation wait for in-flight sessions to settle before cleanup.
+      // On cancellation wait for active workers to return before leaving the pool.
       if (!active) {
         if (failure) reject(failure);
         else resolve();
