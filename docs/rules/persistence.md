@@ -167,7 +167,8 @@ written, and write a new one there, not here.
   whichever command made that save; a source review that has no copy on disk;
   and a run that its record did not cover.
 - A session leaves the records only when it is gone: a confirmed deletion, or
-  OpenCode's `Session.NotFoundError`. What is still to be deleted outside a
+  OpenCode's error for a session that does not exist, by either name it has
+  had (`isSessionNotFound` in `host.mjs`). What is still to be deleted outside a
   saved review is on a retry record, apart from the sessions a run keeps on
   purpose; it takes no commands, also after a restart, and a background pass
   tries it again after every run and at load, leaving a run whose command

@@ -268,7 +268,9 @@ file that implements it, say so here.
   count a step by a number of retries: one allowed retry before any output
   leaves no errored message, and would stand for another step's error. A
   message that asks the model to continue an interrupted answer is someone
-  else's message: its text is all that names it, and anyone can post it.
+  else's message: its text is all that names it, and anyone can post it. The
+  host's fixed request after an answer with nothing to see is the one
+  exception ([private sessions](docs/rules/private-sessions.md)).
   The conditions: [Stage attempts](docs/ARCHITECTURE.md#stage-attempts).
 - A changed source commit changes no status: a review is COMPLETE where an
   answer was usable and PARTIAL otherwise, whatever the PR did meanwhile, and

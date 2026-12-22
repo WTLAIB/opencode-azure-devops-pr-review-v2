@@ -129,11 +129,15 @@ test('Azure DevOps REST paths and the api-version live only in azure.mjs; no MCP
 });
 
 test('a rejected session call that names a missing session is told from other failures', () => {
-  // The shape OpenCode 2.2.4 and 2.3.0 reject with: an Error whose _tag and name are the tag, with the session ID.
-  assert.equal(isSessionNotFound(Object.assign(new Error(''), { _tag: 'Session.NotFoundError', name: 'Session.NotFoundError', sessionID: 'ses_gone' })), true);
-  assert.equal(isSessionNotFound({ _tag: 'Session.NotFoundError' }), true);
-  assert.equal(isSessionNotFound(Object.assign(new Error('x'), { name: 'Session.NotFoundError' })), true);
-  for (const other of [new Error('Timed out.'), { _tag: 'Session.MessageNotFoundError' }, { _tag: 'Session.AgentNotFoundError' }, { name: 'NotFoundError' }, 'Session.NotFoundError', null, undefined]) {
+  // The shape OpenCode rejects with: an Error whose _tag and name are the tag, with the session ID. The tag is
+  // Session.NotFoundError through 2.5.1 and SessionNotFoundError from 2.6.0 on.
+  for (const tag of ['Session.NotFoundError', 'SessionNotFoundError']) {
+    assert.equal(isSessionNotFound(Object.assign(new Error(''), { _tag: tag, name: tag, sessionID: 'ses_gone' })), true, tag);
+    assert.equal(isSessionNotFound({ _tag: tag }), true, tag);
+    assert.equal(isSessionNotFound(Object.assign(new Error('x'), { name: tag })), true, tag);
+  }
+  for (const other of [new Error('Timed out.'), new Error('SessionNotFoundError'), { _tag: 'Session.MessageNotFoundError' }, { _tag: 'SessionMessageNotFoundError' }, { _tag: 'Session.AgentNotFoundError' },
+    { _tag: 'MessageNotFoundError' }, { _tag: 'AgentNotFoundError', name: 'SessionNotFoundError' }, { name: 'NotFoundError' }, 'Session.NotFoundError', 'SessionNotFoundError', null, undefined]) {
     assert.equal(isSessionNotFound(other), false, String(other?._tag ?? other?.name ?? other));
   }
 });

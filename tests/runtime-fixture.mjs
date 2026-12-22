@@ -137,9 +137,9 @@ export async function fixture(t, opts = {}) {
     app: opts.version === null ? {} : { version: opts.version ?? TESTED_HOST_VERSION },
     location: { directory },
     // Like a host catalog, each configured model once, however many passes or modes name it: every reviewer, and
-    // a rater that is named.
+    // a rater that is named. `opts.variants` are the variants each of them offers.
     model: opts.modelList === false ? {} : { async list() { return { data: [...new Set(Object.values(settings.models).flatMap(group => [...(group.reviewers ?? []), group.rater]).filter(value => typeof value === 'string' && value)
-      .map(value => value.split('#')[0]))].map(reference => ({ providerID: reference.slice(0, reference.indexOf('/')), id: reference.slice(reference.indexOf('/') + 1), enabled: true, capabilities: { tools: true }, variants: [{ id: 'high' }] })) }; } },
+      .map(value => value.split('#')[0]))].map(reference => ({ providerID: reference.slice(0, reference.indexOf('/')), id: reference.slice(reference.indexOf('/') + 1), enabled: true, capabilities: { tools: true }, variants: (opts.variants ?? ['high']).map(id => ({ id })) })) }; } },
     ...(opts.permissionHook === false ? {} : { permission: { hook: hook('permission') } }),
     ...(opts.plugins ? { plugin: { async list() { return typeof opts.plugins === 'function' ? opts.plugins() : { data: clone(opts.plugins) }; } } } : {}),
     ...(opts.events === false ? {} : { event: { subscribe(options) {
@@ -304,9 +304,26 @@ export async function fixture(t, opts = {}) {
               }
               result = result.answer ?? defaultAnswer({ role, packet });
             }
+            // Like OpenCode 2.6.5 to the tested version: a response that finished "stop" with nothing to see is followed by
+            // the host's own request for a visible answer and by the next step, and after a third such response in a row
+            // the execution fails instead. `$empty` is the content of each empty response.
+            if (result?.$empty) {
+              for (const [index, content] of result.$empty.entries()) {
+                session.history.push({ id: `empty_${++seq}`, type: 'assistant', agent: role, model, finish: 'stop', time: { created: 1, completed: 2 }, content: clone(content) });
+                if (index === 2) {
+                  session.history.push({ id: `idle_${++seq}`, type: 'idle', outcome: 'failed', error: { type: 'empty-response', message: 'Response remained empty after two continuations' } });
+                  session.outcome = 'failed';
+                  return;
+                }
+                session.history.push({ id: `visible_${++seq}`, type: 'synthetic', text: 'Your previous response had no visible output. Continue and produce a visible response.' });
+                await emit('session', 'context', { ...frame, messages: project(session.history) });
+                await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
+              }
+              result = result.answer ?? defaultAnswer({ role, packet });
+            }
             if (result?.$provider) {
               session.history.push({ id: `answer_${++seq}`, type: 'assistant', agent: role, model, finish: 'error', time: { created: 1, completed: 2 },
-                error: { type: result.$providerType ?? 'provider.api', status: result.$provider, message: 'fixture' }, content: [] }, { id: `idle_${++seq}`, type: 'idle', outcome: 'failed' });
+                error: { type: result.$providerType ?? 'provider.api', status: result.$provider, message: 'fixture', ...(result.$retryAfterMs === undefined ? {} : { retryAfterMs: result.$retryAfterMs }) }, content: [] }, { id: `idle_${++seq}`, type: 'idle', outcome: 'failed' });
               session.outcome = 'failed';
               return;
             }

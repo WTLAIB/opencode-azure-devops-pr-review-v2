@@ -337,7 +337,8 @@ test('a grouping pass that fails costs only the grouping; /pr-stop during it sta
   const entered = deferred();
   let hold = false;
   const f = await fixture(t, { files,
-    answer: input => input.role === 'azpr-review-comment-plan' && input.packet.commentWork.kind === 'group' && failing ? { $provider: 401 } : reviewers(input),
+    answer: input => input.role === 'azpr-review-comment-plan' && input.packet.commentWork.kind === 'group' && failing
+      ? { $provider: 429, $providerType: 'provider.chatgpt-workspace-limit', $retryAfterMs: 18000000 } : reviewers(input),
     async during({ session, role, packet, turn }) {
       // The pass's request is under way until AZPR interrupts its session: the stop ends it, no clock does.
       if (hold && role === 'azpr-review-comment-plan' && packet.commentWork.kind === 'group' && !turn) { entered.resolve(); await new Promise(resolve => { session.onInterrupt = resolve; }); }
@@ -345,7 +346,7 @@ test('a grouping pass that fails costs only the grouping; /pr-stop during it sta
   await f.command();
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW/);
-  assert.ok(f.notices.some(n => /PROGRESS — Planning comments: the grouping failed \([^\n]*\); planning goes on without grouping repeated places\./.test(n.text)));
+  assert.ok(f.notices.some(n => /PROGRESS — Planning comments: the grouping failed \([^\n]* and asks to try again after about \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\), [^\n]*\); planning goes on without grouping repeated places\./.test(n.text)), 'The notice holds the time to wait for.');
   assert.match(preview, /Inline comments prepared: 6\n/);
   assert.doesNotMatch(preview, /Also at/);
   const stages = (await stageRecords(preview)).filter(stage => stage.stage === 'comment-plan');
@@ -493,10 +494,12 @@ test('an unfinished review records a session it could not delete as still to be 
 });
 
 test('a deletion OpenCode refuses because the session is gone already needs no further attempt', async t => {
-  const notFound = () => Object.assign(new Error(''), { _tag: 'Session.NotFoundError', name: 'Session.NotFoundError', sessionID: 'ses_old_0' });
+  // The tag is SessionNotFoundError from OpenCode 2.6.0 on, and was Session.NotFoundError before.
+  const notFound = (tag = 'SessionNotFoundError') => Object.assign(new Error(''), { _tag: tag, name: tag, sessionID: 'ses_old_0' });
   // What OpenCode answers when the evicted review's session is deleted, and when it is read afterwards.
   for (const [label, removal, reading, recorded] of [
     ['OpenCode says the session does not exist', notFound, null, []],
+    ['OpenCode through 2.5.1 says the session does not exist', () => notFound('Session.NotFoundError'), null, []],
     ['the deletion fails otherwise and the session cannot be found', () => new Error('Fixture deletion failed'), notFound, []],
     ['the deletion fails and the session is still there', () => new Error('Fixture deletion failed'), null, [['ses_old_0']]],
     ['the deletion fails and the session cannot be read either', () => new Error('Fixture deletion failed'), () => new Error('Fixture read failed'), [['ses_old_0']]],

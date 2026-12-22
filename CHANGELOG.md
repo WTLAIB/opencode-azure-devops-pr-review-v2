@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.1 — 2026-12-23
+
+AZPR is tested with OpenCode 2.6.7 and fits it again. OpenCode 2.5.0 stays
+the earliest supported release, and no setting is new.
+
+- A reviewer whose answer holds no text keeps its session where OpenCode asks
+  it again by itself (2.6.5 and later). Its session was discarded.
+- `/pr-setup` neither offers nor accepts the variant `persistent`, with which
+  every review failed.
+- A free model that OpenCode refuses beside an OpenCode Go plan is not tried
+  again, and the receipt says what to do.
+- Where the provider says how long to wait after a used-up limit, the receipt
+  names about when that ends.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.1) ·
+[OpenCode 2.6 and your reviews](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.7.1/docs/releases/v0.7.1.md#opencode-26-and-your-reviews)
+
 ## 0.7.0 — 2026-12-23
 
 Use the new `performanceMetrics` setting to see where reviews spend time,

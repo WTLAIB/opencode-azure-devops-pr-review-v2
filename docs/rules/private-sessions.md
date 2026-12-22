@@ -143,13 +143,19 @@ written, and write a new one there, not here.
   error, a broken stream) and a failure that the turn's marker records other
   than OpenCode's own for the limit (`OUTPUT_LIMIT_ERROR`; a request after the
   cut response that was refused, say) decide as before. A message of the host
-  passes only where it is one of those above, or
-  the late result of the session's own tool call:
+  passes only where it is one of those above, or one of these two. The first
+  is the late result of the session's own tool call:
   the host's notice that a background command ended, which names a shell
   that a shell call of this same session reported as running, once for each
   such shell (`ownShellNotices`); that can only be with shell allowed, and
   it rests on the host's metadata, since nothing proves who wrote a message.
-  Never accept a message that the model saw by its text or its form alone.
+  The second is the host's request for a visible answer after a response with
+  nothing to see (`hostContinuations`): exactly the host's words
+  (`HOST_CONTINUE_TEXT`), without metadata, directly after such a response of
+  the same turn. It passes by its text and its place although nothing proves
+  who wrote it, because that text is a constant that says nothing of the
+  review. Never accept any other message that the model saw by its text or
+  its form alone.
   The conditions: [What the host writes into a running
   session](../ARCHITECTURE.md#what-the-host-writes-into-a-running-session) and
   [Review, "Overflow"](../ARCHITECTURE.md#review).

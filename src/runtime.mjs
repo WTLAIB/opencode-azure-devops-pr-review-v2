@@ -29,7 +29,7 @@ import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './revie
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy } from './since.mjs';
 import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
-import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
+import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -377,7 +377,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const { providerID, id, variant } = modelRef(selected);
       const matches = modelRows.filter(model => model.providerID === providerID && model.id === id && model.enabled !== false);
       const variants = (Array.isArray(matches[0]?.variants) ? matches[0].variants : []).map(item => item?.id).filter(text);
-      if (matches.length !== 1) problems.push(`The selected ${profile}.${label} model (${selected}) is unavailable in the host catalog.`);
+      const unusable = unusableVariant(variant);
+      if (unusable) problems.push(`The selected ${profile}.${label} model names the variant ${variant}, which AZPR cannot use: ${unusable}. Choose another variant in the settings.`);
+      else if (matches.length !== 1) problems.push(`The selected ${profile}.${label} model (${selected}) is unavailable in the host catalog.`);
       else if (variant !== undefined && variant !== 'default' && !variants.includes(variant)) problems.push(`The selected ${profile}.${label} model has no variant ${variant}${variants.length ? `; it offers ${variants.join(', ')}` : ''}.`);
       else if (tools && matches[0].capabilities?.tools !== true) problems.push(`The selected ${profile}.${label} model does not advertise tool support.`);
     }

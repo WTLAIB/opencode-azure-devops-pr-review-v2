@@ -171,7 +171,11 @@ is changed in the settings file, where the models look like this:
 Model IDs use `provider/model` form and must exist in OpenCode. To choose a
 model variant such as a reasoning effort, use OpenCode's `provider/model#variant`
 form (for example `provider/model#high`); `/pr-check` reports a variant the
-model does not offer. Without a variant the model's default is used.
+model does not offer. Without a variant the model's default is used. The
+variant `persistent` cannot be used, whatever model offers it: with it
+OpenCode writes messages of its own into the session while the model works,
+which AZPR does not accept in a review session. `/pr-setup` refuses it, and a
+command of a mode that names it stops before a session starts.
 
 Each entry of `reviewers` is one review pass: an independent session per shard
 that reviews every changed file. A list holds one to four entries, and an
@@ -227,6 +231,32 @@ How to choose the lists:
 What was measured about these choices, with which models, judge and version,
 is in the [validation record](VALIDATION.md).
 
+### How much context a session may use
+
+A shard whose session fills the model's context is split in half, and a shard
+of one file that still does not fit fails its pass. What counts is the limit
+OpenCode sets for the model: a session is full at about 85 % of it. OpenCode
+can set that limit far below the model's own. From 2.6.0 on Claude models get
+at most 432,000 tokens, and most GPT models 272,000 tokens of input, as those
+of a ChatGPT sign-in did before. A large pull request can take more sessions
+there than on OpenCode 2.5.x.
+
+To let a model use more, name its limits in `opencode.json`; for a GPT model
+name `input` as well:
+
+```json
+{
+  "providers": {
+    "anthropic": { "models": { "claude-opus-5-6": { "limit": { "context": 1000000 } } } },
+    "openai": { "models": { "gpt-6-luna": { "limit": { "context": 1050000, "input": 922000 } } } }
+  }
+}
+```
+
+Every step of a session sends its whole conversation again, and some providers
+charge more for each token of a large request, so a higher limit can cost more
+than the sessions it saves.
+
 ## All settings and defaults
 
 Every setting is in the settings file, each at its default until you change
@@ -258,7 +288,7 @@ restart the OpenCode service.
 | `azure.proxy` | `""`: no AZPR proxy (`HTTPS_PROXY` and `NO_PROXY` in OpenCode's environment still apply; a host in `NO_PROXY` bypasses a set proxy too). A forward proxy for AZPR's Azure DevOps calls only, such as `http://proxy.example.com:8080`; credentials go in the URL as `http://user:password@host:port` (percent-encoded) and are never shown. See [proxies](AZURE_DEVOPS.md#proxies-and-tls-inspection). |
 | `azure.caFile` | `""`. The absolute path of a PEM file with CA certificates AZPR trusts in addition to the built-in roots, for a proxy that inspects HTTPS. |
 | `azure.verifyTls` | `true`. `false` skips certificate checks for AZPR's Azure DevOps calls (like `curl -k`), so anyone who can intercept the connection can read the PAT; prefer `azure.caFile`. `/pr-check` warns while it is off. |
-| `workflow.shardFiles` | `25` (1–1000) changed files per reviewer session. A shard that fills its model context is split in half. |
+| `workflow.shardFiles` | `25` (1–1000) changed files per reviewer session. A shard that fills [its model's context](#how-much-context-a-session-may-use) is split in half. |
 | `workflow.parallelSessions` | `8` (1–16) private sessions at once within a command. Every pass of every shard shares it, so two passes over one shard run side by side. Lower it, to `4` for example, when the provider limits your request rate. It limits how many sessions run at once, not how many a review starts: with OpenCode's `claude-agent` provider each session has a local process of about 200 MB that outlives its last turn by five minutes (OpenCode ends it when AZPR deletes the session), so a review with many passes and shards can need more memory than this setting suggests. Comment planning runs at most two pages at once (one when this is `1`). |
 | `workflow.repairAttempts` | `2` correction turns when an answer breaks the output contract. A reviewer's one follow-up turn for unfinished work uses the same budget. |
 | `workflow.stageRetries` | `1` new-session retry after a transient failure (provider 429/5xx, an interrupted stream that OpenCode did not recover by itself) or an inactivity stop. While the provider's host cannot be reached (no DNS answer, no route), OpenCode retries the request by itself for up to an hour; AZPR allows that, so the review waits instead of failing, and `/pr-stop` ends it. A used-up usage or spend limit (provider quota; a ChatGPT usage limit, also the one a workspace's admin sets; an OpenCode Go usage limit; an OpenCode free-model or spend limit) is named and not retried, whatever its status, and AZPR refuses OpenCode's own retries of it. |

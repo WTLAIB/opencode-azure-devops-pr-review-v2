@@ -834,7 +834,9 @@ test('a recovery while debugging keeps no session that OpenCode says is gone', a
   const { first } = await leave(t, directory => [leftRun(directory, 'ffff000c', { stages: [...gone, 'ses_there'].map(sessionID => ({ sessionID, role: 'azpr-review-reviewer', status: 'RUNNING' })) })]);
   let g;
   g = await fixture(t, { directory: first.directory, azure: first.azure, conversation(sessionID) {
-    if (gone.includes(sessionID)) throw Object.assign(new Error(''), { _tag: 'Session.NotFoundError', name: 'Session.NotFoundError', sessionID });
+    // By either name of that error: OpenCode's through 2.5.1, and its later one.
+    const tag = gone.indexOf(sessionID) % 2 ? 'Session.NotFoundError' : 'SessionNotFoundError';
+    if (gone.includes(sessionID)) throw Object.assign(new Error(''), { _tag: tag, name: tag, sessionID });
     return { id: sessionID, location: { directory: g.directory } };
   } });
   await g.waitFor(() => interruptedReceipts(g).length === 1);

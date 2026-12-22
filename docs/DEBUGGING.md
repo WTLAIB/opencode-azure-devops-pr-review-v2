@@ -252,7 +252,9 @@ session credit for another session's reads.
 1. `result.json`: which stage failed and its `failureClass`:
    - `transient` was retried once in a new session (provider 408/409/425/429/5xx,
      a turn that ended without a complete answer, unexpected message in the turn);
-   - `overflow` means the session needed compaction; the runtime split the shard;
+   - `overflow` means the session needed compaction; the runtime split the
+     shard, or failed it where it was down to one file. How much a session may
+     use is [OpenCode's limit for the model](SETTINGS.md#how-much-context-a-session-may-use);
    - `output-limit` means a response of the turn ended with the finish
      `length`, usually the model's output limit, so nothing of that turn was
      taken; where the
@@ -362,7 +364,8 @@ Common receipts:
 | Message | Next step |
 | --- | --- |
 | `Azure DevOps rejected the PAT for organization …` | Renew or correct the PAT in `azure.pat` or the file named by `azure.patFile` (organization-scoped, Code Read, Pull Request Threads Read & write) and restart the OpenCode service. |
-| `The provider reports the usage quota as used up (provider.quota)` / `ChatGPT reports the subscription usage limit as reached (provider.chatgpt-limit)` / `ChatGPT reports the usage limit set by the workspace's admin as reached (provider.chatgpt-workspace-limit)` and the other used-up usage or spend limits (`provider.free-limit`, `provider.go-limit`, `provider.budget-limit`, `provider.model-budget-limit`) | The stage failed without a retry, which would fail the same way; AZPR also refused OpenCode's own retries. Choose another model in the settings, or wait until the limit resets. |
+| `The provider reports the usage quota as used up (provider.quota)` / `ChatGPT reports the subscription usage limit as reached (provider.chatgpt-limit)` / `ChatGPT reports the usage limit set by the workspace's admin as reached (provider.chatgpt-workspace-limit)` and the other used-up usage or spend limits (`provider.free-limit`, `provider.go-limit`, `provider.budget-limit`, `provider.model-budget-limit`) | The stage failed without a retry, which would fail the same way; AZPR also refused OpenCode's own retries. Choose another model in the settings, or wait until the limit resets. Where the provider said how long to wait, the failure also names about when that ends, in the time zone of the OpenCode process. |
+| `OpenCode refuses its free models while an OpenCode Go plan is active (provider.go-active)` | Waiting does not end this one. Choose another model in the settings, such as one of OpenCode Go. |
 | `azure.patFile could not be used …` / `azure.patFile changed since OpenCode loaded it` | Make it a regular file you own with only the PAT (`chmod 600`), or restart the OpenCode service after replacing it. |
 | `Azure DevOps refused … (HTTP 403 …)` | Add the missing PAT scope or project/repository access. |
 | `network error (ConnectionRefused)` with a hint to set `azure.proxy` | dev.azure.com is reachable only through a proxy; set `azure.proxy` (see [proxies](AZURE_DEVOPS.md#proxies-and-tls-inspection)). |
@@ -423,7 +426,7 @@ Common receipts:
 | `The file that azure.patFile names holds something other than one token; it was left as it is` | The settings name a file that is not a token file, and setup does not replace it. Correct `azure.patFile` in the settings file, or remove that file if it is yours to remove. |
 | Setup: `The token was saved, but the settings were not: …` | The token file holds the new token; the settings file could not be written for the reason named (another setup that holds the lock, or the file changed meanwhile). Save the change again. |
 | Setup dialog title `AZPR settings · restart needed` | Settings were saved that the loaded runtime has not read. They take effect after `opencode service restart`; until then AZPR refuses new reviews. |
-| `/pr-check` row `AZPR` WARNING: `Another AZPR entry is configured but not running` | Two `plugins` entries load AZPR, usually after `opencode plugin add` with a new version; OpenCode runs the first and lists the other as a duplicate. Remove the one you do not want (see [upgrading](INSTALLING.md#upgrading)). |
+| `/pr-check` row `AZPR` WARNING: `Another AZPR entry is configured but not running` | Two `plugins` entries load AZPR, usually after `opencode plugin add` with a new version on OpenCode 2.5.x, or with a new tag of the Git package; OpenCode runs the first and lists the other as a duplicate. Remove the one you do not want (see [upgrading](INSTALLING.md#upgrading)). |
 | `This review's private data is no longer available` | The review was evicted or its data removed; run a new review. |
 | `PROGRESS — Planning comments: the grouping failed (…); planning goes on without grouping repeated places.` | The pass that looks for one defect at several places before the planning pages could not run (a provider error, for instance). Nothing else is lost: the comments are planned as before 0.4.6, one per place; `/pr-comment` plans again, with the pass. |
 | `PROGRESS — Planning comments: N findings are too many to look through for one defect at several places; planning goes on without grouping them.` | The pass reads its findings inline, and their summaries and suggestions alone are longer than it takes (60,000 characters). No pass ran; the comments are planned one per place. |

@@ -123,7 +123,8 @@ the whole PR is always the command without the flag.
    **shard**, a bounded group of changed files. A reviewer covers function and
    failure behaviour, reads beyond the diff where a change reaches, and
    checks each of its findings against the source it read before it answers.
-   Passes do not see each other's work. A shard that fills its model context
+   Passes do not see each other's work. A shard that fills
+   [its model's context](SETTINGS.md#how-much-context-a-session-may-use)
    is split in half and run again instead of failing. Reviewer sessions never
    compact: AZPR also refuses OpenCode's background summary in them
    (`compaction.background`, on by default) before anything is sent, and that

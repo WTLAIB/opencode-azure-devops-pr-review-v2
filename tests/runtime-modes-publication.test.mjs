@@ -229,6 +229,15 @@ test('a failed follow-up keeps the earlier answer; an overflow still splits the 
   assert.match(permanent, /azpr-quick-reviewer: PARTIAL;[^\n]*follow-up=failed:permanent/);
   assert.equal(kept.sessionsFor('azpr-quick-reviewer').length, 1, 'No split: the earlier answer stands.');
   assert.deepEqual((await savedReviews(kept))[0].final.dispositions.map(d => `${d.id}:${d.status}`), ['F-1:REPORTED']);
+
+  // A follow-up that met a used-up limit: the record holds the beginning of that failure, the time to wait for with it.
+  const limited = await fixture(t, { settings: quickSettings, answer({ role, packet, turn }) {
+    if (role !== 'azpr-quick-reviewer') return undefined;
+    return turn === 0 ? partialAnswer(packet, []) : { $provider: 429, $providerType: 'provider.chatgpt-workspace-limit', $retryAfterMs: 18000000 };
+  } });
+  const waiting = await limited.command('pr-quick');
+  assert.match(waiting, /azpr-quick-reviewer: PARTIAL;[^\n]*follow-up=failed:permanent/);
+  assert.match((await stageRecords(waiting))[0].followUp.error, / and asks to try again after about \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\), so /);
 });
 
 test('reviews of the same head: a comment whose marker is on the PR is not posted again, whichever review or mode planned it', async t => {

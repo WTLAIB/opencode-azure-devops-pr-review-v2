@@ -162,7 +162,7 @@ folder, which are loaded first, nor before any other plugin's where AZPR's
 runtime starts late (after a first `/pr-setup` in a running OpenCode). So
 install only plugins you trust with what a review reads.
 
-**Experiments of OpenCode that reach these sessions.** Four opt-in
+**Experiments of OpenCode that reach these sessions.** Three opt-in
 experiments of OpenCode concern AZPR's private sessions; all are off unless
 you turn them on. With `codemode_agents`
 and Code Mode on, the model of an ordinary
@@ -175,13 +175,22 @@ them the session that keeps a review's report (every session of a run while
 `debug.enabled` is on). With `home_memory`, a daily maintenance session reads
 recent conversations of every directory, which can include what AZPR's
 private sessions hold (a review's prompts, its reviewers' answers, the
-session that keeps its report). With `env_secrets` (OpenCode 2.5.1 and
-later), the secrets stored in OpenCode reach every shell command (below).
-This is read from OpenCode's source, not
+session that keeps its report). This is read from OpenCode's source, not
 exercised.
 
-**Interrupting a review's sessions.** OpenCode has a tool with which a model
-interrupts another session. The model of an ordinary conversation is offered
+**Other conversations and a review's sessions.** From OpenCode 2.6.0 on the
+model of an ordinary conversation is offered tools that start a session and
+that send a prompt to another one. Neither starts or steers a review: AZPR
+refuses every prompt but its own into the sessions of a review that runs, and
+a prompt that is one of its commands, and OpenCode starts no session there
+with an agent that is hidden, as AZPR's private agents are. Tried on 2.6.7
+with a stand-in for the model, each of the three was refused. A private
+session that a review left behind can still receive a prompt where no record
+of AZPR's names it (after a failed review with `deletePrivateSessions: false`
+and a restart, say), but its model is not asked.
+
+OpenCode also has a tool with which a model interrupts another session. The
+model of an ordinary conversation is offered
 it by default, through Code Mode's `execute`, or as a tool
 of its own where `execute` is denied to that model. The tool asks no
 permission for the session it stops, so only a permission rule that denies
@@ -197,31 +206,18 @@ private roles cannot call the tool: it is on none of their tool lists, and
 its call is refused where it is made. This is read from OpenCode's source,
 not exercised.
 
-**Environment secrets.** OpenCode's experiment `env_secrets` (OpenCode 2.5.1
-and later) is off unless it is switched on by its name
-(`experimental.env_secrets: true`, or `env_secrets` in `OPENCODE_FLAGS`; a
-switch for all experiments leaves it off). With it, the secrets stored in
-OpenCode for the project and the global ones (a project's secret in place of
-a global one of the same name) go into the environment of every shell
-command: also of a command that one of AZPR's private roles runs where the
-`shell` setting lets it. Where OpenCode finds a secret's value, or one of
-some encoded forms of it (none of fewer than six characters), in the text,
-structured output, metadata or errors of a tool's result, AZPR's repository
-tools included, it puts `[REDACTED:<NAME>]` in its place, so a reviewer can
-be shown source in which a text equal to a secret is replaced, the secret's
-name included. It does not look in media, in a tool's input, or in text that
-reaches a model another way, as a PR's title and description do: this is
-OpenCode's best effort, not confidentiality. OpenCode also tells the model
-the secrets' names: AZPR leaves that list out of its private sessions'
-requests where it can tell the parts of a request apart (see above), and
-keeps OpenCode's updates of it from the model like every update. Private
-roles are not offered OpenCode's `request_secret` tool, which asks a person
-for a secret. AZPR does not read the secrets; a plugin in the same process
-can. Do not store the PAT there: AZPR reads it only from its own settings
-(`azure.pat`, or the file `azure.patFile` names). The database that
-[going back to an earlier OpenCode](UPGRADING_OPENCODE.md#going-back) puts
-aside can hold the stored secrets. This is read from
-OpenCode's source, not exercised.
+**Environment secrets.** OpenCode 2.5.1 to 2.6.6 have an experiment
+`env_secrets`, off unless it is switched on by its name. It puts the secrets
+stored in OpenCode into the environment of every shell command, also of one
+that AZPR's private roles run where the `shell` setting lets them. It blanks
+their values in tool results where OpenCode finds them, which is a best
+effort, not confidentiality. OpenCode 2.6.7 removed the experiment and deletes
+the stored secrets when it first opens the database; a copy of the database
+made before that still holds them, the one that
+[an upgrade as documented](UPGRADING_OPENCODE.md) makes among them. Do not
+store the PAT there: AZPR reads it only from its own settings (`azure.pat`, or
+the file `azure.patFile` names). This is read from OpenCode's source, not
+exercised.
 
 **Managed policies.** Where your organization manages OpenCode's policies,
 they decide on the permission requests of OpenCode's own tools (a reviewer's
@@ -262,8 +258,8 @@ entry and not the Git entry, and an allow rule followed by `deny *` admits
 neither. An entry that the policy blocks is left out, so AZPR's commands are
 not there through it. This was read from OpenCode's source, and each
 release's rule, copied as written, was run on the two entries with the
-parser that OpenCode 2.5.1 uses (`npm-package-arg` 13.0.2); no OpenCode was
-started with a managed policy.
+parser that OpenCode 2.5.1 to the tested version use (`npm-package-arg`
+13.0.2); no OpenCode was started with a managed policy.
 
 ## Preview, cost and publication
 

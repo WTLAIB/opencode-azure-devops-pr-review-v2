@@ -1065,6 +1065,7 @@ test('answers are checked without being saved; a saved proxy\'s user name and pa
     [{ caFile: f.root }, /^azure\.caFile could not be read \(not a regular file\)\.$/],
     [{ model: 'Fixture Model' }, /^The model: select an actual provider\/model ID/],
     [{ model: 'fixture/absent' }, /^The selected model is unavailable in OpenCode\./],
+    [{ model: 'fixture/model#persistent' }, /^AZPR cannot use the variant persistent: /],
     [{ language: 'Traditional Chinese' }, /^outputLanguage must be a language tag/],
     [{ afterReview: 'always' }, /^After a review must be one of: preview, none, publish\.$/],
     [{ shell: 'inherit' }, /^Setup does not know one of the settings it was given\.$/],
@@ -1153,8 +1154,8 @@ test('one setting is saved at a time from the list; settings in use wait for a r
 
 test('a mode\'s models are given as text: a model alone is the mode\'s usual passes, MODEL*N that many, and commas a list of at most four passes', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  // Two models that can review, one of them with a variant, and two that cannot.
-  f.context.model.list = async () => ({ data: [{ providerID: 'fixture', id: 'model', enabled: true, capabilities: { tools: true }, variants: [{ id: 'high' }] },
+  // Two models that can review, one of them with variants, and two that cannot.
+  f.context.model.list = async () => ({ data: [{ providerID: 'fixture', id: 'model', enabled: true, capabilities: { tools: true }, variants: [{ id: 'high' }, { id: 'persistent' }] },
     { providerID: 'fixture', id: 'other', enabled: true, capabilities: { tools: true } },
     { providerID: 'fixture', id: 'chat', enabled: true, capabilities: { tools: false } }, { providerID: 'fixture', id: 'retired', enabled: false, capabilities: { tools: true } }] });
   await saveSetup(f.context, f.path, f.args);
@@ -1185,6 +1186,7 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
   ]) assert.deepEqual(await read(id, answer), [list, shown], `${id}: ${JSON.stringify(answer)}`);
   const NO_MODEL = ': select an actual provider/model ID from opencode models, optionally with a variant as provider/model#variant; do not use a display name or placeholder.';
   const NO_COUNT = ': after the star comes the number of passes, 1 to 4.';
+  const PERSISTENT = 'OpenCode then writes messages of its own into a review session, which AZPR does not accept there. Choose another variant.';
   for (const [id, answer, problem] of [
     // /pr-review cannot be off: it needs a model.
     ['reviewModel', 'off', `The model${NO_MODEL}`], ['reviewModel', 'none', `The model${NO_MODEL}`], ['reviewModel', '', `The model${NO_MODEL}`],
@@ -1207,11 +1209,23 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
     ['reviewModel', `fixture/absent,${A}`, 'The selected model is unavailable in OpenCode (entry 1 of the list). Choose an enabled ID from opencode models.'],
     ['reviewModel', `${A},${A},fixture/absent`, 'The selected model is unavailable in OpenCode (entry 3 of the list). Choose an enabled ID from opencode models.'],
     ['quickModel', `${A}*2,fixture/chat`, 'The selected model must support tools (entry 3 of the list).'], ['deepModel', `${B},${A}#missing`, 'The selected model does not offer that variant (entry 2 of the list).'],
+    // A variant that no private session can run with, whatever model it is named for.
+    ['reviewModel', `${A}#persistent`, `AZPR cannot use the variant persistent: ${PERSISTENT}`], ['deepModel', `${B},${A}#persistent`, `AZPR cannot use the variant persistent (entry 2 of the list): ${PERSISTENT}`],
+    ['quickModel', 'fixture/absent#persistent', `AZPR cannot use the variant persistent: ${PERSISTENT}`],
   ]) {
     assert.equal(await read(id, answer), problem, `${id}: ${JSON.stringify(answer)}`);
     assert.doesNotMatch(problem, /fixture|Fixture|REPLACE/, 'What was answered is not quoted.');
   }
   assert.equal(await readFile(f.path, 'utf8'), initial, 'Checking answers writes nothing.');
+  // Nor does a save that names a variant no session can run with, from the dialog or by an option, whatever else it brings.
+  const token = await readFile(f.pat, 'utf8'), refused = `AZPR cannot use the variant persistent: ${PERSISTENT}`;
+  for (const id of ['model', 'reviewModel', 'quickModel', 'deepModel']) {
+    assert.deepEqual(await save({ changes: { language: 'ja', [id]: `${A}#persistent` }, token: `${FAKE_PAT}2` }), { ok: false, fix: '', problem: refused }, id);
+  }
+  for (const options of [{ ...f.args, '--replace': true, '--model': `${A}#persistent` }, ...['--review-model', '--quick-model', '--deep-model'].map(option => ({ '--language': 'ja', [option]: `${A}#persistent` }))]) {
+    await assert.rejects(saveSetup(f.context, f.path, options, environment), { message: `[AZPR] ${refused}` }, Object.keys(options).at(-1));
+  }
+  assert.deepEqual([await readFile(f.path, 'utf8'), await readFile(f.pat, 'utf8')], [initial, token], 'The settings and the token file stay as they were.');
 
   // Saved, a list is one entry per pass in the settings; who rates in that mode stays as it was.
   const first = await save({ changes: { reviewModel: `${A}*2,${B}`, quickModel: B, deepModel: `${B},${A}#high` } });
@@ -1225,6 +1239,8 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
   assert.deepEqual(['reviewModel', 'quickModel', 'deepModel'].map(id => [rows[id].value, rows[id].current, rows[id].entries, rows[id].usual, rows[id].most]), [
     ['model ×2 + other', `${A}*2,${B}*1`, [A, A, B], 2, MAX_REVIEWERS], ['other', `${B}*1`, [B], 1, MAX_REVIEWERS], ['other + model#high', `${B}*1,${A}#high*1`, [B, `${A}#high`], 2, MAX_REVIEWERS]]);
   assert.equal(MAX_REVIEWERS, 4);
+  // And which variants a dialog leaves out.
+  assert.deepEqual(['reviewModel', 'quickModel', 'deepModel', 'language'].map(id => rows[id].unusableVariants), [['persistent'], ['persistent'], ['persistent'], undefined]);
   // That text is an answer that leaves the list as it is: also a single pass where two are usual stays one.
   assert.equal((await save({ changes: { reviewModel: `${A}*1` } })).ok, true);
   const single = rowsOf(await status({})).reviewModel;

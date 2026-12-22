@@ -92,11 +92,14 @@ written, and write a new one there, not here.
   posts nothing; publication is never a default. Every private prompt is the
   exact runtime-pending text with a fresh nonce; private agents cannot be
   mentioned, delegated, compacted or used for auxiliary requests.
-- A notice never wakes a model: leave it in the session's inbox with
+- A notice wakes no idle session: leave it in the session's inbox with
   `resume: false`, steered, as the host leaves its own notices about
   background shells. The host hands the steered items that wait to the
   session's own model together with its next input, in one request; it gives
-  each queued item a turn of its own, so never queue a notice.
+  each queued item a turn of its own, so never queue a notice. A session
+  whose model is at work when a notice arrives can be asked once more for it.
+  The conditions: [Commands, notices and the
+  preflight](../ARCHITECTURE.md#commands-notices-and-the-preflight).
 - Settings are read once; a changed file blocks new runs only. Hooks check the
   grant, not files or catalogs. A first setup is that one read, not an
   exception to it: a process that found no usable settings has read none, so

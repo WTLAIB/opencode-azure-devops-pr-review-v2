@@ -1,6 +1,6 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, GO_ACTIVE, HOST_CONTINUE_TEXT, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
@@ -135,6 +135,35 @@ function responseError(message, response, execution) {
   return error;
 }
 
+// The shortest and the longest wait a receipt names a time for.
+const SHORTEST_WAIT = 60_000, LONGEST_WAIT = 366 * 86_400_000;
+
+/**
+ * When the wait ends that a provider asked for with a used-up limit: `retryAfterMs` of the error, which OpenCode
+ * (2.5.0 to the tested version) counts from when the failure was recorded, added to the time the failed response was
+ * completed. Only some providers name one. Nothing where it is missing, or is no plausible wait.
+ */
+function waitEnds(final) {
+  const wait = final.error.retryAfterMs, ends = new Date(final.time?.completed + wait);
+  return typeof wait === 'number' && wait >= SHORTEST_WAIT && wait <= LONGEST_WAIT && !Number.isNaN(ends.getTime()) ? ends.toISOString() : undefined;
+}
+
+/** A time (ISO 8601) for a person to read, rounded up to the minute, in this process's time zone with its offset from UTC. */
+function localMinute(time) {
+  const date = new Date(Math.ceil(Date.parse(time) / 60_000) * 60_000), two = number => String(number).padStart(2, '0');
+  const offset = -date.getTimezoneOffset(), ahead = Math.abs(offset);
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())} (UTC${offset < 0 ? '-' : '+'}${two(Math.floor(ahead / 60))}:${two(ahead % 60)})`;
+}
+
+// A used-up limit and what a person can do about it. The time comes early, and nothing of the turn is said before the
+// provider's answer (`requestReview`): a stage's record of a later turn that failed, and the notice of a grouping that
+// failed, hold only the first 300 characters of the failure.
+function limitReached({ exhausted, waitEndsAt }) {
+  const wait = waitEndsAt === undefined ? '' : ` and asks to try again after about ${localMinute(waitEndsAt)}`;
+  const advice = exhausted === GO_ACTIVE ? ', such as one of OpenCode Go' : ` or wait until ${wait ? 'then' : 'the limit resets'}`;
+  return `${USED_UP_LIMITS[exhausted]} (${exhausted})${wait}, so a new session would fail the same way and is not started. Choose another model in the settings${advice}.`;
+}
+
 // Bounded host metadata only; provider bodies can contain private request data.
 function providerFailure(final, assistants) {
   const error = final?.error;
@@ -142,7 +171,9 @@ function providerFailure(final, assistants) {
   const exhausted = Object.hasOwn(USED_UP_LIMITS, error.type);
   const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
   if (status === undefined && !exhausted) return undefined;
-  return { ...(status === undefined ? {} : { status }), ...(exhausted ? { exhausted: error.type } : {}),
+  // No wait ends the refusal of a free model beside an OpenCode Go plan, whatever its answer says.
+  const waitEndsAt = exhausted && error.type !== GO_ACTIVE ? waitEnds(final) : undefined;
+  return { ...(status === undefined ? {} : { status }), ...(exhausted ? { exhausted: error.type } : {}), ...(waitEndsAt === undefined ? {} : { waitEndsAt }),
     toolCallsObserved: assistants.reduce((count, message) => count +
       (Array.isArray(message.content) ? message.content.filter(part => part?.type === 'tool').length : 0), 0) };
 }
@@ -213,6 +244,24 @@ function ownShellNotices(messages) {
   return notices;
 }
 
+// Whether a response finished `stop` with nothing to see in it, as the host judges it: no tool call, and no text but blanks.
+const nothingToSee = message => message?.type === 'assistant' && message.finish === 'stop' && !message.error && Array.isArray(message.content) &&
+  message.content.every(part => part?.type === 'reasoning' || (part?.type === 'text' && typeof part.text === 'string' && part.text.trim() === ''));
+
+/**
+ * The host's requests for a visible answer in a turn: from OpenCode 2.6.5 on it writes one fixed text
+ * (`HOST_CONTINUE_TEXT`) into the session after a response with nothing to see, and asks the same model again in the
+ * same execution. A message counts as one only with exactly that text, without metadata and directly after such a
+ * response of the same turn. That the host wrote it is not proved, and nothing rests on it: the text is a constant
+ * that says nothing of the review and asks for no more than a visible answer to the prompt that is there. The empty
+ * response before it holds no answer, so the turn's answer is the last message alone, as ever. Any other message
+ * without the host's own marks is someone else's.
+ */
+function hostContinuations(turn) {
+  return new Set(turn.filter((message, index) => message?.type === 'synthetic' && message.text === HOST_CONTINUE_TEXT &&
+    message.metadata === undefined && nothingToSee(turn[index - 1])));
+}
+
 // OpenCode opens a compaction's message before it asks for the summary, so a compaction it attempted in a turn, which
 // AZPR refuses, shows among the turn's messages: its status is read here, for a turn that failed and for one that
 // reached the output limit alike. A background summary (OpenCode 2.1.4 and later) publishes nothing.
@@ -270,11 +319,12 @@ export const splitsWork = failureClass => failureClass === 'overflow' || failure
  * message, which leaves no marker) fails as interrupted, whatever follows that step: a marker after it may be
  * another execution's, and what the host did after it is no part of the turn.
  *
- * Two kinds of messages the host writes by itself are no one else's input and no step of the turn. What it
+ * Three kinds of messages the host writes by itself are no one else's input and no step of the turn. What it
  * wrote of instructions (`hostInstructions`): its updates, and the instruction files it loaded after a native
  * read of this session; the caller takes them out of the session's requests where it can identify them, and
- * nothing is asked here about what a model was shown. And the notice that a background command of this
- * session ended (`ownShellNotices`). Anyone else's message fails the request, as before, wherever the model of
+ * nothing is asked here about what a model was shown. The notice that a background command of this
+ * session ended (`ownShellNotices`). And its request for a visible answer after an empty response
+ * (`hostContinuations`). Anyone else's message fails the request, as before, wherever the model of
  * this turn was sent it: after the prompt, and between the turn before and the prompt (`since` is that turn's
  * prompt, and what stands before a session's first prompt counts too). A turn that did not succeed fails by its
  * own outcome first, which decides whether it is tried again; a response of the turn that reached the model's output
@@ -325,7 +375,10 @@ export async function requestReview(context, { sessionID, text, role, model, met
   // loaded after a native read of this session), and its notices of this session's own commands, are no input
   // of anyone else's: neither is a step.
   const written = hostInstructions(messages), loaded = new Set(written.loads), updated = new Set(written.updates);
-  const own = message => loaded.has(message) || updated.has(message) || notices.has(message);
+  // So is what it wrote in this turn, up to its end, after a response with nothing to see.
+  const ending = after.findIndex(endsExecution);
+  const continued = hostContinuations(ending < 0 ? after : after.slice(0, ending));
+  const own = message => loaded.has(message) || updated.has(message) || notices.has(message) || continued.has(message);
   const steps = after.filter(message => !own(message));
   const end = steps.findIndex(endsExecution);
   const turn = end < 0 ? steps : steps.slice(0, end + 1);
@@ -359,7 +412,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
   // other failure, and `classifyFailure` puts first what says more (a compaction, a person's interrupt, a used-up
   // limit, an HTTP status). Where a later response ended the turn otherwise (a provider's error, a broken stream, a
   // filter), or its marker records another failure (a request after the cut response that was refused or could not be
-  // made), that says how it ended, as before. The error names the cut response either way.
+  // made), that says how it ended, as before. The error names the cut response either way, after a provider's refusal
+  // that ended the turn.
   const cuts = assistants.filter(message => message?.finish === OUTPUT_LIMIT_FINISH).length;
   const limit = cuts ? 'A response of this turn reached the model\'s output limit (finish=length). ' : '';
   // The turn's own end says how it ended: its marker, or the step the host interrupted. The session's outcome is the
@@ -381,12 +435,12 @@ export async function requestReview(context, { sessionID, text, role, model, met
     if (final?.finish === OUTPUT_LIMIT_FINISH && (!recorded || recorded.type === OUTPUT_LIMIT_ERROR)) execution.outputLimit = true;
     if (cuts) execution.outputLimitResponses = cuts;
     const hint = provider?.exhausted
-      ? ` ${USED_UP_LIMITS[provider.exhausted]} (${provider.exhausted}), so a new session would fail the same way and is not started. Choose another model in the settings or wait until the limit resets.`
+      ? ` ${limitReached(provider)}`
       : [401, 403].includes(provider?.status) ? ' Check provider access and the role\'s tool permissions.' : '';
     const detail = provider
       ? `Model provider request failed (${provider.status ? `HTTP ${provider.status}; ` : ''}${provider.toolCallsObserved} tool calls observed).${hint} `
       : '';
-    throw responseError(`[AZPR] ${limit}${detail}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
+    throw responseError(`[AZPR] ${detail}${limit}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
   }
   // A turn that reached the output limit fails for it, as one that did not succeed fails by its outcome: before the
   // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn makes it overflow,

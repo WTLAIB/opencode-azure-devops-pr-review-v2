@@ -6,7 +6,7 @@ import { EARLIER_SETTINGS, EARLIER_UPDATE } from '../src/config.mjs';
 const TOKEN = 'tui-setup-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const MODELS = [
   { id: 'fixture/fast', name: 'Fast', provider: 'Fixture AI', variants: [] },
-  { id: 'fixture/strong', name: 'Strong', provider: 'Fixture AI', variants: ['low', 'high'] },
+  { id: 'fixture/strong', name: 'Strong', provider: 'Fixture AI', variants: ['low', 'persistent', 'high'] },
 ];
 
 // A mode's models as the server part keeps, takes and shows them: a list with one entry per pass; as text MODEL*N
@@ -21,6 +21,7 @@ function listOf(id, answer, optional) {
   const entries = answer.split(',');
   const list = entries.flatMap(entry => { const [model, count] = entry.split('*'); return Array(count === undefined ? (entries.length === 1 ? USUAL[id] : 1) : Number(count)).fill(model); });
   if (!list.length || list.length > MOST) throw new Error(`These models take at most ${MOST} passes in all.`);
+  if (list.some(model => model.endsWith('#persistent'))) throw new Error('AZPR cannot use the variant persistent.');
   return list;
 }
 
@@ -30,7 +31,7 @@ function server(start = {}) {
   const checks = [];
   const optional = { quickModel: { label: 'Off', description: '/pr-quick stays off' }, deepModel: { label: 'Off', description: '/pr-deep stays off' } };
   const models = (id, label, command, more = {}) => ({ id, group: 'Models', label, kind: 'model', title: `Model for /pr-${command}`, hint: `for /pr-${command}`, ...more, ...(optional[id] ? { optional: optional[id] } : {}),
-    value: listShown(state[id], optional[id] ? 'off' : 'not set'), current: listText(state[id]), entries: [...state[id]], usual: USUAL[id], most: MOST });
+    value: listShown(state[id], optional[id] ? 'off' : 'not set'), current: listText(state[id]), entries: [...state[id]], usual: USUAL[id], most: MOST, unusableVariants: ['persistent'] });
   const status = () => ({ version: 1, state: state.state, problem: state.problem ?? (state.state === 'required' ? 'there is no settings file yet.' : ''), editable: state.editable,
     fileProblem: state.editable ? '' : state.fileProblem ?? 'The settings file is not valid JSON.',
     settingsFile: '/home/user/.config/azpr/settings.json', settingsFileShown: '~/.config/azpr/settings.json', organization: state.organization,
@@ -282,6 +283,10 @@ test('a first setup over settings that already name review models starts its mod
   await varied.setup.open();
   const dialog = (h, title) => h.shown.find(item => item.title === title);
   assert.deepEqual([dialog(plain, 'Model for /pr-review').current, dialog(varied, 'Model for /pr-review').current, dialog(varied, 'Variant of fixture/strong').current], ['fixture/fast', 'fixture/strong', 'high']);
+  // A variant that no session can run with: the dialogs start on the model, with its default variant.
+  const refused = host(server({ organization: 'fixture', reviewModel: ['fixture/strong#persistent', 'fixture/strong#persistent'] }), ['fixture', '', TOKEN, 'fixture/strong', '', true]);
+  await refused.setup.open();
+  assert.deepEqual([dialog(refused, 'Model for /pr-review').current, dialog(refused, 'Variant of fixture/strong').current, dialog(refused, 'Variant of fixture/strong').options.map(option => option.value)], ['fixture/strong', '', ['', 'low', 'high']]);
 });
 
 const ready = (more = {}) => server({ state: 'ready', organization: 'fixture', token: true, reviewModel: ['fixture/fast', 'fixture/fast'], quickModel: ['fixture/fast'], ...more });
@@ -351,7 +356,7 @@ test('a mode\'s models start with a model from the host\'s list and its variant,
   assert.deepEqual(h.shown[1].options, [{ title: 'Fast', value: 'fixture/fast', description: 'fixture/fast', category: 'Fixture AI' }, { title: 'Strong', value: 'fixture/strong', description: 'fixture/strong', category: 'Fixture AI' }]);
   // The dialog starts on the model of the first pass.
   assert.deepEqual([h.shown[1].title, h.shown[1].current, h.shown[1].placeholder], ['Model for /pr-review', 'fixture/fast', 'Search models']);
-  assert.deepEqual(h.shown[2].options.map(option => option.value), ['', 'low', 'high']);
+  assert.deepEqual(h.shown[2].options.map(option => option.value), ['', 'low', 'high'], 'A variant the server part names as unusable is not offered.');
   assert.equal(h.shown[2].title, 'Variant of fixture/strong');
   // Then the passes: one model named for /pr-review is two of them, and the first row takes them as they are.
   assert.deepEqual([h.shown[3].kind, h.shown[3].title, h.shown[3].options[0]], ['select', 'Model for /pr-review: 2 passes', { title: 'Use these 2 passes', value: 'done', description: 'strong#high, strong#high' }]);
@@ -492,6 +497,18 @@ test('a mode\'s passes are set in a list after its first model: use them, add on
   const otherModel = host(ready({ reviewModel: savedList }), ['reviewModel', 'fixture/fast', 'done', undefined]);
   await otherModel.setup.open();
   assert.deepEqual([passes(otherModel)[0].title, saves(otherModel)], ['Model for /pr-review: 2 passes', [{ changes: { reviewModel: 'fixture/fast*2' } }]]);
+  // A variant that no session can run with is in no dialog, whichever pass of the saved list names it: that pass is
+  // there with the model's default variant, and what the dialogs offer can be saved.
+  const kept = ready({ reviewModel: ['fixture/fast', 'fixture/strong#persistent'] });
+  const later = host(kept, ['reviewModel', 'fixture/fast', 'same', 'done', undefined]);
+  await later.setup.open();
+  assert.deepEqual(passes(later).map(item => item.options.map(option => option.description)), [['fast, strong', 'strong once more', 'Different models find different defects', 'Without strong'],
+    ['fast, strong, strong', 'strong once more', 'Different models find different defects', 'Without strong']]);
+  assert.deepEqual([saves(later), kept.state.reviewModel], [[{ changes: { reviewModel: 'fixture/fast*1,fixture/strong*2' } }], ['fixture/fast', 'fixture/strong', 'fixture/strong']]);
+  const every = host(ready({ reviewModel: ['fixture/strong#persistent', 'fixture/strong#persistent', 'fixture/fast'] }), ['reviewModel', 'fixture/strong', '', 'done', undefined]);
+  await every.setup.open();
+  assert.deepEqual([every.shown[2].title, every.shown[2].current, passes(every)[0].options[0].description, saves(every)],
+    ['Variant of fixture/strong', '', 'strong, strong, fast', [{ changes: { reviewModel: 'fixture/strong*2,fixture/fast*1' } }]]);
 });
 
 test('a new token is checked for the saved organization before it is saved; an empty one keeps the saved token', async () => {

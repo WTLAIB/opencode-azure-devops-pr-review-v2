@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { COMMANDS, MODES, REPOSITORY, SETTING_CHECKS, MAX_REVIEWERS, EARLIER_SETTINGS, EARLIER_UPDATE, isModelReference, modelRef, patProblem, privateAgent, settingsText, strayCommand, strayNotice, strayRefusal, validateSettings, withMissingSettings } from './config.mjs';
 import { parseUniqueJSON } from './output.mjs';
 import { appendReport } from './session.mjs';
-import { fetchTransportSupported, listOf, recordOf, requireMethods } from './host.mjs';
+import { UNUSABLE_VARIANTS, fetchTransportSupported, listOf, recordOf, requireMethods, unusableVariant } from './host.mjs';
 import { AzureError, createAzureClient, fetchTransport, organizationName, proxyLabel, restBaseUrl } from './azure.mjs';
 import { createToolQueue } from './tool-queue.mjs';
 import { readCaCertificates, readPatFile, setupAzurePrReview } from './runtime.mjs';
@@ -295,8 +295,10 @@ const rowOf = id => ROWS.find(row => row.id === id);
 const FIRST_SETUP_FLAGS = Object.freeze(['--organization', '--model', '--pat-file', '--replace']);
 const SETUP_FLAGS = Object.freeze([...new Set([...FIRST_SETUP_FLAGS, ...ROWS.flatMap(row => row.flag ? [row.flag] : [])])]);
 
-/** Whether OpenCode offers each of these models, enabled, with tools and with the variant named; one listing for all of them. */
-/** Each model of a list exists in OpenCode, can call tools and has its variant. A model is named by the place of its first entry, never quoted. */
+/**
+ * Each model of a list exists in OpenCode, enabled, can call tools and has its variant, one that a private session can
+ * run with; one listing for all of them. A model is named by the place of its first entry, never quoted.
+ */
 async function checkModels(context, values) {
   if (typeof context.model?.list !== 'function') throw new Error('[AZPR] The model catalog is unavailable. Connect a model provider in OpenCode, then retry setup.');
   const catalog = listOf(await context.model.list());
@@ -306,7 +308,9 @@ async function checkModels(context, values) {
   for (const [index, value] of values.entries()) {
     if (values.indexOf(value) !== index) continue;
     const which = several ? ` (entry ${index + 1} of the list)` : '';
-    const { providerID, id, variant } = modelRef(value);
+    const { providerID, id, variant } = modelRef(value), unusable = unusableVariant(variant);
+    // Said before anything the catalog says of the model: no model runs with it.
+    if (unusable) throw new Error(`[AZPR] AZPR cannot use the variant ${variant}${which}: ${unusable}. Choose another variant.`);
     const selected = catalog.find(item => item.providerID === providerID && item.id === id);
     if (!selected || selected.enabled === false) throw new Error(`[AZPR] The selected model is unavailable in OpenCode${which}. Choose an enabled ID from opencode models.`);
     if (selected.capabilities?.tools !== true) throw new Error(`[AZPR] The selected model must support tools${which}.`);
@@ -815,7 +819,8 @@ function createSetupService({ context, path, environment, options, loaded, saved
           ...(row.hint ? { hint: row.hint } : {}), ...(row.prompt ? { prompt: row.prompt } : {}), ...(row.variantPrompt ? { variantPrompt: row.variantPrompt } : {}),
           ...(row.optional ? { optional: row.optional } : {}), ...(row.choices ? { choices: row.choices } : {}), ...(row.other ? { other: row.other } : {}),
           // A list of models: its entries, how many passes one model named alone becomes, and how many there may be.
-          ...(row.mode ? { entries: modelsOnly(row.get(view)), usual: USUAL_PASSES[row.mode], most: MAX_REVIEWERS } : {}) }) };
+          // And the variants no model of it may have, which the dialog leaves out of a model's variants.
+          ...(row.mode ? { entries: modelsOnly(row.get(view)), usual: USUAL_PASSES[row.mode], most: MAX_REVIEWERS, unusableVariants: Object.keys(UNUSABLE_VARIANTS) } : {}) }) };
   }
 
   /** An answer that is given is text, as a dialog gives it: anything else is no answer, not an empty one. */
