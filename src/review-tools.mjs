@@ -20,6 +20,7 @@ export const READ_LINES = 1000;
  * cannot read it, so every AZPR tool answer stays below that in UTF-8 bytes.
  */
 const OUTPUT_BYTES = 48000;
+const RENDER_CACHE_BYTES = 6 * 1024 * 1024;
 const READ_BYTES = 45000;
 const LIST_ENTRIES = 1000;
 const FIND_RESULTS = 200;
@@ -394,6 +395,38 @@ export async function runReviewTool(name, input, context) {
   return { ...result, reads: [], text: `${result.text.slice(0, fitEnd(result.text, 0, OUTPUT_BYTES - 200))}\n[Output cut to the tool-output limit; request a narrower range.]` };
 }
 
+// Budget two bytes per UTF-16 code unit of key and rendered text, plus an
+// allowance for the map entry, page and side metadata. This estimates retained
+// data without inspecting the heap or counting the shared Azure downloads.
+const pageBytes = (key, page) => 2 * (key.length + page.text.length) + 256;
+
+// Keep only rendered pages of immutable source. Each call still builds its
+// own evidence. Map iteration starts with the least recently used page.
+function renderedPage(run, key, render) {
+  if (run.active === false) return render(); // A shared download can finish after cancellation.
+  const cache = run.renderCache ??= { pages: new Map(), bytes: 0 };
+  const { pages } = cache;
+  const id = JSON.stringify(key);
+  const saved = pages.get(id);
+  if (saved) {
+    pages.delete(id);
+    pages.set(id, saved);
+    return saved;
+  }
+  const page = render();
+  if (!(page.shown || page.sides?.length) || bytes(page.text) > OUTPUT_BYTES) return page;
+  const size = pageBytes(id, page);
+  if (size > RENDER_CACHE_BYTES) return page;
+  while (cache.bytes + size > RENDER_CACHE_BYTES) {
+    const [oldest, evicted] = pages.entries().next().value;
+    pages.delete(oldest);
+    cache.bytes -= pageBytes(oldest, evicted);
+  }
+  pages.set(id, page);
+  cache.bytes += size;
+  return page;
+}
+
 // `signal` is the caller's own stop: it goes only to reads no other session of the run shares.
 async function reviewTool(name, input, { azure, run, snapshot, signal }) {
   const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
@@ -412,7 +445,12 @@ async function reviewTool(name, input, { azure, run, snapshot, signal }) {
       catch (error) { if (error?.kind === 'not-found') return null; throw error; }
     };
     const [base, head] = await Promise.all([read(change?.originalPath ?? path, snapshot.base, types.includes('add')), read(path, snapshot.head, types.includes('delete'))]);
-    const { text, sides } = diffView({ path, change, base, head, snapshot, context: args.context, fromHunk });
+    const render = () => diffView({ path, change, base, head, snapshot, context: args.context, fromHunk });
+    // A failed lookup is not evidence that a side is absent. Do not memoize
+    // a one-sided view unless the snapshot itself says it is an add/delete.
+    const complete = (base || types.includes('add')) && (head || types.includes('delete'));
+    const { text, sides } = complete ? renderedPage(run,
+      [name, snapshot.base, snapshot.head, path, change?.originalPath, change?.changeType, args.context, fromHunk], render) : render();
     // Only versions whose source the answer showed count as read by the session.
     const reads = sides.map(side => side === 'base' ? { path: change?.originalPath ?? path, version: snapshot.base } : { path, version: snapshot.head });
     return { text, reads, ...(typeof head?.text === 'string' ? { observation: { path, version: snapshot.head, text: head.text } } : {}) };
@@ -447,7 +485,8 @@ async function reviewTool(name, input, { azure, run, snapshot, signal }) {
     if (startLine && endLine && endLine < startLine) throw new ToolInputError('endLine must not be smaller than startLine.');
     if (startColumn && !startLine) throw new ToolInputError('startColumn continues startLine; give both.');
     const file = await azure.readFile(run, snapshot, path, sha);
-    const { text, shown } = renderFile(file, { label, startLine, endLine, startColumn });
+    const { text, shown } = renderedPage(run, [name, path, sha, label, startLine ?? 1, endLine, startColumn ?? 1],
+      () => renderFile(file, { label, startLine, endLine, startColumn }));
     // An answer about the range (past the end, an empty file) shows no source and is no read.
     return { text, reads: shown ? [{ path, version: sha }] : [], ...(typeof file.text === 'string' ? { observation: { path, version: sha, text: file.text } } : {}) };
   }

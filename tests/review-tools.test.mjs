@@ -204,6 +204,106 @@ test('files are found by glob or plain text in one cached recursive listing', as
   await assert.rejects(runReviewTool('azpr_find_files', { pattern: ' ' }, context), /pattern must be a glob/);
 });
 
+test('a transiently missing HEAD cannot make a later diff look like a deletion', async () => {
+  const path = '/retry.ts', run = {};
+  let missing = true;
+  const azure = { readFile: async (_run, _snapshot, file, version) => {
+    if (missing && version === snapshot.head) throw Object.assign(new Error('missing'), { kind: 'not-found' });
+    return { path: file, version, text: version === snapshot.head ? 'after' : 'before' };
+  } };
+  const diff = () => runReviewTool('azpr_read_diff', { path }, { run, snapshot, azure });
+  assert.match((await diff()).text, /exists only in BASE/);
+  assert.equal(run.renderCache?.pages.size ?? 0, 0);
+  missing = false;
+  const next = await diff();
+  assert.match(next.text, /1 hunk/);
+  assert.equal(next.observation.text, 'after');
+});
+
+test('snapshot additions and deletions can reuse their one-sided diff pages', async () => {
+  const run = {}, changes = [{ path: '/new.ts', changeType: ['add'] }, { path: '/old.ts', changeType: ['delete'] }];
+  const azure = { readFile: async (_run, _snapshot, path, version) => ({ path, version, text: 'source' }) };
+  const diff = path => runReviewTool('azpr_read_diff', { path }, { run, snapshot: { ...snapshot, changes }, azure });
+  const first = await diff('/new.ts'), second = await diff('/old.ts');
+  const pages = run.renderCache.pages, [added, deleted] = pages.values();
+  assert.equal(pages.size, 2);
+  assert.deepEqual(await diff('/new.ts'), first);
+  assert.equal([...pages.values()].at(-1), added);
+  assert.deepEqual(await diff('/old.ts'), second);
+  assert.equal([...pages.values()].at(-1), deleted);
+});
+
+test('cached pages preserve evidence, isolate windows, path and version, and retry missing sides', async () => {
+  const run = {}, path = '/src/a.ts';
+  let missing = true, renders = 0;
+  const azure = { async readFile(_run, _snapshot, name, version) {
+    if (missing && version === snapshot.base) throw Object.assign(new Error('missing'), { kind: 'not-found' });
+    return { path: name, version, get text() { if (version === snapshot.base) renders++; return `shared\n${version[0]}\nthird\n`; } };
+  } };
+  const read = (name, args) => runReviewTool(name, { path, ...args }, { run, snapshot, azure });
+  const diff = args => read('azpr_read_diff', args), source = args => read('azpr_read_file', args);
+  assert.match((await diff()).text, /is new in HEAD/);
+  missing = false;
+  const first = await diff();
+  assert.match(first.text, /1 hunk/);
+  first.reads.length = 0;
+  const before = renders;
+  const second = await diff({ fromHunk: 1 });
+  assert.equal(second.text, first.text);
+  assert.deepEqual(second.reads, [{ path, version: snapshot.base }, { path, version: snapshot.head }]);
+  assert.ok(before > 0);
+  assert.equal(renders, before, 'A repeated diff reuses the rendered page without reading BASE text again.');
+  assert.doesNotMatch((await diff({ context: 0 })).text, /shared/);
+  const rendered = run.renderCache.pages.size;
+  assert.deepEqual((await diff({ fromHunk: 2 })).reads, []);
+  assert.deepEqual((await source({ startLine: 99 })).reads, []);
+  assert.equal(run.renderCache.pages.size, rendered);
+  assert.match((await source({ version: 'base' })).text, /2 \| a/);
+  assert.match((await source({ version: 'head' })).text, /2 \| b/);
+  assert.doesNotMatch((await source({ endLine: 1 })).text, /third/);
+  assert.match((await source({ startLine: 1, startColumn: 2 })).text, /1 \| hared/);
+  for (let i = 0; i < 140; i++) assert.ok((await source({ path: '/other' + i })).text.startsWith('/other' + i + ' '));
+  assert.ok(run.renderCache.pages.size > 140, 'Small pages can remain cached past 128 entries.');
+  const charged = run.renderCache.bytes, afterWindows = renders;
+  assert.equal((await diff()).text, first.text);
+  assert.equal(renders, afterWindows, 'Reading a cached diff does not render its BASE again.');
+  assert.equal(run.renderCache.bytes, charged);
+  run.active = false;
+  run.renderCache = undefined;
+  await source({ startLine: 2 });
+  assert.equal(run.renderCache, undefined, 'A late response cannot repopulate the cache after a stop.');
+});
+
+test('the rendered page budget charges keys and text, refreshes hits and evicts as many old pages as needed', async () => {
+  const limit = 6 * 1024 * 1024, run = {};
+  const azure = { async readFile(_run, _snapshot, path, version) {
+    return { path, version, text: path.startsWith('/large') ? 'x'.repeat(44000) : '中文😀'.repeat(500) };
+  } };
+  const source = path => runReviewTool('azpr_read_file', { path }, { run, snapshot, azure });
+  const first = await source('/small0');
+  const { pages } = run.renderCache;
+  const weight = () => [...pages].reduce((sum, [key, page]) => sum + 256 + 2 * (key.length + page.text.length), 0);
+  assert.equal(run.renderCache.bytes, weight());
+  for (let i = 1; i < 30; i++) await source('/small' + i);
+  // Fill to within 5,000 bytes of the limit while retaining the oldest small pages.
+  for (let i = 0; limit - run.renderCache.bytes > 90000 && i < 80; i++) await source('/large' + i);
+  for (let i = 30; limit - run.renderCache.bytes > 5000 && i < 60; i++) await source('/small' + i);
+  const oldest = pages.keys().next().value;
+  assert.equal(JSON.parse(oldest)[1], '/small0');
+  const before = run.renderCache.bytes, count = pages.size;
+  assert.deepEqual(await source('/small0'), first);
+  assert.equal(run.renderCache.bytes, before);
+  assert.equal([...pages.keys()].at(-1), oldest);
+  await source('/large-last');
+  assert.ok(pages.size < count - 1, 'A large page displaces several smaller ones.');
+  assert.ok(pages.has(oldest), 'The recently reused page survives.');
+  assert.ok(run.renderCache.bytes <= limit);
+  assert.equal(run.renderCache.bytes, weight());
+  assert.deepEqual(await source('/small1'), await runReviewTool('azpr_read_file', { path: '/small1' }, { run: {}, snapshot, azure }));
+  assert.ok(run.renderCache.bytes <= limit);
+  assert.equal(run.renderCache.bytes, weight());
+});
+
 test('one oversized thread is cut inside instead of looping forever', () => {
   const long = [{ id: 7, comments: [{ content: 'x'.repeat(41000), author: { displayName: 'A' } }] }];
   const text = renderThreads(long, { threadId: 7 }).text;
@@ -292,9 +392,11 @@ test('a tool call counts as a read only for the versions whose source it showed'
   const far = `/${'文'.repeat(999)}`, near = `/${'舊'.repeat(999)}`;
   sources[`${snapshot.base}:${near}`] = long('old');
   sources[`${snapshot.head}:${far}`] = long('new');
+  const beforeCut = context.run.renderCache.pages.size;
   const cut = await runReviewTool('azpr_read_diff', { path: far }, { ...context, snapshot: { ...context.snapshot, changes: [{ path: far, changeType: ['rename', 'edit'], originalPath: near }] } });
   assert.match(cut.text, /\[Output cut to the tool-output limit; request a narrower range\.\]$/);
   assert.deepEqual(cut.reads, []);
+  assert.equal(context.run.renderCache.pages.size, beforeCut);
   // The observation used for comment anchors is the file read itself, whatever the answer showed.
   assert.equal((await runReviewTool('azpr_read_file', { path: '/src/a.ts', startLine: 99 }, context)).observation.text, sources[`${snapshot.head}:/src/a.ts`]);
 });

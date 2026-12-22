@@ -181,6 +181,26 @@ and 2.4.5, and the cost of reading a session's messages measured on 2.4.1.
 Only the list of releases on which the Claude Code provider's option was
 measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 
+## 0.6.4 release candidate acceptance (2026-12-23)
+
+Tree `8637a70` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
+22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1. The change
+from `03b23d4` affects [rendered source pages](ARCHITECTURE.md#rendered-source-pages)
+and their release by `abortRun`.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 965 tests |
+| Repeated file and diff requests | The repeated diff did no further BASE rendering. Changing a previous response's read evidence did not alter the next response. The tests distinguish revisions, paths, windows and diff context. |
+| Retention | Tests kept over 140 small entries, renewed a hit and evicted older pages under pressure. Empty and oversized responses did not enter the cache. |
+| Completion and cancellation | The runtime tests held the run past removal from the registry and checked that the pages were gone. A tool call on a stopped run left them gone. |
+| Deliberately broken copies | Tests rejected retaining empty or oversized responses, using character count in place of output bytes, clearing only the byte count, skipping release and releasing only on cancellation or only on normal completion. |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed with isolated profiles and simulated services, including compaction and the 120-file review with and without debug retention. |
+
+The checks exercised reuse and output, without measuring process memory,
+model quality or wall-clock improvement. AZPR made no live model or Azure
+DevOps requests in these checks.
+
 ## 0.6.3 release candidate acceptance (2026-12-23)
 
 Tree `383cd02` was tested on Ubuntu 22.04.5 under WSL2,
