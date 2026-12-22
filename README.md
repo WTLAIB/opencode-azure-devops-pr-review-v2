@@ -334,7 +334,8 @@ opencode plugin add opencode-azure-devops-pr-review@0.7.1
 
 **On OpenCode 2.5.x that command alone adds a second entry**, and OpenCode
 keeps running the one listed first (`/pr-check` warns about it). There, also
-remove the previous version:
+remove the previous version. For an entry with options, change only its
+`package` value instead: these commands would drop the options.
 
 ```sh
 opencode plugin add opencode-azure-devops-pr-review@0.7.1 &&
@@ -347,8 +348,8 @@ itself then.
 External settings, the PAT file and review records stay in place; settings
 of 0.4.x are refused
 ([upgrading from 0.4.x](docs/INSTALLING.md#upgrading-from-04x)). The Git
-package, entries with options on 2.5.x, new settings, going back and the notes
-of each release are in [upgrading](docs/INSTALLING.md#upgrading).
+package, new settings, going back and the notes of each release are in
+[upgrading](docs/INSTALLING.md#upgrading).
 
 ## Configuration
 

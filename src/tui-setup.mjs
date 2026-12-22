@@ -115,6 +115,13 @@ export function createSetup(host) {
     return picked;
   }
 
+  // The variants that AZPR runs no session with: the server part names those, and would refuse an answer with one.
+  const unusableOf = row => Array.isArray(row?.unusableVariants) ? row.unusableVariants : [];
+  // The models a row has saved, as its dialogs start from them and offer them again: one with such a variant is there
+  // without it, so that nothing a dialog offers is refused when it is saved.
+  const savedModels = row => (Array.isArray(row?.entries) ? row.entries : []).filter(item => typeof item === 'string' && item)
+    .map(item => unusableOf(row).includes(variantOf(item)) ? baseModel(item) : item);
+
   /** A model of the host's list, with its variant when it has some; '' when the row may be off; undefined when left. */
   async function askOneModel(row, { start = row.current, title = row.title, off = Boolean(row.optional) } = {}) {
     const list = await models();
@@ -129,9 +136,7 @@ export function createSetup(host) {
       options: [...(off ? [{ title: row.optional.label, value: '', description: row.optional.description, category: 'Off' }] : []),
         ...list.map(model => ({ title: model.name, value: model.id, description: model.id, category: model.provider }))] });
     if (picked === undefined || picked === '') return picked;
-    // A variant that AZPR runs no session with is not offered: the server part names those, and would refuse one.
-    const unusable = Array.isArray(row.unusableVariants) ? row.unusableVariants : [];
-    const variants = (list.find(model => model.id === picked)?.variants ?? []).filter(name => !unusable.includes(name));
+    const variants = (list.find(model => model.id === picked)?.variants ?? []).filter(name => !unusableOf(row).includes(name));
     if (!variants.length) return picked;
     const variant = await dialog.select({ title: `Variant of ${picked}`, ...(text(row.variantPrompt) ? { placeholder: row.variantPrompt } : {}), current: picked === current ? variantOf(start) : '',
       options: [{ title: 'Default', value: '', description: 'The model\'s own default' }, ...variants.map(name => ({ title: name, value: name }))] });
@@ -150,12 +155,13 @@ export function createSetup(host) {
    * `row.most`. The answer is the list as text; '' when the row may be off; undefined when left.
    */
   async function askModel(row) {
-    const saved = Array.isArray(row.entries) ? row.entries.filter(item => typeof item === 'string' && item) : [];
+    const saved = savedModels(row);
     const first = await askOneModel(row, { start: saved[0] ?? '' });
     if (first === undefined || first === '') return first;
     const usual = Number.isInteger(row.usual) && row.usual > 0 ? row.usual : 1, most = Number.isInteger(row.most) && row.most >= usual ? row.most : usual;
     // The saved first model picked again: the saved passes are what the first row keeps, so that looking at a
-    // row and taking what it shows changes nothing. Another model starts with the mode's usual passes of it.
+    // row and taking what it shows changes nothing (but a variant that no session can run with, see `savedModels`).
+    // Another model starts with the mode's usual passes of it.
     let passes = effective(first) === effective(saved[0]) && saved.length <= most ? [...saved] : Array(usual).fill(first);
     for (;;) {
       // A model keeps its provider where another pass has one of the same name from another provider.
@@ -253,7 +259,7 @@ export function createSetup(host) {
     // One model for a start: the server part gives it the usual passes of /pr-review and of /pr-quick. Where the
     // settings name review models already, the dialog starts on the first of them.
     const reviewRow = rows('reviewModel');
-    const model = await askOneModel(reviewRow, { start: Array.isArray(reviewRow?.entries) && typeof reviewRow.entries[0] === 'string' ? reviewRow.entries[0] : '', off: false });
+    const model = await askOneModel(reviewRow, { start: savedModels(reviewRow)[0] ?? '', off: false });
     if (model === undefined) return false;
     const yes = await dialog.confirm({ title: 'Save AZPR\'s settings?', label: { confirm: 'Save', cancel: 'Leave' },
       message: [`Organization: ${answers.organization}`, `Proxy: ${shown.proxy || 'none'}`, ...(answers.caFile ? [`CA certificate file: ${answers.caFile}`] : []),

@@ -402,9 +402,9 @@ test('a used-up limit names about when the wait ends that the provider asked for
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
   // 2026-12-23T02:59:10.001Z: with five hours to wait the end is 07:59:10.001Z, which is read as 08:00Z.
   const completed = Date.UTC(2026, 11, 23, 2, 59, 10, 1), hours = 3_600_000, days = 24 * hours;
-  const failed = async (error, time = { created: 2, completed }) => {
+  const failed = async (error, time = { created: 2, completed }, before = []) => {
     const { context } = host({ get: async () => ({ id: sessionID, outcome: 'failed' }),
-      context: async () => [{ id: 'msg_input', type: 'user', text: input }, assistant({ finish: 'error', time, error: { status: 429, message: 'PRIVATE', ...error } }), { ...idle(), outcome: 'failed' }] });
+      context: async () => [{ id: 'msg_input', type: 'user', text: input }, ...before, assistant({ finish: 'error', time, error: { status: 429, message: 'PRIVATE', ...error } }), { ...idle(), outcome: 'failed' }] });
     return requestReview(context, { sessionID, text: input }).then(() => assert.fail('The turn failed.'), failure => failure);
   };
   const said = error => /observed\)\. (.*?) Reviewer execution/.exec(error.message)?.[1];
@@ -441,10 +441,16 @@ test('a used-up limit names about when the wait ends that the provider asked for
   const refused = await failed({ type: 'provider.go-active', retryAfterMs: 5 * hours });
   assert.equal(said(refused), `OpenCode refuses its free models while an OpenCode Go plan is active (provider.go-active)${next}, such as one of OpenCode Go.`);
   assert.deepEqual(refused.execution.provider, { status: 429, exhausted: 'provider.go-active', toolCallsObserved: 0 });
-  // Where an earlier answer stands, the first 300 characters of the failure are what is kept: they hold the time whole.
+  // Where an earlier answer stands, the first 300 characters of the failure are what is kept: they hold the time whole,
+  // also after a thousand tool calls and where a response of the turn was cut by the output limit before.
+  const calls = assistant({ id: 'msg_calls', finish: 'tool-calls', content: Array.from({ length: 1000 }, (_, index) => ({ type: 'tool', id: `tool_${index}`, name: 'azpr_read_file', state: { status: 'completed' } })) });
+  const cut = assistant({ id: 'msg_cut', finish: 'length', content: [{ type: 'text', text: '{"status":"COMPLETE","cov' }] });
   for (const type of Object.keys(USED_UP_LIMITS).filter(name => name !== 'provider.go-active')) {
-    const { message } = await failed({ type, retryAfterMs: 5 * hours });
-    assert.ok(message.slice(0, 300).includes(' and asks to try again after about 2026-12-23 16:00 (UTC+08:00), so '), message);
+    for (const before of [[], [calls, cut]]) {
+      const { message } = await failed({ type, retryAfterMs: 5 * hours }, undefined, before);
+      assert.ok(message.slice(0, 300).includes(' and asks to try again after about 2026-12-23 16:00 (UTC+08:00), so '), message);
+      assert.equal(/ until then\. A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution /.test(message), before.length > 0, message);
+    }
   }
   // A wait that another failure carries is not told: that stage is tried again.
   const limited = await failed({ type: 'provider.rate-limit', retryAfterMs: 5 * hours });
@@ -871,15 +877,14 @@ test('a response that reached the model\'s output limit fails its turn as output
   assert.match(stopped.message, named);
   // Where a later response ended the turn otherwise, that ending decides, as before: a used-up provider limit, a
   // refused key (neither is tried in a new session), a stream that broke after its HTTP 200, a provider's filter (both
-  // tried once more in a new session). The error names the cut response all the same.
+  // tried once more in a new session). The error names the cut response all the same, after what a provider refused.
   const ended = (error, finish = 'error') => run([prompt, cut('msg_cut'), notice('msg_limit'), assistant({ finish, error }), { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
   const usedUp = await ended({ type: 'provider.quota', message: 'quota' });
   assert.deepEqual([usedUp.execution.outputLimit, usedUp.execution.outputLimitResponses, classifyFailure(usedUp)], [undefined, 1, 'permanent']);
-  assert.match(usedUp.message, named);
-  assert.match(usedUp.message, /The provider reports the usage quota as used up/);
+  assert.match(usedUp.message, /^\[AZPR\] Model provider request failed \(0 tool calls observed\)\. The provider reports the usage quota as used up \(provider\.quota\), so .* until the limit resets\. A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution /);
   const refused = await ended({ type: 'provider.auth', status: 401, message: 'expired' });
   assert.deepEqual([refused.execution.outputLimit, refused.execution.provider.status, classifyFailure(refused)], [undefined, 401, 'permanent']);
-  assert.match(refused.message, named);
+  assert.match(refused.message, /^\[AZPR\] Model provider request failed \(HTTP 401; 0 tool calls observed\)\. Check provider access and the role's tool permissions\. A response of this turn reached the model's output limit \(finish=length\)\. Reviewer execution /);
   const broken = await ended({ type: 'provider.transport', status: 200, message: 'stream broke' });
   assert.deepEqual([broken.execution.outputLimit, broken.execution.outputLimitResponses, classifyFailure(broken)], [undefined, 1, 'transient']);
   assert.match(broken.message, named);

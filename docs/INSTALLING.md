@@ -79,8 +79,10 @@ opencode plugin add opencode-azure-devops-pr-review@0.7.1
 ```
 
 **In three cases that command alone adds a second entry**: on OpenCode 2.5.x,
-for the Git package, and when you move between npm and Git. There, add the new
-version and, only when that succeeds, remove the previous one:
+for the Git package, and when you move between npm and Git. There, an entry
+with options is upgraded by hand (below), since these commands would drop its
+options. For any other, add the new version and, only when that succeeds,
+remove the previous one:
 
 ```sh
 opencode plugin add opencode-azure-devops-pr-review@0.7.1 &&

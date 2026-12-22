@@ -42,11 +42,12 @@ written, and write a new one there, not here.
 - A variant that no private session can run with (`UNUSABLE_VARIANTS` in
   `host.mjs`: `persistent`, with which OpenCode writes reminders of its own
   into the session) is told by its name, whatever model offers it. Setup
-  refuses it in an option and in an answer, and its dialog leaves it out of a
-  model's variants; the server part names those, since the dialogs import
-  nothing. In a settings file it is a problem of the modes that name it, like
-  a model that is not there: `/pr-check` says why, and their commands stop
-  before a session starts.
+  refuses it in an option and in an answer, and none of its dialogs offers
+  it: it is left out of a model's variants, and a saved pass that names it is
+  taken with the model's default variant. The server part names those
+  variants, since the dialogs import nothing. In a settings file it is a
+  problem of the modes that name it, like a model that is not there:
+  `/pr-check` says why, and their commands stop before a session starts.
 - The dialogs (`src/tui-setup.mjs`, which imports nothing so that its order
   is tested with scripted answers, and the token field in `tui-view.jsx`) use
   the host's own dialogs and hand every answer to the server part over the

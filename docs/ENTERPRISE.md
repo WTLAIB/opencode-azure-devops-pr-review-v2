@@ -181,10 +181,13 @@ exercised.
 **Other conversations and a review's sessions.** From OpenCode 2.6.0 on the
 model of an ordinary conversation is offered tools that start a session and
 that send a prompt to another one. Neither starts or steers a review: AZPR
-refuses every prompt into its private sessions but its own, and a prompt that
-is one of its commands, and OpenCode starts no session there with an agent
-that is hidden, as AZPR's private agents are. Tried on 2.6.7 with a stand-in
-for the model, each of the three was refused.
+refuses every prompt but its own into the sessions of a review that runs, and
+a prompt that is one of its commands, and OpenCode starts no session there
+with an agent that is hidden, as AZPR's private agents are. Tried on 2.6.7
+with a stand-in for the model, each of the three was refused. A private
+session that a review left behind can still receive a prompt where no record
+of AZPR's names it (after a failed review with `deletePrivateSessions: false`
+and a restart, say), but its model is not asked.
 
 OpenCode also has a tool with which a model interrupts another session. The
 model of an ordinary conversation is offered

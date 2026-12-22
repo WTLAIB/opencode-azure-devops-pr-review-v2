@@ -155,8 +155,9 @@ function localMinute(time) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())} (UTC${offset < 0 ? '-' : '+'}${two(Math.floor(ahead / 60))}:${two(ahead % 60)})`;
 }
 
-// A used-up limit and what a person can do about it. The time comes early: a stage's record of a later turn that
-// failed, and the notice of a grouping that failed, hold only the first 300 characters of the failure.
+// A used-up limit and what a person can do about it. The time comes early, and nothing of the turn is said before the
+// provider's answer (`requestReview`): a stage's record of a later turn that failed, and the notice of a grouping that
+// failed, hold only the first 300 characters of the failure.
 function limitReached({ exhausted, waitEndsAt }) {
   const wait = waitEndsAt === undefined ? '' : ` and asks to try again after about ${localMinute(waitEndsAt)}`;
   const advice = exhausted === GO_ACTIVE ? ', such as one of OpenCode Go' : ` or wait until ${wait ? 'then' : 'the limit resets'}`;
@@ -411,7 +412,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
   // other failure, and `classifyFailure` puts first what says more (a compaction, a person's interrupt, a used-up
   // limit, an HTTP status). Where a later response ended the turn otherwise (a provider's error, a broken stream, a
   // filter), or its marker records another failure (a request after the cut response that was refused or could not be
-  // made), that says how it ended, as before. The error names the cut response either way.
+  // made), that says how it ended, as before. The error names the cut response either way, after a provider's refusal
+  // that ended the turn.
   const cuts = assistants.filter(message => message?.finish === OUTPUT_LIMIT_FINISH).length;
   const limit = cuts ? 'A response of this turn reached the model\'s output limit (finish=length). ' : '';
   // The turn's own end says how it ended: its marker, or the step the host interrupted. The session's outcome is the
@@ -438,7 +440,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     const detail = provider
       ? `Model provider request failed (${provider.status ? `HTTP ${provider.status}; ` : ''}${provider.toolCallsObserved} tool calls observed).${hint} `
       : '';
-    throw responseError(`[AZPR] ${limit}${detail}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
+    throw responseError(`[AZPR] ${detail}${limit}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
   }
   // A turn that reached the output limit fails for it, as one that did not succeed fails by its outcome: before the
   // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn makes it overflow,
