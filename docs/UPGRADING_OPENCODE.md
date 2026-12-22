@@ -143,32 +143,32 @@ link named, until you know you will not want what they hold.
 
 ## What was run
 
-On 2026-12-13 both sets of commands were run as they are written here, with
+On 2026-12-23 both sets of commands were run as they are written here, with
 the release filled in, with `bash` and with `dash`, in a sandbox with a home
-directory of its own, OpenCode's managed service and the real OpenCode 2.4.5
-and 2.5.1 (only `npm` was replaced by a stand-in that switched between
+directory of its own, OpenCode's managed service and the real OpenCode 2.5.1
+and 2.6.7 (only `npm` was replaced by a stand-in that switched between
 them). With the release left as it is written here, each set ended at once:
 no backup was made, nothing was put aside, and the service went on
-answering. The backup, readable by its owner alone, held the database
-itself, also where it was a link, with the files SQLite keeps beside it, and
-the files of the `blobs` directory, also where that directory was a link.
-2.5.1 served a session and a stored file that 2.4.5 had made, and moved the
-record of an artifact out of the table where 2.4.5 keeps it. After going
-back, 2.4.5 ran on its restored database, with that record where 2.4.5 looks
-for it again, and served its session and the file; the database of 2.5.1,
-with a session made on it, was in the directory put aside. Without a
-database, or without the backup, the commands ended before the service was
-stopped; a copy that failed ended the upgrade before anything was installed;
-and where the `opencode` the shell runs was not the release named (as where
-npm installs somewhere else), going back ended before anything was moved.
-The commands with a line taken out, and two earlier drafts of them, failed
-where they should. This holds for a backup that completed, with every
-OpenCode closed, the paths the service really uses and an OpenCode installed
-with npm. Not shown: a way back that fails after its moves, a service that
-does not start, and a downgrade in place that works.
+answering. The backup, readable by its owner alone, held the database with
+the files SQLite keeps beside it and the files of the `blobs` directory.
+2.6.7 served a session and a stored file that 2.5.1 had made. After going
+back, 2.5.1 ran on its restored database and served its session and the
+file; the database of 2.6.7, with a session made on it, was in the directory
+put aside.
 
-With the release numbers written into them, as the notes of AZPR 0.5.10 and
-0.6.1 gave them, the commands were run so from 2.4.2 to 2.4.5 and from 2.4.5
-to 2.5.1. A release of AZPR that moves the tested OpenCode version runs this
-page's commands again between its two releases and brings this section up to
-date.
+On 2026-12-13 the same commands had been run between 2.4.5 and 2.5.1, there
+also where the database or the `blobs` directory was a link. Without a
+database, or without the backup, they ended before the service was stopped;
+a copy that failed ended the upgrade before anything was installed; and
+where the `opencode` the shell runs was not the release named (as where npm
+installs somewhere else), going back ended before anything was moved. The
+commands with a line taken out, and two earlier drafts of them, failed where
+they should.
+
+This holds for a backup that completed, with every OpenCode closed, the
+paths the service really uses and an OpenCode installed with npm. Not shown:
+a way back that fails after its moves, a service that does not start, and a
+downgrade in place that works.
+
+A release of AZPR that moves the tested OpenCode version runs this page's
+commands again between its two releases and brings this section up to date.

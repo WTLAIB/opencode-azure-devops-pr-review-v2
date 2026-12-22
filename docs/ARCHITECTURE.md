@@ -1559,7 +1559,9 @@ startup prompt before it has loaded the commands (`opencode --prompt`, from
 would receive the URL and the context. The `prompt` hook refuses a prompt of
 an ordinary conversation that begins with one of AZPR's commands, at its very
 first character as OpenCode's prompt box takes a command, and leaves a notice
-there that says what happened. It is the one prompt that AZPR refuses for
+there that says what happened. That holds for whoever sent it, the model of
+another conversation included, which can start a session with a prompt from
+OpenCode 2.6.0 on. It is the one prompt that AZPR refuses for
 its text (the other one it refuses names one of AZPR's private agents, which
 cannot be mentioned or delegated to); a prompt that only mentions a command,
 begins with another name, or shows a command after indentation or a blank
@@ -1735,8 +1737,8 @@ new runs until the restart as for any changed file.
 OpenCode 2.3.0 to the tested version announce a change of commands that a
 plugin makes after it was loaded without the location. The full-screen
 terminal UI reads its commands again all the same (OpenCode 2.4.3 to the
-tested version; measured on 2.4.3, 2.4.5, 2.5.0 and 2.5.1 with nothing of
-AZPR's reading them), so AZPR tells the terminal part nothing when a first
+tested version; measured on 2.4.3, 2.4.5, 2.5.0, 2.5.1 and 2.6.7 with nothing
+of AZPR's reading them), so AZPR tells the terminal part nothing when a first
 setup was loaded: the setup fixture waits there for the suggestion of the
 real command.
 

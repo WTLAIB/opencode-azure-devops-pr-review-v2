@@ -12,14 +12,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.7.0
+opencode plugin add opencode-azure-devops-pr-review@0.7.1
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.7.0'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.7.1'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -34,7 +34,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.7.0",
+    "package": "opencode-azure-devops-pr-review@0.7.1",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -63,32 +63,43 @@ plugin while a review runs.
 
 ## Upgrading
 
-Check [host compatibility](releases/v0.7.0.md#compatibility-and-validation) first.
+Check [host compatibility](releases/v0.7.1.md#compatibility-and-validation) first.
 
-Keep one AZPR entry in the `plugins` list. **Running only `opencode plugin add`
-with a new version adds a second entry**: OpenCode keeps running the version
-listed first and reports the new one as `Duplicate plugin ID: azpr` (from
-0.3.1, `/pr-check` also warns about it). Upgrade when no AZPR command is
-running, since
-OpenCode replaces the running plugin as soon as its entry changes.
+Keep one AZPR entry in the `plugins` list. Of two, OpenCode keeps running the
+one listed first and reports the other as `Duplicate plugin ID: azpr`
+(`/pr-check` also warns about it). Upgrade when no AZPR command is running,
+since OpenCode replaces the running plugin as soon as its entry changes.
 
-For an entry that `opencode plugin add` created, add the new version and,
-only when that succeeds, remove the previous one:
+On OpenCode 2.6.0 or later, one command upgrades an npm entry of the global
+configuration. It puts the new version in the entry's place and keeps the
+entry's options:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.7.0 &&
+opencode plugin add opencode-azure-devops-pr-review@0.7.1
+```
+
+**In three cases that command alone adds a second entry**: on OpenCode 2.5.x,
+for the Git package, and when you move between npm and Git. There, add the new
+version and, only when that succeeds, remove the previous one:
+
+```sh
+opencode plugin add opencode-azure-devops-pr-review@0.7.1 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
-The first command downloads the new version in your terminal, with that
-terminal's proxy settings. If it fails, `&&` skips the removal and nothing
-changes; do not remove the previous entry by itself after a failed download.
-Once the removal runs, the running OpenCode service switches to the new
-version within a few seconds, with no restart. Use the same commands with the
-`github:` specifications for the Git package, or to move between npm and Git.
+For the Git package write the `github:` specification, tag included, in place
+of the npm name and version, and remove the previous one as it stands in the
+list.
 
-For an entry with options (an object with `package` and `options`), change
-only its `package` value and keep the options. The OpenCode service then
+`opencode plugin add` downloads the new version in your terminal, with that
+terminal's proxy settings. If the download fails, nothing changes; do not
+remove the previous entry by itself then. Once the list holds the new entry
+alone, the running OpenCode service switches to it within a few seconds, with
+no restart.
+
+In the same three cases, an entry with options (an object with `package` and
+`options`) is upgraded by hand: change only its `package` value and keep the
+options. The OpenCode service then
 downloads the new version itself, with the service's network settings (see
 [company networks](ENTERPRISE.md#company-networks)); if that download fails,
 AZPR's commands disappear until the package is available and the service
@@ -115,7 +126,7 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates.
-See the [0.7.0 release notes](releases/v0.7.0.md) for the changes,
+See the [0.7.1 release notes](releases/v0.7.1.md) for the changes,
 [upgrading OpenCode](UPGRADING_OPENCODE.md) for the commands that move
 OpenCode with a backup, and the [changelog](../CHANGELOG.md) for every
 release before. A
@@ -154,8 +165,8 @@ version, restart OpenCode and set AZPR up anew.
 
 ### Source archive or checkout
 
-Download the [v0.7.0 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.7.0.tar.gz)
-and extract it, or check out tag `v0.7.0`. The installer needs POSIX `sh` and
+Download the [v0.7.1 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.7.1.tar.gz)
+and extract it, or check out tag `v0.7.1`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -241,6 +252,6 @@ sh uninstall.sh --config-dir /absolute/path/to/v2-opencode-config --apply
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.7.0` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.7.0'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.7.1` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.7.1'`;
 the external settings, PAT file and private review state remain available.

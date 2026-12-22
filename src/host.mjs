@@ -370,7 +370,8 @@ export function withPart(system, part) {
  * model. That provider does not send a request's system parts. Its own `context` hook, which runs before any
  * plugin's and before the built-in hooks that add parts of their own, leaves there what it made of the
  * instructions part: the texts of its sources but the date and the environment, which Claude Code writes itself,
- * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1, 2.4.2, 2.4.5 and 2.5.1).
+ * joined with a blank line (OpenCode 2.3.0 to the tested version, measured on 2.3.0, 2.4.1, 2.4.2, 2.4.5, 2.5.1
+ * and 2.6.7).
  */
 export const CLAUDE_PROVIDER = 'claude-agent';
 export const CLAUDE_INSTRUCTIONS_OPTION = 'claudeCodeInstructions';
