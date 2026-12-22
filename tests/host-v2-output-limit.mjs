@@ -110,7 +110,17 @@ try {
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)?.[1];
     assert.ok(debug, receipt);
     const result = JSON.parse(await readFile(join(debug, 'result.json'), 'utf8'));
-    const reviewers = result.stages.filter(stage => stage.role === 'azpr-review-reviewer');
+    // Both halves can start together. The debug record follows session creation,
+    // while the receipt must show the original shard, then parts a and b.
+    const stages = result.stages.filter(stage => stage.role === 'azpr-review-reviewer');
+    const rows = [...receipt.matchAll(/^- azpr-review-reviewer(?: \[([^\]]+)\])?: ([A-Z_]+); session=([^;]+);/gm)];
+    assert.equal(rows.length, stages.length, receipt);
+    const reviewers = rows.map(([, label, status, id]) => {
+      const stage = stages.find(s => s.sessionID === id);
+      assert.ok(stage, receipt);
+      assert.deepEqual([label ?? '', status], [stage.label ?? '', stage.status]);
+      return stage;
+    });
     const messages = {};
     for (const stage of reviewers) messages[stage.sessionID] = (await rawApi(`/api/session/${stage.sessionID}/context`)).data ?? [];
     outcomes[scenario] = { receipt, result, reviewers, messages };
