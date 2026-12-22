@@ -31,7 +31,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/comment-data.mjs` | Private content-addressed data files for large inputs and observed source. |
 | `src/store.mjs` | Persistent reviews (each with the reviewer sessions it still keeps; a review's record goes only after its sessions were dealt with), data cleanup, fallback receipt files and the session records: the sessions an unfinished run keeps on purpose, due beyond the review limit, and apart from them the sessions that should be gone and could not be deleted, due at every pass; the per-review queue that keeps writes of one record from overlapping. |
 | `src/attribution.mjs` | Deterministic reports, provenance, receipts and ledgers. |
-| `src/diagnostics.mjs` | Optional private diagnostic files (bounded by `debug.keepRuns`) and stage timing. |
+| `src/diagnostics.mjs` | [Performance counters](DEBUGGING.md#performance-counters) and separate private debug files. |
 | `src/prompts/` | Shared review rules, role prompts and comment policy. |
 | `src/tui-model.mjs` | What the [terminal panel](#terminal-panel) shows, worked out from AZPR's notices, the queued report and `metadata.azpr`; no host import. |
 | `src/tui-setup.mjs` | What [setup](#setup) asks in the terminal UI and in which order, and the definition of the RPC it calls (which `setup.mjs` registers); no import. |

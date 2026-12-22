@@ -131,6 +131,14 @@ Ubuntu with the default state directory, run
 ls -1 "${XDG_STATE_HOME:-$HOME/.local/state}/opencode/azpr-v2/metrics" | grep '^azpr-.*\.json$' | sort -r | head -1
 ```
 
+Writing these files is best effort. Each save waits at most one second
+for storage. A refusal or timeout leaves the workflow result and session
+cleanup unchanged. A file can be missing or contain just the review.
+One writer replaces one file by rename. Concurrent writers prune files
+in the same order, assuming a common host clock. An interrupted write can
+leave extra records or a temporary file. The next successful save prunes
+again and tries to remove abandoned temporary files older than a day.
+
 The latest 20 commands are kept, ordered by the time the workflow ended
 and then by run ID. An automatic preview or publication appears under
 `automaticComment` in the review's file. Each has its own duration and

@@ -120,6 +120,7 @@ the host (interrupting another session, above); 0.6.1 corrects both.
 
 | Behaviour | Said in | Checked on 2.5.1 by |
 | --- | --- | --- |
+| Usage in assistant messages for the simulated review, including its overflow attempt | [Performance counters](DEBUGGING.md#performance-counters), `src/host.mjs` | `host-v2-comment-scale.mjs`, which compares the review counters with the debug totals when debugging is on |
 | A request's instruction part, built from sources kept as `{ key, text }` and joined with a blank line; what the host adds for a conversation's place to every request | `host.mjs`; ARCHITECTURE; tests | `ca` probe; `parts` and `form` controls; the smoke's step for the configured instruction file; the request comparison |
 | The message the host leaves after a native read beside an instruction file, and the files its metadata names; which files it loads (`AGENTS.md`, from 2.3.1 also `CLAUDE.md`, from 2.4.4 at most 512 KiB and also after a read on a paired machine) | `host.mjs`; ARCHITECTURE; tests | `n1` probe; `hide` control; the smoke's step for the nested file; source: `packages/core/src/instruction-discovery.ts` (`filenames`) and `packages/core/src/session/instructions.ts` (`MAX_BYTES`, `SessionInstructions.discover`) for which files are loaded |
 | The line of a request's environment that names the project folder ("Workspace root folder: <path>", 2.3.0 to the tested version) | tests | the smoke, which normalises that line in the request bodies it compares; source: `packages/core/src/instructions/builtins.ts` (`environment`) |

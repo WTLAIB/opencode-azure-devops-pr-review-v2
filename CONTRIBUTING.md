@@ -116,6 +116,9 @@ test environment with explicit permission for those actions.
 
 ### What the host fixtures hold
 
+The scale fixture checks [performance counters](docs/DEBUGGING.md#performance-counters)
+against the review, including a shard that overflows.
+
 The smoke and the scale fixture also hold the forms of the host that the
 runtime tells things apart by: the sources of a request's instructions (a
 configured instruction file reaches an ordinary conversation and no private
