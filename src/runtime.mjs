@@ -1462,7 +1462,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (run.lockKey) commentLocks.delete(run.lockKey);
       if (run.readMetrics) {
         // Measure through the end of the workflow, before cleanup or the receipt.
-        // Do not wait here. Sessions due for deletion must close to commands first.
+        // Defer the metrics write until sessions due for deletion are closed to commands.
         try {
           const summary = performanceSummary(run, outcome.status);
           run.performance = run.parentMetrics ? { ...run.parentMetrics, automaticComment: summary } : summary;

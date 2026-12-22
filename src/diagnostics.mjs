@@ -1,4 +1,5 @@
 // Compact performance counters and separate, opt-in debug records.
+// Never keep a transcript of private reasoning or tool traffic.
 import { appendFile, mkdir, mkdtemp, lstat, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';

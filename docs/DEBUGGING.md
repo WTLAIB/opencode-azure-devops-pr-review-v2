@@ -121,9 +121,9 @@ on what it shows.
 ## Performance counters
 
 Performance counters are off by default. To enable them, set
-`performanceMetrics` to `true` in the settings file and restart OpenCode.
-AZPR then writes one small JSON file per review or manual comment workflow
-under `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/metrics/`.
+`performanceMetrics` to `true` in the settings file and run
+`opencode service restart`. AZPR then tries to write one small JSON file
+per review or manual comment workflow under `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/metrics/`.
 Look up the eight-character run ID in the receipt. To see the latest on
 Ubuntu with the default state directory, run
 
@@ -139,17 +139,18 @@ in the same order, assuming a common host clock. An interrupted write can
 leave extra records or a temporary file. The next successful save prunes
 again and tries to remove abandoned temporary files older than a day.
 
-The latest 20 commands are kept, ordered by the time the workflow ended
-and then by run ID. An automatic preview or publication appears under
-`automaticComment` in the review's file. Each has its own duration and
-totals. A check, a refusal before a workflow begins or a command that
-only displays a saved review takes no slot.
+The latest 20 commands are kept, ordered by the end of the review or manual
+comment workflow and then by run ID. An automatic preview or publication
+appears under `automaticComment` in the review's file. Each has its own
+duration and totals. A check, a refusal before a workflow begins or a command that
+only displays a saved review takes no slot. A workflow that fails its
+preflight can have a record even if no stage ran.
 
 The summaries contain the command ID, mode, status, timestamps and
 aggregate counters. They include no paths, PR text, source, model names,
 prompts, answers, credentials, error messages or private session IDs.
 Normal review storage and session cleanup are unchanged. Set
-`performanceMetrics` to `false` and restart to stop saving them. This
+`performanceMetrics` to `false` and restart the service to stop saving them. This
 leaves earlier summaries in place. You can remove the metrics files
 without affecting saved reviews.
 
@@ -158,9 +159,11 @@ before statistics, session cleanup and receipt delivery. See
 [phase timings and reads](#where-a-run-spent-time-and-repeated-reads).
 `meanFirstStreamMs` uses the requests for which a start was observed.
 `tokens` sums the usage OpenCode returned in each turn, including repairs.
-No extra model request or session lookup is made. Compare `requestsWithUsage`
-with `requests`. A turn interrupted before its messages arrive may be
-missing. With no usage rows the total is `null`. These counts do not
+No extra model request or session lookup is made. `requests` counts
+authorized requests. `requestsWithUsage` counts assistant messages with
+token counts, including all-zero counts. With no usage rows the total is
+`null`. A stopped run can have missing request counts and partial totals
+if stages or messages are still outstanding. These counts do not
 measure subscription charges.
 
 ## Enable diagnostics
@@ -223,12 +226,15 @@ debug files. Missing measurements are `null`.
 
 In a stage's `timing.modelRounds`, `firstStreamMs` measures from the request
 hook to the first observed start of text, reasoning or tool input for that
-session. Events can arrive late or be unavailable. Neither this interval
-nor `outsideToolMs` isolates provider queue or inference time.
+session. Events can arrive late or be unavailable. With
+`workflow.stageIdleSeconds` set to `0`, AZPR does not watch for them.
+Neither this interval nor `outsideToolMs` isolates provider queue or
+inference time.
 
 The compact summary adds up `readMetrics` across reviewer stages.
 Debug records show them per stage. They count file and diff answers
-that showed source. `repeatedReads` and `repeatedBytes` count further copies
+that showed source, including [reused pages](ARCHITECTURE.md#rendered-source-pages).
+`repeatedReads` and `repeatedBytes` count further copies
 of the same tool output for the same commits, paths and window in one
 session. `readRounds` counts rounds returning source, `diffRounds` those
 returning diffs and `repeatOnlyRounds` those with only repeats among the
