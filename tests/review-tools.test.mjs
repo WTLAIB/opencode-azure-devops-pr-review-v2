@@ -204,6 +204,35 @@ test('files are found by glob or plain text in one cached recursive listing', as
   await assert.rejects(runReviewTool('azpr_find_files', { pattern: ' ' }, context), /pattern must be a glob/);
 });
 
+test('a transiently missing HEAD cannot make a later diff look like a deletion', async () => {
+  const path = '/retry.ts', run = {};
+  let missing = true;
+  const azure = { readFile: async (_run, _snapshot, file, version) => {
+    if (missing && version === snapshot.head) throw Object.assign(new Error('missing'), { kind: 'not-found' });
+    return { path: file, version, text: version === snapshot.head ? 'after' : 'before' };
+  } };
+  const diff = () => runReviewTool('azpr_read_diff', { path }, { run, snapshot, azure });
+  assert.match((await diff()).text, /exists only in BASE/);
+  assert.equal(run.renderCache?.pages.size ?? 0, 0);
+  missing = false;
+  const next = await diff();
+  assert.match(next.text, /1 hunk/);
+  assert.equal(next.observation.text, 'after');
+});
+
+test('snapshot additions and deletions can reuse their one-sided diff pages', async () => {
+  const run = {}, changes = [{ path: '/new.ts', changeType: ['add'] }, { path: '/old.ts', changeType: ['delete'] }];
+  const azure = { readFile: async (_run, _snapshot, path, version) => ({ path, version, text: 'source' }) };
+  const diff = path => runReviewTool('azpr_read_diff', { path }, { run, snapshot: { ...snapshot, changes }, azure });
+  const first = await diff('/new.ts'), second = await diff('/old.ts');
+  const pages = run.renderCache.pages, [added, deleted] = pages.values();
+  assert.equal(pages.size, 2);
+  assert.deepEqual(await diff('/new.ts'), first);
+  assert.equal([...pages.values()].at(-1), added);
+  assert.deepEqual(await diff('/old.ts'), second);
+  assert.equal([...pages.values()].at(-1), deleted);
+});
+
 test('cached pages preserve evidence, isolate windows, path and version, and retry missing sides', async () => {
   const run = {}, path = '/src/a.ts';
   let missing = true, renders = 0;

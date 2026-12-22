@@ -43,8 +43,10 @@ test('completion and /pr-stop release the rendered pages of a live review', asyn
       await ready.promise;
       assert.ok(run.renderCache.pages.size > 0);
       if (stop) {
+        const atAbort = [];
+        run.controller.signal.addEventListener('abort', () => atAbort.push(run.renderCache), { once: true });
         assert.match(await f.command('pr-stop', run.id), /cancellation requested/);
-        assert.equal(run.renderCache, undefined);
+        assert.deepEqual(atAbort, [undefined]);
       }
     } finally { release.resolve(); }
     const receipt = await result;

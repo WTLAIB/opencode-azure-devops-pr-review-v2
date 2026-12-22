@@ -2,9 +2,9 @@
 
 ## 0.6.4 — 2026-12-23
 
-AZPR can reuse the text of file and diff pages that reviewers or comment
-planners request again. Repeated reads still count for the session that
-asked for them.
+During a review or comment run, AZPR can reuse the text of file and diff
+pages requested again in that run. Repeated reads still count for the
+session that asked for them.
 
 This saves local rendering work. No setup change is needed. The amount
 saved depends on which pages the sessions request.
