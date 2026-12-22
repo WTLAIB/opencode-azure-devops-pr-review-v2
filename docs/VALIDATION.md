@@ -187,11 +187,12 @@ measured (`host.mjs`) gains 2.5.1, from the `ca` probe.
 The annotated [`v0.7.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.0) points to `bda2dbe`.
 Its tree matches `0d25254`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133283221),
 `npm run check`, 983 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133983537) produced the same
-integrity as a local pack with npm 11.21.3, the registry and the downloaded
-tarball. All 34 files matched. The provenance named the tag, workflow,
-commit and package digest. The source asset matched `SHA256SUMS` and
-GitHub's archive of the tag. Fresh and replacement source installs passed.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133983537) and the local pack both used
+npm 11.21.3. Their integrity values matched the registry and the downloaded
+tarball. All 34 package files matched the tagged source. The provenance
+named the tag, workflow, commit and package digest. The downloaded source
+archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
+replacement installs from that download passed.
 
 Registry integrity was `sha512-mw3UFOV9+1Lo12pNeG0784nu228JxfBGKMruEdBntzwtMlOUwivVFKsRoDXegBnQ0rJXufHgXakMssAtNx2jMg==`.
 
@@ -201,18 +202,6 @@ Registry integrity was `sha512-mw3UFOV9+1Lo12pNeG0784nu228JxfBGKMruEdBntzwtMlOUw
 
 The npm and Git upgrade commands each left one entry at 0.7.0.
 The npm website returned HTTP 403 to the command-line check.
-
-### Independent review of the change
-
-Three independent Claude Fable 5.2 sessions reviewed [#110](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/110)
-at `6b5630f`. None marked a blocker. A local reproduction showed that a
-command could enter a session due for deletion during the metrics write.
-The author required a fix and tests for the deadline, stream events and
-read rounds. Correction reviews checked the move past cleanup at `4a7fa3a`
-and the upstream integration at `249d977`. One full review at `f427f3a`
-found no blocker. The remaining test and documentation changes at
-`0d25254` included cancellation and preview save order. Runtime behaviour
-did not change after that review.
 
 ## 0.7.0 release candidate acceptance (2026-12-23)
 
@@ -236,16 +225,29 @@ Tree `7d59354` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
 These observations do not measure provider latency, actual charges or review
 accuracy. The usage counts come from a simulated provider.
 
+### Independent review of the change
+
+Three independent Claude Fable 5.2 sessions reviewed [#110](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/110)
+at `6b5630f`. None marked a blocker. A local reproduction showed that a
+command could enter a session due for deletion during the metrics write.
+The author required a fix and tests for the deadline, stream events and
+read rounds. Moving the write after cleanup (`4a7fa3a`) and integrating
+upstream changes (`249d977`) each passed a correction review. The full
+review at `f427f3a` found no blocker. `0d25254` updated tests, comments
+and documentation without another review. The tests covered save order
+on cancellation and manual preview. Runtime behaviour did not change.
+
 ## 0.6.4 after publication (2026-12-23)
 
 The annotated [`v0.6.4` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.4) points to `853fa3c`.
 Its tree matches `4e89b07`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51124999084),
 `npm run check`, 967 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51125679427) produced the same
-integrity as a local pack with npm 11.21.3, the registry and the downloaded
-tarball. All 34 files matched. The provenance named the tag, workflow,
-commit and package digest. The source asset matched `SHA256SUMS` and
-GitHub's archive of the tag. Fresh and replacement source installs passed.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51125679427) and the local pack both used
+npm 11.21.3. Their integrity values matched the registry and the downloaded
+tarball. All 34 package files matched the tagged source. The provenance
+named the tag, workflow, commit and package digest. The downloaded source
+archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
+replacement installs from that download passed.
 
 Registry integrity was `sha512-zrzmFr/E2pXkaFQKVO+kMETqUM6Ah0pgWxDb8dfE+hr2BWJoY8qfPwkDDUhh+70Ym2+HvBuNC6BSw6P3xk/Zdw==`.
 
@@ -255,18 +257,6 @@ Registry integrity was `sha512-zrzmFr/E2pXkaFQKVO+kMETqUM6Ah0pgWxDb8dfE+hr2BWJoY
 
 The npm and Git upgrade commands each left one entry at 0.6.4.
 The npm website returned HTTP 403 to the command-line check.
-
-### Independent review of the change
-
-Two independent Claude Fable 5.2 sessions reviewed [#108](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/108)
-at `a6d4aa2`. Both found that tests could miss a cache left on a finished
-run. Local mutations also exposed missing assertions for empty and
-oversized responses. A correction review through `6430626` checked the
-tests and integration with the new scheduler. One full review at `df19d15`
-flagged missing HEAD retry coverage as advisory. Removing that check
-passed all 965 tests. The author required a test, which failed on that
-copy. The tests and deferred wording were completed at `4e89b07` without
-another review. Runtime code did not change.
 
 ## 0.6.4 release candidate acceptance (2026-12-23)
 
@@ -288,16 +278,29 @@ The checks exercised reuse and output, without measuring process memory,
 model quality or wall-clock improvement. AZPR made no live model or Azure
 DevOps requests in these checks.
 
+### Independent review of the change
+
+Two independent Claude Fable 5.2 sessions reviewed [#108](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/108)
+at `a6d4aa2`. Both found that tests could miss a cache left on a finished
+run. Local mutations also exposed missing assertions for empty and
+oversized responses. The tests and scheduler integration passed a correction
+review at `6430626`. The full review at `df19d15` flagged missing HEAD retry
+coverage as advisory. Removing the HEAD condition from `complete` left all
+965 tests passing. The author required a test that failed on that change.
+`4e89b07` added the test and deferred wording without another review.
+Runtime code did not change.
+
 ## 0.6.3 after publication (2026-12-23)
 
 The annotated [`v0.6.3` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.3) points to `03b23d4`.
 Its tree matches `361521f`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51118549833),
 `npm run check`, 962 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51119370608) produced the same
-integrity as a local pack with npm 11.21.3, the registry and the downloaded
-tarball. All 34 files matched. The provenance named the tag, workflow,
-commit and package digest. The source asset matched `SHA256SUMS` and
-GitHub's archive of the tag. Fresh and replacement source installs passed.
+The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51119370608) and the local pack both used
+npm 11.21.3. Their integrity values matched the registry and the downloaded
+tarball. All 34 package files matched the tagged source. The provenance
+named the tag, workflow, commit and package digest. The downloaded source
+archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
+replacement installs from that download passed.
 
 Registry integrity was `sha512-WUth13K32umRAzgEFx4nsDZoJdjxYP+5v5+PRpURy/qet2gDmwGVZeA3xMYSnT9er56aPKhuwHtuTa7+yEBX7w==`.
 
@@ -306,18 +309,8 @@ Registry integrity was `sha512-WUth13K32umRAzgEFx4nsDZoJdjxYP+5v5+PRpURy/qet2gDm
 | Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
 
 The npm and Git upgrade commands each left one entry at 0.6.3.
-The registry initially returned 404. The npm install passed after propagation.
+The first registry check returned HTTP 404. A later check and install passed.
 The npm website returned HTTP 403 to the command-line check.
-
-### Independent review of the change
-
-Two independent Claude Fable 5.2 sessions reviewed [#109](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/109)
-at `aed88fd`. Neither reported a blocker. A local mutation showed that
-children could jump the queue undetected. A new test checks FIFO dispatch.
-One fresh full review at `3d516b6` found no blocker. The deferred edits at
-`9a225db` added tests for receipt labels, stop and two-slot dispatch, plus
-comments and documentation. The release test rejected a relative link in
-the notes. A correction review of just that link passed at `361521f`.
 
 ## 0.6.3 release candidate acceptance (2026-12-23)
 
@@ -339,6 +332,16 @@ The runtime change from `7d453f4` is confined to
 No live model or Azure DevOps service was used by AZPR. Overlap was
 checked in the controlled scheduling test. The host runs did not measure
 concurrent provider execution, time saved or changes in model accuracy.
+
+### Independent review of the change
+
+Two independent Claude Fable 5.2 sessions reviewed [#109](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/109)
+at `aed88fd`. Neither reported a blocker. A local mutation showed that
+children could jump the queue undetected. A new test checks FIFO dispatch.
+One fresh full review at `3d516b6` found no blocker. The deferred edits at
+`9a225db` added tests for receipt labels, stop and two-slot dispatch, plus
+comments and documentation. The release test rejected a relative link in
+the notes. A correction review of just that link passed at `361521f`.
 
 ## 0.6.2 after publication (2026-12-16)
 
