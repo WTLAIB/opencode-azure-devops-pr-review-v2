@@ -1460,12 +1460,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       sourceRuns.delete(run.origin);
       if (run.lockKey) commentLocks.delete(run.lockKey);
       if (run.readMetrics) {
-        // Independent of the debug directory and session retention. A failed
-        // write must not cause another model attempt or prevent cleanup.
+        // Measure through the end of the workflow, before cleanup or the receipt.
+        // Do not wait here. Sessions due for deletion must close to commands first.
         try {
           const summary = performanceSummary(run, outcome.status);
           run.performance = run.parentMetrics ? { ...run.parentMetrics, automaticComment: summary } : summary;
-          await deadline(signal => savePerformance(store.root, run.performance, signal), 1000);
         } catch { /* Optional local statistics. */ }
       }
       if (!run.debug) run.debug = { directory: '', warnings: [] };
@@ -1474,6 +1473,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!run.review && outcome.status !== 'COMPLETE' && !settings.debug.enabled) await discardData(run);
     }
     return { run, ...outcome };
+  }
+
+  // A failed or slow save cannot hold session cleanup. Finish waiting before
+  // retiring the run, so no wait separates the review choice from its save.
+  async function saveCounters(run) {
+    try { await deadline(signal => savePerformance(store.root, run.performance, signal), 1000); }
+    catch { /* Best effort. */ }
   }
 
   // ----------------------------------------------------- command bodies
@@ -1875,6 +1881,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const named = await rememberReview(run, review);
       const finished = await finishCleanup(run, review, obsolete);
       const cleaned = finished.changed ? await persistReview(review) : named;
+      if (run.performance) await saveCounters(run);
       // Its sessions are on the review's record once a save names them (the first names them all), and those whose
       // deletion OpenCode did not answer on the run's own record of what is still to be deleted. Otherwise the run's
       // record stays, and a later load deletes what the run chose to delete.
@@ -1887,6 +1894,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       void releaseExpired();
     } else {
       await releaseUnfinished(run, output);
+      if (run.performance) await saveCounters(run);
       await run.journal.retire(run.settled !== false);
     }
     // A review stopped while its report was delivered stays COMPLETE, but its comment step is off,
@@ -2271,6 +2279,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const named = await persistReview(review);
     const finished = await finishCleanup(run, review, obsolete);
     const cleaned = finished.changed ? await persistReview(review) : named;
+    if (run.performance) await saveCounters(run);
     // The run's own record goes now, before the choice of the current review: nothing is awaited between that choice
     // and the receipt but its save.
     await run.journal.retire(!deletesSessions || !survivorsOf(run).length || ((named || cleaned) && finished.recorded));

@@ -259,6 +259,56 @@ test('a preview shares one metrics record with its review, unknown usage stays u
   assert.equal((await performanceRecords(f)).length, 2);
 });
 
+test('a reviewer repair counts another read round but only one stream start per request', async t => {
+  const path = '/src/Main.java';
+  const f = await fixture(t, { files: [path], settings(s) {
+    s.performanceMetrics = true;
+    s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+    delete s.debug;
+  }, async during({ session, turn, role, invoke, publish }) {
+    if (ROLES[role].format !== 'initial') return;
+    for (const type of ['session.text.started', 'session.tool.input.started']) publish({ type, data: { sessionID: session.id } });
+    if (turn) await invoke(session, 'azpr_read_file', { path, version: 'head' });
+  }, answer: args => args.turn === 0 ? garbled(args) : undefined });
+  assert.match(await f.command(), /COMPLETE; coverage complete; verification none/);
+  const [m] = await performanceRecords(f);
+  const phase = m.phaseTimings.reviewers;
+  assert.equal(phase.requests, 2);
+  assert.equal(phase.streamsObserved, 2);
+  assert.ok(Number.isFinite(phase.meanFirstStreamMs));
+  assert.equal(m.readMetrics.readRounds, 2);
+  assert.equal(m.readMetrics.repeatOnlyRounds, 1);
+  assert.equal(m.readMetrics.repeatedReads, 1);
+});
+
+test('stopping a reviewer still records the cancelled workflow without retaining debug sessions', async t => {
+  const entered = deferred(), release = deferred();
+  const f = await fixture(t, {
+    settings(s) {
+      s.performanceMetrics = true;
+      s.models.review = { reviewers: ['fixture/review-a'], rater: false };
+      delete s.debug;
+    },
+    async during({ role }) {
+      if (ROLES[role].format !== 'initial') return;
+      entered.resolve();
+      await release.promise;
+    },
+    interrupting() { release.resolve(); },
+  });
+  t.after(() => release.resolve());
+  const running = f.command();
+  await entered.promise;
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  assert.match(await running, /\] CANCELLED/);
+  const [m, extra] = await performanceRecords(f);
+  assert.equal(extra, undefined);
+  assert.equal(m.status, 'CANCELLED');
+  assert.equal(f.sessions.size, 0);
+  assert.equal(m.mode, 'review');
+  assert.doesNotMatch(JSON.stringify(m), /sessionID|fixture|ordinary/);
+});
+
 test('an unavailable metrics directory does not change a review or its cleanup', async t => {
   const f = await fixture(t, { settings(s) { delete s.debug; s.performanceMetrics = true; } });
   await writeFile(join(f.stateDirectory, 'metrics'), 'unrelated file');
