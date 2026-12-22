@@ -201,6 +201,11 @@
       "default": "auto",
       "description": "The panel AZPR adds to OpenCode's terminal UI (the sessions of a run, and its report or comment preview as rendered Markdown). auto: it opens by itself in the conversation on screen when a review or comment command starts and when a report or preview arrives, and leaves the keyboard with the prompt. manual: it opens only with /pr-panel. Other OpenCode clients have no panel and ignore this."
     },
+    "performanceMetrics": {
+      "type": "boolean",
+      "default": false,
+      "description": "Keep local timing, token and read counts for the newest 20 review or comment commands. Independent of debug logging and private session cleanup."
+    },
     "afterReview": {
       "type": "object",
       "additionalProperties": false,

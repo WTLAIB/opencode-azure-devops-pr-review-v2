@@ -257,7 +257,11 @@ test('session progress events: streamed text, reasoning and tool-call input, too
   // The subscription asks for exactly these types; each one is progress.
   assert.deepEqual(PROGRESS_EVENT_TYPES, ['text', 'reasoning', 'tool.input'].flatMap(kind => ['started', 'delta', 'ended'].map(phase => `session.${kind}.${phase}`))
     .concat(['session.tool.progress', 'session.step.started', 'session.step.streamed', 'session.step.ended']));
-  for (const type of PROGRESS_EVENT_TYPES) assert.ok(sessionProgress({ type, data }), type);
+  for (const type of PROGRESS_EVENT_TYPES) {
+    const progress = sessionProgress({ type, data });
+    assert.ok(progress, type);
+    assert.equal(!!progress.streamStarted, ['session.text.started', 'session.reasoning.started', 'session.tool.input.started'].includes(type), type);
+  }
 });
 
 test('a request\'s instructions part is rebuilt from the host\'s own facts, and left alone where it cannot be told apart', () => {

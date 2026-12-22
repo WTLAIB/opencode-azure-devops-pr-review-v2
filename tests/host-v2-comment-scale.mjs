@@ -28,7 +28,7 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -157,6 +157,7 @@ const settings = JSON.parse(await readFile(join(root, 'config/settings.example.j
 // default (""): the first reviewer model rates.
 settings.models.review = { reviewers: ['fixture/first', 'fixture/second'], rater: '' };
 settings.debug = { enabled: !cleanup, directory: join(fixture, 'debug') };
+settings.performanceMetrics = true;
 settings.workflow = { ...settings.workflow, shardFiles: 24, parallelSessions: 4 };
 // These steps drive each comment step themselves; the default (a preview after every review) is covered by the runtime tests.
 settings.afterReview = { quick: 'none', review: 'none', deep: 'none' };
@@ -212,6 +213,15 @@ try {
   };
   await api(`/api/session/${origin.id}/command`, { name: 'pr-review', text: 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/321', delivery: 'steer' });
   const receipt = await latest(), reviewId = /^\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1];
+  const metrics = join(dirs.state, 'opencode', 'azpr-v2', 'metrics');
+  const [record, extra] = await readdir(metrics);
+  assert.ok(record && !extra);
+  const performanceRecord = JSON.parse(await readFile(join(metrics, record), 'utf8'));
+  assert.equal(performanceRecord.id, reviewId);
+  assert.equal(performanceRecord.phaseTimings.reviewers.sessions, 12);
+  assert.ok(performanceRecord.readMetrics.reads >= 36);
+  assert.ok(performanceRecord.tokens.input >= 59000, 'Include the first attempt even when the shard overflows.');
+  assert.doesNotMatch(JSON.stringify(performanceRecord), /ses_|fixture\/|dev\.azure|sessionID|assignment|Guard dropped|toolCalls/);
   // The run's first notice names its passes and their models.
   assert.ok((await notices()).includes(`[AZPR ${reviewId}] STARTED /pr-review (2 passes: fixture/first, fixture/second). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${reviewId}.`), 'The STARTED notice names the two passes.');
   // Both passes reviewed every file, the split shard in its two halves: coverage is complete, in every pass.
@@ -266,6 +276,7 @@ try {
   } else {
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
     const result = JSON.parse(await readFile(join(debug, 'result.json'), 'utf8'));
+    assert.deepEqual(performanceRecord.tokens, result.tokens, 'Turn accounting matches the host totals read before cleanup.');
     const stages = stage => result.stages.filter(record => record.role === `azpr-review-${stage}`);
     const first = stages('reviewer'), second = stages('reviewerb'), reviewed = pass => pass.filter(stage => stage.status !== 'FAILED');
     const overflowed = first.filter(stage => stage.failureClass === 'overflow');

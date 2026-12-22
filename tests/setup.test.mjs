@@ -396,7 +396,7 @@ test('loading AZPR writes the settings a file leaves out into it, at their defau
   // The runtime read the completed file: a command is not refused over a file "changed since OpenCode loaded it".
   const report = await checkReport(f);
   assert.match(report, /\] READY/, report);
-  assert.match(report, /\| Settings \| ok \| 23 setting\(s\) the settings file left out were added to it when AZPR loaded, at their defaults: models\.review\.rater, models\.deep, models\.quick\.rater, enabled, returnReport, debug, runTimeoutSeconds, shell and 15 more\. \|/);
+  assert.match(report, /\| Settings \| ok \| 24 setting\(s\) the settings file left out were added to it when AZPR loaded, at their defaults: models\.review\.rater, models\.deep, models\.quick\.rater, enabled, returnReport, debug, runTimeoutSeconds, shell and 16 more\. \|/);
   // What was added says how the file behaved already: the first reviewer model rates, and /pr-deep is off.
   assert.deepEqual(saved.models, { review: { reviewers: ['fixture/model', 'fixture/model'], rater: '' }, quick: { reviewers: ['fixture/model'], rater: '' }, deep: { reviewers: [], rater: '' } });
   assert.ok(f.reports.every(report => !report.includes(FAKE_PAT)));
@@ -443,7 +443,7 @@ test('a settings file that is off, unusable or not safely replaceable is never r
   assert.ok((await lstat(f.path)).isSymbolicLink());
   const report = await checkReport(f);
   assert.match(report, /\] READY/, report);
-  assert.match(report, /\| Settings \| WARNING \| 20 setting\(s\) are not in the settings file and could not be added to it: Setup refuses a symbolic link for settings\.json\. Their defaults apply: models\.review\.rater, models\.deep, models\.quick\.rater, enabled and 16 more\. \|/);
+  assert.match(report, /\| Settings \| WARNING \| 21 setting\(s\) are not in the settings file and could not be added to it: Setup refuses a symbolic link for settings\.json\. Their defaults apply: models\.review\.rater, models\.deep, models\.quick\.rater, enabled and 17 more\. \|/);
 });
 
 test('a settings file another writer holds: the load waits for it, then uses the file as it is', async t => {
@@ -459,8 +459,8 @@ test('a settings file another writer holds: the load waits for it, then uses the
   assert.equal(held.added.length, 0);
   // What it lacks, by name: who rates, the modes that are off, and every setting /pr-setup does not ask for.
   assert.deepEqual(held.missing, ['models.review.rater', 'models.deep', 'models.quick.rater', 'enabled', 'returnReport', 'debug', 'outputLanguage', 'runTimeoutSeconds', 'shell', 'progressNotices',
-    'deletePrivateSessions', 'terminalPanel', 'afterReview', 'azure.concurrency', 'azure.callTimeoutSeconds', 'azure.archiveMegabytes', 'azure.proxy', 'azure.caFile', 'azure.verifyTls', 'workflow']);
-  assert.equal(held.missing.length, 20);
+    'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure.concurrency', 'azure.callTimeoutSeconds', 'azure.archiveMegabytes', 'azure.proxy', 'azure.caFile', 'azure.verifyTls', 'workflow']);
+  assert.equal(held.missing.length, 21);
   assert.equal(held.problem, 'Another setup is active, or its lock was left behind (if none is running, delete settings.json.setup.lock beside the settings file). No settings changed.');
   assert.equal(await readFile(f.path, 'utf8'), minimal);
   // A lock left behind long ago has no writer to wait for: the load goes on at once.
@@ -469,13 +469,13 @@ test('a settings file another writer holds: the load waits for it, then uses the
   const startedOld = Date.now();
   const old = await addMissingSettings(f.path, { waitMs: 5000, pauseMs: 20 });
   assert.ok(Date.now() - startedOld < 2000, 'Nothing waits for a lock that no one will release.');
-  assert.deepEqual([old.added.length, old.missing.length, old.problem], [0, 20, held.problem]);
+  assert.deepEqual([old.added.length, old.missing.length, old.problem], [0, held.missing.length, held.problem]);
   assert.equal(await readFile(f.path, 'utf8'), minimal);
   await writeFile(`${f.path}.setup.lock`, '');
   // A lock that goes away: the file is completed after it.
   setTimeout(() => rm(`${f.path}.setup.lock`), 60);
   const after = await addMissingSettings(f.path, { waitMs: 3000, pauseMs: 20 });
-  assert.equal(after.added.length, 20);
+  assert.equal(after.added.length, held.missing.length);
   assert.deepEqual(withMissingSettings(JSON.parse(await readFile(f.path, 'utf8'))).added, []);
   // A directory other users can write to is no place to replace a file in.
   await writeFile(f.path, minimal, { mode: 0o600 });
@@ -543,7 +543,7 @@ test('a load that stopped waiting for another writer accepts the completed file 
   assert.equal(await readFile(f.path, 'utf8'), minimal);
   const waiting = await checkReport(f);
   assert.match(waiting, /\] READY/, waiting);
-  assert.match(waiting, /\| Settings \| WARNING \| 20 setting\(s\) are not in the settings file and could not be added to it: Another setup is active, or its lock was left behind \(if none is running, delete settings\.json\.setup\.lock beside the settings file\)\. No settings changed\. Their defaults apply: models\.review\.rater, models\.deep and 18 more\. \|/);
+  assert.match(waiting, /\| Settings \| WARNING \| 21 setting\(s\) are not in the settings file and could not be added to it: Another setup is active, or its lock was left behind \(if none is running, delete settings\.json\.setup\.lock beside the settings file\)\. No settings changed\. Their defaults apply: models\.review\.rater, models\.deep and 19 more\. \|/);
   // The other load finishes: the file now has the same settings with their defaults written in.
   await writeFile(f.path, settingsText(withMissingSettings(JSON.parse(minimal)).settings), { mode: 0o600 });
   await rm(`${f.path}.setup.lock`);

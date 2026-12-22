@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID } from '../src/store.mjs';
+import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID, savePerformance } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 
 async function root(t) {
@@ -13,6 +13,54 @@ async function root(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }
+test('concurrent metrics writers keep the newest 20 commands and leave unrelated entries alone', async t => {
+  const directory = await root(t), dir = join(directory, 'metrics');
+  const row = i => ({ id: i.toString(16).padStart(8, '0'), endedAt: new Date(1700000000000 + i).toISOString() });
+  await savePerformance(directory, row(1));
+  assert.equal((await stat(dir)).mode & 0o777, 0o700);
+  await writeFile(join(dir, 'other.json'), 'untouched');
+  const link = join(dir, 'azpr-1000000000000-eeeeeeee.json');
+  await symlink('other.json', link);
+  await Promise.all(Array.from({ length: 32 }, (_, i) => savePerformance(directory, row(33 - i))));
+  const records = async () => {
+    const files = (await readdir(dir)).filter(name => name !== 'other.json' && join(dir, name) !== link).sort();
+    return Promise.all(files.map(async name => {
+      const path = join(dir, name);
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+      return JSON.parse(await readFile(path, 'utf8'));
+    }));
+  };
+  const kept = Array.from({ length: 20 }, (_, i) => row(i + 14));
+  assert.deepEqual(await records(), kept);
+  await savePerformance(directory, { ...row(1), automaticComment: { id: 'new' } });
+  assert.deepEqual(await records(), kept, 'A late preview cannot bring back an evicted review.');
+  assert.equal(await readFile(link, 'utf8'), 'untouched');
+  await assert.rejects(savePerformance(directory, { ...row(2), id: '../elsewhere' }), /Invalid performance/);
+});
+
+test('interrupted statistics leave the previous complete file and recent writers alone', async t => {
+  const directory = await root(t), dir = join(directory, 'metrics');
+  const summary = { id: '1234abba', endedAt: new Date(1700000000000).toISOString() };
+  await savePerformance(directory, summary);
+  const recent = '.azpr-0b2872c2-48a4-45b6-8683-ff412e2ff537.tmp';
+  const abandoned = join(dir, recent.replace('0b28', '1b28'));
+  await writeFile(abandoned, '');
+  await utimes(abandoned, 1, 1);
+  await writeFile(join(dir, recent), '');
+  await savePerformance(directory, summary);
+  await assert.rejects(savePerformance(directory, { ...summary, automaticComment: {} }, AbortSignal.abort()));
+  const name = 'azpr-1700000000000-1234abba.json';
+  assert.deepEqual((await readdir(dir)).sort(), [recent, name]);
+  assert.deepEqual(JSON.parse(await readFile(join(dir, name), 'utf8')), summary);
+});
+
+test('metrics never follow a symbolic link in the state directory', async t => {
+  const directory = await root(t), other = await root(t);
+  await symlink(other, join(directory, 'metrics'));
+  await assert.rejects(savePerformance(directory, { id: 'deadbeef', endedAt: new Date().toISOString() }));
+  assert.deepEqual(await readdir(other), []);
+});
+
 const review = (id, completedAt, extra = {}) => ({ id, origin: 'ses_origin', completedAt, reportSessions: new Set(['ses_a']), publication: new Map([['m', { state: 'POSTED' }]]), final: { dispositions: [] }, ...extra });
 
 test('state root follows XDG_STATE_HOME', () => {

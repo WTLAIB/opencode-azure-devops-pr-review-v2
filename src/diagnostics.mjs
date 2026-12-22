@@ -1,8 +1,10 @@
-// Opt-in local evidence, NOT a transcript of private reasoning or tool traffic.
+// Compact performance counters and separate, opt-in debug records.
 import { appendFile, mkdir, mkdtemp, lstat, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join, resolve, parse, relative, isAbsolute } from 'node:path';
 import { visibleText } from './output.mjs';
+import { usageTotals } from './host.mjs';
 
 /**
  * Value-free observations; counts can overlap and never establish source truth.
@@ -51,10 +53,114 @@ export function diagnosticToolError(event) {
     ...(Object.keys(error).length ? { error } : {}) };
 }
 
+// One tracker per measured run. Only counts and byte totals leave it. A read here
+// measures what the tool returned, never what a turn may cite as evidence.
+export function createReadMetrics() {
+  const passes = new Map();
+  let crossPassReads = 0, crossPassBytes = 0;
+  return {
+    summary: () => ({ crossPassReads, crossPassBytes }),
+    session(pass) {
+      const seen = new Set();
+      const counts = { reads: 0, bytes: 0, repeatedReads: 0, repeatedBytes: 0, readRounds: 0, diffRounds: 0, replayBytesIfRetained: 0 };
+      let newRounds = 0, round = 0, lastRead = -1, lastDiff = -1, lastNew = -1, previouslySent = 0;
+      return {
+        request() {
+          // Count another copy only after the first request that could have
+          // carried this output. Host truncation and provider caching can differ.
+          counts.replayBytesIfRetained += previouslySent;
+          previouslySent = counts.bytes;
+          round++;
+        },
+        read(name, input, { reads, text }) {
+          if (!reads?.length) return;
+          // Include the resolved commits and paths as well as the window. Equal
+          // text from two revisions or a different requested range is no repeat.
+          const diff = name === 'azpr_read_diff';
+          // Validated optional arguments may have been omitted as null or "".
+          const value = (number, fallback) => Number.isInteger(number) ? number : fallback;
+          const window = diff ? [value(input.context), value(input.fromHunk, 1)]
+            : [value(input.startLine, 1), value(input.endLine), value(input.startColumn, 1)];
+          const key = createHash('sha256').update(JSON.stringify([name, reads, window])).update(text).digest('hex');
+          const bytes = Buffer.byteLength(text);
+          counts.reads++;
+          counts.bytes += bytes;
+          if (diff && lastDiff !== round) { counts.diffRounds++; lastDiff = round; }
+          if (lastRead !== round) { counts.readRounds++; lastRead = round; }
+          if (seen.has(key)) {
+            counts.repeatedReads++;
+            counts.repeatedBytes += bytes;
+          } else {
+            if (lastNew !== round) { newRounds++; lastNew = round; }
+            seen.add(key);
+            const prior = passes.get(key);
+            if (!prior) passes.set(key, new Set([pass]));
+            else if (!prior.has(pass)) {
+              prior.add(pass);
+              crossPassReads++;
+              crossPassBytes += bytes;
+            }
+          }
+        },
+        summary: () => ({ ...counts, repeatOnlyRounds: counts.readRounds - newRounds }),
+      };
+    },
+  };
+}
+
+// The sum of parallel sessions is work, not elapsed time. A missing end or
+// unfinished tool leaves that measurement unknown, including in the totals.
+export function phaseTimings(stages) {
+  const groups = new Map();
+  for (const stage of stages) {
+    const phase = stage.stage.startsWith('reviewer') ? 'reviewers' : stage.stage;
+    if (!groups.has(phase)) groups.set(phase, []);
+    groups.get(phase).push(stage);
+  }
+  const sum = values => values.every(Number.isFinite) ? Math.round(values.reduce((a, b) => a + b, 0) * 1000) / 1000 : null;
+  const outside = stage => stage.timing && stage.timing.modelRounds.length === stage.modelRequests
+    ? sum(stage.timing.modelRounds.map(round => round.outsideToolMs)) : null;
+  return Object.fromEntries([...groups].map(([phase, rows]) => {
+    const start = rows.reduce((ms, row) => Math.min(ms, Date.parse(row.startedAt)), Infinity);
+    const end = rows.reduce((ms, row) => Math.max(ms, Date.parse(row.endedAt)), -Infinity);
+    const last = rows.find(row => Date.parse(row.endedAt) === end);
+    return [phase, { sessions: rows.length, spanMs: end >= start ? end - start : null,
+      sessionSumMs: sum(rows.map(row => row.durationMs)), requests: sum(rows.map(row => row.modelRequests)),
+      toolSumMs: sum(rows.map(row => row.timing?.toolActiveMs)), outsideToolSumMs: sum(rows.map(outside)),
+      lastEnding: last ? { stage: last.stage, stageNumber: stages.indexOf(last) + 1, durationMs: last.durationMs, requests: last.modelRequests,
+        outsideToolMs: outside(last), toolMs: last.timing?.toolActiveMs ?? null } : null }];
+  }));
+}
+
+// Project only counters and runtime-assigned fields. A stage also holds private
+// text, errors and session IDs. Never serialize the stage, grant or timing log here.
+export function performanceSummary(run, status, endedAt = new Date().toISOString()) {
+  const reads = run.readMetrics.summary();
+  const fields = ['reads', 'bytes', 'repeatedReads', 'repeatedBytes', 'readRounds', 'diffRounds', 'repeatOnlyRounds', 'replayBytesIfRetained'];
+  for (const field of fields) reads[field] = run.stages.reduce((sum, row) => sum + (row.readMetrics?.[field] ?? 0), 0);
+  const tokens = rows => {
+    const measured = rows.filter(row => row.measuredTokens);
+    const count = measured.reduce((n, row) => n + row.measuredTokens.requests, 0);
+    return { requestsWithUsage: count, tokens: count ? usageTotals(measured.map(row => row.measuredTokens)) : null };
+  };
+  const phases = phaseTimings(run.stages);
+  for (const [name, phase] of Object.entries(phases)) {
+    const rows = run.stages.filter(row => name === 'reviewers' ? row.stage.startsWith('reviewer') : row.stage === name);
+    const delays = rows.flatMap(row => row.timing?.modelRounds.map(round => round.firstStreamMs) ?? []).filter(Number.isFinite);
+    const total = delays.reduce((sum, ms) => sum + ms, 0);
+    Object.assign(phase, tokens(rows), { streamsObserved: delays.length,
+      meanFirstStreamMs: delays.length ? Math.round(1000 * total / delays.length) / 1000 : null });
+  }
+  return { id: run.id, mode: run.mode, status, startedAt: run.startedAt, endedAt,
+    durationMs: Math.max(0, Date.parse(endedAt) - Date.parse(run.startedAt)),
+    requests: run.stages.reduce((n, row) => n + row.modelRequests, 0), ...tokens(run.stages),
+    readMetrics: reads, phaseTimings: phases };
+}
+
 // Local execution observations, not provider inference/queue time or Azure server time.
 // Keep only tool names and offsets: no call IDs, arguments, output or reasoning.
 export function createStageTiming(clock = () => performance.now()) {
-  const start = clock(), requests = [], tools = new Map();
+  const start = clock(), requests = [], tools = new Map(), firstStream = new Map();
   let promptStart = null, response = null, responseOutcome = null, saved;
   const now = () => Math.max(0, clock() - start);
   const ms = value => Math.round(value * 1000) / 1000;
@@ -75,6 +181,9 @@ export function createStageTiming(clock = () => performance.now()) {
   return {
     promptStarted() { if (open() && promptStart === null) promptStart = now(); },
     modelRequest() { if (open()) requests.push(now()); },
+    streamStarted() {
+      if (open() && requests.length && !firstStream.has(requests.length)) firstStream.set(requests.length, now());
+    },
     toolStarted(id, tool) {
       if (open() && !tools.has(id)) tools.set(id, { tool, startMs: now(), endMs: null, outcome: null });
     },
@@ -101,6 +210,7 @@ export function createStageTiming(clock = () => performance.now()) {
         modelRounds: requests.map((startMs, index) => {
           const endMs = requests[index + 1] ?? requestEnd, active = activeBetween(startMs, endMs);
           return { startMs: ms(startMs), endMs: ms(endMs), durationMs: ms(endMs - startMs),
+            firstStreamMs: firstStream.has(index + 1) ? ms(firstStream.get(index + 1) - startMs) : null,
             toolActiveMs: active === null ? null : ms(active),
             outsideToolMs: active === null ? null : ms(Math.max(0, endMs - startMs - active)),
             endReason: index + 1 < requests.length ? 'next-request' : responseOutcome ?? 'stage-stop' };

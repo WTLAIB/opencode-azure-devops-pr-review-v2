@@ -168,11 +168,14 @@ const PROGRESS_EVENTS = new Map([
  */
 export const PROGRESS_EVENT_TYPES = Object.freeze([...PROGRESS_EVENTS.keys()]);
 
-/** The session and activity a progress event stands for, or null. */
+const STREAM_STARTS = new Set(['session.text.started', 'session.reasoning.started', 'session.tool.input.started']);
+
+/** The session, activity and any start of streamed output, or null. */
 export function sessionProgress(event) {
-  const activity = PROGRESS_EVENTS.get(event?.type);
+  const type = event?.type, activity = PROGRESS_EVENTS.get(type);
   const sessionID = event?.data?.sessionID;
-  return activity && typeof sessionID === 'string' ? { sessionID, activity } : null;
+  if (!activity || typeof sessionID !== 'string') return null;
+  return STREAM_STARTS.has(type) ? { sessionID, activity, streamStarted: true } : { sessionID, activity };
 }
 
 /**

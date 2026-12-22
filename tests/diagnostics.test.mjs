@@ -4,7 +4,67 @@ import { mkdir, mkdtemp, rm, readdir, readFile, stat, symlink, utimes, writeFile
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { createDiagnostics, pruneDebugRuns, createStageTiming, collectToolObservations, diagnosticResponse, diagnosticToolError } from '../src/diagnostics.mjs';
+import { createDiagnostics, pruneDebugRuns, createStageTiming, collectToolObservations, diagnosticResponse, diagnosticToolError, createReadMetrics, phaseTimings } from '../src/diagnostics.mjs';
+
+test('first stream delay is local to the request, optional and frozen when the prompt ends', () => {
+  let now = 0;
+  const timing = createStageTiming(() => now);
+  timing.streamStarted();
+  now = 5; timing.modelRequest();
+  now = 8; timing.streamStarted();
+  now = 9; timing.streamStarted();
+  now = 15; timing.modelRequest();
+  now = 19; timing.promptSettled('returned');
+  timing.streamStarted();
+  assert.deepEqual(timing.finish().modelRounds.map(r => r.firstStreamMs), [3, null]);
+});
+
+test('phase timing counts overlapping sessions once in the span and never treats unknown tool time as zero', () => {
+  const stage = (name, start, end, active) => ({ stage: name, startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString(),
+    durationMs: end - start, modelRequests: 1, timing: { toolActiveMs: active, modelRounds: [{ outsideToolMs: active === null ? null : end - start - active }] } });
+  const rows = [stage('reviewerb', 5, 25, 5), stage('reviewer', 0, 20, 10), stage('dedupe', 26, 30, null)];
+  const phases = phaseTimings(rows);
+  assert.deepEqual(phases.reviewers, { sessions: 2, spanMs: 25, requests: 2, sessionSumMs: 40, toolSumMs: 15, outsideToolSumMs: 25,
+    lastEnding: { stage: 'reviewerb', stageNumber: 1, requests: 1, durationMs: 20, toolMs: 5, outsideToolMs: 15 } });
+  assert.equal(phases.dedupe.lastEnding.stageNumber, 3);
+  assert.equal(phases.dedupe.outsideToolSumMs, null);
+  assert.equal(phases.dedupe.toolSumMs, null);
+  assert.deepEqual(phaseTimings([]), {});
+  assert.equal(phaseTimings([{ stage: 'rating', startedAt: rows[0].startedAt }]).rating.spanMs, null);
+});
+
+test('read metrics separate session repeats from independent passes, count UTF-8 and retain no values', () => {
+  const run = createReadMetrics(), a = run.session('a'), sibling = run.session('a'), b = run.session('b');
+  const diff = 'azpr_read_diff', file = 'azpr_read_file';
+  const result = { text: '測', reads: [{ version: 'head-secret', path: '/secret' }] };
+  a.request();
+  a.read(diff, { fromHunk: '', context: ' ' }, result);
+  a.read(diff, { fromHunk: 1 }, result);
+  a.read(diff, { context: 0 }, result);
+  a.read(file, {}, result);
+  a.read(file, { startLine: 2 }, result);
+  a.read(file, { startLine: 2, endLine: 2 }, result);
+  a.read(file, { startLine: 2, startColumn: 4 }, result);
+  a.read(file, {}, { ...result, reads: [{ ...result.reads[0], version: 'base-secret' }] });
+  a.read(file, {}, { ...result, reads: [] });
+  a.request();
+  a.read(diff, {}, result);
+  a.request();
+  a.read(diff, {}, result);
+  a.read(diff, {}, { ...result, text: '文' });
+  a.request();
+  assert.deepEqual(a.summary(), { reads: 11, bytes: 33, repeatedReads: 3, repeatedBytes: 9, readRounds: 3, diffRounds: 3,
+    repeatOnlyRounds: 1, replayBytesIfRetained: 24 + 27 });
+  sibling.request();
+  sibling.read(diff, {}, result);
+  assert.equal(sibling.summary().repeatedReads, 0);
+  assert.equal(run.summary().crossPassReads, 0);
+  b.request();
+  b.read(diff, {}, result);
+  b.read(diff, {}, result);
+  assert.deepEqual(run.summary(), { crossPassReads: 1, crossPassBytes: 3 });
+  assert.doesNotMatch(JSON.stringify([a.summary(), b.summary(), run.summary()]), /secret|測|文|[a-f0-9]{64}/);
+});
 
 test('original tool error summaries exclude inputs, result bodies and nested provider data', () => {
   const error = Object.assign(new Error('Original execution failure'), { type: 'tool-error', status: 503,

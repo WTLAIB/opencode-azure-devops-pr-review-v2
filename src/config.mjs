@@ -119,6 +119,7 @@ export const SETTING_DEFAULTS = deepFreeze({
   progressNotices: true,
   deletePrivateSessions: true,
   terminalPanel: 'auto',
+  performanceMetrics: false,
   afterReview: { quick: 'preview', review: 'preview', deep: 'preview' },
   azure: { pat: '', patFile: '', concurrency: 6, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
   workflow: { shardFiles: 25, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 },
@@ -218,7 +219,7 @@ export function validateSettings(raw) {
     throw new Error('settings.mcp is no longer used: AZPR calls the Azure DevOps REST API itself. Move concurrency and callTimeoutSeconds to azure, set azure.organization and azure.patFile (or azure.pat), and remove mcp.');
   }
   keys(raw, ['$schema', 'version', 'enabled', 'models', 'debug', 'outputLanguage', 'returnReport', 'runTimeoutSeconds',
-    'shell', 'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'afterReview', 'azure', 'workflow'], 'settings');
+    'shell', 'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure', 'workflow'], 'settings');
   if (raw.version !== 3) throw new Error('settings.version must be 3. Use the settings example of this version; older layouts are not supported.');
   if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') throw new Error('enabled must be boolean.');
   if (raw.$schema !== undefined && typeof raw.$schema !== 'string') throw new Error('$schema must be a string.');
@@ -249,6 +250,8 @@ export function validateSettings(raw) {
   if (typeof progressNotices !== 'boolean') throw new Error('progressNotices must be boolean.');
   const deletePrivateSessions = withDefault(raw.deletePrivateSessions, SETTING_DEFAULTS.deletePrivateSessions);
   if (typeof deletePrivateSessions !== 'boolean') throw new Error('deletePrivateSessions must be boolean.');
+  const performanceMetrics = withDefault(raw.performanceMetrics, SETTING_DEFAULTS.performanceMetrics);
+  if (typeof performanceMetrics !== 'boolean') throw new Error('performanceMetrics must be boolean.');
   const terminalPanel = withDefault(raw.terminalPanel, SETTING_DEFAULTS.terminalPanel);
   if (!TERMINAL_PANEL.includes(terminalPanel)) throw new Error('terminalPanel must be auto or manual.');
   // A mode left out has the default.
@@ -283,7 +286,7 @@ export function validateSettings(raw) {
   const idle = workflow.stageIdleSeconds;
   if (idle !== 0 && (!Number.isInteger(idle) || idle < 60 || idle > 7200)) throw new Error('workflow.stageIdleSeconds must be 0 (off) or an integer from 60 to 7200.');
   return { models, debug: { enabled: debug.enabled, directory: debug.directory ?? '', keepRuns },
-    enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, afterReview, azure, workflow };
+    enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
 }
 
 export function languagePrompt(role, language) {
