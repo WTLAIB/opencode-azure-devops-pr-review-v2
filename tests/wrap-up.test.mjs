@@ -215,6 +215,8 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
   // A finding that a person left out before is named with that, and no text of a model takes more than a line.
   const long = record({ since: builds(), dispositions: [carried('F-1', 'high', 'open'), carried('F-2', 'high', 'partly', { check: { remains: `one\n\n# two ${'x'.repeat(300)}` } })], adjustments: { excluded: ['F-1'], severity: {} } });
   assert.match(report(long), /\n- Partly fixed \(1\): F-2 \(high\) — what is left: one # two x{150}…\n- Still there \(1\): F-1 \(high, left out\)\n/);
+  // A state that this version does not know is no "still there".
+  assert.match(report(record({ since: builds(), dispositions: [carried('F-1', 'medium', 'solved'), carried('F-2', 'low', undefined)] })), /\n- Cannot tell, which counts as not fixed \(2\): F-1 \(medium\), F-2 \(low\)\n/);
 });
 
 test('how to go on follows what is in the way: fix and push, look at what nobody looked at, or nothing before the next push; and where --since cannot do it, the whole PR', () => {
@@ -231,6 +233,11 @@ test('how to go on follows what is in the way: fix and push, look at what nobody
   const barred = record(high);
   barred.snapshot.baseKind = 'target-tip';
   assert.equal(go(barred), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave('F-2')}`);
+  // A check that settled nothing is asked again by the next round's command alone, not by a review of the whole PR.
+  const unsettled = record({ since: builds(), dispositions: [carried('F-6', 'medium', 'unclear', { check: { code: 'failed' } })] });
+  assert.match(go(unsettled), / The check of F-6 settled nothing: the same command checks again, also with nothing pushed\.$/);
+  unsettled.snapshot.baseKind = 'target-tip';
+  assert.equal(go(unsettled), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave('F-6')}`);
 });
 
 test('the receipt says it in one line after the --since notice, with the command to go on with, and what it knows of open comments', () => {
@@ -242,13 +249,14 @@ test('the receipt says it in one line after the --since notice, with the command
   assert.equal(notice(record(high)), `cannot be wrapped up yet; round 1; commit eeeeeeeeeeee. In the way: 1 high (F-2). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since in this conversation.${leave}`);
   assert.match(notice(record({ summary: { unreviewedFiles: 1 } })), / Run \/pr-review --since in this conversation; nothing has to be pushed first\.$/);
   assert.match(notice(record({ final: { freshness: { error: 'timeout' } } })), / Run \/pr-review --since in this conversation; nothing has to be pushed first\. It says so when there is nothing newer\.$/);
-  assert.match(notice(record({ final: { listWhole: false } })), / Run the same command again, for the whole PR; nothing has to be pushed first\.$/);
+  for (const freshness of [{ head: Y }, { error: 'timeout' }]) assert.match(notice(record({ final: { listWhole: false, freshness } })), / Run the same command again, for the whole PR; nothing has to be pushed first\.$/);
   const barred = record(high);
   barred.snapshot.targetRef = '';
   assert.ok(notice(barred).endsWith(` Fix what is in the way and push, then run the same command again, for the whole PR: --since cannot build on this review (its record names no target branch).${leave}`), notice(barred));
   // The comment flag that was typed, the PR where the conversation is about another one, and the step that follows by itself.
   assert.match(notice(record(), { mode: 'deep', advice: { url: '', flag: '--publish', follows: true } }), / After another push, run \/pr-deep --since --publish in this conversation once the automatic comment step that follows has ended\.$/);
   assert.match(notice(record(), { advice: { url: 'https://dev.azure.com/org/p/_git/r/pullrequest/5', flag: '', follows: false } }), / After another push, run \/pr-review https:\/\/dev\.azure\.com\/org\/p\/_git\/r\/pullrequest\/5 --since\.$/);
+  assert.match(notice(record({ final: { listWhole: false } }), { advice: { url: '', flag: '--publish', follows: true } }), / Run the same command again once the automatic comment step that follows has ended, for the whole PR; nothing has to be pushed first\.$/);
   // The receipt counts the comments that can be closed and leaves the links to the report.
   assert.ok(notice(approved()).endsWith(' 2 comment(s) on the PR are still open although every finding they are about is fixed: the report links them.'), notice(approved()));
   assert.ok(notice(record({ since: builds(), final: { openComments: { error: 'timeout' } } })).endsWith(' Whether comments about fixed findings are still open on the PR could not be read.'));

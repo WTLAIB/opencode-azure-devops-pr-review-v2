@@ -46,7 +46,7 @@ export function wrapUp(review) {
   if (typeof final.listWhole !== 'boolean' || !Number.isSafeInteger(summary?.unreviewedFiles) || !last || !COMMIT.test(head ?? '')) return null;
   const { excluded, severity } = adjustmentsOf(review), without = new Set(excluded), since = sinceRecord(review.method);
   const blocks = { high: [], medium: [], files: summary.unreviewedFiles, partial: !(final.listWhole && summary.filesComplete === true),
-    newer: last.error || !COMMIT.test(last.head ?? '') ? 'unknown' : last.head !== head || final.sourceMoved ? 'moved' : '' };
+    newer: !COMMIT.test(last.head ?? '') ? 'unknown' : last.head !== head || final.sourceMoved ? 'moved' : '' };
   const beside = { unchanged: [], low: [], left: [], needsInfo: 0, gaps: summary.reasons?.includes('reviewer-gaps') === true };
   const again = [], states = Object.fromEntries(STATES.map(state => [state, []])), fresh = { changed: [], unchanged: [] };
   for (const row of final.dispositions) {

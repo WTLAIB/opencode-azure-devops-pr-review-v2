@@ -1182,6 +1182,7 @@ test('a comment can be closed where every finding it is about is fixed, whicheve
   // The rows of one thread are one comment: it is listed once, and one row that is not settled keeps it off the list.
   assert.deepEqual(of(row('m1', 11, 'F-1'), row('m2', 11, 'F-8'), row('m1', 11, 'F-1')), [[11, 'm1,m2', 'F-1,F-8']]);
   assert.deepEqual(of(row('m1', 11, 'F-1'), row('m1', 11, 'F-1', 'F-9')), []);
+  assert.deepEqual(of(row('m1', 11, 'F-9'), row('m2', 11, 'F-1')), []);
   assert.deepEqual(of(row('m1', 11, 'F-1'), row('m1', 11)), []);
   assert.deepEqual(fixedComments([], retired), []);
 });

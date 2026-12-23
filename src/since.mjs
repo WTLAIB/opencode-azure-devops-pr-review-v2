@@ -340,8 +340,8 @@ const AROUND = 3;
  */
 function framed(file) {
   if (file.binary || file.tooLarge) return file;
-  const edge = sign => Array.from({ length: AROUND }, (_, line) => `${sign}${line}\n`).join('');
-  return { latin1: `${edge('\u2191')}${file.latin1}${file.latin1 === '' || file.latin1.endsWith('\n') ? '' : '\n'}${edge('\u2193')}` };
+  const edge = '\u2191\n'.repeat(AROUND);
+  return { latin1: `${edge}${file.latin1}${file.latin1 === '' || file.latin1.endsWith('\n') ? '' : '\n'}${edge}` };
 }
 
 /**
