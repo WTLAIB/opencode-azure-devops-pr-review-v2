@@ -416,6 +416,12 @@ function Panel(props) {
     ],
   }))
 
+  // The run that ended last without a report, where the panel went back to what was there before it: said over that,
+  // so that nobody takes it for the result of the run they just started.
+  const passedOver = () => {
+    const last = model().passedOver
+    return last && `The last run (${last.run}) ended without a report (${last.status}): its receipt in the conversation says why. Below is what was here before it.`
+  }
   // A run with a receipt has ended: one that was stopped, or failed before it had anything to show, is not
   // waited for, so the panel does not say "yet" of it.
   const ended = () => Boolean(model().status) && model().status !== "RUNNING"
@@ -463,6 +469,11 @@ function Panel(props) {
         <Show when={model().progress}>
           <text fg={palette().muted} flexShrink={0} paddingRight={2}>
             {model().progress}
+          </text>
+        </Show>
+        <Show when={passedOver()}>
+          <text fg={palette().base} flexShrink={0} paddingRight={2}>
+            {passedOver()}
           </text>
         </Show>
         {/* One empty row stays under the header: the text that scrolls below never touches it. */}

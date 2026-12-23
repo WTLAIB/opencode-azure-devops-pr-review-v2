@@ -8,6 +8,7 @@ import { ROLES } from '../src/config.mjs';
 import { createReviewStore } from '../src/store.mjs';
 import { againOf, buildPanel, nextOf, opensPanel } from '../src/tui-model.mjs';
 import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustments, stopCommand } from '../src/tui-actions.mjs';
+import { azureError } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
   deferred, duplicateFixture, finding, findingPerFile, fixture, noCommentStep, offer, ownFinding, panelSource,
@@ -1049,6 +1050,40 @@ test('a run says with its STARTED notice that it can be stopped, and the step th
   await f.command(command.name, command.text);
   assert.equal(f.notices.filter(n => n.sessionID === 'ordinary' && /^\[AZPR\] No active review in this conversation matches that request\./.test(n.text)).length, 1);
   assert.match(await next, new RegExp(`^\\[AZPR ${reviewId(second.text)}\\] COMPLETE`), 'The run that started since went on.');
+});
+
+test('a review that is stopped or fails before it has anything leaves the terminal panel with the review before it and its steps, which do what they did', async t => {
+  let gate;
+  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (gate && ROLES[role].format === 'initial') { gate.entered.resolve(); await gate.release.promise; } } });
+  t.after(() => gate?.release.resolve());
+  const review = reviewId(await f.command()), shown = () => buildPanel(panelSource(f), 'ordinary'), before = shown();
+  assert.deepEqual([before.run, before.status, actionRows(before.next).map(row => row.id)], [review, 'COMPLETE', ['plan', 'adjust', 'again']]);
+  // Stopped while its reviewers were at work: until its receipt the panel is about that run alone, then about what was
+  // there before it, by the same notice (`offer`), with the run that ended named beside it.
+  gate = { entered: deferred(), release: deferred() };
+  const running = f.command();
+  await gate.entered.promise;
+  const under = shown();
+  assert.notEqual(under.run, review);
+  assert.deepEqual([under.status, under.markdown, under.next.stop], ['RUNNING', '', under.run]);
+  await f.command('pr-stop', under.run);
+  gate.release.resolve();
+  assert.match(await running, new RegExp(`^\\[AZPR ${under.run}\\] CANCELLED; verification none\\n`));
+  // The stopped run's sessions are still there (debug is on here), and are not listed under the review before it.
+  assert.ok([...f.sessions.values()].some(session => session.metadata.azpr.run === under.run));
+  assert.deepEqual(shown(), { ...before, passedOver: { run: under.run, status: 'CANCELLED' } });
+  // Failed before it had anything: Azure DevOps refused the first read.
+  gate = undefined;
+  f.azure.state.fail.pr = () => azureError(403, 'AccessDeniedException', 'TF401027: You need the permission to read.');
+  const failed = await f.command();
+  assert.match(failed, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\nReason \([a-z ]+\): /);
+  assert.deepEqual(shown(), { ...before, passedOver: { run: reviewId(failed), status: 'INCOMPLETE' } });
+  delete f.azure.state.fail.pr;
+  // The step does what it did before those runs: the preview of the review that is still there.
+  const command = planCommand(shown().next);
+  assert.deepEqual(command, planCommand(before.next));
+  assert.match(await f.command(command.name, command.text), new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${review}\\n`));
+  assert.deepEqual([shown().status, Object.hasOwn(shown(), 'passedOver')], ['PREVIEW', false]);
 });
 
 test('a preview carries what it offers next for the terminal panel, as the review is at that moment', async t => {

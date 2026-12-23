@@ -855,6 +855,31 @@ test('in place of a document the panel says whether one is still awaited: not of
   }
 });
 
+test('a review that ended with nothing to show gives the panel back to what it showed, with its steps, under a line that says so', async t => {
+  const NEXT = '0c0ffee0', NEWER = '7d23e170';
+  const startedReview = run => ({ text: `[AZPR ${run}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${run}.`, metadata: { azpr: { next: { stop: run } } } });
+  const refused = { text: `[AZPR ${NEXT}] INCOMPLETE; verification none\nReason (review): --since reviewed nothing: nothing changed since review ${REVIEW}.` };
+  // The line is a paragraph of its own under the header, drawn only while there is something to say.
+  const line = ui => ui.all.find(node => node.component && String(node.props.when).startsWith('The last run'))?.props;
+  const ui = panelTui([previewNotice, startedReview(NEXT), refused], [options => options.options[1].value]);
+  t.after(ui.stop);
+  const said = `The last run (${NEXT}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before it.`;
+  assert.equal(line(ui)?.when, said);
+  const paragraph = line(ui).children;
+  assert.deepEqual([paragraph.tag, paragraph.children.map(child => child.shows()), paragraph.props.fg, paragraph.props.flexShrink, paragraph.props.paddingRight], ['text', [said], 'base', 0, 2]);
+  // Under it the preview and what it offered, which does what it did: posting asks first and names the review shown.
+  assert.deepEqual(ui.rows.map(row => row.item.id), ['publish', 'adjust', 'reset']);
+  ui.command('azpr.panel.publish').run();
+  await settle();
+  assert.deepEqual([ui.log.sent, ui.log.toasts], [[{ sessionID: CONVERSATION, name: 'pr-comment', text: `${REVIEW} --publish --seen 0f1e2d3c4b5a` }], []]);
+  // Not while a run is under way, not over what came after it, and not where nothing was there before.
+  for (const [name, notices] of [['the preview alone', [previewNotice]], ['the run under way', [previewNotice, startedReview(NEXT)]], ['a run that started since', [previewNotice, startedReview(NEXT), refused, startedReview(NEWER)]], ['the first run', [startedReview(NEXT), refused]]]) {
+    const other = panelTui(notices);
+    t.after(other.stop);
+    assert.equal(line(other), undefined, name);
+  }
+});
+
 test('nothing is offered for a run or a preview whose notice does not say it, or on a host that cannot send a command', async t => {
   // A run whose STARTED notice an earlier version wrote: it does not say that the run can be stopped.
   const started = { text: startedNotice.text };

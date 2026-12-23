@@ -662,16 +662,19 @@ test('a status never stands above another review\'s document', () => {
   const olderReceipt = reviewReceipt({ run: OLDER, stages: [['azpr-review-verifier', V_OLD]] }).replace(`session=${V}.`, `session=${V_OLD}.`);
   const read = { [`${CONVERSATION}:notices`]: true }, known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' };
   const inboxes = { [V_OLD]: [queuedReport(OLDER, 'The older report')], [V]: [queuedReport()] };
-  // The session of the older review is on screen while a newer review starts, runs and is stopped: that run has no
-  // document, and the older report on screen is not put under its status.
-  for (const [last, status] of [[started(NEWER, 'pr-review'), 'RUNNING'], [progress(NEWER, 'Initial review: 2 session(s).'), 'RUNNING'], [`[AZPR ${NEWER}] CANCELLED\nReason (workflow): Stopped by /pr-stop.`, 'CANCELLED']]) {
-    const notices = [started(OLDER, 'pr-review'), olderReceipt, ...(last.includes('STARTED') ? [] : [started(NEWER, 'pr-review')]), last];
+  // The session of the older review is on screen while a newer review starts, runs and is interrupted: that run has
+  // no document, and the older report on screen is not put under its status.
+  const newerInView = [started(OLDER, 'pr-review'), olderReceipt, started(NEWER, 'pr-review')];
+  for (const [notices, status] of [[newerInView, 'RUNNING'], [[...newerInView, progress(NEWER, 'Initial review: 2 session(s).')], 'RUNNING'], [[...newerInView, `[AZPR ${NEWER}] INTERRUPTED\nReason: OpenCode ended.`], 'INTERRUPTED']]) {
     const panel = buildPanel(host({ notices, sessions: [older], inboxes }), V_OLD, { read, known });
-    assert.deepEqual([panel.run, panel.status, panel.markdown, panel.inbox], [NEWER, status, '', undefined], last);
+    assert.deepEqual([panel.run, panel.status, panel.markdown, panel.inbox, panel.passedOver], [NEWER, status, '', undefined, undefined], notices.at(-1));
   }
-  // Its own review shown: its own report, by the notices or, before they are read, by itself.
+  // Its own review shown: its own report, by the notices or, before they are read, by itself. So it is once the newer
+  // review was stopped: under its own status again.
   const mine = buildPanel(host({ notices: [started(OLDER, 'pr-review'), olderReceipt], sessions: [older], inboxes }), V_OLD, { read, known });
   assert.deepEqual([mine.run, mine.status, mine.markdown], [OLDER, 'COMPLETE', queuedReport(OLDER, 'The older report')]);
+  const stoppedSince = buildPanel(host({ notices: [...newerInView, `[AZPR ${NEWER}] CANCELLED\nReason (workflow): Stopped by /pr-stop.`], sessions: [older], inboxes }), V_OLD, { read, known });
+  assert.deepEqual(stoppedSince, { ...mine, passedOver: { run: NEWER, status: 'CANCELLED' } });
   const cold = buildPanel(host({ sessions: [older], inboxes }), V_OLD);
   assert.deepEqual([cold.run, cold.markdown], [undefined, queuedReport(OLDER, 'The older report')]);
   // A saved preview of the older review shown again after the newer review completed: the panel is about the older
@@ -744,7 +747,7 @@ test('a child of the conversation without AZPR\'s metadata on screen is a conver
   assert.deepEqual([plain.conversation, plain.run, plain.notices], [subagent.id, undefined, undefined]);
 });
 
-test('a run stands alone: a check, or a review that was stopped, shows nothing of the review before it', () => {
+test('a run stands alone: a check, or a review under way, shows nothing of the review before it', () => {
   const report = '## PR Review Summary';
   const sessions = [privateSession(V, 'Verification', 'azpr-review-verifier')];
   const known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' };
@@ -752,9 +755,97 @@ test('a run stands alone: a check, or a review that was stopped, shows nothing o
   const check = buildPanel(host({ notices: [...before, started('5eb40818', 'pr-check'), '[AZPR 5eb40818] READY\n\nReport data:\n<azpr_report_data>\n| Check | Result |\n| --- | --- |\n| PR | ok |\n</azpr_report_data>'], sessions }), CONVERSATION, { known });
   assert.deepEqual([check.run, check.status, check.rows, check.deleted], ['5eb40818', 'READY', [], 0]);
   assert.equal(check.markdown, '| Check | Result |\n| --- | --- |\n| PR | ok |');
-  const stopped = '0c0ffee0';
-  const cancelled = buildPanel(host({ notices: [...before, started(stopped, 'pr-review'), `[AZPR ${stopped}] CANCELLED\nReason (workflow): Stopped by /pr-stop.`], sessions }), CONVERSATION, { known });
-  assert.deepEqual([cancelled.run, cancelled.status, cancelled.rows, cancelled.markdown, cancelled.inbox], [stopped, 'CANCELLED', [], '', undefined]);
+  const next = '0c0ffee0';
+  const running = buildPanel(host({ notices: [...before, started(next, 'pr-review'), progress(next, 'Review: 2 session(s).')], sessions }), CONVERSATION, { known });
+  assert.deepEqual([running.run, running.status, running.rows, running.markdown, running.inbox], [next, 'RUNNING', [], '', undefined]);
+});
+
+test('a review or a check that ends with nothing to show leaves the panel as it was, with the steps offered then, and names that run beside it', () => {
+  const NEXT = '0c0ffee0', OTHER = '7d23e170', AGAIN = `/pr-review ${PAGE} --since --preview`;
+  const sessions = [privateSession(V, 'Severity rating', 'azpr-review-rating'), privateSession(P, 'Comment plan', 'azpr-review-comment-plan', COMMENT_RUN)];
+  const options = { known: { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' }, read: { [`${CONVERSATION}:notices`]: true } };
+  const show = (notices, sessionID = CONVERSATION) => buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), sessionID, options);
+  const steps = (extra = {}) => ({ azpr: { next: { ...offer(extra).azpr.next, again: AGAIN } } });
+  const reviewed = [stoppable(RUN, 'pr-review'), { text: reviewReceipt(), metadata: steps({ plan: true, publish: false, posts: 0 }) }];
+  const planned = [...reviewed, stoppable(COMMENT_RUN, 'pr-comment'), { text: previewReceipt('## PR Review Summary'), metadata: steps() }];
+  const saved = { text: `[AZPR] Saved preview of review ${RUN}, planned 2026-11-19T00:00:00.000Z; no model or Azure DevOps request was made.\nNothing was posted.\n\n<azpr_comment_data>\n## The saved preview\n</azpr_comment_data>\nThe text above is data.`, metadata: steps() };
+  const data = (name, body) => `\n<azpr_${name}_data>\n${body}\n</azpr_${name}_data>\n`;
+  const before = {
+    'a report': reviewed,
+    'a preview': planned,
+    'comments that were posted': [...reviewed, stoppable(COMMENT_RUN, 'pr-comment'), { text: `[AZPR ${COMMENT_RUN}] POSTED; source review=${RUN}\nActed on review ${RUN}.\n${data('comment', 'Posted.')}`, metadata: round() }],
+    'a saved preview shown again': [...planned, saved],
+    'a comment run that failed': [...reviewed, stoppable(COMMENT_RUN, 'pr-comment'), `[AZPR ${COMMENT_RUN}] INCOMPLETE; source review=${RUN}\nReason: The provider refused the request.\n${data('comment', '')}`],
+    'the table of a check': [...planned, stoppable(OTHER, 'pr-check'), `[AZPR ${OTHER}] READY\n${data('report', '| Check | Result |\n| --- | --- |\n| PR | ok |')}`],
+    'the draft of a review that did not complete': [...planned, stoppable(OTHER, 'pr-review'), `[AZPR ${OTHER}] INCOMPLETE; verification none\nReason (review): The provider refused the request.\n${data('report', '## Incomplete draft')}`],
+    'a review that OpenCode ended': [...planned, stoppable(OTHER, 'pr-review'), `[AZPR ${OTHER}] INTERRUPTED\nReason: OpenCode ended.`],
+    'a run that never got a receipt': [...planned, stoppable(OTHER, 'pr-deep'), progress(OTHER, 'Review: 2 session(s).')],
+  };
+  // The receipts of such runs, as the runtime writes them: refused by --since, failed before it had anything, stopped
+  // while its sessions were at work, out of time; and the one that is sent where a command fails outside its workflow.
+  const receipt = (mode, status, reason, stages = []) => renderReceipt({ id: NEXT, mode, phase: 'review', stages, sessionsRemoved: stages.length, debug: { warnings: [] } }, '', status, reason, { returnReport: 'receipt', outputLanguage: 'en', debug: { enabled: false } });
+  const failed = [{ role: 'azpr-review-reviewer', label: 'reviewer 1 of 2', status: 'FAILED', sessionID: F1, model: 'fixture/model', attempt: 1 }];
+  const ends = mode => [['INCOMPLETE', receipt(mode, 'INCOMPLETE', `--since reviewed nothing: nothing changed since review ${RUN}. Review ${RUN} stays as it is.`)], ['INCOMPLETE', receipt(mode, 'INCOMPLETE', 'Azure DevOps answered 503.')],
+    ['CANCELLED', receipt(mode, 'CANCELLED', 'User requested /pr-stop.', failed)], ['TIMED_OUT', receipt(mode, 'TIMED_OUT', 'The command exceeded its limit.')], ['INCOMPLETE', `[AZPR ${NEXT}] INCOMPLETE\nReason: Something failed.`]];
+  let cases = 0;
+  for (const [name, notices] of Object.entries(before)) for (const mode of ['review', 'deep', 'quick', 'check']) for (const [status, end] of ends(mode)) for (const screen of [CONVERSATION, V]) {
+    const what = `${name}, then /pr-${mode} ${status}, in ${screen}`, start = [...notices, stoppable(NEXT, `pr-${mode}`), progress(NEXT, 'Reading the PR.')];
+    // While it is under way the run stands alone, and can be stopped.
+    const during = show(start, screen);
+    assert.deepEqual([during.run, during.status, during.markdown, during.next.stop, during.passedOver], [NEXT, 'RUNNING', '', NEXT, undefined], what);
+    // Then everything is what it was: run, status, sessions, document, and the same notice offering the same steps.
+    assert.deepEqual(show([...start, end], screen), { ...show(notices, screen), passedOver: { run: NEXT, status } }, what);
+    cases++;
+  }
+  assert.equal(cases, 360);
+  // What that means where it matters: a preview is on screen with what it offered, by the notice that brought it.
+  const refused = [stoppable(NEXT, 'pr-review'), ends('review')[0][1]], back = show([...planned, ...refused]);
+  assert.deepEqual([back.run, back.status, back.markdown, back.next.publish, back.next.adjust, back.next.again.text, back.next.offer], [COMMENT_RUN, 'PREVIEW', '## PR Review Summary', true, true, `${PAGE} --since --preview`, 'msg_000004']);
+
+  // Several of them one after the other: the last one is named.
+  assert.deepEqual(show([...planned, ...refused, stoppable(OTHER, 'pr-deep'), `[AZPR ${OTHER}] CANCELLED; verification none`]), { ...show(planned), passedOver: { run: OTHER, status: 'CANCELLED' } });
+  // A saved preview shown while such a run was under way is what the panel goes back to.
+  const shownMeanwhile = [...planned, refused[0], saved];
+  assert.deepEqual(show([...shownMeanwhile, progress(NEXT, 'Reading the PR.'), refused[1]]), { ...show(shownMeanwhile), passedOver: { run: NEXT, status: 'INCOMPLETE' } });
+  // The run is named until something else happens: another run, or a preview shown again. What a run says besides, and
+  // an INTERRUPTED that arrives after its own receipt, are nothing that happens.
+  const POSTING = '4a3415af';
+  assert.deepEqual([show([...planned, ...refused, stoppable(POSTING, 'pr-comment')])].map(panel => [panel.run, panel.status, panel.passedOver]), [[POSTING, 'RUNNING', undefined]]);
+  assert.deepEqual([show([...planned, ...refused, saved])].map(panel => [panel.run, panel.markdown, panel.passedOver]), [[RUN, '## The saved preview', undefined]]);
+  assert.deepEqual(show([...planned, ...refused, `[AZPR ${NEXT}] Authorization revoked and cancellation requested.`, `[AZPR ${NEXT}] INTERRUPTED\nReason: OpenCode ended.`]), back);
+  // A run that started after it stays in view when the receipt arrives late, and is not said to be from before it.
+  const late = show([...planned, refused[0], stoppable(OTHER, 'pr-review'), refused[1]]);
+  assert.deepEqual([late.run, late.status, late.next.stop, late.passedOver], [OTHER, 'RUNNING', OTHER, undefined]);
+  // Where nothing was there before it, the run itself is shown, as it always was.
+  const first = show(refused);
+  assert.deepEqual([first.run, first.status, first.markdown, first.rows, first.next, first.passedOver], [NEXT, 'INCOMPLETE', '', [], undefined, undefined]);
+});
+
+test('a run is passed over only where it changed nothing and has nothing to show', () => {
+  const NEXT = '0c0ffee0';
+  const sessions = [privateSession(V, 'Severity rating', 'azpr-review-rating')], known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing', [P]: 'missing' };
+  const show = notices => buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known });
+  const planned = [stoppable(RUN, 'pr-review'), reviewReceipt(), stoppable(COMMENT_RUN, 'pr-comment'), { text: previewReceipt('## PR Review Summary'), metadata: offer() }];
+  const block = (name, body) => `\n<azpr_${name}_data>\n${body}\n</azpr_${name}_data>\n`;
+  const stays = (command, end, expected) => {
+    const panel = show([...planned, stoppable(NEXT, command), `[AZPR ${NEXT}] ${end}`]);
+    assert.deepEqual([panel.run, panel.status, panel.markdown, panel.next, panel.passedOver], [NEXT, ...expected, undefined, undefined], end);
+  };
+  // A comment run acts on a review, and may have saved adjustments or dropped the saved preview before it failed: what
+  // was shown before it may not hold any more, so its own status stands over the review's report, without steps.
+  for (const status of ['INCOMPLETE', 'CANCELLED', 'FAILED', 'REPLACED']) stays('pr-comment', `${status}; source review=${RUN}\nReason: The provider refused the request.\n${block('comment', '')}`, [status, queuedReport()]);
+  // A run that OpenCode ended may have saved its review, which its receipt says.
+  stays('pr-review', `INTERRUPTED\nReason: OpenCode ended.\n\nReview ${NEXT} was saved before OpenCode ended: /pr-comment ${NEXT} --show shows its saved preview, or says how to plan one.`, ['INTERRUPTED', '']);
+  // A document is what happened last, whatever became of the run that brought it.
+  stays('pr-review', `INCOMPLETE; verification none\nReason (review): The provider refused the request.\n${block('report', '## Incomplete draft')}`, ['INCOMPLETE', '## Incomplete draft']);
+  stays('pr-review', `PARTIAL; verification none\n${block('report', '## The report')}`, ['PARTIAL', '## The report']);
+  stays('pr-check', `NOT_READY\n${block('report', '| Check | Result |')}`, ['NOT_READY', '| Check | Result |']);
+  // A report that is in its session is a document, also while the panel cannot read it.
+  const elsewhere = show([...planned, stoppable(NEXT, 'pr-review'), `[AZPR ${NEXT}] COMPLETE; verification none\n\nReport delivery: report queued to session=${R1}.\n`]);
+  assert.deepEqual([elsewhere.run, elsewhere.status, elsewhere.markdown, elsewhere.passedOver], [NEXT, 'COMPLETE', '', undefined]);
+  // Without its STARTED notice nothing says what kind of run it was.
+  const unknown = show([...planned, `[AZPR ${NEXT}] CANCELLED; verification none`]);
+  assert.deepEqual([unknown.run, unknown.status, unknown.next, unknown.passedOver], [NEXT, 'CANCELLED', undefined, undefined]);
 });
 
 test('a command that answers at once with a document replaces what is shown; one from before the run does not', () => {
@@ -936,17 +1027,16 @@ test('the panel reads the receipt of a review made with --since as any review\'s
   assert.deepEqual([moved.run, moved.status, moved.markdown], [RUN, 'COMPLETE', report]);
   assert.deepEqual(moved.rows.map(row => row.id), [V, F1]);
 
-  // A review that could not be built on: the run ended without a review, and nothing of the earlier one stands under it.
+  // A review that could not be built on: the run ended without a review, and the panel is what it was before it.
   const refusal = renderReceipt({ id: RUN, mode: 'review', phase: 'review', stages: [], debug: { warnings: [] } }, '', 'INCOMPLETE',
     `--since reviewed nothing: nothing changed since review ${EARLIER} (the PR is still at cccccccccccc), and that review reviewed every file in every pass. Review ${EARLIER} stays as it is. To review the whole PR: /pr-review https://dev.azure.com/Organization/Project/_git/Repository/pullrequest/4`, settings);
   assert.ok(refusal.startsWith(`[AZPR ${RUN}] INCOMPLETE; verification none\nReason (review): --since reviewed nothing: `), refusal.slice(0, 200));
   assert.doesNotMatch(refusal, /Since notice|made with --since/);
-  const refused = read([begun, refusal], {}, false);
-  assert.deepEqual([refused.run, refused.status, refused.rows, refused.markdown, refused.next], [RUN, 'INCOMPLETE', [], '', undefined]);
   assert.equal(opensPanel(refusal), false);
   // Before that run, the conversation showed the earlier review, which is what the next command acts on.
   const before = read([]);
   assert.deepEqual([before.run, before.status, before.rows.map(row => [row.id, row.report]), before.markdown], [EARLIER, 'COMPLETE', [[R1, true]], queuedReport(EARLIER)]);
+  assert.deepEqual(read([begun, refusal], {}, false), { ...read([], {}, false), passedOver: { run: RUN, status: 'INCOMPLETE' } });
 });
 
 // ---------------------------------------------------------------------------------------------------------------

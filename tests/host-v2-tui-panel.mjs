@@ -33,8 +33,9 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * Last, a review made with --since after a push that changed no file of the PR, started with the panel's
  * step for the new commits, which asks first: its one session checks the earlier findings, and the panel
  * lists it and shows the report it holds, which opens with the round and what is in the way of wrapping
- * the PR up, with a review's steps under it. And a fork of the conversation, whose panel is about what was
- * said last there and offers the next round of its review.
+ * the PR up, with a review's steps under it. The same step with nothing pushed since: the run reviews
+ * nothing, and the panel goes back to that report and its steps, under a line that says so. And a fork of
+ * the conversation, whose panel is about what was said last there and offers the next round of its review.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
@@ -1161,6 +1162,38 @@ try {
   await see(shown => ['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments', '[r] Review new commits…'].every(step => shown.includes(step)), 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust, the reset of what was adjusted and the next round.');
   assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
   result.since = 'a review made with --since after a push that changed no file, started with the panel\'s step, asked first with "no" first: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report, which opens with the round and what is in the way, and offers a preview, the findings to adjust, the reset of the adjustments it carries and the next round, and nothing to post';
+  // Picked again with nothing pushed since: the run reviews nothing, says so in its receipt and asks no model. The panel
+  // is then what it was before that run, its report with the same steps, and says under its header which run ended so.
+  const nothingToReview = async (told, sessionID = origin) => {
+    let ended;
+    const receipts = async () => (await api(`/api/session/${sessionID}/inbox`)).data.map(item => item.payload?.text ?? '').slice(told);
+    for (let attempt = 0; attempt < 300 && !ended; attempt++) { await sleep(200); ended = (await receipts()).find(text => /^\[AZPR [a-f0-9]{8}\] (?!STARTED|PROGRESS)[A-Z_]+(?:;|\n|$)/.test(text)); }
+    assert.ok(ended?.includes(`--since reviewed nothing: nothing changed since review ${sinceRun} (the PR is still at ${pushedHead.slice(0, 12)})`), `The step did not end with the receipt of a run that reviewed nothing: ${ended?.slice(0, 600)}`);
+    return /^\[AZPR ([a-f0-9]{8})\] INCOMPLETE; verification none\n/.exec(ended)[1];
+  };
+  const passedOver = run => wrapped(`The last run (${run}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before it.`);
+  const askedSince = requests.length, toldSince = (await inbox()).length;
+  await click('Review new commits…');
+  await see(/Review what was pushed to PR #321\?/, 'The step did not ask before another review.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  const refusedRun = await nothingToReview(toldSince);
+  await see(passedOver(refusedRun), 'The panel does not say that the last run ended without a report.');
+  const backShot = await steadyShot(shot => inPanel(shot).includes(`Round 2 · reviewed up to ${pushedHead.slice(0, 12)} `), 'The panel did not go back to the report that was there before the run.');
+  assert.match(backShot.dump, new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'The report does not stand under its own run and status.');
+  assert.match(inPanel(backShot), /Sessions \(click one to open it\).*● complete +Fix check/, 'The sessions of that review are not listed again.');
+  assert.ok(['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments', '[r] Review new commits…'].every(step => backShot.dump.includes(step)), 'The steps did not come back.');
+  assert.equal(requests.length, askedSince, 'A review with nothing pushed and nothing to check asked a model.');
+  // A step that came back asks as it did before. Declined, nothing is sent.
+  const toldBack = (await inbox()).length;
+  await click('Review new commits…');
+  await see(/Review what was pushed to PR #321\?/, 'A step that came back did not ask.');
+  key('Enter');
+  await see(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
+  await sleep(1500);
+  assert.equal((await inbox()).length, toldBack, 'Declined: nothing was sent.');
+  result.back = 'the step picked again with nothing pushed: the run reviews nothing and asks no model, and the panel goes back to the report and the steps that were there, under a line that names that run';
 
   // 12. A fork of the conversation, once what waited in its inbox was delivered. The host copies the delivered messages
   // into it, each with what the runtime stored beside it, under one ID for all of them, the fork's, and each message's
@@ -1181,17 +1214,17 @@ try {
   await openTerminal(170, 46, fork);
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'In the fork the panel is not about what was said last.');
+  assert.match(screen(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
   await click('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
   type('Yes');
   await sleep(400);
   key('Enter');
   // Nothing was pushed, so the command says that and asks no model. It went to the fork, and builds on the PR's latest review.
-  const beforeFork = requests.length;
-  const endedInFork = async () => (await api(`/api/session/${fork}/inbox`)).data.map(item => item.payload?.text ?? '').find(text => /^\[AZPR [a-f0-9]{8}\] (?!STARTED|PROGRESS)/.test(text));
-  let inFork;
-  for (let attempt = 0; attempt < 300 && !(inFork = await endedInFork()); attempt++) await sleep(200);
-  assert.ok(inFork?.includes(`--since reviewed nothing: nothing changed since review ${sinceRun} (the PR is still at ${pushedHead.slice(0, 12)})`), `The step picked in the fork did not end with its receipt there: ${inFork?.slice(0, 600)}`);
+  // Among the copied notices, too, the panel goes back to what was there before the run.
+  const beforeFork = requests.length, inFork = await nothingToReview(0, fork);
+  await see(passedOver(inFork), 'In the fork the panel does not say that the last run ended without a report.');
+  await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && /\[r\] Review new commits…/.test(shown), 'In the fork the panel did not go back to what was said last before the run.');
   assert.equal(requests.length, beforeFork, 'A review with nothing pushed and nothing to check asked a model.');
   result.fork = `a fork of the conversation holds its ${copies.length} delivered notices (numbers ${copiedAs[0][2]} to ${copiedAs.at(-1)[2]}); the panel there is about the last one, and its step reviews the same PR`;
 
