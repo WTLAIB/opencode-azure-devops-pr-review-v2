@@ -186,9 +186,9 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 Commit `b5dbe4d` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.0; what follows it in the release changes documents alone. The change
-from `4d389f8` makes `--since` say what became of the earlier review's
-findings.
+on 2.5.0; what follows it in the release changes documents and a unit test.
+The change from `4d389f8` makes `--since` say what became of the earlier
+review's findings.
 
 | Check | Result |
 | --- | --- |
@@ -228,10 +228,10 @@ that served the repositories. The models saw no label.
   two runs differ on 6 of the 185 findings. `gpt-6-luna` was run for
   comparison and is far from the line: it believed 10 of the 20 wrong
   corrections, `gpt-6.1-terra` one, the same in both runs.
-- What changed after `1108e5e` is how AZPR reads an answer, not what it gives a
-  model, so the tested commit was not run again: the stored answers of all
-  three runs, read by it, give every finding the state, the lines and the
-  reason on record.
+- After `1108e5e` only two things changed: how AZPR reads an answer, and what
+  it asks a model to correct in cases that no session here had. So the tested
+  commit was not run again: the stored answers of all three runs, read by it,
+  give every finding the state, the lines and the reason on record.
 - Every wrong "fixed" named lines that had really changed, and no reviewer
   reported one of those defects again. What AZPR checks stops a "fixed" with
   nothing behind it, not a wrong correction that convinces the model.

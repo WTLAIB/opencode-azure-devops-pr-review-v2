@@ -102,11 +102,13 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
   ]) assert.deepEqual(await verdict(evidence, { o, y, changes: renamed, ...repository }), { ...REFUSED, asked }, what);
   // What the renamed file's edit changed does count, on either side.
   assert.deepEqual((await verdict(['head:/to.js:3', 'base:/from.js:3'], { o, y, changes: renamed })).evidence, ['head:/to.js:3', 'base:/from.js:3']);
-  // The path of a deleted file, onto which another was renamed: its lines now are compared with that one's, its lines then with nothing.
+  // The path of a deleted file, onto which another was renamed: its lines now are compared with that one's earlier ones.
   const onto = { o: { '/a.js': lines('gone'), '/from.js': lines('one', 'two') }, y: { '/a.js': lines('one', 'TWO') }, changes: [{ path: '/a.js', changeType: ['delete'] }, { path: '/a.js', changeType: ['edit', 'rename'], originalPath: '/from.js' }] };
   assert.deepEqual((await verdict(['head:/a.js:1', 'head:/a.js:2', 'base:/from.js:1', 'base:/from.js:2'], onto)).evidence, ['head:/a.js:2', 'base:/from.js:2']);
   const { handler: { snapshot: { files, changes } } } = await check({ rows: [row('F-1')], ...onto, answers: [answerOf(said('F-1', 'fixed'))] });
   assert.deepEqual([files, changes], [['/a.js'], onto.changes], 'One file, and both entries of it.');
+  // The deleted file's own lines are compared with what stands at its path now, which can hide that a line is gone: a stated limit.
+  assert.deepEqual((await verdict(['base:/a.js:1', 'base:/a.js:2'], { ...onto, o: { ...onto.o, '/a.js': lines('one', 'gone') } })).evidence, ['base:/a.js:2']);
   // An added file whose path held another file before is compared with it: only what differs is new.
   assert.deepEqual((await verdict(['head:/a.js:1', 'head:/a.js:2'], { o, y, changes: [{ path: '/a.js', changeType: ['add'] }] })).evidence, ['head:/a.js:2']);
 });

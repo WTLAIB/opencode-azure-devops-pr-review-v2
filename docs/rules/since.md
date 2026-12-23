@@ -137,30 +137,32 @@ does what it did.**
   versions, in a file that the same session's tools showed at that commit. The
   two versions are the ones Azure DevOps' list pairs, so a rename alone shows
   no change; a file with no other version counts as new or gone only where the
-  list calls it added or deleted, and one whose path holds another file in the
-  other version is compared with that file, which can only show less (a stated
-  limit). Two versions that could not be compared show nothing; the next
-  answer has them read anew. What the comparison shows is what the session is
-  shown (`changedLines`), no finer: a line that only moved counts, and so may
-  one whose neighbours changed places around it (a stated limit); past the
-  comparison's limit a line counts only where its text stands nowhere in the
-  other version. Line endings and a byte order mark are not compared, as no
-  tool shows them: a correction of them alone is never shown (a stated limit).
-  An answer that fails this, leaves a finding out, gives a field twice or, for
-  a partly fixed one, does not say what is left, is asked for again in the
-  same session within the usual budget. A corrected answer is read on its own,
-  as at every stage: what it leaves out has no answer, and only one of which
-  nothing can be used leaves the last usable answer standing. What stays wrong
-  is "cannot tell" with its cause on record (`check.code`), and so is every
-  finding of a session that failed. A failed check costs its findings' states
-  and nothing else: neither the review's status nor its coverage changes, and
-  a later `--since` checks again those of them that are still "cannot tell",
-  also without a push. The receipt gives that command as it gives the one for
-  files left out (`sinceCommand`), and says why the check failed where no
-  session's line does (`checkFailures`); no warning says it, since those go to
-  the comment planner. A changed line is a necessary condition, never a proof:
-  every text that says "fixed" says that a model read the code, that nothing
-  was run and that nothing verified it.
+  list calls it added or deleted. A file for which the list gives no pair is
+  compared with what stands at its path in the other version, also where that
+  is another file: a deleted one then shows less than was removed, and one
+  that was renamed onto that path, where there is no list, more than was
+  changed (a stated limit). Two versions that could not be compared show
+  nothing; the next answer has them read anew. What the comparison shows is
+  what the session is shown (`changedLines`), no finer: a line that only moved
+  counts, and so may one whose neighbours changed places around it (a stated
+  limit); past the comparison's limit a line counts only where its text stands
+  nowhere in the other version. Line endings and a byte order mark are not
+  compared, as no tool shows them: a correction of them alone is never shown
+  (a stated limit). An answer that fails this, leaves a finding out, gives a
+  field twice or, for a partly fixed one, does not say what is left, is asked
+  for again in the same session within the usual budget. A corrected answer is
+  read on its own, as at every stage: what it leaves out has no answer, and
+  only one of which nothing can be used leaves the last usable answer
+  standing. What stays wrong is "cannot tell" with its cause on record
+  (`check.code`), and so is every finding of a session that failed. A failed
+  check costs its findings' states and nothing else: neither the review's
+  status nor its coverage changes, and a later `--since` checks again those of
+  them that are still "cannot tell", also without a push. The receipt gives
+  that command as it gives the one for files left out (`sinceCommand`), and
+  says why the check failed where no session's line does (`checkFailures`); no
+  warning says it, since those go to the comment planner. A changed line is a
+  necessary condition, never a proof: every text that says "fixed" says that a
+  model read the code, that nothing was run and that nothing verified it.
 - No finding is fixed that a reviewer of the same run reported again
   (`settleChecks`): a new finding that the duplicate check merged into it, or
   that repeats it in every field, says so. Such a finding is still there
