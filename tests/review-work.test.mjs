@@ -1577,9 +1577,9 @@ test('--since: a new record that repeats a carried finding letter for letter is 
   assert.equal(final.method.since.lastId, 6, 'A record that was matched used its number all the same.');
 });
 
-test('--since: such a repeat is known also where the finding\'s own lines are not: by the place it had in the earlier review, and by the one it was last reported at', async t => {
-  const file = lines(20), script = { find: () => [finding('F-1', '/src/a.ts:3', 'The guard is dropped')], say: () => ({}) }, files = reviewer((payload, pass) => script.find(payload, pass));
-  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: input => (script.behave ?? files)(input), dedupe: noDuplicates, check: checking(item => script.say(item)) });
+test('--since: such a repeat is known also where the finding has no lines now: at those it had last, in the earlier review or at its last report', async t => {
+  const file = lines(20), script = { find: () => [finding('F-1', '/src/a.ts:3', 'The guard is dropped')], say: () => ({}) };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: noDuplicates, check: checking(item => script.say(item)) });
   const first = await runReview(f.ctx, f.run, f.request), fixed = line => ({ state: 'fixed', reason: 'It is corrected.', evidence: [`head:/src/a.ts:${line}`] });
   const stateOf = final => { const { state, said, again } = final.dispositions[0].check; return [rows(final), state, said, again]; };
   // The cited line is only indented. The check takes that for the correction; the reviewer files the same record again.
@@ -1601,15 +1601,7 @@ test('--since: such a repeat is known also where the finding\'s own lines are no
   script.say = () => fixed(5);
   final = await sinceRun(f, savedAs(second, { id: '5678abcd', models: ['p/a'] }));
   assert.deepEqual(stateOf(final), [['F-1:REPORTED', 'F-2:MERGED>F-1'], 'open', 'fixed', 'F-2']);
-  // A record that needs information, here at the first of the two places, decides nothing: a usable one at the other is the repeat.
-  f.ctx.settings.models.review.reviewers = ['p/a', 'p/b'];
-  script.behave = async ({ payload, pass, read }) => { if (pass) read('/src/a.ts'); return answer(payload, [finding('F-1', `/src/a.ts:${pass ? 3 : 5}`, 'The guard is dropped')]); };
-  final = await sinceRun(f, savedAs(second, { id: '5678abcd', models: ['p/a', 'p/b'] }));
-  assert.deepEqual(stateOf(final), [['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:NEEDS_INFO'], 'open', 'fixed', 'F-2']);
-  f.ctx.settings.models.review.reviewers = ['p/a'];
-  script.behave = null;
-
-  // Without a place in the review that is built on, whose check could not tell: the one it was last reported at.
+  // Without lines in the review that is built on, whose check could not tell: those it was last reported at.
   script.find = () => [];
   script.say = () => ({ state: 'unclear', location: '' });
   f.azure.push({ head: '3'.repeat(40), sources: { '/src/a.ts': file.replace('line 3\n', '  line 3\n') } });
@@ -1627,10 +1619,10 @@ test('--since: such a repeat is known also where the finding\'s own lines are no
   assert.deepEqual([rows(final), final.dispositions[0].finding.location], [['F-1:REPORTED', 'F-2:REPORTED'], '/src/a.ts:5']);
 });
 
-test('--since: one finding is repeated at one place only: of the same words at two of its places, the runtime takes those at the first, and the others are the duplicate check\'s', async t => {
-  const file = lines(20), at = line => finding('F-1', `/src/a.ts:${line}`, 'The guard is dropped'), script = { find: () => [at(3)], compared: [] };
-  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(pass)), check: checking(() => ({ state: 'open', location: '/src/a.ts:7' })),
-    // The check merges whatever it is given, and is asked again where that would join two findings of one session.
+test('--since: a finding has one place at which the runtime knows it word for word; the same words elsewhere are a finding, which the duplicate check compares', async t => {
+  const file = lines(20), at = line => finding('F-1', `/src/a.ts:${line}`, 'The guard is dropped'), script = { compared: [] };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(pass)), check: checking(() => ({ state: 'partly', reason: 'One path is corrected.', evidence: ['head:/src/a.ts:3'], remains: 'The other path.', location: script.left })),
+    // The check merges whatever it is given, and nothing where it is asked again because that would join two findings of one session.
     dedupe: async ({ payload, repair }) => {
       const { findingIds: [kept, ...others], findings } = payload.assignment;
       if (!repair) script.compared.push(findings.map(row => [row.id, row.session]));
@@ -1639,20 +1631,22 @@ test('--since: one finding is repeated at one place only: of the same words at t
   script.find = pass => (pass ? [] : [at(3)]);
   const first = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(rows(first), ['F-1:REPORTED']);
-  // Its line changes, and the check says where it stands now.
+  // Its line changes, and the check says where the rest of it stands now: that is its place.
   f.azure.push({ head: NEXT, sources: { '/src/a.ts': file.replace('line 3\n', '  line 3\n') } });
-  const again = async find => {
-    script.find = find; script.compared = [];
+  const again = async (left, find) => {
+    Object.assign(script, { left, find, compared: [] });
     const { dispositions } = await sinceRun(f, savedAs(first));
-    return { rows: rows({ dispositions }), place: dispositions[0].finding.location, compared: script.compared, spoke: dispositions[0].check.again };
+    return { rows: rows({ dispositions }), places: dispositions.filter(row => row.status === 'REPORTED').map(row => row.finding.location), compared: script.compared };
   };
-  // One session files the same words at both: two places that each need their correction. The finding stands for one, and
-  // nothing is left to compare: the other is a finding of that same session.
-  assert.deepEqual(await again(pass => (pass ? [] : [at(3), at(7)])), { rows: ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:MERGED>F-1'], place: '/src/a.ts:7', compared: [], spoke: 'F-3' });
+  // One session files the same words at both places, each of which needs its correction: one is the finding, the other stays one of its own.
+  assert.deepEqual(await again('/src/a.ts:7', pass => (pass ? [] : [at(3), at(7)])), { rows: ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:MERGED>F-1'], places: ['/src/a.ts:7', '/src/a.ts:3'], compared: [] });
+  // The same where the check spells its place in another way: neither record is written like the finding, and both stay.
+  assert.deepEqual(await again('head:/src/a.ts:7', pass => (pass ? [] : [at(3), at(7)])), { rows: ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], places: ['head:/src/a.ts:7', '/src/a.ts:3', '/src/a.ts:7'],
+    compared: [[['F-1', '1/1 pass 3'], ['F-2', '1/1 pass 1'], ['F-3', '1/1 pass 1']]] });
   // Two sessions file them, each at one: what stands at the other place is the duplicate check's to judge, which here calls it the same.
-  assert.deepEqual(await again(pass => [at(pass ? 3 : 7)]), { rows: ['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:MERGED>F-1'], place: '/src/a.ts:3', compared: [[['F-1', '1/1 pass 3 + 1/1 pass 1'], ['F-2', '1/1 pass 2']]], spoke: 'F-2' });
-  // At the former place alone it is still a repeat, and so it is for each session that files it there.
-  assert.deepEqual(await again(() => [at(3)]), { rows: ['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:MERGED>F-1'], place: '/src/a.ts:3', compared: [], spoke: 'F-2' });
+  assert.deepEqual(await again('/src/a.ts:7', pass => [at(pass ? 3 : 7)]), { rows: ['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:MERGED>F-1'], places: ['/src/a.ts:7'], compared: [[['F-1', '1/1 pass 3 + 1/1 pass 1'], ['F-2', '1/1 pass 2']]] });
+  // Where it stood before, both sessions' records are one new finding, and that is the duplicate check's as well.
+  assert.deepEqual(await again('/src/a.ts:7', () => [at(3)]), { rows: ['F-1:REPORTED', 'F-2:MERGED>F-1', 'F-3:MERGED>F-1'], places: ['/src/a.ts:7'], compared: [[['F-1', '1/1 pass 3'], ['F-2', '1/1 pass 1 + 1/1 pass 2']]] });
 });
 
 test('--since: what a comparison left open is not settled by a check of the finding alone: it stays "cannot tell" until something is pushed', async t => {

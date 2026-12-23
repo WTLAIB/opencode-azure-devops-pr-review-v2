@@ -81,8 +81,6 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
     ['an unchanged line', ['head:/a.js:1'], unchanged('head:/a.js:1')],
     ['new blank lines', ['head:/a.js:3-4'], unchanged('head:/a.js:3-4')],
     ['a blank line of a new file', ['head:/new.js:2'], unchanged('head:/new.js:2'), { y: { ...y, '/new.js': lines('x', ' ') }, changes: [...renamed, { path: '/new.js', changeType: ['add'] }] }],
-    ['a line that stayed where it is while those around it changed places', ['head:/a.js:2', 'base:/a.js:2'], [unchanged('head:/a.js:2; base:/a.js:2')[0].replace('head:/a.js:2; ', 'head:/a.js:2 holds no line that differs between base and head; ')],
-      { o: { ...o, '/a.js': lines('one', 'guard', 'two') }, y: { ...y, '/a.js': lines('two', 'guard', 'one') } }],
     // The tools show no line endings, and the comparison knows none: a stated limit.
     ['other line endings alone', ['head:/a.js:1-3'], unchanged('head:/a.js:1-3'), { o: { ...o, '/a.js': 'a\r\nb\r\nc\r\n' }, y: { ...y, '/a.js': 'a\nb\nc\n' } }],
     ['a line that still stands, on the other side', ['base:/a.js:3'], unchanged('base:/a.js:3')],
@@ -135,7 +133,7 @@ test('partly fixed needs a line that changed as well, and says what is left; a f
   assert.deepEqual(issues, [['F-2: state partly needs lines that changed; head:/a.js:1 holds no line that differs between base and head.']]);
 });
 
-test('an entry that breaks the form is no answer, one of a corrected answer replaces the one before it, and one it leaves out stands', async () => {
+test('an entry that breaks the form is no answer, and a corrected answer is read on its own: what it does not say, the one before it does not say for it', async () => {
   const rows = ['F-1', 'F-2', 'F-3', 'F-4'].map(id => row(id));
   const broken = answerOf(said('F-1', 'fixed'), said('F-2', 'fixed', { evidence: ['head:/a.js:1'] }), said('F-3', 'solved'), said('F-9', 'open'));
   let result = await check({ rows, ...REPO, answers: [broken] });
@@ -143,35 +141,18 @@ test('an entry that breaks the form is no answer, one of a corrected answer repl
   assert.deepEqual(result.issues[0], ['checks[2] (F-3): state must be fixed, partly, open or unclear.', 'checks[3]: id "F-9" is not an assigned finding.', 'No usable check for F-3, F-4.', 'F-2: state fixed needs lines that changed; head:/a.js:1 holds no line that differs between base and head.']);
   assert.equal(result.turns[0].usable, true);
   assert.match(result.turns[0].repairPrompt, /^AZPR runtime: your check of the earlier findings needs correction\.\n- checks\[2\] \(F-3\): state must be[\s\S]*exactly one entry for every ID in assignment\.findingIds/);
-  // The correction names F-2 to F-4 alone: F-1 keeps what the first answer said of it, its lines checked again.
-  result = await check({ rows, ...REPO, answers: [broken, answerOf(said('F-2', 'open'), said('F-3', 'fixed', { evidence: ['base:/a.js:2'] }), said('F-4', 'unclear', { location: '' }))] });
-  assert.deepEqual([result.checks.map(({ id, state }) => [id, state]), result.issues[1]], [[['F-1', 'fixed'], ['F-2', 'open'], ['F-3', 'fixed'], ['F-4', 'unclear']], []]);
+  // The correction names F-2 to F-4 alone: F-1 is asked for again, and stays without an answer where none comes.
+  const later = [said('F-2', 'open'), said('F-3', 'fixed', { evidence: ['base:/a.js:2'] }), said('F-4', 'unclear', { location: '' })];
+  result = await check({ rows, ...REPO, answers: [broken, answerOf(...later)] });
+  assert.deepEqual([result.checks.map(({ id, state, code }) => [id, state, code]), result.issues[1]], [[['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined], ['F-3', 'fixed', undefined], ['F-4', 'unclear', undefined]], ['No usable check for F-1.']]);
+  result = await check({ rows, ...REPO, answers: [broken, answerOf(...later), answerOf(said('F-1', 'fixed'), ...later)] });
+  assert.deepEqual([result.checks.map(({ id, state }) => [id, state]), result.issues[2]], [[['F-1', 'fixed'], ['F-2', 'open'], ['F-3', 'fixed'], ['F-4', 'unclear']], []]);
   assert.deepEqual(result.checks[0], { id: 'F-1', state: 'fixed', reason: 'Why F-1 is fixed.', evidence: ['head:/a.js:2'] });
-  // One it names, it answers for: a broken entry does not bring the earlier one back.
-  result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed'), said('F-2', 'solved')), answerOf(said('F-1', 'fixed', { reason: ' ' }), said('F-2', 'open'))] });
-  assert.deepEqual(result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]]);
-  // An entry whose lines did not change did not stand: a corrected answer that leaves its finding out leaves it without one, and is asked for it again.
-  result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed', { evidence: ['head:/a.js:1'] }), said('F-2', 'open')), answerOf(said('F-2', 'open'))] });
-  assert.deepEqual([result.checks.map(({ id, state, code }) => [id, state, code]), result.issues[1]], [[['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]], ['No usable check for F-1.']]);
-  // A correction that is no JSON takes nothing back: what the last answer that could be read said still stands.
-  const partial = answerOf(said('F-1', 'fixed'), said('F-2', 'solved'));
-  for (const slips of [['The findings are fixed.'], ['{"checks":[{"id":"F-1"', 'Sorry.']]) {
-    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, ...slips, answerOf(said('F-2', 'open'))] });
-    assert.deepEqual([result.checks.map(({ id, state, code }) => [id, state, code]), result.issues.at(-1)], [[['F-1', 'fixed', undefined], ['F-2', 'open', undefined]], []]);
-    // But it stands for no answer itself: with nothing after it, this turn says nothing of any finding.
-    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, ...slips] });
-    assert.deepEqual([result.checks.map(({ state, code }) => [state, code]), result.turns.at(-1).usable], [[['unclear', 'missing'], ['unclear', 'missing']], false]);
+  // An answer of which nothing can be used is none: with nothing after it, this turn says nothing of any finding, and the stage keeps the last one it could use.
+  for (const nothing of ['The findings are fixed.', answerOf(said('F-1', 'fixed', { evidence: ['head:/a.js:1'] })), answerOf({ ID: 'F-2', Id: 'F-2', state: 'open', reason: 'Still there.' })]) {
+    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed'), said('F-2', 'solved')), nothing] });
+    assert.deepEqual([result.checks.map(check => check.state), result.turns.map(turn => turn.usable)], [['unclear', 'unclear'], [true, false]], nothing);
   }
-  // An entry that does not say which finding it is about may be about one the answer leaves out: that one keeps nothing.
-  for (const entry of [{ ID: 'F-1', Id: 'F-1', state: 'open', reason: 'Still there.' }, { ...said('F-1', 'open'), id: 'f-1' }]) {
-    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, 'Sorry.', answerOf(entry, said('F-2', 'open'))] });
-    assert.deepEqual(result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]], JSON.stringify(entry));
-  }
-  // What one session said stands in that session alone: another one answers for every finding.
-  result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial] });
-  assert.deepEqual(result.checks.map(({ id, state }) => [id, state]), [['F-1', 'fixed'], ['F-2', 'unclear']]);
-  const anew = await result.handler.evaluate(answerOf(said('F-2', 'open')), undefined, { reads: new Set([`${O}\n/a.js`, `${Y}\n/a.js`]) });
-  assert.deepEqual(anew.result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]]);
   // The stage says whether every finding was settled.
   assert.deepEqual([result.outcome.result.status, (await check({ rows: rows.slice(0, 1), ...REPO, answers: [answerOf(said('F-1', 'unclear', { location: '' }))] })).outcome.result.status], ['PARTIAL', 'COMPLETE']);
   // Two entries of one finding say two things of it: neither is taken, in either order.

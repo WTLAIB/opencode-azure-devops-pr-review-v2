@@ -201,6 +201,9 @@ function aliasFields(value, names, warnings) {
   return result;
 }
 
+/** Whether an object that `aliasFields` read gives a field in two spellings, which may say two things: such a field says nothing. */
+const givenTwice = (row, name) => Object.keys(row).filter(key => canonicalKey(key) === canonicalKey(name)).length > 1;
+
 function rows(value, warnings, label) {
   if (value == null) return [];
   if (Array.isArray(value)) return value;
@@ -351,12 +354,13 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'merged', 'report'], warnings);
   const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
-  // Only a list of merges decides anything: another value merges nothing, however it could be read as one.
-  const decided = Array.isArray(source.merged);
+  // Only one list of merges decides anything: another value merges nothing, however it could be read as one, and of
+  // two lists it is not known which one counts.
+  const decided = Array.isArray(source.merged) && !givenTwice(source, 'merged');
   if (!decided) issues.push('"merged" must be an array (use [] when none of the findings are duplicates).');
   for (const [index, item] of (decided ? source.merged : []).entries()) {
     const row = aliasFields(isObject(item) ? item : {}, ['id', 'mergedInto', 'reason'], warnings);
-    const id = asText(row.id).trim(), into = asText(row.mergedInto).trim(), problems = [];
+    const [id, into] = ['id', 'mergedInto'].map(key => (givenTwice(row, key) ? '' : asText(row[key]).trim())), problems = [];
     if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
     if (!assigned.has(into) || into === id) problems.push('mergedInto must name another assigned finding');
     // A reason is text: false or a list is none, however it would read once turned into text.
@@ -443,28 +447,24 @@ export function evaluateRatings(answerText, { ids }) {
 
 /** What a check of earlier findings may say of one: corrected, corrected in part, still there, or not settled by the source. */
 export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']);
-/** An ID as the runtime gives one to a finding of a review. */
-const FINDING_ID = /^F-[1-9]\d*$/;
 
 /**
  * Read one check of earlier findings: per assigned finding a state, a reason and what the state rests on. Only the
  * form of an entry is asked here: an assigned ID, once, a state of the four and a reason; for `fixed` and `partly`
  * the lines of the correction, for `partly` also what is left; and no field in two spellings, which may say two
  * things. Whether those lines changed and whether a place is one, the caller asks of the source. An entry that fails
- * is reported for a correction turn and is no answer otherwise: its finding stays without a state, as one that no
- * answer names does. A finding that a corrected answer leaves out keeps what stood of it before (`before`, by ID); one
- * it names, it answers for; and where an entry does not say which finding it is about, it may be about any of those
- * left out, and none of them keeps anything.
+ * is reported for a correction turn and is no answer otherwise: its finding stays without a state, as one that the
+ * answer does not name does. A corrected answer is read on its own, like that of every stage: it takes nothing over
+ * from the answer it corrects.
  * @param {string} answerText
- * @param {{ids: string[], before?: Map<string, object>}} options the findings to check, and the entries that stood after the session's last answer that could be read
+ * @param {{ids: string[]}} options the findings to check
  */
-export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
+export function evaluateFixChecks(answerText, { ids }) {
   const warnings = new Set();
   const parsed = parseModelJSON(answerText, { keys: ['checks'] });
   if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const assigned = new Set(ids), issues = [], byId = new Map(), named = new Set(), twice = new Set();
-  let nameless = false;
   // Only one list is read: one written as a string would be parsed without the rule that no key stands twice.
   const lists = new Set(), { checks } = aliasFields(parsed.value, ['checks'], lists), listed = Array.isArray(checks) && !lists.size;
   if (!listed) issues.push('"checks" must be an array with one entry per assigned finding.');
@@ -473,7 +473,7 @@ export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
     const own = key => (typeof row[key] === 'string' ? row[key].trim() : '');
     const id = asText(row.id).trim(), state = own('state').toLowerCase(), corrected = state === 'fixed' || state === 'partly', problems = [];
     const evidence = corrected ? rows(row.evidence, warnings, 'evidence').filter(text).map(place => place.trim()) : [];
-    if (!assigned.has(id)) { nameless ||= !FINDING_ID.test(id); problems.push(`id ${JSON.stringify(id)} is not an assigned finding`); }
+    if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
     // Two entries of one finding say two things of it: neither is taken.
     if (named.has(id)) { twice.add(id); problems.push(`${id} is checked more than once`); }
     named.add(id);
@@ -486,7 +486,6 @@ export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
     byId.set(id, { id, state, reason: own('reason'), evidence, ...(state === 'partly' ? { remains: own('remains') } : {}), ...(state !== 'fixed' && own('location') ? { location: own('location') } : {}) });
   }
   for (const id of twice) byId.delete(id);
-  if (!nameless) for (const id of ids) if (!named.has(id) && before.has(id)) byId.set(id, before.get(id));
   const missing = ids.filter(id => !byId.has(id));
   if (missing.length) issues.push(`No usable check for ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ', ...' : ''}.`);
   return { issues, result: { structured: true, checks: ids.flatMap(id => byId.get(id) ?? []), warnings: [...warnings], ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };

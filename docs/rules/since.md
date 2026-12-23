@@ -137,24 +137,24 @@ does what it did.**
   versions, in a file that the same session's tools showed at that commit. The
   two versions are the ones Azure DevOps' list pairs, so a rename alone shows
   no change; a file with no other version counts as new or gone only where the
-  list calls it added or deleted. A line that reads the same at the same
-  number in both did not change, unless the file has fewer, or more, lines of
-  its text now, as where one of two equal lines was taken out; and past the
-  limit of the comparison one counts only where its text stands nowhere in the
-  other version (`changedLines`). Line endings and a byte order mark are not
-  compared, as no tool shows them: a correction of them alone is never shown
-  (a stated limit). An answer that fails this, leaves a finding out, gives a
-  field twice or, for a partly fixed one, does not say what is left, is asked
-  for again in the same session within the usual budget; a finding that a
-  corrected answer leaves out keeps what the last one that could be read said
-  of it, unless an entry of the answer does not say which finding it is about.
-  What stays wrong is "cannot tell" with its cause on record (`check.code`),
-  and so is every finding of a session that failed. A failed check costs its
-  findings' states and nothing else: neither the review's status nor its
-  coverage changes, and the same command checks again those of them that are
-  still "cannot tell", also without a push. A changed line is a necessary
-  condition, never a proof: every text that says "fixed" says that a model
-  read the code, that nothing was run and that nothing verified it.
+  list calls it added or deleted. What the comparison shows is what the
+  session is shown (`changedLines`), no finer: a line that only moved counts,
+  and so may one whose neighbours changed places around it (a stated limit);
+  past the comparison's limit a line counts only where its text stands nowhere
+  in the other version. Line endings and a byte order mark are not compared,
+  as no tool shows them: a correction of them alone is never shown (a stated
+  limit). An answer that fails this, leaves a finding out, gives a field twice
+  or, for a partly fixed one, does not say what is left, is asked for again in
+  the same session within the usual budget. A corrected answer is read on its
+  own, as at every stage: what it leaves out has no answer, and only one of
+  which nothing can be used leaves the last usable answer standing. What stays
+  wrong is "cannot tell" with its cause on record (`check.code`), and so is
+  every finding of a session that failed. A failed check costs its findings'
+  states and nothing else: neither the review's status nor its coverage
+  changes, and the same command checks again those of them that are still
+  "cannot tell", also without a push. A changed line is a necessary condition,
+  never a proof: every text that says "fixed" says that a model read the code,
+  that nothing was run and that nothing verified it.
 - No finding is fixed that a reviewer of the same run reported again
   (`settleChecks`): a new finding that the duplicate check merged into it, or
   that repeats it in every field, says so. Such a finding is still there
@@ -183,12 +183,12 @@ does what it did.**
   one, and where the check merges one of them with new ones the earlier one
   stays. A new record is an exact duplicate of an earlier finding only where
   it equals it in every field as written, its text holds no finding ID where a
-  reference could stand, and no other earlier finding equals it too. Where the
-  earlier one's lines are not known, its place in R or the one it was last
-  reported at may stand for its own, but one place alone: the first of these
-  at which a usable finding of this run repeats it, so that no two places that
-  a session reported become one finding. Every other repeat is the check's.
-  The rating is given the new findings alone: an earlier one keeps its level.
+  reference could stand, and no other earlier finding equals it too. The
+  earlier one has one place for this: the lines it has now, or where it has
+  none, those it had last (in R, or at its last report). The same words at
+  another place are another record, so that no two places that a session
+  reported become one finding. Every other repeat is the check's. The rating
+  is given the new findings alone: an earlier one keeps its level.
 - Coverage counts a carried file as R covered it, and N's own `fileCoverage`
   says so per pass, so that the next `--since` can build on N. A gap entry of
   R stays with the files of it that N carries. With no file to review N is

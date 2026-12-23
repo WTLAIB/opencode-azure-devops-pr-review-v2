@@ -47,24 +47,16 @@ function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
 
 /**
  * The lines that differ between two versions of a file, two line arrays: the numbers (one-based) of those that only
- * `before` has (`removed`) and of those that only `after` has (`added`), as a reviewer is shown them, but for a line
- * that reads the same at the same number in both. A diff may show such a line as taken away or put in where the lines
- * around it changed places: it is one of them only where the other version has fewer lines of its text, so that one of
- * several equal lines is gone, or new, and it is this one that the diff shows. Where the diff stopped at its limit of
- * edits, a line of its middle is one of them only where its text stands nowhere in the other version: of the others it
- * is not known.
+ * `before` has (`removed`) and of those that only `after` has (`added`), as `diffLines` shows them to a reviewer. So a
+ * line that only moved is one of them, and one whose neighbours changed places around it may be. Where the diff
+ * stopped at its limit of edits, a line of its middle is one of them only where its text stands nowhere in the other
+ * version: of the others it is not known.
  */
 export function changedLines(before, after) {
   const { ops, capped } = diffScript(before, after);
-  const count = lines => { const counts = new Map(); for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1); return counts; };
-  const [had, has] = [count(before), count(after)], shown = { '-': new Set(), '+': new Set() };
-  for (const op of ops) if (op.kind !== '=') shown[op.kind].add(op.kind === '-' ? op.a : op.b);
-  const of = (kind, other, lines, others, mine, theirs) => new Set([...shown[kind]].filter(at => {
-    const line = lines[at], many = theirs.get(line) ?? 0;
-    if (capped) return !many;
-    return others[at] !== line || (!shown[other].has(at) && many < mine.get(line));
-  }).map(at => at + 1));
-  return { removed: of('-', '+', before, after, had, has), added: of('+', '-', after, before, has, had) };
+  const [inBefore, inAfter] = capped ? [new Set(before), new Set(after)] : [new Set(), new Set()];
+  const of = (kind, side, lines, elsewhere) => new Set(ops.filter(op => op.kind === kind && !elsewhere.has(lines[op[side]])).map(op => op[side] + 1));
+  return { removed: of('-', 'a', before, inAfter), added: of('+', 'b', after, inBefore) };
 }
 
 /**

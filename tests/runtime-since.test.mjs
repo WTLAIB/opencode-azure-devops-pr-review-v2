@@ -14,8 +14,8 @@ import {
   SINCE_HEAD, byMarker, carriesAdjustments, commentCommands, commentStep, defaultAnswer, defect, describedAs,
   finding, fixture, holding, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextSteps,
   notAttempted, offer, offersNothing, panelAt, panelOf, panelSource, plannedSince, receiptParts, reportSession,
-  reviewFile, reviewId, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stepHead, stepStarted,
-  stepsOf, threadText, within
+  reviewFile, reviewId, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
+  stepStarted, stepsOf, threadText, within
 } from './runtime-fixture.mjs';
 
 test('/pr-review <URL> --since says what it builds on when it starts, as it goes and in its receipt, and saves a review that says so of itself', async t => {
@@ -274,6 +274,34 @@ test('--since after a push that changed no file of the PR runs only the check, w
   const after = panelAt(g);
   assert.deepEqual([...stepsOf(after), after.markdown], [N2, 'COMPLETE', ['Preview comments', 'Adjust findings…'], queued]);
   assert.ok(after.rows.length === 5 && after.rows.every(row => g.sessions.get(row.id).metadata.azpr.run === N2));
+});
+
+test('a corrected answer of the check is read on its own, and one of which nothing can be used leaves the last usable answer standing, as at every stage', async t => {
+  const at = 'head:/src/A.java:1', fixed = { id: 'F-1', state: 'fixed', reason: 'The line was corrected.', evidence: [at] }, open = { id: 'F-2', state: 'open', reason: 'It still stands.', location: at };
+  const unread = { ...open, state: 'solved' }, unshown = { ...fixed, evidence: ['head:/src/A.java:9'] };
+  // What the check's session answers, one turn after the other; the reviewers of the later review find nothing.
+  const since = async (...answers) => {
+    let later = false;
+    const f = await fixture(t, { files: ['/src/A.java'], answer: input => {
+      if (ROLES[input.role].format === 'fix-check') return Array.isArray(answers[input.turn]) ? { checks: answers[input.turn] } : answers[input.turn];
+      return later && ROLES[input.role].format === 'initial' ? { ...defaultAnswer(input), findings: [] } : undefined;
+    } });
+    await f.command();
+    later = true;
+    f.azure.push({ head: SINCE_HEAD, sources: { '/src/A.java': 'a changed first line\n' } });
+    const receipt = await f.command('pr-review', `${f.azure.prUrl()} --since`), { final, method: { since: { retired } } } = await savedReview(f, reviewId(receipt));
+    const { repairs = [], repairFailure } = (await stageRecords(receipt)).find(stage => ROLES[stage.role].format === 'fix-check');
+    return [retired.map(row => row.id), final.dispositions.map(row => [row.id, row.check.state, row.check.code]), 1 + repairs.length, repairFailure?.failureClass];
+  };
+  // F-1's answer is good and F-2's has no state of the four. A corrected answer with both settles both.
+  assert.deepEqual(await since([fixed, unread], [fixed, open]), [['F-1'], [['F-2', 'open', undefined]], 2, undefined]);
+  // Two corrected answers of which nothing can be used, no JSON and entries that do not hold: the first answer stands.
+  assert.deepEqual(await since([fixed, unread], 'Both are done.', [unshown, unread]), [['F-1'], [['F-2', 'unclear', 'missing']], 3, 'unusable']);
+  // A corrected answer that names F-2 alone says nothing of F-1: it is asked for again, and is "cannot tell" where it stays away.
+  assert.deepEqual(await since([fixed, unread], [open], [fixed, open]), [['F-1'], [['F-2', 'open', undefined]], 3, undefined]);
+  assert.deepEqual(await since([fixed, unread], [open], [open]), [[], [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]], 3, undefined]);
+  // One that takes a state back with an entry that does not hold leaves nothing of it, where another of its entries holds.
+  assert.deepEqual(await since([fixed, unread], [unshown, open], [unshown, open]), [[], [['F-1', 'unclear', 'unverified'], ['F-2', 'open', undefined]], 3, undefined]);
 });
 
 test('/pr-review --since without a URL reviews the PR of the conversation\'s current review; a URL after --since, or no current review, starts nothing', async t => {

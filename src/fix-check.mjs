@@ -124,8 +124,6 @@ async function citedChange(cited, { view, reads, compared }) {
  */
 function checkHandler(task, { snapshot, placed, azure, run, locate }) {
   const view = checkSnapshot(snapshot, task.origin), ids = task.rows.map(row => row.id), sides = new Map();
-  // What the session's last answer that could be read said, by ID: a correction that is no JSON takes none of it back.
-  let before = new Map();
   // Each file is compared once per side, however many ranges and turns name it.
   const compared = (side, path) => {
     const key = `${side}\n${path}`;
@@ -134,9 +132,8 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
   };
   return {
     snapshot: view, splittable: ids.length > 1,
-    async evaluate(answer, previous, session) {
-      if (!previous) before = new Map();
-      const { result, issues } = evaluateFixChecks(answer, { ids, before }), checks = [];
+    async evaluate(answer, _previous, session) {
+      const { result, issues } = evaluateFixChecks(answer, { ids }), checks = [];
       const byId = new Map(result.checks.map(check => [check.id, check]));
       for (const id of ids) {
         const { evidence = [], location, ...check } = byId.get(id) ?? { id, state: 'unclear', code: 'missing' };
@@ -159,7 +156,6 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
         } else if (['partly', 'open'].includes(check.state) && !placed.has(id)) issues.push(`${id}: state ${check.state} needs "location": the lines at head where what is left stands.`);
         checks.push(check);
       }
-      if (result.structured) before = new Map(checks.filter(check => !check.code).map(({ inline, ...check }) => [check.id, check]));
       return { result: { status: checks.some(check => check.code) ? 'PARTIAL' : 'COMPLETE', ...result, checks }, issues, usable: checks.some(check => !check.code),
         repairPrompt: issues.length ? fixCheckRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
     },
@@ -188,7 +184,7 @@ export function checkRunner({ azure, runStage, progress, settings }, run, { snap
   };
 }
 
-const hasLines = location => Boolean(LOCATION.exec(String(location ?? '').trim())?.[3]);
+export const hasLines = location => Boolean(LOCATION.exec(String(location ?? '').trim())?.[3]);
 /** Give a finding another place, and keep the one it had in the earlier review on record. */
 function move(row, location, inline) {
   const was = row.carried.location ?? row.finding.location;
