@@ -54,7 +54,9 @@ import { TESTED_HOST_VERSION } from '../src/host.mjs';
  * no file only the earlier findings are checked, one session of which fails,
  * and the same command then checks that finding alone again; after a push that
  * corrects a finding it leaves the review's findings, and its comment on the PR
- * is as it was. The fresh run also
+ * is as it was and is linked in the report, for a person to close. Receipts, reports
+ * and previews say whether the PR can be wrapped up and which round it is, and
+ * nothing of that is posted. The fresh run also
  * stalls a model stream until the stage inactivity watchdog stops it, while an
  * answer that keeps streaming longer than the watchdog's window runs on.
  * The fresh run also reaches Azure DevOps over HTTPS only through an
@@ -850,7 +852,10 @@ try {
   // the models of its stages, and the comment's level is the rating's.
   assert.deepEqual([...new Set(requests.slice(beforePreview).map(request => `${request.kind} ${request.model}`))], ['plan first'], 'The first reviewer model planned the comments.');
   const disclosure = 'AI 審查，非人工審查或核准。審查方式：發現由審查者依原始碼自行查證，沒有另外的驗證。模型： `fixture/first`, `fixture/second`, `fixture/rater`';
-  assert.ok(preview.includes(`\n<azpr_comment_data>\n🤖 ${disclosure}\n\n## PR Review Summary\n\n`), preview);
+  // Before what would be posted the preview says whether the PR can be wrapped up, as the review's receipt did.
+  const wrapUpNote = 'cannot be wrapped up yet; round 1; commit ' + (await savedReview(reviewID)).snapshot.head.slice(0, 12) + '. In the way: 1 high (F-1). Not in the way: nothing.';
+  assert.ok(receipt.includes(`\nWrap-up notice: ${wrapUpNote} Fix what is in the way and push, then run /pr-review --since in this conversation. A finding you will not fix can be left out`), receipt);
+  assert.ok(preview.includes(`\n<azpr_comment_data>\nWrap-up note: ${wrapUpNote}\n\n🤖 ${disclosure}\n\n## PR Review Summary\n\n`), preview);
   assert.ok(preview.includes('\n\nInline comments prepared: 1\n\n### F-1 — /src/fixture.js:1-1\n\n🔴 high: 缺少防護會遺失狀態\n\n'), preview);
   assert.ok(preview.includes(`\n\n---\n${disclosure}\n\n<!-- azpr-comment:`), preview);
   assert.equal((await threads()).length, 0);
@@ -861,6 +866,7 @@ try {
   assert.equal(created.length, 2, 'One summary and one inline comment.');
   assert.ok(created.every(thread => /<!-- azpr-comment:[a-f0-9]{32} -->$/.test(thread.comments[0].content)));
   assert.ok(created.some(thread => thread.threadContext?.filePath === '/src/fixture.js'));
+  assert.ok(created.every(thread => !/wrapped up|Wrap-up/.test(thread.comments[0].content)), 'Nothing of wrapping the PR up is posted.');
   await stopHost();
   url = await startHost();
   await waitForCommands();
@@ -1346,11 +1352,12 @@ try {
     'Review finished: 2 reported finding(s), 1 of them from the earlier review, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.']) {
     assert.ok(sinceNotices.includes(`[AZPR ${sinceID}] PROGRESS — ${message}`), message);
   }
-  // The report opens with what the review builds on and what became of the earlier finding, lists it under the ID it
-  // had, marked, and the new one under the next number the two reviews have not used (F-2 was merged into F-1 by the
-  // earlier review).
+  // The report opens with the round, what became of the earlier finding, where the new one stands and what is in the
+  // way of wrapping the PR up. It lists the earlier finding under the ID it had, marked, and the new one under the next
+  // number the two reviews have not used (F-2 was merged into F-1 by the earlier review).
   const sinceReport = await reportOf(sinceReceipt);
-  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**這份審查沿用審查 ${earlierID}：那份審查描述的是 \`${short(earlierHead)}\`，這份是 \`${short(sinceHead)}\`。檔案：這次審查 1 個，沿用 1 個。先前的發現：還在 1 則、部分修正 0 則、無法判斷 0 則、已修正 0 則。新發現：1 則。**\n\n`), sinceReport.slice(0, 400));
+  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**第 2 輪** · 審查到 \`${short(sinceHead)}\`（上一輪 \`${short(earlierHead)}\`，審查 ${earlierID}） · 這次審查 1 個檔案，沿用 1 個\n\n**先前的發現 1 則**\n\n- 還在 1：F-1（高）\n\n**新發現 1 則**\n\n- 在這次改過，或無法確認沒改過的程式上 1：F-3（高）\n\n**還不能收尾**：高 2（F-1、F-3）。\n\n把擋住的修好、推送，再執行 \`/pr-review --since --publish\`。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或 \`/pr-comment --exclude F-1\`。這是由審查的紀錄算出來的，不是核准。\n\n`), sinceReport.slice(0, 700));
+  assert.ok(sinceReceipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${short(sinceHead)}. In the way: 2 high (F-1, F-3). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since --publish in this conversation once the automatic comment step that follows has ended. `), sinceReceipt);
   assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。\n\n### 還在：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。\n\n'), sinceReport);
   assert.ok(sinceReport.includes('\n| 🔴 high | F-1 — 缺少防護會遺失狀態 | head:/src/fixture.js:1 |\n| 🔴 high | F-3 — 缺少防護會遺失狀態 | head:/src/other.js:1 |\n'), sinceReport);
   assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 還在，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
@@ -1398,7 +1405,7 @@ try {
   // PR. The earlier review's record stays a review of version 1.
   const sinceSaved = await savedReview(sinceID), earlierMarker = /<!-- azpr-comment:[a-f0-9]{32} -->$/.exec(postedBefore.find(([id]) => id === earlierThread)[1])[0];
   assert.deepEqual([sinceSaved.status, sinceSaved.method.version, sinceSaved.snapshot.head], ['COMPLETE', 3, sinceHead]);
-  assert.deepEqual(sinceSaved.method.since, { review: earlierID, commit: earlierHead, iteration: 1, files: { reviewed: 1, carried: 1 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 0, new: 1 }, check: { findings: 1, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [],
+  assert.deepEqual(sinceSaved.method.since, { review: earlierID, commit: earlierHead, iteration: 1, round: 2, files: { reviewed: 1, carried: 1 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 0, new: 1 }, check: { findings: 1, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [],
     models: ['fixture/first', 'fixture/second', 'fixture/rater'], comments: [{ marker: earlierMarker, thread: earlierThread, findings: ['F-1'] }] });
   assert.deepEqual(sinceSaved.final.dispositions.map(row => [row.id, row.status, row.finding?.location ?? row.mergedInto, row.carried ?? null]), [
     ['F-1', 'REPORTED', 'head:/src/fixture.js:1', { review: earlierID, commit: earlierHead }], ['F-2', 'MERGED', 'F-1', null],
@@ -1436,6 +1443,8 @@ try {
   assert.deepEqual([later.created, [...new Set(later.asked.map(request => `${request.kind} ${request.model}`))], azure.callsTo('createThread').length], [2, ['check first'], quietWrites], 'Only the two checks run, and nothing is posted.');
   // Each session is told the commit its finding was reported at: the first review's for F-1, whatever it was carried through.
   assert.deepEqual([...new Set(later.checks.map(request => JSON.stringify([packetOf(request).snapshot.base, packetOf(request).assignment.findingIds])))].sort(), [JSON.stringify([earlierHead, ['F-1']]), JSON.stringify([sinceHead, ['F-3']])].sort());
+  assert.deepEqual([later.saved.method.since.round, later.saved.final.listWhole, later.saved.final.openComments], [3, true, undefined]);
+  assert.ok(later.report.includes('\n**還不能收尾**：高 2（F-1、F-3）。\n') && later.report.includes('F-3 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。'), later.report.slice(0, 900));
   assert.deepEqual([statesOf(later), later.saved.method.version, later.saved.method.since.review, later.saved.method.since.files, later.saved.method.since.lastId, later.saved.method.passes.map(pass => pass.sessions)],
     [[['F-1', 'open'], ['F-3', 'unclear', 'failed']], 3, sinceID, { reviewed: 0, carried: 2 }, 4, [0, 0]]);
   assert.ok(later.report.includes('\n### 無法判斷（當作還沒修好）：1 則\n\n- **F-3**（high, `head:/src/other.js:1`） — 缺少防護會遺失狀態\n  - 它的檢查沒有完成；再執行一次 `--since` 會重新檢查\n\n'), later.report);
@@ -1446,16 +1455,21 @@ try {
   // The same command without a push checks that finding alone, and what was found of the other one stands.
   const settled = await since();
   assert.deepEqual([settled.created, settled.checks.length, packetOf(settled.checks[0]).assignment.findingIds, statesOf(settled)], [1, 3, ['F-3'], [['F-1', 'open'], ['F-3', 'open']]]);
+  assert.ok(settled.report.startsWith(`# AZPR ${settled.id} — COMPLETE\n\n**第 3 輪** · 審查到 \`${short(laterHead)}\`，和審查 ${later.id} 一樣：之後沒有新的推送 · 這次審查 0 個檔案，沿用 2 個\n\n`), settled.report.slice(0, 400));
   assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。（沿用審查 ${later.id} 的判斷，之後沒有新的推送）\n`), settled.report);
 
   // A push that corrects F-1's line: its file is reviewed again and nothing is reported there, the check names the
-  // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left.
+  // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left. The
+  // report links that comment, which nobody closed, for a person to close; F-3's is not named.
   const fixedHead = 'f'.repeat(40), written = () => azure.state.calls.filter(call => call.method !== 'GET').length, untouched = [written(), JSON.stringify(await threads())];
   azure.push({ head: fixedHead, sources: { '/src/fixture.js': 'fixture code with its guard\nsecond line of /src/fixture.js\n' } });
   correctedFile = '/src/fixture.js';
   const corrected = await since(' --preview no-findings-smoke');
   correctedFile = null;
   assert.ok(corrected.receipt.includes(`\nSince notice: this review builds on review ${settled.id} (${short(laterHead)} → ${short(fixedHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), corrected.receipt);
+  assert.deepEqual([corrected.saved.method.since.round, corrected.saved.final.openComments], [4, { threads: [{ thread: earlierThread, findings: ['F-1'] }] }]);
+  assert.ok(corrected.receipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 4; commit ${short(fixedHead)}. In the way: 1 high (F-3). Not in the way: nothing. `) && corrected.receipt.includes(' 1 comment(s) on the PR are still open although every finding they are about is fixed: the report links them.\n'), corrected.receipt);
+  assert.ok(corrected.report.includes(`PR 上還開著、但相關發現都已修正的留言 1 則（AZPR 不會自己關閉）：\n\n- F-1：${prUrl}?discussionId=${earlierThread}\n\n`), corrected.report.slice(0, 1200));
   assert.deepEqual([statesOf(corrected), corrected.saved.method.since.retired.map(row => [row.id, row.reason, row.check?.evidence ?? row.into])], [[['F-3', 'open']], [['F-1', 'fixed', ['head:/src/fixture.js:1']], ['F-2', 'merged', 'F-1']]]);
   assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：第一行恢復了防護。\n  - 修正的地方：`head:/src/fixture.js:1`\n\n'), corrected.report);
   assert.doesNotMatch(corrected.report, /\n### F-1 — /, 'A fixed finding is none of the findings of the report.');
@@ -1463,7 +1477,7 @@ try {
   assert.match(correctedPreview.receipt, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${corrected.id}\\n`), correctedPreview.receipt);
   assert.doesNotMatch(correctedPreview.receipt, /F-1/, 'No text of the preview speaks of the fixed finding.');
   assert.deepEqual([written(), JSON.stringify(await threads())], untouched, 'Nothing was written to the PR.');
-  results.since = `--since after a restart and a push that changed one of two files: both passes reviewed that file alone, a check session read F-1's file at both commits and found it still there, F-3 new, record of version 3, no request names the earlier review; its comment step skipped the earlier finding (thread ${earlierThread} by the publication record) and POSTED the new comment and a summary; nothing changed: INCOMPLETE, no session, no model request; a push that changed no file: two check sessions, one refused by the provider (cannot tell), and the same command checked that finding alone again; a push that corrected F-1: fixed, out of the findings, nothing written to the PR`;
+  results.since = `--since after a restart and a push that changed one of two files: both passes reviewed that file alone, a check session read F-1's file at both commits and found it still there, F-3 new, record of version 3, no request names the earlier review; its comment step skipped the earlier finding (thread ${earlierThread} by the publication record) and POSTED the new comment and a summary; nothing changed: INCOMPLETE, no session, no model request; a push that changed no file: two check sessions, one refused by the provider (cannot tell), and the same command checked that finding alone again; a push that corrected F-1: fixed, out of the findings, its open comment linked in the report, nothing written to the PR; each receipt, report and preview says whether the PR can be wrapped up, and the round`;
 
   // 7. A corporate network: Azure DevOps over HTTPS only through an authenticating
   // CONNECT proxy that re-signs TLS with its own CA (azure.proxy, azure.caFile, azure.verifyTls).
