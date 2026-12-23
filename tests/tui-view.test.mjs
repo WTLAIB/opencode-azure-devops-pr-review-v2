@@ -714,7 +714,7 @@ test('a run under way offers one step at the panel\'s foot: stopping it, asked f
   const drawn = element => element.children.map(text => [text.props.fg, text.props.attributes, text.children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : child.shows)).join('')]);
   assert.deepEqual(drawn(ui.rows[0].element), [['link', undefined, '[s]'], ['text', 0, 'Stop this run…']]);
   assert.deepEqual([ui.command('azpr.panel.stop').bind, ui.command('azpr.panel.stop').enabled()], ['s', true], 'The key the row shows.');
-  for (const id of ['plan', 'publish', 'adjust', 'reset']) assert.equal(ui.command(`azpr.panel.${id}`).enabled(), false, id);
+  for (const id of ['plan', 'publish', 'adjust', 'reset', 'again']) assert.equal(ui.command(`azpr.panel.${id}`).enabled(), false, id);
   // The key: the question comes first, with "no" first, and names the run. Declined, nothing is sent.
   ui.command('azpr.panel.stop').run();
   await settle();
@@ -799,6 +799,42 @@ test('a run under way offers one step at the panel\'s foot: stopping it, asked f
   assert.deepEqual([unloaded.log.sent, unloaded.log.toasts], [[], []]);
 });
 
+test('the next round of a review is one more step in the row, with a key of its own: asked first, and sent as the runtime wrote it to the session on screen', async t => {
+  const event = () => ({ button: 0, stopPropagation() {} });
+  const text = 'https://dev.azure.com/organization/Project/_git/Repository/pullrequest/4 --since --publish';
+  const with_ = notice => ({ ...notice, metadata: { azpr: { next: { ...notice.metadata.azpr.next, again: `/pr-deep ${text}` } } } });
+  // Beside a preview's steps, and last; its key does what a click on it does.
+  const ui = panelTui([with_(previewNotice)], [options => options.options[0].value, options => options.options[1].value, options => options.options[1].value]);
+  t.after(ui.stop);
+  assert.deepEqual(ui.rows.map(row => [row.item.id, row.item.key, row.item.label]).at(-1), ['again', 'r', 'Review new commits…']);
+  assert.deepEqual([ui.rows.length, ui.command('azpr.panel.again').bind, ui.command('azpr.panel.again').enabled()], [4, 'r', true]);
+  const keys = ['publish', 'adjust', 'reset', 'plan', 'again', 'stop'].map(id => ui.command(`azpr.panel.${id}`).bind);
+  assert.equal(new Set(keys).size, keys.length, 'No two steps share a key.');
+  ui.command('azpr.panel.again').run();
+  await settle();
+  assert.deepEqual([ui.log.shown.map(dialog => [dialog.title, dialog.options.map(option => option.title), dialog.options[1].description]), ui.log.sent],
+    [[['Review what was pushed since the last review?', ['No, not now', 'Yes, review it'], 'Then its comments are POSTED as the PAT owner, without asking again']], []], 'Declined: nothing is sent.');
+  ui.command('azpr.panel.again').run();
+  await settle();
+  const step = ui.rows.at(-1).element;
+  step.props.onMouseDown(event());
+  step.props.onMouseUp(event());
+  await settle();
+  assert.deepEqual([ui.log.sent, ui.log.toasts, ui.left()], [[{ sessionID: CONVERSATION, name: 'pr-deep', text }, { sessionID: CONVERSATION, name: 'pr-deep', text }], [], 0]);
+  // Alone, after its comments were posted: the panel offers nothing else.
+  const posted = { text: previewNotice.text.replace('PREVIEW', 'POSTED'), metadata: { azpr: { next: { review: REVIEW, target: 'a review', again: `/pr-deep ${text}` } } } };
+  const after = panelTui([previewNotice, posted]);
+  t.after(after.stop);
+  assert.deepEqual(after.rows.map(row => row.item.id), ['again']);
+  for (const id of ['plan', 'publish', 'adjust', 'reset', 'stop']) assert.equal(after.command(`azpr.panel.${id}`).enabled(), false, id);
+  // A run that starts while the question is open takes the offer with it.
+  const started = panelTui([posted], [options => { started.arrive(startedNotice); return options.options[1].value; }]);
+  t.after(started.stop);
+  started.command('azpr.panel.again').run();
+  await settle();
+  assert.deepEqual([started.log.sent, started.log.toasts.map(toast => toast.variant)], [[], ['warning']]);
+});
+
 test('in place of a document the panel says whether one is still awaited: not of a run that has ended', t => {
   // What the panel shows where the report or preview would be.
   const says = ui => {
@@ -827,7 +863,7 @@ test('nothing is offered for a run or a preview whose notice does not say it, or
     ['a run under way, no command to send', panelTui([startedNotice], [], { without: ['client.session.command'] })], ['a run under way, no dialog to ask in', panelTui([startedNotice], [], { without: ['ui.dialog.select'] })]]) {
     t.after(ui.stop);
     assert.deepEqual(ui.rows, [], name);
-    for (const id of ['publish', 'adjust', 'reset', 'stop']) {
+    for (const id of ['publish', 'adjust', 'reset', 'again', 'stop']) {
       assert.equal(ui.command(`azpr.panel.${id}`).enabled(), false, `${name}: ${id}`);
       ui.command(`azpr.panel.${id}`).run();
     }

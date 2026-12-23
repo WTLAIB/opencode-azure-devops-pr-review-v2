@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { createReviewStore } from '../src/store.mjs';
-import { buildPanel, nextOf, opensPanel } from '../src/tui-model.mjs';
+import { againOf, buildPanel, nextOf, opensPanel } from '../src/tui-model.mjs';
 import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustments, stopCommand } from '../src/tui-actions.mjs';
 import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
@@ -36,7 +36,7 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.shard}`), ['F-1:REPORTED:1/2', 'F-2:REPORTED:2/2']);
   assert.deepEqual(saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 1, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 });
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
+  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Round 1\*\* · reviewed up to `b{12}`\n\n\*\*Cannot be wrapped up yet\*\*: 2 high \(F-1, F-2\)\.\n\nFix what is in the way, push, then run `\/pr-quick --since`\. [^\n]+\n\n\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
   assert.match(report, /One reviewer session per shard reviewed the changed files\. /);
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW; source review=/);
@@ -911,9 +911,11 @@ test('a stop while the review report is delivered keeps the COMPLETE review but 
   assert.match(receipt, /\] COMPLETE; coverage complete, 1\/2 file\(s\) in every pass; /, 'The finished review stays COMPLETE.');
   assert.match(receipt, /Automatic comments are off for this review \(`stopped: User requested \/pr-stop\.`\)\./);
   assert.doesNotMatch(receipt, /\*\*Automatic publication\*\*/);
-  // The report names the file; what the person stopped is not offered again beside it.
+  // The report names the file; what the person stopped is not offered again beside it. Whether the PR can be wrapped up
+  // is said all the same, and a file that one pass reviewed is not in the way.
   assert.ok(receipt.includes('\n- Reviewed, but not in every pass (1): `/b.ts`\n'), receipt);
-  assert.doesNotMatch(receipt, /Coverage notice|--since/);
+  assert.doesNotMatch(receipt, /Coverage notice/);
+  assert.match(receipt, /\nWrap-up notice: cannot be wrapped up yet; round 1; commit b{12}\. In the way: 2 high \(F-1, F-2\)\. Not in the way: nothing\. Fix what is in the way and push, then run \/pr-review --since --publish in this conversation\. /);
   await noCommentStep(f);
   assert.equal(f.azure.callsTo('createThread').length, 0, 'Nothing is posted after /pr-stop.');
   // The review is kept: a person can still comment on it.
@@ -1057,22 +1059,26 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   // to adjust before it; nothing can be posted before a preview was planned.
   const reviewed = f.notices.find(notice => COMPLETE.test(notice.text)).metadata.azpr.next;
   assert.deepEqual([reviewed.review, reviewed.plan, reviewed.publish, reviewed.posts, reviewed.adjust, reviewed.findings.length], [review, true, false, 0, true, 2]);
-  assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['plan', 'adjust']);
+  assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['plan', 'adjust', 'again']);
+  // The next round goes along with the rest: the whole command, with the PR and with what becomes of its comments, which
+  // is what the setting says where nothing was typed.
+  const again = `/pr-review ${f.azure.prUrl()} --since --no-comment`;
+  assert.equal(reviewed.again, again);
   assert.deepEqual(planCommand(buildPanel(panelSource(f), 'ordinary').next), { name: 'pr-comment', text: `${review} --seen ${reviewed.state}` });
   const preview = await f.command('pr-comment', '');
   const [first, second] = previewIds(preview);
   const offered = noticeOf(preview).metadata.azpr.next;
   assert.match(offered.state, /^[a-f0-9]{12}$/);
   assert.notEqual(offered.state, reviewed.state, 'A preview was planned: the review\'s comments are something else now.');
-  assert.deepEqual({ ...offered, findings: offered.findings.map(finding => finding.id) }, { review, state: offered.state, target: `review ${review} (/pr-review) of PR #123 in proj/repo`, plan: false, publish: true, posts: 3, adjust: true, findings: [first, second] });
+  assert.deepEqual({ ...offered, findings: offered.findings.map(finding => finding.id) }, { review, state: offered.state, target: `review ${review} (/pr-review) of PR #123 in proj/repo`, plan: false, publish: true, posts: 3, adjust: true, again, findings: [first, second] });
   assert.deepEqual(offered.findings, [{ id: first, severity: 'high', summary: defect(1) }, { id: second, severity: 'high', summary: defect(2) }]);
   // The panel shows it for this review, names the notice that offers it, and lists the steps the receipt names.
   const offerOf = ({ offer, ...rest }) => rest;
   const panel = buildPanel(panelSource(f), 'ordinary');
-  assert.deepEqual(offerOf(panel.next), nextOf(noticeOf(preview).metadata, review));
+  assert.deepEqual(offerOf(panel.next), { ...nextOf(noticeOf(preview).metadata, review), again: againOf(noticeOf(preview).metadata, review) });
   assert.match(panel.next.offer, /^msg_/);
-  assert.deepEqual(actionRows(panel.next).map(row => [row.id, row.label]), [['publish', 'Post 3 comments…'], ['adjust', 'Adjust findings…']]);
-  for (const command of ['/pr-comment --publish', '/pr-comment --exclude ', '/pr-comment --severity ']) assert.ok(preview.includes(`\n  ${command}`), command);
+  assert.deepEqual(actionRows(panel.next).map(row => [row.id, row.label]), [['publish', 'Post 3 comments…'], ['adjust', 'Adjust findings…'], ['again', 'Review new commits…']]);
+  for (const command of ['/pr-comment --publish', '/pr-comment --exclude ', '/pr-comment --severity ', '/pr-review --since']) assert.ok(preview.includes(`\n  ${command}`), command);
   // What a row sends is a command like a typed one: it adjusts the review, and the new preview says so.
   const command = adjustCommand(panel.next, { excluded: new Set([second]), levels: new Map([[first, 'low']]) });
   assert.equal(command.text, `${review} --exclude ${second} --severity ${first}=low --seen ${offered.state}`);
@@ -1081,7 +1087,7 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   const next = buildPanel(panelSource(f), 'ordinary').next;
   assert.notEqual(next.offer, panel.next.offer, 'Another notice offers now.');
   assert.deepEqual(next.findings.map(({ id, severity, original, excluded }) => [id, severity, original, excluded]), [[first, 'low', 'high', false], [second, 'high', undefined, true]]);
-  assert.deepEqual(actionRows(next).map(row => [row.id, row.label]), [['publish', 'Post 1 comment…'], ['adjust', 'Adjust findings…'], ['reset', 'Reset adjustments']]);
+  assert.deepEqual(actionRows(next).map(row => [row.id, row.label]), [['publish', 'Post 1 comment…'], ['adjust', 'Adjust findings…'], ['reset', 'Reset adjustments'], ['again', 'Review new commits…']]);
   assert.equal(adjustCommand(next, savedAdjustments(next)), undefined, 'What the panel starts from is what is saved.');
   // The saved preview shown again offers the same, without a model.
   const prompts = f.prompts().length;
@@ -1089,15 +1095,17 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   assert.deepEqual(noticeOf(shown).metadata.azpr.next, noticeOf(adjusted).metadata.azpr.next);
   assert.deepEqual(offerOf(buildPanel(panelSource(f), 'ordinary').next), offerOf(next));
   assert.equal(f.prompts().length, prompts);
-  // Posted with the command of its row: the receipt of a publication offers nothing more.
+  // Posted with the command of its row: the receipt of a publication offers the next round alone, and names it.
   const posted = await f.command(publishCommand(next).name, publishCommand(next).text);
   assert.match(posted, /\] (?:POSTED|PUBLISHED|COMPLETE)[;\n]/);
-  assert.equal(Object.hasOwn(noticeOf(posted), 'metadata'), false);
-  assert.equal(Object.hasOwn(buildPanel(panelSource(f), 'ordinary'), 'next'), false);
+  assert.deepEqual(noticeOf(posted).metadata.azpr.next, { review, target: offered.target, again });
+  assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['again']);
+  assert.ok(posted.includes('\nThe next round: /pr-review --since (after a push, in the conversation: check which findings are fixed and review what changed).\n'), posted);
   // Shown again after that, the preview can be posted again (what is there is skipped) but is adjusted no more.
   const after = noticeOf(await f.command('pr-comment', '--show')).metadata.azpr.next;
   assert.deepEqual([after.publish, after.adjust], [true, false]);
   assert.deepEqual(actionRows(nextOf({ azpr: { next: after } }, review)).map(row => row.id), ['publish']);
+  assert.equal(after.again, again);
   assert.equal(after.state, next.state, 'Posting does not make it another preview: what was shown can be posted again.');
 });
 
@@ -1146,7 +1154,7 @@ test('a review that a preview follows by itself offers nothing of its own; one w
   await none.waitFor(notices => notices.find(notice => /Automatic preview skipped: the review has no findings/.test(notice.text)));
   const offered = none.notices.find(notice => notice.text === clean).metadata.azpr.next;
   assert.deepEqual([offered.plan, offered.publish, offered.findings], [true, false, []]);
-  assert.deepEqual(actionRows(buildPanel(panelSource(none), 'ordinary').next).map(row => row.id), ['plan']);
+  assert.deepEqual(actionRows(buildPanel(panelSource(none), 'ordinary').next).map(row => row.id), ['plan', 'again']);
 });
 
 test('a preview that another command replaced or posted while its run ended is neither enclosed nor offered', async t => {
@@ -1321,9 +1329,10 @@ test('a preview that is held, or has nothing left to post, offers no publication
   const [first, second] = previewIds(await f.command('pr-comment', ''));
   const nothing = await f.command('pr-comment', `--exclude ${first},${second}`);
   assert.match(nothing, /\] NOTHING_TO_POST/);
-  assert.equal(Object.hasOwn(f.notices.findLast(notice => notice.text === nothing), 'metadata'), false, 'Only a preview offers steps.');
+  assert.deepEqual(Object.keys(f.notices.findLast(notice => notice.text === nothing).metadata.azpr.next), ['review', 'target', 'again'], 'Only a preview offers steps for its comments.');
   const again = await f.command('pr-comment', '--show');
   const offered = f.notices.findLast(notice => notice.text === again).metadata.azpr.next;
   assert.deepEqual([offered.review, offered.publish, offered.adjust, offered.findings.map(finding => finding.excluded)], [review, false, true, [true, true]]);
   assert.deepEqual(actionRows(nextOf({ azpr: { next: offered } }, review)).map(row => row.id), ['adjust', 'reset']);
+  assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['adjust', 'reset', 'again']);
 });

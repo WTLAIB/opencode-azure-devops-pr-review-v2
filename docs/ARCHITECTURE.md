@@ -24,7 +24,8 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/diff.mjs` | Line diffs (Myers) with both line numbers, more context before a change than after, the enclosing block's start, and folding of repeated changes. |
 | `src/search.mjs` | Content search: reads the repository zip of one commit once per run (stored or deflated entries; bounded inflation; ZIP64 and encrypted archives refused), keeps its text files in memory and finds literal text, bounded per file and in total. An archive it cannot search is remembered for the run, which states the limit in the review's warnings and the receipt. |
 | `src/review-work.mjs` | The review of every mode: sharded reviewer passes, overflow splitting, the checks of each finding's location and source, the review's finding IDs, the duplicate check across reviewer sessions, the severity rating and the final version recheck. |
-| `src/since.mjs` | A review made with `--since`: which saved review it builds on, the cases in which none is made, which files are carried and which are reviewed now, and of each earlier finding where it was reported, where it stands now and whether a check has to say what became of it. Pure rules over the change lists and the files' bytes; the requests are `azure.mjs`'s. |
+| `src/since.mjs` | A review made with `--since`: which saved review it builds on, the cases in which none is made, which files are carried and which are reviewed now, and of each earlier finding where it was reported, where it stands now and whether a check has to say what became of it; and what a person can deal with: which findings stand on code that did not change, and which comments on the PR are about fixed ones. Pure rules over the change lists and the files' bytes; the requests are `azure.mjs`'s. |
+| `src/wrap-up.mjs` | Whether the PR can be wrapped up: what a completed review's record and a person's adjustments leave to deal with (`wrapUp`), and the words of the report, the receipt and a preview for it. |
 | `src/fix-check.mjs` | What became of the earlier findings of such a review: the sessions that check them, the lines that must have changed for "fixed", and what a new report of the same defect does to a finding's state. |
 | `src/output.mjs` | Strict model JSON extraction, the acceptance of reviewer, fix-check, duplicate-check and rating answers with per-item degradation, and repair prompts. |
 | `src/comments.mjs` | How a saved review's findings were produced (`reviewMethod`) and which of them may be published, comment-plan validation, title/anchor normalization, stable markers, plan assembly and the safeguards of automatic publication. |
@@ -36,7 +37,7 @@ repository through AZPR's own read-only tools, which use the same client.
 | `src/prompts/` | Shared review rules, role prompts and comment policy. |
 | `src/tui-model.mjs` | What the [terminal panel](#terminal-panel) shows, worked out from AZPR's notices, the queued report and `metadata.azpr`; no host import. |
 | `src/tui-setup.mjs` | What [setup](#setup) asks in the terminal UI and in which order, and the definition of the RPC it calls (which `setup.mjs` registers); no import. |
-| `src/tui-actions.mjs` | What can be picked at the foot of the terminal panel after a review or a preview: the dialogs that ask first, and the `/pr-comment` command each step sends; no import. |
+| `src/tui-actions.mjs` | What can be picked at the foot of the terminal panel after a review or a preview: the dialogs that ask first, and the command each step sends; no import. |
 | `src/tui-view.jsx` | The terminal panel's view, the token field of setup, and the wiring of both to OpenCode's TUI plugin API; source only. |
 
 ## Commands and workflows
@@ -577,12 +578,13 @@ section says how it runs.
    that N carries. The record's count of files reviewed now is of the files a
    pass of this run reviewed, not of those the run was to review.
 8. **The record**: `method.version` 3 with `method.since`: R's ID, X and its
-   iteration, the counts of files, of the earlier findings by state and of the
-   new ones, the findings and sessions of the check and how many findings
-   another one could still settle (`undecided`), `lastId`, what left the
-   findings along the chain (`retired`; a fixed one with the check's reason
-   and lines), the models of the reviews it builds on, and the rows of posted
-   comments it was given. Each earlier finding's row has `carried`, `origin`
+   iteration, the round of the chain, the counts of files, of the earlier
+   findings by state and of the new ones, the findings and sessions of the
+   check and how many findings another one could still settle
+   (`undecided`), `lastId`, what left the findings along the chain
+   (`retired`; a fixed one with the check's reason and lines), the models
+   of the reviews it builds on, and the rows of posted comments it was
+   given. Each earlier finding's row has `carried`, `origin`
    and `check` (its state and what the check said, or a `code` where the
    runtime decided it), and `unsettled` where the comparison left open whether
    it was reported again; a row that was merged into one stays with it, as it
@@ -591,9 +593,9 @@ section says how it runs.
    (`attribution.mjs`) reads it by the form of each value; both ask one rule
    whether a record names the review it builds on and its commit
    (`namesEarlier`), so a record is such a review for every rule and every
-   text or for none. The texts: the method statement; the report's opening
-   with the states of the earlier findings (`renderEarlier`), the fixed ones
-   last, and its section of other findings that N does not hold
+   text or for none. The texts: the method statement; the report's section of
+   the earlier findings by their states (`renderEarlier`), the fixed ones
+   last, and that of other findings that N does not hold
    (`renderRetired`); the receipt's `Since notice:` line (`renderSinceNotice`;
    after a check that failed it gives the command that checks again what could
    not be told, built as the one for files left out) and its paragraph on what
@@ -610,8 +612,46 @@ section says how it runs.
    under the comment lock whether a person ever adjusted it (`everAdjusted`),
    and then only previews it.
 
-The terminal panel has no step of its own for such a review: it reads the
-notices and the receipt as any review's.
+The terminal panel reads the notices and the receipt of such a review as any
+review's. The step that starts one is offered by the review before it ([what
+can be done next](#what-can-be-done-next)).
+
+### Whether a PR can be wrapped up
+
+A person who reviews, fixes, pushes and reviews again wants to know after each
+round whether something is left to deal with. Every COMPLETE review says so,
+also one made without `--since`. The program counts it from the review's
+record; the conditions are the [rules of these reviews](rules/since.md).
+
+- **What the run adds to the record.** `final.listWhole`: whether the list of
+  the changed files is shown to be whole (`listedWhole` in `azure.mjs`, asked
+  of every run's snapshot and kept beside it, since no model is told). For a
+  `--since` review also `method.since.round` (`roundOf`); `unchangedCode` on
+  the row of a finding whose lines and the three around them on each side are
+  the ones they were at R's commit (`markUnchangedCode`, once the duplicate
+  check is settled); and `final.openComments`: the threads of the comments
+  that can be closed, or that they could not be read (`openComments` in
+  `review-work.mjs`, before the final recheck). None of it is read by a stage,
+  and AZPR 0.8.0 reads, plans, posts and builds on such a record as on its own.
+- **The verdict** (`wrapUp`) is worked out when the record of a completed
+  review is made (`run.wrapUp`), and anew for each rendering of a preview,
+  with the adjustments of that moment (`renderPlan`). It lists what is in the
+  way and what is beside it by finding ID, and says how to go on: fix and
+  push (`fix`), run the next round without a push, where only something is in
+  the way that nobody looked at (`look`), or nothing until there is another
+  push (`push`); and whether that has to be a review of the whole PR.
+- **Where it stands.** The report of a COMPLETE review opens with it, after
+  the note on a source that moved: the round and the commits; for a `--since`
+  review each earlier finding under its state and the new ones on changed and
+  on unchanged code; the verdict; what is not in the way; how to go on; and a
+  link to each comment that can be closed (`threadPage`). The receipt has one
+  line of fixed form (`Wrap-up notice:`), in English like all of it, with the
+  command and the number of such comments, and a preview the same line
+  (`Wrap-up note:`), above a person's adjustments. The plan's items hold
+  nothing of it, so nothing of it is posted.
+- **The next round's command** is written by `sinceText` for every text and
+  for the terminal panel (`nextRound` in `runtime.mjs`): short for a person
+  who types it in the conversation, and whole for the panel.
 
 ### The kind of a saved review
 
@@ -2041,16 +2081,18 @@ next step therefore carries it as data as well, in its metadata (`azpr.next`,
 made by `previewActions` in `comments.mjs`): the receipt of a preview, the
 saved preview shown again, and the receipt of a COMPLETE review that no
 preview follows by itself (`afterReview: none`, a review that was stopped, or
-one without findings to comment on). It says which review and PR it is, in the
-runtime's words; whether a preview is still to be planned; whether the preview
-can be posted (not while it is held, nor when every finding is left out) and
-how many items it holds; whether the findings can still be adjusted (not once
-publication has started); and each finding the review can publish, with the
-level it is published at, the review's own level where a person changed it,
-whether it is left out, and its summary. No model reads a notice's metadata,
-and every other notice is sent as before. A review with more than 200
-findings offers nothing: half a list would let a person replace adjustments
-they cannot see.
+one without findings to comment on). The next round of the review is offered
+by the same notices, and alone by the receipt of a run that posted its
+comments or had nothing to post (below). An offer says which review and PR it
+is, in the runtime's words; whether a preview is still to be planned; whether
+the preview can be posted (not while it is held, nor when every finding is
+left out) and how many items it holds; whether the findings can still be
+adjusted (not once publication has started); and each finding the review can
+publish, with the level it is published at, the review's own level where a
+person changed it, whether it is left out, and its summary. No model reads a
+notice's metadata, and every other notice is sent as before. A review with
+more than 200 findings offers nothing: half a list would let a person replace
+adjustments they cannot see. The next round is offered there all the same.
 
 An offer goes with the document its notice encloses: it is true of the review
 as that document was rendered. A review's receipt encloses a report: it offers
@@ -2092,6 +2134,29 @@ report, never under a preview) and gives it the ID of its notice (`offer`).
 Only the notice that happened last offers: once a run starts or another
 receipt arrives, what a review or a preview offered is gone.
 
+**A finished review offers its next round.** Its command goes with the notice
+as a whole (`azpr.next.again`, made by `nextRound` in `runtime.mjs` with
+`sinceText`): the review's own command, the PR's page made of its identity
+(`pullRequestPage`: the names encoded, on `dev.azure.com` whatever form was
+typed), `--since`, and one comment flag, the one typed for the review or else
+the one its `afterReview` setting stands for. So the panel depends neither on
+which review is the conversation's current one by then nor on the settings,
+and what the question says about the comments is what happens. The model
+(`againOf`) takes it only in exactly that form, apart from the other steps: a
+notice can offer the one without the other. It is not offered where `--since`
+could not build on the review now (`unfit`; its mode without models, or other
+models, another rating or another output language in the settings than the
+review was made with), nor in one of AZPR's own sessions, where a review
+command is refused. In a conversation forked from this one the notice is there
+as well, and the command works, since it names the PR. The step, **Review new
+commits…**, asks first, in a list whose first row reviews nothing and says
+that without a push only what the last review left open is looked at. The
+second row says what follows: the comments are previewed, none are made, or
+they are POSTED without another question. AZPR does not look for new commits
+by itself: with nothing pushed and nothing left open, the run ends without a
+model and says so, and its receipt offers nothing, so the panel's steps are
+gone until a preview is shown again (`/pr-comment --show`).
+
 **A run under way offers to be stopped.** A STARTED notice ends with the
 command that stops its run, in the conversation and with an ID to copy. The
 same notice therefore carries the run's ID as data (`azpr.next.stop`, written
@@ -2132,9 +2197,10 @@ crosses it, in place while the text scrolls, level with the host's status bar
 beside a conversation, and wrapping as whole items where they do not fit. A
 step is clicked, or picked with its key while the panel has the keyboard; the
 key is drawn in its colour only then. A label that ends in "…" asks before
-anything is sent. Posting asks in a list whose first row posts nothing, and
-stopping in one whose first row lets the run go on: the host's confirm dialog
-would confirm by default. What is typed into such a question finds a row by
+anything is sent. Posting asks in a list whose first row posts nothing,
+stopping in one whose first row lets the run go on, and the next round in one
+whose first row reviews nothing: the host's confirm dialog would confirm by
+default. What is typed into such a question finds a row by
 the beginning of its title (the list's own `search`, `byBeginning`): the
 host's search finds a letter anywhere in a title and selects the best match,
 and the key that opened the question, pressed once more than meant, is typed
@@ -2158,11 +2224,13 @@ with one command that gives both lists in full, since each list of
 dialog (`DialogSelectOptions.actions`, `ctrl+s` or a click), which stays in
 view however long the list is, and from the list's last row, for a host that
 draws no such foot; the foot's action does not close a dialog, so it closes it
-itself, once and only while that list is the dialog that is open. Every command names its review (`/pr-stop` its run), so that what is on screen is what is
-acted on, whatever the conversation's current review is by then. The view
-sends it with `client.session.command` to the session on screen, as the
-host's own prompt does for a typed command, and the server part takes it like
-one: its checks, its notices and its receipt are the same.
+itself, once and only while that list is the dialog that is open. Every
+command names its review (`/pr-stop` its run, the next round its PR), so that
+what is on screen is what is acted on, whatever the conversation's current
+review is by then. The view sends it with `client.session.command` to the
+session on screen, as the host's own prompt does for a typed command, and the
+server part takes it like one: its checks, its notices and its receipt are the
+same.
 
 A dialog can stay open for any time. With each step the view gives the
 actions a way to ask whether the step is still what the panel offers
@@ -2179,17 +2247,17 @@ its own question open: the review changes, and no notice arrives here. So an
 offer also carries one word for the review's comments as they are
 (`commentToken` in `comments.mjs`: the review, the moment its saved preview
 was planned, or none, and the adjustments; the record holds all of it, so the
-word is the same after a restart), and every command the panel sends hands
-the word back as `--seen`. The runtime compares it when the command arrives,
-before the review becomes the conversation's current one, and again under the
-comment lock, and refuses a command whose review is no longer as it was
-shown, before anything is planned, saved or posted: a step refused when it
-arrives changes nothing, also not which review a command without an ID acts
-on next. Posting does not change the word, since what was shown can be posted
-again. A command a person types carries none and acts on the review as it is.
-One action runs at a time; a command
-that the server part refuses, or that does not get there, is said with the
-reason given, as the host says it for a typed command; after the terminal part
+word is the same after a restart), and every `/pr-comment` command the panel
+sends hands the word back as `--seen`. The runtime compares it when the
+command arrives, before the review becomes the conversation's current one, and
+again under the comment lock, and refuses a command whose review is no longer
+as it was shown, before anything is planned, saved or posted: a step refused
+when it arrives changes nothing, also not which review a command without an ID
+acts on next. Posting does not change the word, since what was shown can be
+posted again. A command a person types carries none and acts on the review as
+it is. One action runs at a time; a command that the server part refuses, or
+that does not get there, is said with the reason given, as the host says it
+for a typed command; after the terminal part
 was unloaded nothing is asked or sent. A host without that client call or
 without the list dialog shows no steps.
 

@@ -531,6 +531,8 @@ export function reviewFollowUpPrompt({ gaps = [], uncovered = [] }) {
 
 /** The flags a review command takes right after the PR URL, and the afterReview mode each sets for that run. */
 export const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
+/** The flag that sets an afterReview mode. */
+export const reviewFlag = mode => Object.keys(REVIEW_FLAGS).find(flag => REVIEW_FLAGS[flag] === mode);
 /** The option that asks for a review of what changed since an earlier review of the PR. */
 export const SINCE_FLAG = '--since';
 const FLAG_NAMES = '--preview, --publish or --no-comment';

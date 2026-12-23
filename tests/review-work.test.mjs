@@ -1349,8 +1349,8 @@ test('a review whose content search was refused lists that among its limitations
 // ------------------------------------------------------------------ a review of what changed since an earlier one
 
 /** The earlier review as a run copies it: a run's result, saved as the runtime saves a review. Its ID is part of none of the fixture's commits. */
-const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'] } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
-  snapshot: final.snapshot, method: final.method, final, adjustments, provenance: { stages: models.map(model => ({ model })) } }, null);
+const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'], comments = null } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
+  snapshot: final.snapshot, method: final.method, final, adjustments, provenance: { stages: models.map(model => ({ model })) } }, comments);
 /** A further run of a context that builds on an earlier review: a run of its own, and --since in the request. */
 const sinceRun = (f, earlier, more = {}) => runReview({ ...f.ctx, earlier: () => earlier }, { id: 'run67890', profile: f.run.profile, active: true, controller: new AbortController(), stages: [] }, { ...f.request, since: true, ...more });
 const NEXT = 'e'.repeat(40);
@@ -1403,7 +1403,7 @@ test('--since reviews the files that changed, checks every earlier finding, keep
   assert.deepEqual(['F-1', 'F-4'].map(id => [byId[id].finding.severity, byId[id].reviewerSeverity]), [[was['F-1'].finding.severity, was['F-1'].reviewerSeverity], ['high', 'medium']]);
   // The record: version 3, what it builds on, what became of the earlier findings, and the person's adjustments of them.
   assert.equal(final.method.version, 3);
-  assert.deepEqual(final.method.since, { review: '1234abcd', commit: X, iteration: 1, files: { reviewed: 1, carried: 2 }, findings: became({ open: 3, new: 2 }), check: { findings: 3, sessions: 1, failed: 0, undecided: 0 }, lastId: 5, retired: [], models: ['p/a', 'p/b'], comments: [] });
+  assert.deepEqual(final.method.since, { review: '1234abcd', commit: X, iteration: 1, round: 2, files: { reviewed: 1, carried: 2 }, findings: became({ open: 3, new: 2 }), check: { findings: 3, sessions: 1, failed: 0, undecided: 0 }, lastId: 5, retired: [], models: ['p/a', 'p/b'], comments: [] });
   assert.deepEqual(final.carriedAdjustments, { excluded: ['F-3'], severity: { 'F-2': 'low' }, carried: '1234abcd' });
   assert.equal(final.verification, 'none');
   assert.deepEqual([final.snapshot.head, final.snapshot.iteration, final.snapshot.files], [NEXT, 2, files]);
@@ -1982,7 +1982,7 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
   const gone = (id, review, summary, from) => ({ id, review, status: 'REPORTED', reason: 'fixed', severity: 'medium', location: '/src/a.ts:10', summary, origin: from, check: { reason: `${id} is corrected.`, evidence: ['head:/src/a.ts:10'] } });
   const gone2 = gone('F-2', '1111abcd', 'Defect two', origin('1111abcd', H, '/src/a.ts:10'));
   assert.deepEqual(rows(second), ['F-1:REPORTED', 'F-3:REPORTED', 'F-4:REPORTED']);
-  assert.deepEqual(since(second), { review: '1111abcd', commit: H, iteration: 1, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, fixed: 1, new: 1 }), check: { findings: 3, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [gone2], models: ['p/a', 'p/b'], comments: [] });
+  assert.deepEqual(since(second), { review: '1111abcd', commit: H, iteration: 1, round: 2, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, fixed: 1, new: 1 }), check: { findings: 3, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [gone2], models: ['p/a', 'p/b'], comments: [] });
   assert.deepEqual(checksFrom(before), [[H, ['F-1', 'F-2', 'F-3']]]);
 
   // The same line changes again: the finding of the chain's highest number is corrected, and this run reports none.
@@ -1995,7 +1995,7 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
   assert.deepEqual(rows(third), ['F-1:REPORTED', 'F-3:REPORTED']);
   assert.ok(f.notices.includes(`Since review 2222abcd of ${NEXT.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 3 earlier finding(s) are checked in 2 session(s), to say which are fixed.`), f.notices.join('\n'));
   assert.ok(f.notices.includes('Earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 1 fixed.'), f.notices.join('\n'));
-  assert.deepEqual(since(third), { review: '2222abcd', commit: NEXT, iteration: 2, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, fixed: 1 }), check: { findings: 3, sessions: 2, failed: 0, undecided: 0 }, lastId: 4, retired: [gone2, gone4], models: ['p/a', 'p/b'], comments: [] });
+  assert.deepEqual(since(third), { review: '2222abcd', commit: NEXT, iteration: 2, round: 3, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, fixed: 1 }), check: { findings: 3, sessions: 2, failed: 0, undecided: 0 }, lastId: 4, retired: [gone2, gone4], models: ['p/a', 'p/b'], comments: [] });
   // The two older findings are compared from the first review's commit still, the newer one from the review that reported it.
   assert.deepEqual(checksFrom(before), [[H, ['F-1', 'F-3']], [NEXT, ['F-4']]]);
   assert.deepEqual(origins(third), { 'F-1': origin('1111abcd', H, '/src/a.ts:3'), 'F-3': origin('1111abcd', H, '/src/b.ts:5') });
@@ -2009,7 +2009,7 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
   assert.deepEqual(rows(fourth), ['F-1:REPORTED', 'F-3:REPORTED', 'F-5:REPORTED']);
   // The notice counts what this run found fixed, not what the chain did.
   assert.ok(f.notices.includes('Earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed.'), f.notices.join('\n'));
-  assert.deepEqual(since(fourth), { review: '3333abcd', commit: LATER, iteration: 3, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, new: 1 }), check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, lastId: 5, retired: [gone2, gone4], models: ['p/a', 'p/b'], comments: [] });
+  assert.deepEqual(since(fourth), { review: '3333abcd', commit: LATER, iteration: 3, round: 4, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, new: 1 }), check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, lastId: 5, retired: [gone2, gone4], models: ['p/a', 'p/b'], comments: [] });
   assert.deepEqual(origins(fourth), origins(third));
   // The carried text still names the finding that was fixed two reviews earlier, and the record says what that was.
   const third3 = fourth.dispositions[1];
@@ -2202,4 +2202,131 @@ test('--since: the check runs in the review\'s one pool, before the reviewers; w
   // Every reviewer session fails: so does the review, whatever the check answered.
   script.behave = async () => { throw new Error('The reviewer failed.'); };
   await assert.rejects(run(), /^Error: Every review session failed: The reviewer failed\.$/);
+});
+
+// ------------------------------------------------------------------ what a person can deal with (wrap-up.mjs reads it)
+
+/** The marked findings of a review, by ID, with the commit their code was shown to be unchanged for. */
+const marksIn = final => Object.fromEntries(final.dispositions.filter(row => Object.hasOwn(row, 'unchangedCode')).map(row => [row.id, row.unchangedCode]));
+
+test('--since: a new finding on code that the push left as it was is marked, with every report merged into it; the mark goes on with the finding for as long as that code stays, and never comes back', async t => {
+  const text = { '/src/a.ts': lines(40), '/src/b.ts': lines(40) }, script = { find: () => [] };
+  const f = await context(t, { files: Object.keys(text), models: { reviewers: ['p/a', 'p/b'] }, sources: { ...text }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: input => (script.dedupe ?? noDuplicates)(input) });
+  const push = (head, path, from, to) => { text[path] = text[path].replace(`${from}\n`, `${to}\n`); return f.azure.push({ head, sources: { [path]: text[path] } }); };
+  const first = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual([first.listWhole, first.openComments], [true, undefined]);
+
+  // Line 5 of a.ts changes. The first pass reports there, on two places that stayed, and on one near the end; the
+  // second one beside the change and near the end as well.
+  push(NEXT, '/src/a.ts', 'line 5', 'line 5 changed');
+  script.find = (payload, pass) => (pass === 0 ? [finding('F-1', '/src/a.ts:5', 'On the change'), finding('F-2', '/src/a.ts:20-21', 'There before'), finding('F-3', '/src/a.ts:30', 'Seen from two places'), finding('F-4', '/src/a.ts:36', 'Near the end')]
+    : [finding('F-1', '/src/a.ts:8', 'Beside the change'), finding('F-2', '/src/a.ts:37', 'Near the end too')]);
+  // F-2 (line 8) and F-4 (line 30) are one finding, and so are F-5 (line 36) and F-6 (line 37).
+  script.dedupe = async () => JSON.stringify({ status: 'COMPLETE', report: '', merged: [{ id: 'F-2', mergedInto: 'F-4', reason: 'One cause.' }, { id: 'F-6', mergedInto: 'F-5', reason: 'One cause.' }] });
+  const second = await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd' }));
+  assert.deepEqual(second.dispositions.map(row => [row.id, row.status, (row.finding ?? row.mergedFinding).location]), [['F-1', 'REPORTED', '/src/a.ts:5'], ['F-2', 'MERGED', '/src/a.ts:8'], ['F-3', 'REPORTED', '/src/a.ts:20-21'], ['F-4', 'REPORTED', '/src/a.ts:30'], ['F-5', 'REPORTED', '/src/a.ts:36'], ['F-6', 'MERGED', '/src/a.ts:37']]);
+  // F-1 stands on the change. F-4 stands on code that stayed, but one of its reports is within three lines of the change.
+  assert.deepEqual(marksIn(second), { 'F-3': NEXT, 'F-5': NEXT });
+
+  // The other file changes: nothing is reported in it, and both marks go on, for the commit that is reviewed now.
+  script.find = () => []; script.dedupe = undefined;
+  push(LATER, '/src/b.ts', 'line 9', 'line 9 changed');
+  const third = await sinceRun(f, savedAs(reloaded(second), { id: '2222abcd' }));
+  assert.deepEqual([marksIn(third), third.method.since.round], [{ 'F-3': LATER, 'F-5': LATER }, 3]);
+  // Line 20 changes, on which F-3 stands: its mark is gone, F-5 keeps its own.
+  push(LAST, '/src/a.ts', 'line 20', 'line 20 changed');
+  const fourth = await sinceRun(f, savedAs(reloaded(third), { id: '3333abcd' }));
+  assert.deepEqual([marksIn(fourth), fourth.method.since.round], [{ 'F-5': LAST }, 4]);
+  // The line is as it was once more, and F-5 is reported again beside a line that this push changed: the mark of F-3
+  // does not come back, and F-5 loses its own.
+  text['/src/a.ts'] = text['/src/a.ts'].replace('line 20 changed\n', 'line 20\n').replace('line 33\n', 'line 33 changed\n');
+  f.azure.push({ head: '8'.repeat(40), sources: { '/src/a.ts': text['/src/a.ts'] } });
+  script.find = (payload, pass) => (pass === 0 ? [finding('F-1', '/src/a.ts:35', 'Near the end, seen again')] : []);
+  script.dedupe = async ({ payload }) => JSON.stringify({ status: 'COMPLETE', report: '', merged: [{ id: payload.assignment.findings.at(-1).id, mergedInto: 'F-5', reason: 'One cause.' }] });
+  const fifth = await sinceRun(f, savedAs(reloaded(fourth), { id: '4444abcd' }));
+  assert.equal(fifth.dispositions.find(row => row.id === 'F-5').status, 'REPORTED');
+  assert.deepEqual([marksIn(fifth), rows(fifth).filter(row => row.includes('MERGED'))], [{}, ['F-2:MERGED>F-4', 'F-6:MERGED>F-5', 'F-7:MERGED>F-5']]);
+
+  // Without a push the marks of a review stay with it, and what is reported then has none (a pass left a file out).
+  const partial = reloaded(third);
+  partial.fileCoverage.passes[1].files = ['/src/a.ts'];
+  f.azure.state.head = LATER; f.azure.state.iteration = 3; f.azure.state.sources['/src/a.ts'] = lines(40).replace('line 5\n', 'line 5 changed\n');
+  script.find = (payload, pass) => (pass === 0 ? [finding('F-1', '/src/b.ts:25', 'In the file that was left out')] : []);
+  script.dedupe = undefined;
+  const again = await sinceRun(f, savedAs(partial, { id: '5555abcd' }));
+  assert.deepEqual([again.snapshot.head, again.method.since.round, again.method.since.files, marksIn(again)], [LATER, 3, { reviewed: 1, carried: 1 }, { 'F-3': LATER, 'F-5': LATER }]);
+  assert.ok(again.dispositions.some(row => row.status === 'REPORTED' && row.finding.location === '/src/b.ts:25'));
+
+  // What AZPR 0.8.0 makes of such a chain: it copies the marks with the rows and names no round. The next review of this
+  // version takes none of them over, and says that it is the third round or a later one.
+  const old = reloaded(third);
+  delete old.method.since.round;
+  delete old.listWhole;
+  f.azure.state.iteration = 4; f.azure.state.head = LAST; f.azure.state.sources['/src/a.ts'] = lines(40).replace('line 5\n', 'line 5 changed\n').replace('line 20\n', 'line 20 changed\n');
+  script.find = () => [];
+  const after = await sinceRun(f, savedAs(old, { id: '6666abcd' }));
+  assert.deepEqual([marksIn(after), after.method.since.round, after.method.since.roundAtLeast, after.dispositions.length], [{}, 3, true, 6]);
+});
+
+test('--since: comments on the PR whose every finding is fixed and that are still open are on record by thread; the threads are read once and only for these, and failing to read them changes nothing else', async t => {
+  const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, script = { find: () => [finding('F-1', '/src/a.ts:3', 'Defect one'), finding('F-2', '/src/a.ts:10', 'Defect two'), finding('F-3', '/src/a.ts:17', 'Defect three')] };
+  const f = await context(t, { files: ['/src/a.ts'], sources: { '/src/a.ts': lines(20) }, behave: reviewer((payload, pass) => script.find(payload, pass)),
+    check: checking(({ id }) => (script.fixed?.[id] ? { state: 'fixed', reason: `${id} is corrected.`, evidence: [script.fixed[id]] } : {})) });
+  const first = await runReview(f.ctx, f.run, f.request);
+  // On the PR: a comment for each of two findings, one for two of them together, and a person's question.
+  const thread = (id, sign, more = {}) => ({ id, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: sign ? `A comment. ${marker(sign)}` : 'A question.' }], ...more });
+  f.azure.state.threads = [thread(11, 'a'), thread(12, 'b'), thread(13, 'c'), thread(14)];
+  const comments = [{ marker: marker('a'), thread: 11, findings: ['F-1'] }, { marker: marker('b'), thread: 12, findings: ['F-2'] }, { marker: marker('c'), thread: 13, findings: ['F-1', 'F-3'] }];
+  const reads = () => f.azure.callsTo('threads').length;
+
+  // Nothing is fixed yet: no thread is read.
+  script.find = () => [];
+  f.azure.push({ head: NEXT, sources: { '/src/a.ts': lines(20).replace('line 3\n', 'line 3 corrected\n') } });
+  let before = reads();
+  const none = await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments }));
+  assert.deepEqual([none.openComments, reads() - before], [undefined, 0]);
+  // F-1 is fixed: its own comment can be closed, the one that names F-3 as well can not.
+  script.fixed = { 'F-1': 'head:/src/a.ts:3' };
+  before = reads();
+  const second = await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments }));
+  assert.deepEqual([second.openComments, reads() - before], [{ threads: [{ thread: 11, findings: ['F-1'] }] }, 1]);
+  assert.deepEqual(second.method.since.retired.map(row => [row.id, row.reason]), [['F-1', 'fixed']]);
+
+  // F-3 is fixed in the next round: what an earlier round found fixed counts, so the comment for both is listed too,
+  // while a person has closed the first one meanwhile.
+  f.azure.push({ head: LATER, sources: { '/src/a.ts': lines(20).replace('line 3\n', 'line 3 corrected\n').replace('line 17\n', 'line 17 corrected\n') } });
+  script.fixed = { 'F-3': 'head:/src/a.ts:17' };
+  f.azure.state.threads[0].status = 'closed';
+  const next = () => sinceRun(f, savedAs(reloaded(second), { id: '2222abcd', comments }));
+  assert.deepEqual((await next()).openComments, { threads: [{ thread: 13, findings: ['F-1', 'F-3'] }] });
+  // A thread that was deleted, one whose opening comment was, and one that holds another comment are not named.
+  for (const change of [{ isDeleted: true }, { comments: [{ id: 1, isDeleted: true }, { id: 2, parentCommentId: 1, content: `> ${marker('c')}` }] }, { comments: [{ id: 1, content: marker('d') }] }]) {
+    f.azure.state.threads[2] = thread(13, 'c', change);
+    assert.equal((await next()).openComments, undefined, JSON.stringify(change));
+  }
+
+  // The threads cannot be read: that is on record, and the review is what it is otherwise.
+  f.azure.state.threads[2] = thread(13, 'c');
+  const whole = await next();
+  f.azure.state.fail.threads = () => azureError(403, 'AccessDenied', 'No access to the threads.');
+  const { openComments, ...unread } = await next(), { openComments: listed, ...rest } = whole;
+  assert.deepEqual([Object.keys(openComments), typeof openComments.error, listed], [['error'], 'string', { threads: [{ thread: 13, findings: ['F-1', 'F-3'] }] }]);
+  // The checks are asked at another moment; everything else is the same.
+  assert.deepEqual({ ...unread, freshness: null }, { ...rest, freshness: null });
+  // Where the run was stopped, the read that fails ends it.
+  const stopped = { id: 'run67890', profile: 'review', active: true, controller: new AbortController(), stages: [] };
+  f.azure.state.fail.threads = () => { stopped.active = false; return azureError(403, 'AccessDenied', 'No access to the threads.'); };
+  await assert.rejects(runReview({ ...f.ctx, earlier: () => savedAs(reloaded(second), { id: '2222abcd', comments }) }, stopped, { ...f.request, since: true }));
+});
+
+test('every review records whether the list of the changed files is shown to be whole, and no model is told', async t => {
+  const f = await context(t, { files: ['/src/a.ts', '/src/b.ts'], behave: reviewer(() => []) });
+  const whole = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual([whole.listWhole, whole.coverageSummary.filesComplete], [true, true]);
+  // The one page Azure DevOps answers names a further page that cannot be asked for: the list is what it always was.
+  f.azure.state.fail.changes = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ nextSkip: 'later', nextTop: 2000,
+    changeEntries: ['/src/a.ts', '/src/b.ts'].map((path, index) => ({ changeTrackingId: index + 1, item: { path, objectId: String(index + 1).repeat(40), originalObjectId: String(index + 3).repeat(40) }, changeType: 'edit' })) }) });
+  const before = f.calls.length, broken = await runReview(f.ctx, { ...f.run, stages: [] }, f.request);
+  assert.deepEqual([broken.listWhole, broken.coverageSummary, broken.snapshot], [false, whole.coverageSummary, whole.snapshot]);
+  assert.deepEqual(f.calls.slice(before).map(call => call.payload), f.calls.slice(0, before).map(call => call.payload));
 });

@@ -8,9 +8,10 @@
  * decides anything about a review. It only reads texts whose form the runtime
  * owns (attribution.mjs, runtime.mjs) and what the runtime sends along with
  * its notices: the one setting meant for it, and what a notice offers as a
- * next step (`nextOf` for a review or a preview, `stopOf` for a run under
- * way), which the rows of tui-actions.mjs turn into the command a person
- * picks. tests/tui-model.test.mjs holds that form.
+ * next step (`nextOf` for a review or a preview, `againOf` for the next round
+ * of a review, `stopOf` for a run under way), which the rows of
+ * tui-actions.mjs turn into the command a person picks.
+ * tests/tui-model.test.mjs holds that form.
  */
 
 /** The panel's name in the host's `session.panel` slot; names are shared between plugins. */
@@ -179,6 +180,14 @@ const REVIEW_ID = /^[a-f0-9]{8}$/;
 const STATE = /^[a-f0-9]{12}$/;
 const FINDING_ID = /^[A-Z]+-\d+$/;
 const LEVELS = ['high', 'medium', 'low'];
+// The command of the next round as the runtime writes it (`nextRound` in runtime.mjs): one of the three review
+// commands, the page of a PR, whose names hold no character but letters, digits, `-_.~` and percent signs, `--since`,
+// and the one comment flag that says what becomes of the comments.
+const NEXT_ROUND = /^\/(pr-(?:review|quick|deep)) (https:\/\/dev\.azure\.com\/[\w.~%-]+\/[\w.~%-]+\/_git\/[\w.~%-]+\/pullrequest\/[1-9]\d{0,15} --since (--preview|--publish|--no-comment))$/;
+// The receipts after which a review can have its next round: its own, and those of its comments' runs that ended.
+const ENDED = ['COMPLETE', 'PREVIEW', 'POSTED', 'PARTIALLY_POSTED', 'NOTHING_TO_POST'];
+/** Which review and PR a step is about, in the runtime's words: only ever shown. */
+const aboutOf = next => (typeof next.target === 'string' ? next.target.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
 
 /**
  * What a preview's notice offers next, as the runtime stored it with the notice (`azpr.next`; see
@@ -198,8 +207,20 @@ export function nextOf(metadata, review) {
     findings.push({ id: finding.id, severity: finding.severity, ...(finding.original === undefined || finding.original === finding.severity ? {} : { original: finding.original }),
       excluded: finding.excluded === true, summary: typeof finding.summary === 'string' ? finding.summary.replace(/\s+/g, ' ').trim().slice(0, 160) : '' });
   }
-  return { review: next.review, state: next.state, target: typeof next.target === 'string' ? next.target.replace(/\s+/g, ' ').trim().slice(0, 200) : '',
+  return { review: next.review, state: next.state, target: aboutOf(next),
     plan: next.plan === true, publish: next.publish === true && next.plan !== true, adjust: next.adjust === true, posts: Number.isInteger(next.posts) && next.posts >= 0 ? next.posts : 0, findings };
+}
+
+/**
+ * The next round of a review, as the runtime stored it with a notice (`azpr.next.again`: the whole command), or
+ * undefined: its command by name and text, and the flag that says what becomes of the comments. It is checked as the
+ * rest is, by its form, and apart from the rest: a notice can offer it alone.
+ */
+export function againOf(metadata, review) {
+  const next = metadata?.azpr?.next;
+  if (next === null || typeof next !== 'object' || !REVIEW_ID.test(next.review ?? '') || next.review !== review || typeof next.again !== 'string') return undefined;
+  const [, name, text, comments] = NEXT_ROUND.exec(next.again) ?? [];
+  return name ? { name, text, comments } : undefined;
 }
 
 /**
@@ -615,7 +636,11 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // preview of it, a preview's receipt and a saved preview shown again offer what is done with that preview.
   // `offer` names the notice, so that a row that was picked is acted on only while that notice still offers.
   const checked = offering ? nextOf(offering.metadata, answered ?? reviewRun) : undefined;
-  const offered = checked && checked.plan === (offering.kind === 'RECEIPT' && offering.status === 'COMPLETE') ? { ...checked, offer: offering.id } : undefined;
+  const steps = checked && checked.plan === (offering.kind === 'RECEIPT' && offering.status === 'COMPLETE') ? checked : undefined;
+  // The next round of the review: offered by the same notices, and by the receipt of a run that posted its comments or
+  // had nothing to post. Only in the conversation: a review command is refused in one of AZPR's own sessions.
+  const round = conversation === sessionID && (subject?.kind === 'ANSWER' || (subject?.kind === 'RECEIPT' && ENDED.includes(subject.status))) ? againOf(subject.metadata, answered ?? reviewRun) : undefined;
+  const offered = steps || round ? { ...(steps ?? { review: answered ?? reviewRun, target: aboutOf(subject.metadata.azpr.next), findings: [] }), ...(round ? { again: round } : {}), offer: subject.id } : undefined;
   // A run under way can be stopped, as its STARTED notice says: from that notice until the run's receipt, whatever
   // progress it reports in between. It names its command (the runtime's own word, one of a fixed few) for the
   // question that is asked first, and its notice, like every offer.

@@ -9,7 +9,7 @@
  * the snapshot the run read. L_X and L_Y are the PR's change lists of the two iterations, each against its own
  * common commit.
  */
-import { madeSince, namesEarlier } from './attribution.mjs';
+import { madeSince, namesEarlier, roundOf, sinceRecord } from './attribution.mjs';
 import { listingOf, noSuchFile } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
@@ -329,6 +329,96 @@ export async function carryFindings({ earlier, head, base, listX, listY, renames
 export const retiredText = (finding, location = finding?.location) => ({ ...(text(finding?.severity) ? { severity: finding.severity } : {}),
   ...(text(location) ? { location } : {}), ...(text(finding?.summary) ? { summary: finding.summary } : {}) });
 
+// ------------------------------------------------------------------ what a person can deal with
+
+// The lines around a finding's own that have to be as they were too, on each side of them.
+const AROUND = 3;
+/**
+ * A file's text between lines that no file has (its bytes are one character each, none above 0xFF), as many on each
+ * side as are looked at around a finding: a range near the file's beginning or end is found at another commit only
+ * where it stands as near to the file's beginning or end there.
+ */
+function framed(file) {
+  if (file.binary || file.tooLarge) return file;
+  const edge = sign => Array.from({ length: AROUND }, (_, line) => `${sign}${line}\n`).join('');
+  return { latin1: `${edge('\u2191')}${file.latin1}${file.latin1 === '' || file.latin1.endsWith('\n') ? '' : '\n'}${edge('\u2193')}` };
+}
+
+/**
+ * Whether the lines that a location names at Y are the lines they were at X, as a function of that location. They are
+ * only where all of this is shown: they are lines of a HEAD file; the lists give no reason to doubt which file its path
+ * holds (`replacedFiles`); and they stand at X with the same three lines on each side of them, or as near to the
+ * file's beginning or end (`rangeMapper` from Y to X over the files' bytes, `framed`; of a text that stands more than
+ * once in the file it is the same occurrence). With `reviewed` it is also asked that every pass of the earlier review
+ * reviewed that file, which that review listed (`covered`): then what is found there now is there to be found before.
+ * Whatever does not show it, a read that fails too, answers false; `stopped` says whether a read failed because the run
+ * was, which alone rejects.
+ */
+export function sameCode({ X, Y, listX, listY, renames = [], covered, read, stopped = () => false }) {
+  const replaced = replacedFiles({ listX, listY, renames });
+  const map = rangeMapper(async (path, version) => framed(await read(path, version)), Y, X, { missing: noSuchFile });
+  return async (location, { reviewed = false } = {}) => {
+    const [, side = 'head', path, start, end = start] = LOCATION.exec(String(location ?? '').trim()) ?? [];
+    if (!start || side !== 'head' || replaced(path) || (reviewed && !(listX.has(path) && covered(path)))) return false;
+    if (sameFingerprint(listX.get(path), listY.get(path))) return true;
+    try {
+      // Between its added lines, a file's line n is line n + AROUND: the range and what is around it begin at `start`.
+      return !(await map(path, Number(start), Number(end) + 2 * AROUND)).problem;
+    } catch (error) {
+      if (stopped()) throw error;
+      return false;
+    }
+  };
+}
+
+/**
+ * Marks the findings that stand on code which the commits since the earlier review left as it was: `unchangedCode` on
+ * their rows, with this review's commit. What the mark is for: a new finding there was there to be found before, so
+ * a person decides whether it belongs to this PR's work (`wrapUp` in wrap-up.mjs).
+ * - A new finding gets it where the test holds for its own place and for that of every report of this run that was merged
+ *   into it (`same`, `reviewed`): the mark does not depend on which of them stays.
+ * - A finding of the earlier review keeps it only where that review tested it (`marked`: the commit of a review that did,
+ *   else null, since AZPR 0.8.0 copies what it does not know) and its lines are the same still, as are those of every
+ *   report merged into it now. Once lost it does not come back.
+ * With nothing pushed (`same` is null) no mark is made: nothing tells which code this round changed.
+ */
+export async function markUnchangedCode(rows, fresh, { marked, head, same }) {
+  await Promise.all(rows.map(async row => {
+    const had = Boolean(marked) && row.unchangedCode === marked;
+    delete row.unchangedCode;
+    if (row.status !== 'REPORTED' || (row.carried ? !had : !same)) return;
+    const places = fresh.filter(report => report === row || (report.status === 'MERGED' && report.mergedInto === row.id)).map(report => (report.finding ?? report.mergedFinding).location);
+    if (row.carried && same) places.push(row.finding.location);
+    const shown = await Promise.all(places.map(place => (same ? same(place, { reviewed: !row.carried }) : false)));
+    if (shown.every(Boolean)) row.unchangedCode = head;
+  }));
+}
+
+/**
+ * The comments on the PR all of whose findings the chain of `--since` reviews found fixed, by thread: `comments` are
+ * the rows a review was given (`method.since.comments`), `retired` everything that left the findings along the chain.
+ * A finding that was merged into another one is fixed with it. A thread of which any row names a finding that is not
+ * known to be fixed, or none, is left out.
+ */
+export function fixedComments(comments, retired) {
+  const left = new Map(retired.map(row => [row.id, row]));
+  const fixed = id => {
+    const seen = new Set();
+    let row = left.get(id);
+    while (row?.reason === 'merged' && !seen.has(row.id)) { seen.add(row.id); row = left.get(row.into); }
+    return row?.reason === 'fixed';
+  };
+  const threads = new Map();
+  for (const { marker, thread, findings } of comments) {
+    const entry = threads.get(thread) ?? { thread, markers: new Set(), findings: new Set(), fixed: true };
+    entry.markers.add(marker);
+    for (const id of findings) entry.findings.add(id);
+    entry.fixed &&= findings.length > 0 && findings.every(fixed);
+    threads.set(thread, entry);
+  }
+  return [...threads.values()].filter(entry => entry.fixed).map(({ thread, markers, findings }) => ({ thread, markers: [...markers], findings: [...findings] }));
+}
+
 // ------------------------------------------------------------------ one run
 
 /**
@@ -448,8 +538,12 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     .filter(row => text(row?.marker) && Number.isSafeInteger(row.thread) && Array.isArray(row.findings))
     .map(row => ({ marker: row.marker, thread: row.thread, findings: row.findings.filter(text) }))
     .filter(row => { const key = JSON.stringify(row); return rowsSeen.has(key) ? false : Boolean(rowsSeen.add(key)); });
+  // Which round of the chain this is, by the earlier review's own record alone: a push makes the next one.
+  const { number, atLeast } = roundOf(earlier);
+  const same = Y === X ? null : sameCode({ X, Y, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], covered,
+    read: (path, version) => azure.fileBytes(run, snapshot, path, version), stopped: () => run.active === false });
   return {
-    review: earlier.id, commit: X, iteration: iX, reviewed: scope.reviewed, carried: scope.carried,
+    review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried,
     rows, placed, origins, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,

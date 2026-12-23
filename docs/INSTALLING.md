@@ -195,7 +195,7 @@ sh install.sh --config-dir /absolute/path/to/v2-opencode-config --replace
 ### Manual copying without Git
 
 Keep these relative paths under one source directory, then run its installer.
-These **36 files** include the runtime and its license:
+These **37 files** include the runtime and its license:
 
 <details>
 <summary>Show the required files</summary>
@@ -225,6 +225,7 @@ src/review-tools.mjs
 src/review-work.mjs
 src/since.mjs
 src/fix-check.mjs
+src/wrap-up.mjs
 src/store.mjs
 src/tui-model.mjs
 src/tui-setup.mjs

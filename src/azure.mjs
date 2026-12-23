@@ -97,6 +97,17 @@ export function parsePullRequestUrl(raw) {
   return { organization, project, repository, pullRequestId: Number(id), url: url.href };
 }
 
+/** A name as a part of a web address: whatever an address, a command line or Markdown could read as its own is encoded. */
+const webPart = value => encodeURIComponent(value).replace(/[!'()*]/g, sign => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
+/**
+ * The page of a PR, made of the identity that its URL named (`parsePullRequestUrl`) and never of the typed address,
+ * which can hold more than that: a query, a fragment, another host's form.
+ */
+export const pullRequestPage = ({ organization, project, repository, pullRequestId }) =>
+  `https://dev.azure.com/${webPart(organization)}/${webPart(project)}/_git/${webPart(repository)}/pullrequest/${pullRequestId}`;
+/** That page at one of the PR's threads. Azure DevOps documents no such address; without the part it does not know, a page is the PR's. */
+export const threadPage = (target, thread) => `${pullRequestPage(target)}?discussionId=${thread}`;
+
 /** Lowercase identity used for locks and comment fingerprints. */
 export function targetKey(target) {
   return JSON.stringify([target.organization, target.project, target.repository, target.pullRequestId]
@@ -226,6 +237,15 @@ const LISTINGS = new WeakMap();
  * snapshot of every other run, which builds and keeps none of it.
  */
 export const listingOf = snapshot => LISTINGS.get(snapshot) ?? null;
+// The snapshots whose list of the changed files is shown to be whole, kept beside them for the same reason.
+const WHOLE = new WeakSet();
+/**
+ * Whether the change list that a snapshot was built from is shown to be whole: it is one iteration's, was not cut at the
+ * page limit and its pages continued each other to a plain end (`iterationChanges`). `filesComplete`, which the
+ * snapshot itself holds, says only that it was not cut. A list that Azure DevOps ends early without a word is taken
+ * for whole.
+ */
+export const listedWhole = snapshot => WHOLE.has(snapshot);
 
 /**
  * Build the runtime-owned snapshot from the PR, its iterations and the latest iteration's changes. With `listing`,
@@ -281,6 +301,7 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
     filesComplete: complete === true,
     snapshotWarnings: warnings,
   };
+  if (complete === true && plain === true && Number.isInteger(versions.iteration)) WHOLE.add(snapshot);
   if (!listing) return snapshot;
   const commit = value => (sha(value) ? value.toLowerCase() : null);
   LISTINGS.set(snapshot, { files: listedFiles(changes), plain: plain === true,
@@ -297,6 +318,13 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
  */
 export const noSuchFile = error => error?.kind === 'not-found' && error.code === 'GitItemNotFoundException';
 
+/** A thread's live comments, and the one that opened it where that is among them: comment 1, or without such a number the first without a parent. */
+function commentsOf(thread) {
+  const comments = Array.isArray(thread?.comments) ? thread.comments : [];
+  const live = comments.filter(comment => comment?.isDeleted !== true && typeof comment?.content === 'string');
+  return { live, opener: comments.some(comment => comment?.id === 1) ? live.find(comment => comment.id === 1) : live.find(comment => !(comment.parentCommentId > 0)) };
+}
+
 /**
  * Each AZPR marker in the live comments of live threads, with what `value` takes of the thread and comment that carry
  * it. AZPR opens a thread with the comment that carries its marker, so a thread whose opening comment holds a marker
@@ -309,9 +337,7 @@ function markerPlaces(threads, value) {
   const opened = new Map(), quoted = new Map();
   for (const thread of threads) {
     if (thread?.isDeleted === true) continue;
-    const comments = Array.isArray(thread?.comments) ? thread.comments : [];
-    const live = comments.filter(comment => comment?.isDeleted !== true && typeof comment?.content === 'string');
-    const opener = comments.some(comment => comment?.id === 1) ? live.find(comment => comment.id === 1) : live.find(comment => !(comment.parentCommentId > 0));
+    const { live, opener } = commentsOf(thread);
     for (const comment of live) {
       const found = comment === opener ? opened : quoted;
       for (const match of comment.content.matchAll(MARKER_PATTERN)) {
@@ -340,6 +366,23 @@ export function threadMarkers(threads) {
 
 /** The text of the live comment that carries each marker, found as markersInThreads finds its thread. */
 export const markerTexts = threads => markerPlaces(threads, (thread, comment) => comment.content);
+
+// The states of a thread that nobody closed, as the REST API writes them and as the numbers of its enumeration.
+const OPEN_THREAD = new Set(['active', 'pending', 1, 6]);
+/**
+ * The threads that are still open on the PR and that AZPR opened: neither deleted nor resolved or closed by anyone, and
+ * the comment that opened each is still there with its marker. By ID, with the markers of that comment. A reply that
+ * quotes a marker makes no thread AZPR's.
+ */
+export function openThreads(threads) {
+  const open = new Map();
+  for (const thread of threads) {
+    if (thread?.isDeleted === true || !OPEN_THREAD.has(typeof thread?.status === 'string' ? thread.status.toLowerCase() : thread?.status)) continue;
+    const markers = (commentsOf(thread).opener?.content ?? '').match(MARKER_PATTERN);
+    if (markers) open.set(thread.id, new Set(markers));
+  }
+  return open;
+}
 
 /**
  * IDs of threads whose first comment, the one AZPR posts when it creates a

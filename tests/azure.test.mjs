@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { rootCertificates } from 'node:tls';
 import {
-  API_VERSION, buildSnapshot, changeTypes, changedFiles, createAzureClient, deletedThreads, endsPlainly, fetchTransport, isBinary, latestIteration, listedFiles, listingOf, markersInThreads, markerTexts,
-  namedPaths, noSuchFile, pemCertificates, prStatus, prVersions, proxyLabel, renamedPaths, restBaseUrl,
+  API_VERSION, buildSnapshot, changeTypes, changedFiles, createAzureClient, deletedThreads, endsPlainly, fetchTransport, isBinary, latestIteration, listedFiles, listedWhole, listingOf, markersInThreads, markerTexts,
+  namedPaths, noSuchFile, openThreads, parsePullRequestUrl, pemCertificates, prStatus, prVersions, proxyLabel, pullRequestPage, renamedPaths, restBaseUrl, threadPage,
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { fakeAzure, azureError, blobId, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
@@ -95,6 +95,40 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
     assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f', '1', '2'].map(id => found.get(marker(id))), [7, 8, 9, 11, 10, 12, 13, 15]);
     assert.deepEqual(['b', 'd', '1', '2'].map(id => texts.get(marker(id))), [`quoted ${marker('b')}`, `opener ${marker('d')}`, `opener ${marker('1')}`, `opener ${marker('2')}`]);
     assert.equal(found.size, 8);
+  }
+});
+
+test('a thread that is still open is one that AZPR opened, whose opening comment is still there with its marker and that nobody closed', () => {
+  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`, opened = (id, sign, more = {}) => ({ id, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: `own ${marker(sign)}` }], ...more });
+  const open = threads => [...openThreads(threads)].map(([id, markers]) => [id, [...markers]]);
+  assert.deepEqual(open([opened(1, 'a'), opened(2, 'b', { status: 'pending' }), opened(3, 'c', { status: 'Active' }), opened(4, 'd', { status: 1 }), opened(5, 'e', { status: 6 })]),
+    ['a', 'b', 'c', 'd', 'e'].map((sign, index) => [index + 1, [marker(sign)]]), 'Active and pending, as the service writes them and as numbers.');
+  // Any other state was given by someone, or says nothing.
+  for (const status of ['fixed', 'wontFix', 'closed', 'byDesign', 'unknown', 2, 3, 4, 5, 0, undefined, null, '']) assert.deepEqual(open([opened(1, 'a', { status })]), [], String(status));
+  assert.deepEqual(open([opened(1, 'a', { isDeleted: true })]), [], 'A deleted thread.');
+  // The opening comment is gone, and what is left of the thread quotes its marker: nothing of AZPR's is there to close.
+  const reply = { id: 2, parentCommentId: 1, content: `> quoted ${marker('a')}` };
+  assert.deepEqual(open([opened(1, 'a', { comments: [{ id: 1, isDeleted: true, content: marker('a') }, reply] }), opened(2, 'a', { comments: [{ id: 1, isDeleted: true }, reply] })]), []);
+  // A person's thread whose opening comment holds no marker, though a reply quotes one, is not AZPR's.
+  assert.deepEqual(open([opened(1, 'a', { comments: [{ id: 1, parentCommentId: 0, content: 'A question.' }, reply] }), { id: 2, status: 'active' }, { id: 3, status: 'active', comments: [{ id: 1 }] }, null]), []);
+  // One with a reply stays open, and is known by the markers of its opening comment alone.
+  assert.deepEqual(open([opened(7, 'a', { comments: [{ id: 1, parentCommentId: 0, content: `${marker('a')} ${marker('b')}` }, { id: 2, parentCommentId: 1, content: marker('c') }] })]), [[7, [marker('a'), marker('b')]]]);
+});
+
+test('the page of a PR is written of what its URL named and of nothing else that was typed, and reads back as the same PR', () => {
+  const page = 'https://dev.azure.com/org/My%20Project/_git/repo%20%281%29/pullrequest/12';
+  for (const typed of ['https://dev.azure.com/org/My%20Project/_git/repo%20(1)/pullrequest/12', 'https://org.visualstudio.com/My%20Project/_git/repo%20(1)/pullrequest/12', 'https://org.visualstudio.com/DefaultCollection/My%20Project/_git/repo%20(1)/pullRequest/12',
+    'https://dev.azure.com/org/My%20Project/_git/repo%20(1)/pullrequest/12?_a=files&path=/src/a.ts#top']) {
+    assert.equal(pullRequestPage(parsePullRequestUrl(typed)), page, typed);
+  }
+  assert.equal(threadPage(parsePullRequestUrl(page), 345), `${page}?discussionId=345`);
+  // Names that hold what an address, Markdown or a command line reads as its own come back whole, and stand there encoded.
+  for (const name of ['a b', 'a#b?c&d=e', 'a+b%20c', "it's (a) [b] *c* `d` _e_ <f>", '"quoted" --publish', '專案 一', 'a/b\\c', '--since', 'e!~.-']) {
+    const parts = { organization: 'org', project: name, repository: name, pullRequestId: 7 }, written = pullRequestPage(parts);
+    assert.match(written, /^https:\/\/dev\.azure\.com\/org\/[\w.~%-]+\/_git\/[\w.~%-]+\/pullrequest\/7$/, name);
+    const { url, ...read } = parsePullRequestUrl(written);
+    assert.deepEqual(read, parts, name);
+    assert.equal(url, written, name);
   }
 });
 
@@ -453,6 +487,18 @@ test('what a snapshot was built from is kept beside it: in neither the snapshot 
   assert.deepEqual(listingOf(odd).iterations, [{ id: 1, source: null, common: null }, { id: 2, source: H.toLowerCase(), common: M.toLowerCase() }]);
 });
 
+test('that a snapshot\'s list is whole is said beside it for every review, only of the list of a named iteration that ended plainly and was not cut', () => {
+  const built = (more = {}) => buildSnapshot({ pr: pr(), iterations, complete: true, plain: true, changes: [{ item: { path: '/src/a.ts' }, changeType: 'edit' }], ...more }, target);
+  assert.equal(listedWhole(built()), true, 'It is asked for no listing.');
+  assert.deepEqual([listedWhole(built({ complete: false })), listedWhole(built({ plain: false })), listedWhole(built({ plain: undefined }))], [false, false, false]);
+  // Without an iteration there is no list of the commit that is reviewed: the PR's own is that of the moment it was read.
+  assert.deepEqual([listedWhole(built({ iterations: [] })), listedWhole(built({ iterations: [{ sourceRefCommit: { commitId: H }, commonRefCommit: { commitId: M } }] }))], [false, false]);
+  // It is no part of the snapshot, which the models are given a projection of, and no copy has it.
+  const snapshot = built();
+  assert.deepEqual(snapshot, built({ plain: false }));
+  for (const other of [structuredClone(snapshot), { ...snapshot }, null, undefined]) assert.equal(listedWhole(other), false);
+});
+
 test('a change list ends plainly where its last page names no further page: both fields absent, or both zero', () => {
   for (const page of [{}, { changeEntries: [] }, { nextSkip: 0, nextTop: 0 }]) assert.equal(endsPlainly(page), true, JSON.stringify(page));
   for (const page of [{ nextSkip: 2000, nextTop: 2000 }, { nextSkip: 2000 }, { nextTop: 2000 }, { nextSkip: 0 }, { nextTop: 0 }, { nextSkip: 0, nextTop: 5 }, { nextSkip: null, nextTop: null }, { nextSkip: '0', nextTop: '0' }]) {
@@ -480,7 +526,7 @@ async function scripted(kind, pages) {
   const c = client(azure), r = run(), scope = { projectId: 'pid', repositoryId: 'rid', prId: 123 };
   if (kind === 'snapshot') {
     const snapshot = await c.snapshot(r, target, { listing: true });
-    return { complete: snapshot.filesComplete, plain: listingOf(snapshot).plain, files: snapshot.files.length, listed: listingOf(snapshot).files.size, requests };
+    return { complete: snapshot.filesComplete, plain: listingOf(snapshot).plain, whole: listedWhole(snapshot), files: snapshot.files.length, listed: listingOf(snapshot).files.size, requests };
   }
   if (kind === 'list') {
     const listed = await c.iterationList(r, scope, 1);
@@ -523,6 +569,8 @@ test('a list is whole for a review of changes only where every page but the last
       const got = await scripted(kind, pages);
       assert.deepEqual({ plain: got.plain, files: got.files, listed: got.listed, requests: got.requests }, { plain, files, listed: files, requests }, `${kind}: ${what}`);
       if (kind !== 'list') assert.equal(got.complete, complete, `${kind}: ${what} (complete, as every other review reads it)`);
+      // Whether every review may say that its list is whole.
+      if (kind === 'snapshot') assert.equal(got.whole, plain && complete, `${what} (whole)`);
     }
   }
 });

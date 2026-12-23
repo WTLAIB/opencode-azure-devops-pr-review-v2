@@ -104,7 +104,8 @@ written, and write a new one there, not here.
   in. Where two opening comments hold one marker (a thread someone opened
   with a quote of AZPR's comment, say), the first one listed counts.
 - A person's adjustments (`/pr-comment [review-id] --exclude`, `--severity`,
-  `--reset`) change only the findings handed to comment planning, never the
+  `--reset`) change only the findings handed to comment planning, and what a
+  preview says is left of them ([wrapping the PR up](since.md)), never the
   review record or a prompt file; the planner input carries `adjustments` only
   when some exist, so unadjusted reviews plan exactly as before. A review
   adjusted once is posted only from a preview planned after its latest

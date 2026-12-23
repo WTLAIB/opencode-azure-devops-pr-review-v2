@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionRows, adjustCommand, createActions, planCommand, publishCommand, resetCommand, savedAdjustments, stopCommand } from '../src/tui-actions.mjs';
-import { nextOf, stopOf } from '../src/tui-model.mjs';
-import { parseCommentRequest } from '../src/output.mjs';
+import { actionRows, adjustCommand, againCommand, createActions, planCommand, publishCommand, resetCommand, savedAdjustments, stopCommand } from '../src/tui-actions.mjs';
+import { againOf, nextOf, stopOf } from '../src/tui-model.mjs';
+import { parseCommentRequest, parseReviewRequest } from '../src/output.mjs';
 
 const REVIEW = 'bb6a8570', SESSION = 'ses_conversation0000000000001';
 // The word for the review's comments as they were offered; every command hands it back.
@@ -17,6 +17,11 @@ const offer = (extra = {}, findings = [
 // (`stopOf`), and the command that notice names.
 const RUN = '36ed1562';
 const running = (command = 'pr-review') => ({ stop: stopOf({ azpr: { next: { stop: RUN } } }, RUN), command });
+// The next round of a review, as the panel's model hands it on (`againOf`): beside the steps of a preview, or alone,
+// as after its comments were posted.
+const PAGE = 'https://dev.azure.com/organization/Project/_git/Repository/pullrequest/4';
+const round = (comments = '--preview', name = 'pr-review') => ({ again: againOf({ azpr: { next: { review: REVIEW, again: `/${name} ${PAGE} --since ${comments}` } } }, REVIEW) });
+const afterPosting = (...given) => ({ review: REVIEW, target: `review ${REVIEW} (/pr-review) of PR #4 in Project/Repository`, findings: [], ...round(...given) });
 
 /**
  * The actions with dialogs that answer from a list, in order; every dialog, toast and command is recorded.
@@ -60,13 +65,17 @@ test('the panel lists what a notice offers, each with its key; the step the othe
     { id: 'plan', key: 'c', label: 'Preview comments', primary: true },
     { id: 'adjust', key: 'a', label: 'Adjust findings…' }]);
   assert.deepEqual(actionRows(offer({ plan: true, publish: true })).map(row => row.id), ['plan', 'adjust'], 'Whatever a notice says.');
+  // The next round comes last and is not marked: before it a person fixes and pushes. After posting it stands alone.
+  assert.deepEqual(actionRows({ ...adjusted, ...round() }).map(row => [row.id, row.key]), [['publish', 'p'], ['adjust', 'a'], ['reset', 'u'], ['again', 'r']]);
+  assert.deepEqual(actionRows({ ...offer({ plan: true, publish: false, posts: 0 }), ...round() }).map(row => row.id), ['plan', 'adjust', 'again']);
+  assert.deepEqual(actionRows(afterPosting()), [{ id: 'again', key: 'r', label: 'Review new commits…' }]);
 });
 
 test('a label that ends in "…" asks before anything is sent, and one that does not is sent at once', async () => {
   const adjusted = offer({}, [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }, { id: 'R-2', severity: 'high', summary: 'b' }]);
   const unplanned = offer({ plan: true, publish: false, posts: 0 });
   const seen = [];
-  for (const [next, rows] of [[adjusted, actionRows(adjusted)], [unplanned, actionRows(unplanned).filter(row => row.id === 'plan')]]) {
+  for (const [next, rows] of [[adjusted, actionRows(adjusted)], [unplanned, actionRows(unplanned).filter(row => row.id === 'plan')], [afterPosting(), actionRows(afterPosting())]]) {
     for (const row of rows) {
       // One answer is there for a dialog: leaving it.
       const h = host([undefined]);
@@ -75,7 +84,7 @@ test('a label that ends in "…" asks before anything is sent, and one that does
       seen.push(row.id);
     }
   }
-  assert.deepEqual(seen, ['publish', 'adjust', 'reset', 'plan']);
+  assert.deepEqual(seen, ['publish', 'adjust', 'reset', 'plan', 'again']);
   // Stopping a run asks first as well, and its label says so.
   const stop = host([undefined]);
   await stop.actions.run('stop', running(), SESSION);
@@ -376,6 +385,53 @@ test('a run that ended while the question was open is not stopped, and a stop th
   release('stop');
   await open;
   assert.deepEqual([waiting.sent, waiting.toasts], [[], []]);
+});
+
+test('the next round is asked about first, with "no" first and what becomes of the comments said, and is sent as the runtime wrote it', async () => {
+  const AFTER = { '--preview': 'Then its comments are previewed; nothing is posted', '--no-comment': 'No comments are prepared or posted', '--publish': 'Then its comments are POSTED as the PAT owner, without asking again' };
+  for (const name of ['pr-review', 'pr-deep', 'pr-quick']) for (const [comments, said] of Object.entries(AFTER)) {
+    const next = afterPosting(comments, name);
+    const yes = host([options => value(options, 'Yes')]);
+    await yes.actions.run('again', next, SESSION);
+    assert.deepEqual(yes.titles(), ['Review what was pushed since the last review?']);
+    assert.deepEqual(yes.shown[0].options.map(option => [option.title, option.value, option.description]),
+      [['No, not now', 'keep', 'Without a push, only what the last review left open is looked at'], ['Yes, review it', 'again', said]], 'A key pressed twice chooses the first row.');
+    assert.deepEqual(yes.sent, [{ sessionID: SESSION, name, text: `${PAGE} --since ${comments}` }]);
+    assert.deepEqual([againCommand(next), yes.toasts], [{ name, text: `${PAGE} --since ${comments}` }, []]);
+    // What the server part reads in it: this PR, only what changed, and that comment mode, whatever the setting is.
+    const request = parseReviewRequest(yes.sent[0].text);
+    assert.deepEqual([request.prUrl, request.since, request.afterReview, request.userContext], [PAGE, true, { '--preview': 'preview', '--no-comment': 'none', '--publish': 'publish' }[comments], '']);
+  }
+  for (const answer of ['keep', undefined, 'post', 'stop']) {
+    const no = host([answer]);
+    await no.actions.run('again', afterPosting(), SESSION);
+    assert.deepEqual([no.sent, no.toasts], [[], []], String(answer));
+  }
+  // The key pressed once more leaves no row, so the return key takes none; typing the answer finds it.
+  const asked = host(['keep']);
+  await asked.actions.run('again', afterPosting(), SESSION);
+  const titles = query => asked.shown[0].search(query, asked.shown[0].options).map(option => option.title);
+  assert.deepEqual([titles(''), titles('r'), titles('rr'), titles('y'), titles('n')], [['No, not now', 'Yes, review it'], [], [], ['Yes, review it'], ['No, not now']]);
+
+  // While the question was open another review ran, the panel changed or was closed: nothing is sent, and that is said.
+  let offered = true;
+  const changed = host([options => { offered = false; return value(options, 'Yes'); }]);
+  await changed.actions.run('again', afterPosting(), SESSION, () => offered);
+  assert.deepEqual([changed.sent, changed.toasts.map(toast => [toast.variant, toast.message])], [[], [['warning', 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.']]]);
+  // The server part refused it: its own words, under the name of the command that was sent.
+  const refused = host([options => value(options, 'Yes')], { send: async () => { throw new Error('[AZPR] /pr-deep is off:\nno reviewers are set.'); } });
+  await refused.actions.run('again', afterPosting('--preview', 'pr-deep'), SESSION);
+  assert.deepEqual(refused.toasts.map(toast => [toast.variant, toast.message]), [['error', '/pr-deep was not started: [AZPR] /pr-deep is off: no reviewers are set.']]);
+  // Unloaded while the question was open: nothing is sent or said.
+  const unloaded = host([options => { unloaded.actions.stop(); return value(options, 'Yes'); }]);
+  await unloaded.actions.run('again', afterPosting(), SESSION);
+  assert.deepEqual([unloaded.sent, unloaded.toasts], [[], []]);
+  // Not offered: not done. And offered alone, no step of a preview is.
+  const none = host([]);
+  await none.actions.run('again', offer(), SESSION);
+  await none.actions.run('again', running(), SESSION);
+  for (const id of ['plan', 'publish', 'adjust', 'reset', 'stop']) await none.actions.run(id, afterPosting(), SESSION);
+  assert.deepEqual([none.shown, none.sent], [[], []]);
 });
 
 test('what is typed into a question answers by the beginning of a row: a step\'s key pressed once more leaves no row to take', async () => {
