@@ -497,7 +497,9 @@ and the conversation side by side.
   [`afterReview`](COMMENTING.md#automatic-comments-after-a-review). Then it
   sends that review's command with the PR's URL, `--since` and that flag. With
   nothing pushed and nothing left to look at again, it says so and asks no
-  model.
+  model. The row stays empty after such a run: `/pr-comment --show` brings the
+  preview and its steps back, and `/pr-review --since` is what to type once
+  you pushed.
 
   While a run is under way (a review, a preview that is being planned, a
   publication), the row offers one thing instead:
