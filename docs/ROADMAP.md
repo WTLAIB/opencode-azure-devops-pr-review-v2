@@ -16,14 +16,9 @@ still to validate.
 
 ## Planned
 
-- **When a round of fixes is the last one.** Which round a review made with
-  `--since` is, what is left in it by severity, and whether that is little
-  enough to stop; a step in the terminal panel for the next round; and which
-  comments on the pull request belong to findings that are fixed.
-
-Nothing else is scheduled. A change to what reviewers file or how findings
-are checked is listed here once a measurement on more than one benchmark
-supports it.
+Nothing is scheduled. A change to what reviewers file or how findings are
+checked is listed here once a measurement on more than one benchmark supports
+it.
 
 A run of Martian's Code Review Bench, in which every expected issue that no
 run matched and a sample of the unmatched findings were checked against the
@@ -59,8 +54,8 @@ its own.
   finding. Recording the finding with each comment would close the narrow
   case [commenting](COMMENTING.md#comments-of-a-review-made-with---since)
   lists first among its limits; it changes the publication of every review.
-- **Running `--since` by itself after a push.** Only a command a person
-  types starts a review.
+- **Running `--since` by itself after a push.** Only a person starts a review:
+  by typing its command, or by a step picked in the terminal panel.
 
 ### A verifier as an optional stage
 

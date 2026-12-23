@@ -66,7 +66,7 @@ mouse. Waiting time is shortened, so the length is not the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.8.0
+   opencode plugin add opencode-azure-devops-pr-review@0.9.0
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -140,7 +140,8 @@ for the rest.
   findings on one severity scale.
 - **After a push, see what is left.** `--since` builds on the last review of
   the PR: it says which findings are fixed, partly fixed or still there,
-  reviews the files that changed and posts no comment twice.
+  reviews the files that changed and posts no comment twice. Every review says
+  whether the PR can be wrapped up, and what is in the way.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.
@@ -197,6 +198,12 @@ reviewed, a finding keeps its ID, and a comment already on the PR is not
 posted twice. Where it cannot build on that review, it says so and reviews
 nothing. See
 [what `--since` does, and when it refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
+
+Every completed review opens with whether the PR can be wrapped up: which high
+and medium findings are in the way, which files or commits nobody reviewed,
+and what is only listed. It is a count of what the review found, and no
+approval. **Review new commits…** in the terminal panel starts the next round.
+See [round by round](docs/REVIEWING.md#round-by-round-what-is-left-and-when-to-stop).
 
 ## Benchmark results
 
@@ -301,14 +308,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.8.0
+opencode plugin add opencode-azure-devops-pr-review@0.9.0
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.8.0'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.9.0'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -332,7 +339,7 @@ On OpenCode 2.6.0 or later one command upgrades an npm entry that
 and keeps its options:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.8.0
+opencode plugin add opencode-azure-devops-pr-review@0.9.0
 ```
 
 **On OpenCode 2.5.x that command alone adds a second entry**, and OpenCode
@@ -341,7 +348,7 @@ remove the previous version. For an entry with options, change only its
 `package` value instead: these commands would drop the options.
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.8.0 &&
+opencode plugin add opencode-azure-devops-pr-review@0.9.0 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -430,11 +437,11 @@ OpenCode shows what a plugin tells a conversation as plain text, so a report
 or a comment preview appears there as Markdown source. In OpenCode's terminal
 UI, AZPR therefore adds a panel beside the conversation: it shows the newest
 report or preview rendered, lists the sessions of the review so that you can
-open one, and lists at its foot what you can do next (stop a run that is
-under way; after a preview, post it or adjust its findings), so that you pick
-a step instead of typing its command. The
-[recording of a real review](docs/DEMO.md#the-terminal-panel) shows the report
-and the conversation side by side.
+open one, and lists at its foot what you can do next (stop a run that is under
+way; after a preview, post it or adjust its findings; after a push, have the
+new commits reviewed), so that you pick a step instead of typing its command.
+The [recording of a real review](docs/DEMO.md#the-terminal-panel) shows the
+report and the conversation side by side.
 
 To have it open only when you ask, set `terminalPanel` to `manual` in the
 [settings](docs/SETTINGS.md#all-settings-and-defaults). What the panel shows,
@@ -453,7 +460,7 @@ To remove AZPR, see [removal](docs/INSTALLING.md#removal). Never commit
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.8.0](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.8.0)
+release scope, [v0.9.0](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.0)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.

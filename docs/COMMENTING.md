@@ -16,42 +16,48 @@ No command needs a review ID. Without one it acts on the conversation's
 **current review**: the one that was completed or used by a `/pr-comment`
 command there last, which is the one you looked at last. Naming a review by
 its ID makes it the current one, also with `--show` or with adjustments that
-change nothing, and a review or a comment run makes its review the current
-one when its receipt arrives, the automatic preview after a review included.
-The choice is saved with the review when it is made, also when commands
-overlap, so it holds after a restart; if it cannot be saved, the answer says so. In a review's own session (the one
-that shows the report, or any of its sessions while debug keeps them all) a
-command without an ID means that review. So that a command without an ID can be checked at a glance, the
-`STARTED` notice and the receipt of every comment run name the review and its
-PR (`Acted on review 1a2b3c4d (/pr-review) of PR #123 in
-project/repository`), and a preview ends with the commands for the next step,
-written with that review's finding IDs. `--list` and `--help` use no model
-and make no Azure DevOps request.
+change nothing, and a review or a comment run makes its review the current one
+when its receipt arrives, the automatic preview after a review included. The
+choice is saved with the review when it is made, also when commands overlap,
+so it holds after a restart; if it cannot be saved, the answer says so. In a
+review's own session (the one that shows the report, or any of its sessions
+while debug keeps them all) a command without an ID means that review. So that
+a command without an ID can be checked at a glance, the `STARTED` notice and
+the receipt of every comment run name the review and its PR (`Acted on review
+1a2b3c4d (/pr-review) of PR #123 in project/repository`), and a preview ends
+with the commands for the next step, written with that review's finding IDs. A
+preview begins with whether the PR [can be wrapped
+up](REVIEWING.md#round-by-round-what-is-left-and-when-to-stop) (`Wrap-up
+note:`), counted with your adjustments; that line is not posted. `--list` and
+`--help` use no model and make no Azure DevOps request.
 
 In OpenCode's terminal UI the same next steps are one row at the foot of the
 [terminal panel](REVIEWING.md#terminal-panel): **Post N comments…**, **Adjust
-findings…** and **Reset adjustments**, and **Preview comments** after a
-review that no preview follows by itself. One of them is clicked, or picked
-with its key while the panel has the keyboard, and sends the command described
-here for the review the panel shows, with that review's ID, so the rules below
-hold for it unchanged. Posting asks once more, with "No, post nothing" first;
-adjusting lists the findings, lets you choose for each whether it is left out
-or which level it is published at, and applies all of it with one command.
-What is offered comes from the runtime with the notice (which review, whether
-its preview can be posted, each finding and how it is adjusted), not from the
-text on screen, and it is acted on only while the panel still shows that
-notice: an answer to a question that was open while the preview was planned
-again sends nothing.
+findings…** and **Reset adjustments**, and **Preview comments** after a review
+that no preview follows by itself (**Review new commits…** beside them starts
+the [next round](REVIEWING.md#round-by-round-what-is-left-and-when-to-stop)
+and sends a review command). One of them is clicked, or picked with its key
+while the panel has the keyboard, and sends the command described here for the
+review the panel shows, with that review's ID, so the rules below hold for it
+unchanged. Posting asks once more, with "No, post nothing" first; adjusting
+lists the findings, lets you choose for each whether it is left out or which
+level it is published at, and applies all of it with one command. What is
+offered comes from the runtime with the notice (which review, whether its
+preview can be posted, each finding and how it is adjusted), not from the text
+on screen, and it is acted on only while the panel still shows that notice: an
+answer to a question that was open while the preview was planned again sends
+nothing.
 
 A panel shows what its own conversation was told. A command typed in a
 review's own session, or in another client, can plan the preview again or
-adjust the findings without that conversation hearing of it. Every command
-the panel sends therefore ends with `--seen <word>`: the word names the
-review's saved preview and adjustments as they were when the step was
-offered, and the runtime refuses the command, before anything is planned,
-saved or posted, when they are others by now (`Review <id> is no longer as it
-was shown: …`). `/pr-comment --show` shows the saved preview again, with its
-steps. A command you type names no preview and acts on the review as it is.
+adjust the findings without that conversation hearing of it. Every
+`/pr-comment` command the panel sends therefore ends with `--seen <word>`: the
+word names the review's saved preview and adjustments as they were when the
+step was offered, and the runtime refuses the command, before anything is
+planned, saved or posted, when they are others by now (`Review <id> is no
+longer as it was shown: …`). `/pr-comment --show` shows the saved preview
+again, with its steps. A command you type names no preview and acts on the
+review as it is.
 
 Commands for one pull request run one after another, but a run's receipt
 arrives after its sessions were cleaned up, when the next command may already
@@ -729,11 +735,12 @@ differences.
 
 **What became of a finding stays in OpenCode.** A fixed finding is not
 planned, posted or listed in the summary. No comment that is on the PR is
-answered, edited or closed: that is a person's to do. Where a partly fixed
-finding has no comment on the PR yet, its comment and its row in the summary
-say what is left of it; its original text stays in the report. A finding whose
-lines cannot be placed in the new code gets no inline comment and stays in the
-summary.
+answered, edited or closed: that is a person's to do. The report of a review
+made with `--since` links those that are still open although all their
+findings were judged fixed. Where a partly fixed finding has no comment on the
+PR yet, its comment and its row in the summary say what is left of it; its
+original text stays in the report. A finding whose lines cannot be placed in
+the new code gets no inline comment and stays in the summary.
 
 **A posted comment is not posted again.** When the review is made, it is
 given what the earlier review's publication record says of the inline

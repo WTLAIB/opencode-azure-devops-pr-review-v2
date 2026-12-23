@@ -1,9 +1,10 @@
 # Reviews
 
-This page describes what a review does: the sessions it starts, a review
-of what changed after a push, its stages, severity, its statuses and
-receipt, and the terminal panel. The [README](../README.md) gives the short
-version, and the [commenting guide](COMMENTING.md) what follows a review.
+This page describes what a review does: the sessions it starts, a review of
+what changed after a push, when to stop, its stages, severity, its statuses
+and receipt, and the terminal panel. The [README](../README.md) gives the
+short version, and the [commenting guide](COMMENTING.md) what follows a
+review.
 
 ## Sessions, model requests and cost
 
@@ -142,6 +143,77 @@ review.) A review of the whole PR is always the command without the flag.
   [commenting](COMMENTING.md#comments-of-a-review-made-with---since).
 
 </details>
+
+## Round by round: what is left, and when to stop
+
+AZPR is made to go round with: review, fix, push, review what changed, until
+nothing that matters is left.
+
+1. Review the PR with `/pr-review <PR URL>`.
+2. Fix what is in the way. What you decide not to fix, leave out before the
+   review's comments are posted: **Adjust findings…** in the
+   [terminal panel](#terminal-panel), or `/pr-comment --exclude F-2,F-6`, which
+   replaces the list saved before. The next round keeps them left out.
+3. Push.
+4. Pick **Review new commits…** at the foot of the panel, or type
+   `/pr-review --since`.
+5. Read whether the PR can be wrapped up, and go back to step 2 where it
+   cannot.
+
+Every completed review says it. The report opens with it, the receipt has it
+in its `Wrap-up notice:`, and a comment preview in its `Wrap-up note:`, there
+with your adjustments as they are. After a second round it reads like this:
+
+```text
+Round 2 · reviewed up to 9f3c2e1a0b4d (the round before: 1a2b3c4d5e6f, review 1a2b3c4d) · 3 file(s) reviewed now, 4 carried
+
+Earlier findings: 6
+- Fixed (3): F-1, F-4, F-5
+- Partly fixed (1): F-2 (medium) — what is left: `the timeout path does not release the lock yet`
+- Still there (1): F-3 (low)
+- Cannot tell, which counts as not fixed (1): F-6 (medium)
+
+New findings: 2
+- On code changed in this round, or not shown to be unchanged (1): F-7 (medium)
+- On code not changed in this round (1): F-8 (medium)
+
+Cannot be wrapped up yet: 3 medium (F-2, F-6, F-7).
+Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (F-3).
+```
+
+| In the way | Only listed |
+| --- | --- |
+| Findings of high severity | Findings of low severity, and those you left out |
+| Findings of medium severity, partly fixed ones and those the check could not tell of included | Medium ones that were reported new on code that did not change since the round before |
+| Changed files that no pass reviewed, and a list of the changed files that is not shown to be complete | Findings that need more information, and checks that a reviewer named as not finished |
+| Commits that were pushed while the review ran, and a last look at the PR that failed | |
+
+- **It is a count, and no approval.** AZPR works it out from the review's
+  record, and no model is asked. It says what this review found and could
+  settle: nothing verified the findings, a review can miss a defect, and what
+  is pushed after the review ended is not in it. Nothing of it is posted on
+  the PR.
+- **New findings on unchanged code** were there to be found before, so whether
+  a medium one belongs to this PR is for you to decide; a high one is in the
+  way wherever it stands. Read them all the same: a change can break code that
+  it does not touch. A finding counts as on unchanged code only where its
+  lines, with three more on each side, are what they were at the commit of the
+  round before, in a file that every pass of that round reviewed. A later
+  round looks again: once those lines change, or its check says "partly fixed"
+  or "cannot tell", a medium one is in the way like any other.
+- **Comments you can close.** After a review made with `--since`, the report
+  links AZPR's comments that are still open on the PR although every finding
+  they are about was judged fixed, in that round or an earlier one. That is a
+  model's reading of the code, so look at the correction before you close them
+  on the PR; AZPR closes and answers none. Azure DevOps documents no address
+  of a comment thread, so such a link may open the PR without going to the
+  comment.
+- **Which round it is.** A review without `--since` is round 1. One made with
+  `--since` after a push is the next round, and one made without a push
+  belongs to the round before. "Or later" stands with the number where AZPR
+  0.6.0 to 0.8.0, which did not count the rounds, made a `--since` review of
+  the chain. A review that one of them saved does not say whether the PR can
+  be wrapped up; the next review does.
 
 ## How reviews work
 
@@ -295,6 +367,9 @@ copies that different reviewers get can each produce a finding.
   `Since notice:` line with the review it builds on, the two commits, how many
   files were reviewed, and how many of the earlier findings are still there,
   partly fixed, fixed or could not be told.
+  The receipt of every COMPLETE review has a `Wrap-up notice:` line: whether
+  the PR [can be wrapped up](#round-by-round-what-is-left-and-when-to-stop),
+  what is in the way, and the command to go on with.
 - **PARTIAL**: review sessions answered, but none produced a usable result;
   what they wrote is shown for reference only.
 - **INCOMPLETE / CANCELLED / TIMED_OUT**: the command did not finish. A
@@ -350,10 +425,10 @@ OpenCode shows what a plugin tells a conversation as plain text, so a report
 or a comment preview appears there as Markdown source. In OpenCode's terminal
 UI, AZPR therefore adds a panel beside the conversation: it shows the newest
 report or preview rendered, lists the sessions of the review so that you can
-open one, and lists at its foot what you can do next (stop a run that is
-under way; after a preview, post it or adjust its findings), so that you pick
-a step instead of typing its command. The
-[recording of a real review](DEMO.md#the-terminal-panel) shows the report
+open one, and lists at its foot what you can do next (stop a run that is under
+way; after a preview, post it or adjust its findings; after a push, have the
+new commits reviewed), so that you pick a step instead of typing its command.
+The [recording of a real review](DEMO.md#the-terminal-panel) shows the report
 and the conversation side by side.
 
 - **It opens by itself** when a review or a comment run starts and when a
@@ -388,27 +463,39 @@ and the conversation side by side.
   status bar:
 
   ```text
-  [p] Post 4 comments…   [a] Adjust findings…   [u] Reset adjustments
+  [p] Post 4 comments…   [a] Adjust findings…   [u] Reset adjustments   [r] Review new commits…
   ```
 
   Click one, or press its key while the panel has the keyboard; the keys are
   drawn dim while they would only type a letter into the prompt. A label that
   ends in `…` asks before anything is sent: posting asks once more, with "No,
   post nothing" first, and adjusting opens the findings as a list, where you
-  pick one to leave it out or to choose its level and then apply everything
-  at once (**apply** at the foot of the list, `ctrl+s`, or the list's last
-  row). **Reset adjustments** is there once you have adjusted something and
-  clears all of it. After a review that no preview follows by itself
-  (`afterReview: none`), the row offers **Preview comments** (`c`) instead of
-  posting. Each of them sends the `/pr-comment` command you would type, for
-  the review shown, and its STARTED notice and receipt follow as always. A
-  click there leaves the keyboard with the prompt. If the preview is planned
-  again, or another session comes on screen, while a question is open, the
-  answer is not acted on and the panel says so. Each command also says which
+  pick one to leave it out or to choose its level and then apply everything at
+  once (**apply** at the foot of the list, `ctrl+s`, or the list's last row).
+  **Reset adjustments** is there once you have adjusted something and clears
+  all of it. After a review that no preview follows by itself (`afterReview:
+  none`), the row offers **Preview comments** (`c`) instead of posting. Each
+  of these sends the `/pr-comment` command you would type, for the review
+  shown, and its STARTED notice and receipt follow as always. A click there
+  leaves the keyboard with the prompt. If the preview is planned again, or
+  another session comes on screen, while a question is open, the answer is not
+  acted on and the panel says so. Each `/pr-comment` command also says which
   preview and adjustments it was picked for (`--seen`), and AZPR refuses it
   when they are others by now, for instance after a command typed in the
   review's own session or in another client: nothing is posted that you have
   not read.
+
+  **Review new commits…** (`r`) starts the
+  [next round](#round-by-round-what-is-left-and-when-to-stop) once you pushed.
+  It is there after a review, after its preview and after its comments were
+  posted, wherever `--since` can go on from there. It asks first: the question
+  names the PR, its first row is "No, not now", and the other says what becomes
+  of the comments (previewed, none made, or POSTED without another question),
+  by the flag typed for the review shown or else by your
+  [`afterReview`](COMMENTING.md#automatic-comments-after-a-review). Then it
+  sends that review's command with the PR's URL, `--since` and that flag. With
+  nothing pushed and nothing left to look at again, it says so and asks no
+  model.
 
   While a run is under way (a review, a preview that is being planned, a
   publication), the row offers one thing instead:
@@ -426,7 +513,7 @@ and the conversation side by side.
 - **Keys.** `/pr-panel` shows and hides the panel; it is the panel's only
   command. A click inside its text gives it the keyboard: the arrow keys or
   `j` and `k`, Page Up and Page Down, Home and End scroll, `p`, `a`, `u`,
-  `c` and `s` pick what the foot offers, and Escape or `q` closes it.
+  `c`, `r` and `s` pick what the foot offers, and Escape or `q` closes it.
 - **Mouse.** When the report or preview is longer than the panel, a scroll
   bar in its last column shows where you are. Drag its thumb, click its
   track to jump there, or turn the wheel (three rows a notch, as in
@@ -444,10 +531,10 @@ and the conversation side by side.
 
 The panel shows what AZPR already put into your conversation and into the
 session that holds a report. It sends nothing by itself and never a prompt:
-the one thing it sends is the command of a step you pick (`/pr-comment`, or
-`/pr-stop` for a run under way), which AZPR takes like a typed one, and
-posting and stopping always ask first. It comes with
-the package and needs no setup; `terminalPanel` is its one setting. Other
-OpenCode clients, such as the desktop app, do not load it and show AZPR's
-notices as before. The same terminal part brings the
-[setup dialogs](SETTINGS.md#setup-in-the-terminal-ui).
+the one thing it sends is the command of a step you pick (`/pr-comment`, a
+review with `--since`, or `/pr-stop` for a run under way), which AZPR takes
+like a typed one, and posting, reviewing and stopping always ask first. It
+comes with the package and needs no setup; `terminalPanel` is its one setting.
+Other OpenCode clients, such as the desktop app, do not load it and show
+AZPR's notices as before. The same terminal part brings the [setup
+dialogs](SETTINGS.md#setup-in-the-terminal-ui).

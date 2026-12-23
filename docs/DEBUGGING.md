@@ -84,14 +84,18 @@ terminal UI, not by the service, and only when the terminal UI starts.
   conversation still names it, and `/pr-comment --show` shows a saved preview
   again.
 - **Nothing to pick at the foot of the panel.** The steps are offered by the
-  notice that happened last, and only by a comment preview or by a review
-  that no preview follows: once a run starts or another receipt arrives, they
-  are gone, and a run under way offers only **Stop this run…**. A preview
-  that an earlier version left in the conversation offers none;
-  `/pr-comment --show` shows it again with them. A review with more than 200
-  findings offers none either; type the commands its receipt names. A run
-  that a version before 0.4.5 started cannot be stopped from the panel; type
-  the `/pr-stop` command its STARTED notice shows.
+  notice that happened last, and only by a comment preview, a publication or a
+  review that no preview follows: once a run starts or another receipt
+  arrives, they are gone, and a run under way offers only **Stop this run…**.
+  **Review new commits…** is missing where its command would be refused ([when
+  `--since` refuses](REVIEWING.md#after-a-push-review-what-changed---since)),
+  where the whole PR has to be reviewed again, and in a notice that a version
+  before 0.9.0 left; type the command its receipt or report names. A preview
+  that an earlier version left in the conversation offers none; `/pr-comment
+  --show` shows it again with them. A review with more than 200 findings
+  offers none either; type the commands its receipt names. A run that a
+  version before 0.4.5 started cannot be stopped from the panel; type the
+  `/pr-stop` command its STARTED notice shows.
 - **The panel says RUNNING, and stopping answers "No active review in this
   conversation matches that request".** The OpenCode process that ran the
   run was restarted, so the run ended without a receipt and the panel has
@@ -104,7 +108,7 @@ terminal UI, not by the service, and only when the terminal UI starts.
   was open while the preview was planned again, the run it asked about ended,
   another session came on screen or the panel was closed. Read what the
   panel shows now, then pick.
-- **"/pr-comment was not started"** (or "/pr-stop"). The reason follows, as
+- **"/pr-comment was not started"** (or another command). The reason follows, as
   for a typed command: another AZPR command is running in the conversation or on the PR,
   the review is no longer kept, or the terminal UI could not reach the
   OpenCode server. "Review … is no longer as it was shown" means that the
