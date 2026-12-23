@@ -30,8 +30,9 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
  * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
  * them, and commands start all the same.
- * Last, a review made with --since after a push that changed no file of the PR: it runs no session,
- * and the panel shows the report its receipt encloses, with a review's steps under it.
+ * Last, a review made with --since after a push that changed no file of the PR: its one session checks
+ * the earlier findings, and the panel lists it and shows the report it holds, with a review's steps
+ * under it.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
@@ -69,7 +70,8 @@ let release; const held = new Promise(resolveHeld => { release = resolveHeld; })
 const levelOf = id => (Number(id.split('-')[1]) - 1) % 3 === 2 ? 'low' : 'high';
 const textOf = content => typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part.text ?? '').join('') : '';
 // The two reviewer models of models.review.reviewers, one per pass: a request says which model it is for, never
-// which role. The first one also checks duplicates, rates and plans the comments, which its payload tells apart.
+// which role. The first one also checks duplicates, rates, plans the comments and checks an earlier review's
+// findings, which its payload tells apart.
 const FIRST = 'first', SECOND = 'second';
 // Shards are made of the sorted paths, and findings are numbered by path: the last file holds the last findings.
 const LAST_FILE = [...files].sort().at(-1);
@@ -88,6 +90,10 @@ const provider = createServer(async (request, response) => {
       // What two sessions reported in one file: the later findings repeat the first one.
       const [kept, ...repeated] = assignment.findingIds;
       final = { status: 'COMPLETE', merged: repeated.map(id => ({ id, mergedInto: kept, reason: 'The same missing guard, reported by the other pass.' })), report: `Duplicates of ${assignment.file} merged.` };
+    } else if (assignment?.kind === 'fix-check') {
+      // The findings of the earlier review (--since): it looks at the first one's file as it was, and finds all of them still there.
+      if (!results) call = { name: 'azpr_read_file', arguments: { path: /:(\/[^:]+)/.exec(assignment.findings[0].location)[1], version: 'base' } };
+      else final = { checks: assignment.findingIds.map(id => ({ id, state: 'open', reason: 'The guard is still missing there.' })) };
     } else if (assignment?.kind === 'rating') {
       final = { status: 'COMPLETE', ratings: assignment.findingIds.map(id => ({ id, severity: levelOf(id), reason: 'Rated from the finding\'s text.' })), report: 'Levels set from the texts alone.' };
     } else if (assignment?.files) {
@@ -1083,12 +1089,12 @@ try {
   result.rows = `${result.rows}; after a preview its next steps are one row at the panel's foot: findings left out from their list (applied with a click and with the key at its foot) and the comments posted without typing; a click leaves the keyboard with the prompt`;
 
   // 11. A review made with --since, typed in the conversation after a push that changed no file of the PR. No
-  // session runs and no model is asked: the run's receipt encloses the report, and the panel, asked for, shows it
-  // under that run's status, opening with what the review builds on. It lists no session, since the run has none
-  // (the one the earlier review keeps is that review's). The earlier review was adjusted in step 10, and the review
-  // that builds on it carries those adjustments: its foot offers a preview, the findings to adjust and the reset
-  // of what was adjusted, and nothing to post. A terminal of its own: the one above ended with a press that was
-  // never let go.
+  // reviewer runs: the one session checks the earlier review's findings, all still there, and holds the report. The
+  // panel, asked for, lists that session (the one the earlier review keeps is that review's) and shows the report,
+  // which opens with what the review builds on and what became of those findings. The earlier review was adjusted in
+  // step 10, and the review that builds on it carries those adjustments: its foot offers a preview, the findings to
+  // adjust and the reset of what was adjusted, and nothing to post. A terminal of its own: the one above ended with
+  // a press that was never let go.
   await closeTerminal();
   const reviewedHead = azure.state.head, pushedHead = 'd'.repeat(40);
   azure.push({ head: pushedHead });
@@ -1105,31 +1111,34 @@ try {
   for (let attempt = 0; attempt < 300 && !(sinceReceipt = await sinceEnd()); attempt++) await sleep(200);
   assert.ok(sinceReceipt, 'The review made with --since did not end with a receipt.');
   const sinceRun = /^\[AZPR ([a-f0-9]{8})\]/.exec(sinceReceipt)[1];
-  assert.ok(sinceReceipt.startsWith(`[AZPR ${sinceRun}] COMPLETE; coverage complete, 6/6 file(s) in every pass; verification none\n\nSince notice: this review builds on review ${review} (${reviewedHead.slice(0, 12)} → ${pushedHead.slice(0, 12)}): 0 file(s) reviewed now, 6 carried; findings: `), sinceReceipt.slice(0, 600));
-  assert.match(sinceReceipt, /\nReport data:\n<azpr_report_data>\n/, 'A review without a session has its report in the receipt.');
-  assert.doesNotMatch(sinceReceipt, /Report delivery|session=/, sinceReceipt.slice(0, 600));
-  assert.equal(requests.length, beforeSince, 'A review made of what is carried asks no model.');
-  assert.deepEqual((await api('/api/session')).data.map(session => session.id).sort(), sessionsBeforeSince, 'It starts no session.');
+  assert.ok(sinceReceipt.startsWith(`[AZPR ${sinceRun}] COMPLETE; coverage complete, 6/6 file(s) in every pass; verification none\n`), sinceReceipt.slice(0, 600));
+  assert.match(sinceReceipt, new RegExp(`\\nSince notice: this review builds on review ${review} \\(${reviewedHead.slice(0, 12)} → ${pushedHead.slice(0, 12)}\\): 0 file\\(s\\) reviewed now, 6 carried; earlier findings: 6 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0\\.\\n`), sinceReceipt.slice(0, 900));
+  const checkSession = /^- azpr-review-fix-check: COMPLETE; session=(ses_\w+); model=fixture\/first$/m.exec(sinceReceipt)?.[1];
+  assert.ok(checkSession, sinceReceipt.slice(0, 1200));
+  assert.deepEqual(requests.slice(beforeSince).map(request => [request.stage, request.model, request.sessionID]), [['fix-check', FIRST, checkSession], ['fix-check', FIRST, checkSession]], 'Only the check of the earlier findings asks a model.');
+  assert.deepEqual((await api('/api/session')).data.map(session => session.id).filter(id => !sessionsBeforeSince.includes(id)), [checkSession], 'It is the one session of the run.');
   // terminalPanel is manual since step 8: the panel opens when it is asked for.
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'The panel does not show the review made with --since.');
   const inPanel = shot => scrolled(shot).join(' ').replace(/\s+/g, ' ');
-  const sinceShot = await steadyShot(shot => inPanel(shot).includes(`This review builds on review ${review}: that review describes`), 'The panel does not show the report that the receipt of the review made with --since encloses.');
-  assert.doesNotMatch(inPanel(sinceShot), /Sessions \(click one to open it\)|● [a-z]+ +(?:Review \(|Duplicate check|Severity rating)/, 'The panel lists a session for a run that had none.');
+  const sinceShot = await steadyShot(shot => inPanel(shot).includes(`This review builds on review ${review}: that review describes`), 'The panel does not show the report of the review made with --since.');
+  assert.match(inPanel(sinceShot), /Sessions \(click one to open it\).*● complete +Fix check/, 'The panel does not list the session that checked the earlier findings.');
+  assert.doesNotMatch(inPanel(sinceShot), /● [a-z]+ +(?:Review \(|Duplicate check|Severity rating)/, 'The panel lists a session of the earlier review.');
+  await steadyShot(shot => /Earlier findings: 6 still there, 0 partly fixed, 0 cannot tell, 0 fixed\. New findings: 0\./.test(inPanel(shot)), 'The report does not open with what became of the earlier findings.');
   assert.ok(sinceReceipt.includes(`\nThis review carries a person's adjustments from review ${review} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n`), 'The receipt does not say that the review carries the adjustments of the earlier one.');
   await see(/\[c\] Preview comments\s+\[a\] Adjust findings…\s+\[u\] Reset adjustments/, 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust and the reset of what was adjusted.');
   assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
-  result.since = 'a review made with --since after a push that changed no file: no session and no model request; the panel shows the report from the receipt under that run, lists no session and offers a preview, the findings to adjust and the reset of the adjustments it carries, and nothing to post';
+  result.since = 'a review made with --since after a push that changed no file: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report and offers a preview, the findings to adjust and the reset of the adjustments it carries, and nothing to post';
 
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
-  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, duplicate check, rating and planner asked a model, and the fixture\'s own prompt the conversation\'s: the panel asked none.');
+  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s own prompt the conversation\'s: the panel asked none.');
   // Which model each stage asked: the second reviewer model only reviews; the first one also checks the
-  // duplicates, rates (without tools) and plans the comments.
+  // duplicates and the earlier findings, rates (without tools) and plans the comments.
   assert.deepEqual([...new Set(requests.filter(request => request.model === SECOND).map(request => request.stage))], ['review']);
   // (A grouping pass before the planning pages runs only where findings could share a page; it is the planner's.)
-  assert.deepEqual([...new Set(requests.filter(request => request.model === FIRST).map(request => request.stage ?? request.work))].filter(kind => kind !== 'group').sort(), ['duplicates', 'plan', 'rating', 'review']);
+  assert.deepEqual([...new Set(requests.filter(request => request.model === FIRST).map(request => request.stage ?? request.work))].filter(kind => kind !== 'group').sort(), ['duplicates', 'fix-check', 'plan', 'rating', 'review']);
   const ratingRequests = requests.filter(request => request.stage === 'rating');
   assert.deepEqual(ratingRequests.map(request => [request.model, request.tools, request.sessionID]), [[FIRST, 0, reportSession]], 'One rating request, of the first reviewer model, without tools, in the session that then holds the report.');
   assert.equal(requests.filter(request => request.stage === 'duplicates').length, 1, 'One duplicate check: one file holds findings of two sessions.');
