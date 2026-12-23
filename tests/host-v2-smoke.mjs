@@ -1351,7 +1351,7 @@ try {
   // earlier review).
   const sinceReport = await reportOf(sinceReceipt);
   assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**這份審查沿用審查 ${earlierID}：那份審查描述的是 \`${short(earlierHead)}\`，這份是 \`${short(sinceHead)}\`。檔案：這次審查 1 個，沿用 1 個。先前的發現：還在 1 則、部分修正 0 則、無法判斷 0 則、已修正 0 則。新發現：1 則。**\n\n`), sinceReport.slice(0, 400));
-  assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。\n\n### 還在：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 那一行沒有變。\n\n'), sinceReport);
+  assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。\n\n### 還在：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。\n\n'), sinceReport);
   assert.ok(sinceReport.includes('\n| 🔴 high | F-1 — 缺少防護會遺失狀態 | head:/src/fixture.js:1 |\n| 🔴 high | F-3 — 缺少防護會遺失狀態 | head:/src/other.js:1 |\n'), sinceReport);
   assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 還在，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
   assert.equal(sinceReport.split('**先前的發現:**').length - 1, 1, 'Only the earlier finding is marked.');
@@ -1446,7 +1446,7 @@ try {
   // The same command without a push checks that finding alone, and what was found of the other one stands.
   const settled = await since();
   assert.deepEqual([settled.created, settled.checks.length, packetOf(settled.checks[0]).assignment.findingIds, statesOf(settled)], [1, 3, ['F-3'], [['F-1', 'open'], ['F-3', 'open']]]);
-  assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 那一行沒有變。（沿用審查 ${later.id} 的判斷，之後沒有新的推送）\n`), settled.report);
+  assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。（沿用審查 ${later.id} 的判斷，之後沒有新的推送）\n`), settled.report);
 
   // A push that corrects F-1's line: its file is reviewed again and nothing is reported there, the check names the
   // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left.
@@ -1457,7 +1457,7 @@ try {
   correctedFile = null;
   assert.ok(corrected.receipt.includes(`\nSince notice: this review builds on review ${settled.id} (${short(laterHead)} → ${short(fixedHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), corrected.receipt);
   assert.deepEqual([statesOf(corrected), corrected.saved.method.since.retired.map(row => [row.id, row.reason, row.check?.evidence ?? row.into])], [[['F-3', 'open']], [['F-1', 'fixed', ['head:/src/fixture.js:1']], ['F-2', 'merged', 'F-1']]]);
-  assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 第一行恢復了防護。\n  - 修正的地方：`head:/src/fixture.js:1`\n\n'), corrected.report);
+  assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：第一行恢復了防護。\n  - 修正的地方：`head:/src/fixture.js:1`\n\n'), corrected.report);
   assert.doesNotMatch(corrected.report, /\n### F-1 — /, 'A fixed finding is none of the findings of the report.');
   const correctedPreview = await commentStep(sinceOrigin, corrected.receipt);
   assert.match(correctedPreview.receipt, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${corrected.id}\\n`), correctedPreview.receipt);
