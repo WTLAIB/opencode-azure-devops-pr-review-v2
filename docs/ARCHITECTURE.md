@@ -2073,7 +2073,9 @@ decided several things in it:
   The panel therefore reads the inbox of the report session from the server
   itself (`client.session.inbox.list`) and keeps what it read, with each notice
   that the host's events tell of since (an event names the notice beside the
-  item, as `inboxID`). A session the
+  item, as `inboxID`). What was read is not taken back: a notice that a person
+  removes from the conversation by undoing a prompt can still be shown, with
+  its steps, until the terminal UI is connected anew. A session the
   server no longer has is counted as deleted, not listed, whatever the host
   still holds of it and whatever a lookup under way answers later. Only the
   server's answer establishes that: a not-found error, a lookup that

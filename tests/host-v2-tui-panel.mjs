@@ -944,7 +944,8 @@ try {
   await see(/● complete +Severity rating \(report\) ses_/, 'The session on screen is not listed as the one holding the report.');
   // More happens in the conversation, by another client of the server: a check, whose notices only the host's events
   // tell of here. The panel follows it, also once the host has dropped what it held of that conversation, as it does
-  // when a session is created. Then the saved preview again.
+  // when a session is created. (Nothing on the screen says that it did, so this waits a moment, and could miss a panel
+  // that falls back on a slow machine; the view's unit test needs no clock.) Then the saved preview again.
   const elsewhere = (name, text) => api(`/api/session/${origin}/command`, { name, text, delivery: 'steer' });
   await elsewhere('pr-check', PR_URL);
   const checkRun = (await see(/AZPR ([a-f0-9]{8}) · READY/, 'In the report session the panel does not follow what happens in the conversation.'))[1];
@@ -1174,15 +1175,24 @@ try {
   await steadyShot(shot => headed(shot, review) && shot.dump.includes(posting) && scrolled(shot).join('\n') !== scrolled(againShot).join('\n') && passedOver(tooEarly).test(screen()), 'The line about the last run did not stay in place while the text scrolled.');
   key('Home');
   await see(/Sessions \(click one to open it\)/, 'The text did not scroll back to its beginning.');
-  // A step that is back does what it did: posting asks, with "no" first. (Step 10 adjusted this review from its own
-  // session, so that a confirmed posting would be refused here, by a notice: none arrives.)
-  const toldBeforePosting = (await inbox()).length;
-  key('p');
-  await see(/Post these comments on the pull request\?/, 'A step that came back did not ask before posting.');
+  // A step that is back does what it did. Posting asks, with "no" first: Enter alone sends nothing. Confirmed, the
+  // command carries the word of the preview on screen, and step 10 adjusted that review from its own session: the
+  // runtime refuses it, which a toast says, and posts nothing.
+  const refusal = wrapped('/pr-comment was not started:');
+  const posts = async () => { await click('Sessions (click one to open it)'); key('p'); await see(/Post these comments on the pull request\?/, 'A step that came back did not ask before posting.'); };
+  const questionClosed = () => see(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
+  await posts();
   key('Enter');
-  await see(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
+  await questionClosed();
   await sleep(1500);
-  assert.equal((await inbox()).length, toldBeforePosting, 'Enter alone sent the command that posts.');
+  assert.doesNotMatch(screen(), refusal, 'Enter alone sent the command that posts.');
+  await posts();
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  await questionClosed();
+  await see(refusal, 'The comments of a preview that is no longer current were not refused.');
+  await see(shown => !refusal.test(shown), 'The toast did not go away.', 30000);
   assert.deepEqual([azure.state.threads.length, requests.length, (await api('/api/session')).data.map(session => session.id).sort()], [threadsThen, requestsThen, sessionsBeforeSince], 'A review with nothing pushed posted something, asked a model or created a session.');
 
   // Now something is pushed.

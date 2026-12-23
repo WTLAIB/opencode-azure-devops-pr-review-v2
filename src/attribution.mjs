@@ -32,7 +32,7 @@ const vocabulary = {
     lead: 'AI-generated review; not human review or approval. ', quick: 'Review method: quick review, not independently verified', reviewers: 'Review method: findings checked by their reviewer against the source, no separate verification',
     sinceReviewers: 'Review method: findings checked by their reviewer against the source, in this review or in an earlier review of this PR that it builds on; no separate verification',
     coverage: 'coverage incomplete', models: 'Models:', separator: '; ', end: '. ' },
-  tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發佈，不表示該使用者已驗證這些結論。',
+  tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發布，不表示該使用者已驗證這些結論。',
     roles: { 'fix-check': '修正檢查', review: '審查', dedupe: '重複檢查', rating: '嚴重度評定' }, pass: n => `（第 ${n} 次）`, stage: '階段', model: '實際選用的 provider/model ID', sessions: '工作階段數', count: '回報問題數', dispositions: '問題處置', finding: '問題', result: '結果', merged: '合併至',
     note: '此處記錄 OpenCode 實際選用的模型 ID，不是對供應商後端模型身分的獨立驗證；不包含主對話及宿主的輔助模型。', comment: 'AI 審查，非人工審查或核准。模型：',
     method: { one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
@@ -178,10 +178,10 @@ export function renderCommentActions(id, language, after, { unsaved = false, car
       'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart, unless the receipt says that a save failed. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
     ['PR 留言', '預覽留言（會使用模型，不會發布）', '排除發現或調整嚴重度（使用報告中的 ID；新的清單會取代已保存的清單），再檢視新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
       `這些指令不需要 review ID：會作用於本對話目前的 review，即本份，直到本對話有另一份 review 完成或被使用。之後要指定本份時，請加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
-      'Review 與預覽保存於本機的私有目錄（最近 20 份），重新啟動 OpenCode 後仍可使用，除非收據註明保存失敗。發布時會略過 PR 上已存在的留言，可安全地重新執行。'],
+      'Review 與預覽保存於私有目錄（最近 20 份），重新啟動 OpenCode 後仍可使用，除非收據註明保存失敗。發布時會略過 PR 上已存在的留言，可安全地重新執行。'],
     ['PR 留言', '预览留言（会使用模型，不会发布）', '排除发现或调整严重度（使用报告中的 ID；新的清单会取代已保存的清单），再查看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
       `这些命令不需要 review ID：会作用于本对话当前的 review，即本份，直到本对话有另一份 review 完成或被使用。之后要指定本份时，请加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
-      'Review 与预览保存于本机的私有目录（最近 20 份），重新启动 OpenCode 后仍可使用，除非回执注明保存失败。发布时会略过 PR 上已存在的留言，可安全地重新运行。']);
+      'Review 与预览保存于私有目录（最近 20 份），重新启动 OpenCode 后仍可使用，除非回执注明保存失败。发布时会略过 PR 上已存在的留言，可安全地重新运行。']);
   // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
   const kept = !unsaved ? retention : pick(language,
     'This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it. Publishing skips comments that already exist on the PR, so it is safe to run again.',
