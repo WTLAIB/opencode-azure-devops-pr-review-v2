@@ -450,9 +450,13 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
   for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`To have those files reviewed, run /pr-${mode} --since in this conversation: it reviews them and what changed since, and keeps the rest.`), mode);
   // The comment flag that was typed goes with it: without it the settings would decide what follows that review.
   for (const flag of ['--preview', '--publish', '--no-comment']) assert.ok(notice({ advice: { flag } }).endsWith(`To have those files reviewed, run /pr-review --since ${flag} in this conversation: it reviews them and what changed since, and keeps the rest.`), flag);
-  // A review that `--since` would refuse to build on: the command that was typed, for the whole PR, with that flag's own reason.
-  assert.equal(notice({ advice: { unfit: 'its list of the changed files was incomplete' } }), `${names} To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
-  assert.ok(notice({ advice: { unfit: 'x', follows: true } }).endsWith(' run the same command again once the automatic comment step that follows has ended, for the whole PR: --since cannot build on this review (x).'));
+  // A review that `--since` cannot go on from (`whole` in the answer of `wrapUp`, which the line on wrapping up goes by
+  // too): the command that was typed, for the whole PR, with that flag's own reason where the review's record bars it.
+  const wrapped = { line: 'cannot be wrapped up yet', way: 'look', whole: false, unfit: '', leave: [] };
+  assert.equal(notice({ wrapUp: wrapped }), `${names} ${since}`);
+  assert.equal(notice({ wrapUp: { ...wrapped, whole: true } }), `${names} To have those files reviewed, run the same command again, for the whole PR.`);
+  assert.equal(notice({ wrapUp: { ...wrapped, whole: true, unfit: 'its list of the changed files was incomplete' } }), `${names} To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
+  assert.ok(notice({ wrapUp: { ...wrapped, whole: true, unfit: 'x' }, advice: { follows: true } }).endsWith(' run the same command again once the automatic comment step that follows has ended, for the whole PR: --since cannot build on this review (x).'));
   // Where a command without a URL would take another PR, the command names this one's, and needs no conversation. A
   // comment step that runs first is waited for: until it has ended, the command is refused.
   const url = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7';

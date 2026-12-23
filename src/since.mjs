@@ -336,13 +336,13 @@ const AROUND = 3;
 /**
  * A file's text between lines that no file has (its bytes are one character each, none above 0xFF), as many on each
  * side as are looked at around a finding: a range near the file's beginning or end is found at another commit only
- * where it stands as near to the file's beginning or end there. A carriage return at the very end is a character of
- * its line: with the line break that the frame puts after it, it would be read as a part of that break.
+ * where it stands as near to the file's beginning or end there. A last line without a line break gets the one of two
+ * characters: after a carriage return, which is a character of that line, the other would be read as one with it.
  */
 function framed(file) {
   if (file.binary || file.tooLarge) return file;
-  const edge = '\u2191\n'.repeat(AROUND), text = file.latin1.replace(/\r$/, '\u2190');
-  return { latin1: `${edge}${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${edge}` };
+  const edge = '\u2191\n'.repeat(AROUND);
+  return { latin1: `${edge}${file.latin1}${file.latin1 === '' || file.latin1.endsWith('\n') ? '' : '\r\n'}${edge}` };
 }
 
 /**

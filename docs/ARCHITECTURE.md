@@ -452,20 +452,24 @@ A review states its status, its coverage and its method separately:
   every pass, the receipt gives the command that has it reviewed
   (`renderCoverageNotice`): that of the review's mode with `--since` and the
   comment flag that was typed, since without it `afterReview` could post what
-  the person kept from being posted; or the command that was run, for the whole
-  PR, where `--since` would refuse to build on this review (`unfit`). Before it
-  stands what has to change first: that a session failed, whose reason its line
-  or the report gives, and, where OpenCode attempted a compaction in a session
-  with a single file, whose limit to raise. A run that ended without a usable
-  answer says the latter too, and to run the same command again. What the
-  command depends on is read when the receipt's text is made (`advice`). A
-  command without a URL takes the PR of the conversation's current review:
-  where a person used a review of another PR there while the run was under way,
-  the receipt's command names this PR's URL. Where a comment step follows, the
-  receipt says to wait for its end, since a command is refused until then. A
-  run that was stopped gives no such advice, also one that was stopped while its
-  report was delivered. The receipt names no file: a path is Azure DevOps'
-  text, and the panel reads a receipt's own lines.
+  the person kept from being posted; or the command that was run, for the
+  whole PR, where `--since` cannot go on from this review (`whole` in the
+  [answer on wrapping up](#whether-a-pr-can-be-wrapped-up): the review's
+  record bars it, `unfit`, or its list of files is not shown to be whole).
+  Before it stands what has to change first: that a session failed, whose
+  reason its line or the report gives, and, where OpenCode attempted a
+  compaction in a session with a single file, whose limit to raise. A run that
+  ended without a usable answer says the latter too, and to run the same
+  command again. What the command depends on is read when the receipt's text
+  is made (`advice`). A command without a URL takes the PR of the
+  conversation's current review: where a person used a review of another PR
+  there while the run was under way, the receipt's command names this PR's
+  URL; and its `/pr-comment --exclude` example names this review where any
+  other one is the current one. Where a comment step follows, the receipt says
+  to wait for its end, since a command is refused until then. A run that was
+  stopped gives no such advice, also one that was stopped while its report was
+  delivered. The receipt names no file: a path is Azure DevOps' text, and the
+  panel reads a receipt's own lines.
 - **Method.** Every review records `verification: "none"` and `method` (`kind:
   "reviewers"`; `version` 1, or 3 with `since` for a review made with
   `--since`, below): the models asked for (`requested`), for each pass its
@@ -2152,18 +2156,20 @@ one of the PR than this; and whether that one can be built on, `unfit`). That
 leaves out a mode without models, and other models, another rating or another
 output language in the settings than the review was made with. Nor is it
 offered where the review says itself that the whole PR has to be reviewed
-again, with a saved preview shown while the conversation has a run under way,
-or in one of AZPR's own sessions, where a review command is refused. A
-conversation forked from this one holds copies of the notices that had been
-delivered by then, and none of those that still waited in its inbox; where one
-of them offers the step, the command works there too, since it names the PR.
-The step, **Review new commits…**, asks first, in a list whose question names
-the PR and whose first row reviews nothing. The second row says what follows:
-the comments are previewed, none are made, or they are POSTED without another
-question. AZPR does not look for new commits by itself: with nothing pushed,
-no file to review and no finding to check again, the run ends without a model
-and says so, and its receipt offers nothing, so the panel's steps are gone
-until a preview is shown again (`/pr-comment --show`).
+again, or in one of AZPR's own sessions, where a review command is refused.
+What is under way is not asked, as it is not for the other steps: a run can
+begin or end before the step is picked, and a command that meets one is
+refused and says so. A conversation forked from this one holds copies of the
+notices that had been delivered by then, and none of those that still waited
+in its inbox; where one of them offers the step, the command works there too,
+since it names the PR. The step, **Review new commits…**, asks first, in a
+list whose question names the PR and whose first row reviews nothing. The
+second row says what follows: the comments are previewed, none are made, or
+they are POSTED without another question. AZPR does not look for new commits
+by itself: with nothing pushed, no file to review and no finding to check
+again, the run ends without a model and says so, and its receipt offers
+nothing, so the panel's steps are gone until a preview is shown again
+(`/pr-comment --show`).
 
 **A run under way offers to be stopped.** A STARTED notice ends with the
 command that stops its run, in the conversation and with an ID to copy. The

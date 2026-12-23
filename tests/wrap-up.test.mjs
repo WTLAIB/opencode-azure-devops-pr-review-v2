@@ -268,7 +268,9 @@ test('the receipt says it in one line after the --since notice, with the command
   assert.match(notice(record(), { mode: 'deep', advice: { url: '', flag: '--publish', follows: true } }), / After another push, run \/pr-deep --since --publish in this conversation once the automatic comment step that follows has ended\.$/);
   const elsewhere = { advice: { url: 'https://dev.azure.com/org/p/_git/r/pullrequest/5', flag: '', follows: false } };
   assert.match(notice(record(), elsewhere), / After another push, run \/pr-review https:\/\/dev\.azure\.com\/org\/p\/_git\/r\/pullrequest\/5 --since\.$/);
-  assert.ok(notice(record(high), elsewhere).endsWith(`/pullrequest/5 --since.${leaving('F-2', ' aaaa1111')}`), 'The review by its ID there: this conversation\'s commands act on another one.');
+  // The review by its ID where this conversation's commands act on another one, also one of the same PR, for which the review command needs no URL.
+  assert.ok(notice(record(high), { advice: { ...elsewhere.advice, review: 'aaaa1111' } }).endsWith(`/pullrequest/5 --since.${leaving('F-2', ' aaaa1111')}`));
+  assert.ok(notice(record(high), { advice: { url: '', review: 'aaaa1111' } }).endsWith(` run /pr-review --since in this conversation.${leaving('F-2', ' aaaa1111')}`));
   assert.ok(notice(record({ dispositions: [reported('F-1', 'high'), reported('F-2', 'high')], adjustments: { excluded: ['F-1'], severity: {} } })).endsWith(leaving('F-1,F-2')));
   assert.match(notice(record({ final: { listWhole: false } }), { advice: { url: '', flag: '--publish', follows: true } }), / Run the same command again once the automatic comment step that follows has ended, for the whole PR; nothing has to be pushed first\.$/);
   // The receipt counts the comments that can be closed and leaves the links to the report.

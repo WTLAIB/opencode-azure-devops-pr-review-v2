@@ -927,6 +927,9 @@ function sinceCommand(run) {
   return { command: sinceText({ mode: run.mode, url, flag }), here: url ? '' : ' in this conversation', wait: follows ? ' once the automatic comment step that follows has ended' : '' };
 }
 
+/** The way out where `--since` cannot go on from a review (`whole` in `run.wrapUp`): the command that was typed, for the whole PR, and what bars it where the review's record does. */
+const wholeAgain = ({ unfit }, wait) => `the same command again${wait}, for the whole PR${unfit ? `: --since cannot build on this review (${unfit})` : ''}`;
+
 /**
  * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
  * session comes first, the models of the sessions that held a single file and met a compaction (`reviewerFailures`,
@@ -936,7 +939,7 @@ function sinceCommand(run) {
  */
 function renderCoverageNotice(run, status) {
   const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
-  const { stopped = false, unfit = '', url = '' } = run.advice ?? {}, { command, here, wait } = sinceCommand(run);
+  const { stopped = false, url = '' } = run.advice ?? {}, { command, here, wait } = sinceCommand(run);
   const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
   if (stopped || (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status)))) return '';
   const text = [
@@ -944,9 +947,9 @@ function renderCoverageNotice(run, status) {
     ...(other ? ['A session failed; its line above or the report says why: where that needs a fix, fix it first.'] : []),
     ...(full.length ? [`OpenCode tried to compact a session that had a single file to review, as it does when the model's context is full (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
     // Without a usable review nothing was saved, so the command that was typed is run again, also one with `--since`.
-    // What `--since` cannot build on is the word of the review's record, as that command reads it.
+    // Whether `--since` can go on from the review is one answer, which the line on wrapping up goes by as well.
     !left ? url ? `Then run ${command}.` : 'Then run the same command again.'
-      : unfit ? `To have those files reviewed, run the same command again${wait}, for the whole PR: --since cannot build on this review (${unfit}).`
+      : run.wrapUp?.whole ? `To have those files reviewed, run ${wholeAgain(run.wrapUp, wait)}.`
         : `To have those files reviewed, run ${command}${here}${wait}: it reviews them and what changed since, and keeps the rest.`,
   ].join(' ');
   return `\nCoverage notice: ${text.replace(/^(?:The|A) /, word => word.toLowerCase())}\n`;
@@ -959,9 +962,9 @@ function renderCoverageNotice(run, status) {
  */
 function renderWrapUpNotice(run) {
   if (!run.wrapUp) return '';
-  const { line, way, whole, unfit, asks, leave, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run);
-  const target = whole ? `the same command again${wait}, for the whole PR${unfit ? `: --since cannot build on this review (${unfit})` : ''}` : `${command}${here}${wait}`;
-  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment${here ? '' : ` ${run.id}`} --exclude ${leave.join(',')} (the list replaces the saved one).`
+  const { line, way, whole, asks, leave, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run), { review = '' } = run.advice ?? {};
+  const target = whole ? wholeAgain(run.wrapUp, wait) : `${command}${here}${wait}`;
+  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment${review ? ` ${review}` : ''} --exclude ${leave.join(',')} (the list replaces the saved one).`
     : way === 'look' ? `Run ${target}; nothing has to be pushed first.${asks ? ' It says so when there is nothing newer.' : ''}` : `After another push, run ${target}.`;
   const open = !comments ? '' : comments.unread ? ' Whether comments about fixed findings are still open on the PR could not be read.'
     : ` ${comments.threads.length} comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.`;

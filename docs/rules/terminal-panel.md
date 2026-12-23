@@ -75,11 +75,12 @@ written, and write a new one there, not here.
   offer asks what the command asks, by the same functions (the organization of
   the settings, and the review that `--since` would choose now, which can be a
   later one than this, and whether it can be built on). Nor where the review
-  says itself that the whole PR has to be reviewed again, with a saved preview
-  shown while the conversation has a run under way, or in one of AZPR's own
-  sessions, where a review command is refused. It carries no `--seen`: it acts
-  on the PR and not on what the panel shows of a preview, and `--since` finds
-  the PR's latest review itself.
+  says itself that the whole PR has to be reviewed again, or in one of AZPR's
+  own sessions, where a review command is refused. What is under way is not
+  asked, as it is not for the other steps: a run can begin or end before a
+  step is picked, and a command that meets one is refused and says so. It
+  carries no `--seen`: it acts on the PR and not on what the panel shows of a
+  preview, and `--since` finds the PR's latest review itself.
 - A run that starts says with its STARTED notice that it can be stopped
   (`azpr.next.stop`, the run's ID, written where the notice is: `launch` in
   `runtime.mjs`), and `stopOf` holds that to its form and to the run the

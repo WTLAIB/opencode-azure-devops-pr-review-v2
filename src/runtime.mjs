@@ -1922,13 +1922,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
     const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
     // What the receipt's word on what is left to do goes by (`renderCoverageNotice`, `renderSinceNotice`), read with the
-    // receipt's text: whether the run was stopped, whether a later `--since` can build on this review, the comment flag
-    // that was typed, and whether the comment step runs first, since a command typed before it has ended is refused. A
-    // command without a URL takes the PR of the conversation's current review: where a person used a review of another
-    // PR here while this run was under way, the receipt's command names this one's URL.
-    const bare = status === 'COMPLETE' || typed.current;
-    run.advice = { stopped: Boolean(stopped), unfit: status === 'COMPLETE' && review ? unfit(review) : '', flag: request.flag ?? '', follows,
-      url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };
+    // receipt's text: whether the run was stopped, the comment flag that was typed, and whether the comment step runs
+    // first, since a command typed before it has ended is refused. A command that names neither goes by the
+    // conversation's current review: where a person used another one here while this run was under way, the receipt's
+    // review command names this PR's URL if that one is of another PR, and its `/pr-comment` names this review.
+    const bare = status === 'COMPLETE' || typed.current, current = currentReview(run.origin, run.origin);
+    run.advice = { stopped: Boolean(stopped), flag: request.flag ?? '', follows, url: bare && current?.prUrl !== request.prUrl ? request.prUrl : '', review: current?.id === run.id ? '' : run.id };
     output.text = renderReceipt(run, enclosed, status, failure, settings);
     if (handsOn) output.next = { review, after, parentMetrics: run.performance };
     // Where no preview follows by itself (afterReview: none, a review that was stopped, or one without findings to
@@ -1949,7 +1948,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * review's conversation (`typed`) and as the terminal panel sends it (`whole`). null where the command would be
    * refused for what this process knows now, by the questions the command itself asks (the PR's organization, the
    * review it builds on, which can be a later one than this, and whether it can: `unfit`), and where this review says
-   * that the whole PR has to be reviewed again (`wrapUp`).
+   * that the whole PR has to be reviewed again (`wrapUp`). What is under way is not asked: that can change before the
+   * step is picked, and a command that meets a run is refused and says so, like the panel's other steps.
    * The panel's command says everything it depends on, since a person confirms it by what it says: the PR's address,
    * made of its parts, and what becomes of the comments, by the flag typed for this review or else by the setting.
    */
@@ -2113,9 +2113,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // before anything is awaited, so that what is offered is what the text shows.
       const saved = renderSavedPreview(review);
       const steps = review.plan && reviewMethod(review) ? previewActions(review, { held: Boolean(holdNote(review)), plannable: modeReady(settings, review.profile) }) : undefined;
-      // Not while the conversation has a run under way: another review is refused there until that run has ended, and
-      // its receipt is then what the panel goes by.
-      const round = review.plan && !sourceRuns.has(owner) ? nextRound(review) : null, offered = offerOf(review, steps, round);
+      const round = review.plan ? nextRound(review) : null, offered = offerOf(review, steps, round);
       output.text = `${saved}${round ? `\n${roundNote(review, round)}` : ''}${await kept ? '' : UNSAVED_CHOICE}`;
       if (offered) output.extra = offered;
       return;

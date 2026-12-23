@@ -35,7 +35,9 @@ async function rounds(t, { files = FILES, target, ...options } = {}) {
       delete state.meanwhile;
       happens?.();
       const own = (slot ? state.second : state.first).filter(item => packet.assignment.files.includes(pathOf(item.location)));
-      return state.gaps ? partialAnswer(packet, own, state.gaps) : completeAnswer(packet, own);
+      // `state.omitted` is a file that the second pass leaves out.
+      const answer = state.gaps ? partialAnswer(packet, own, state.gaps) : completeAnswer(packet, own);
+      return slot && state.omitted ? { ...answer, coverage: { ...answer.coverage, files: packet.assignment.files.filter(path => path !== state.omitted) } } : answer;
     }
     // The level a finding is given stands in its summary, which is all the rating reads of it.
     if (format === 'rating') return { status: 'COMPLETE', report: '', ratings: packet.assignment.findings.map(({ id, summary }) => ({ id, severity: /\((high|medium|low)\)/.exec(summary)[1], reason: 'Fixture rating.' })) };
@@ -267,9 +269,32 @@ test('where the list of the changed files is not shown to be whole, every text n
   }
   assert.deepEqual(panelOf(f)[2], []);
   assert.doesNotMatch(report, /--since/);
+  // A file that a pass left out changes nothing of it: what the receipt says of such files names the same command.
+  state.omitted = '/src/B.java';
+  const less = await f.command('pr-review', url);
+  assert.match(less, /\] COMPLETE; coverage complete, 1\/2 file\(s\) in every pass; /);
+  assert.match(less, /\nCoverage notice: [^\n]* To have those files reviewed, run the same command again, for the whole PR\.\n/);
+  assert.doesNotMatch(less, /--since/);
 });
 
-test('the next round is offered where its command would go on: by the review that --since builds on, by the organization of the settings, and not while the conversation has a run under way', async t => {
+test('the receipt\'s example that leaves a finding out names its review where a person used another one of the PR here while the review was saved', async t => {
+  let looking = '';
+  // The person looks at the first review each time the second is saved, also the last time, right before its receipt.
+  const { f, state, url } = await rounds(t, { async reviewSaveHook(id) { if (looking && id !== looking) await f.command('pr-comment', `${looking} --show`); } });
+  state.first = [at('/src/A.java', 5, 'high')];
+  const first = await f.command('pr-review', url), R = reviewId(first);
+  assert.ok(noticeOf(first).endsWith(', or /pr-comment --exclude F-1 (the list replaces the saved one).'), noticeOf(first));
+  looking = R;
+  const second = await f.command('pr-review', url), N = reviewId(second);
+  looking = '';
+  assert.match(await f.command('pr-comment', '--list'), new RegExp(`- review ${R} [^\\n]*; current\\n`));
+  // The PR is the same, so the review command needs no URL.
+  assert.ok(noticeOf(second).includes(', then run /pr-review --since in this conversation. ') && noticeOf(second).endsWith(`, or /pr-comment ${N} --exclude F-1 (the list replaces the saved one).`), noticeOf(second));
+  assert.match(await f.command('pr-comment', `${N} --exclude F-1`), new RegExp(`; source review=${N}\\n[^]*Adjusted by a person: excluded F-1\\.`));
+  assert.deepEqual([(await savedReview(f, R)).adjustments, (await savedReview(f, N)).adjustments.excluded], [undefined, ['F-1']]);
+});
+
+test('the next round is offered where its command would go on, by the review that --since builds on and the organization of the settings; what is under way is not asked', async t => {
   let hold, entered;
   const { f, state, azure, url } = await rounds(t, { settings: s => { s.models.quick.reviewers = ['fixture/quick']; }, async during({ role }) { if (role === 'azpr-quick-reviewer' && hold) { entered(); await hold; } } });
   state.first = [at('/src/A.java', 5, 'high')];
@@ -289,12 +314,13 @@ test('the next round is offered where its command would go on: by the review tha
   const last = reviewId(await f.command('pr-review', url, 'elsewhere'));
   assert.deepEqual(await shown(), [true, offered]);
 
-  // While a run is under way here, a review would be refused, and the panel goes by that run's receipt once it ends.
+  // While a run is under way here it is offered like the preview's own steps, and the command is refused and says so.
   let release;
   hold = new Promise(resolve => { release = resolve; });
   const under = new Promise(resolve => { entered = resolve; }), quick = f.command('pr-quick', url);
   await under;
-  assert.deepEqual(await shown(), [false, undefined]);
+  assert.deepEqual(await shown(), [true, offered]);
+  await assert.rejects(f.command('pr-review', offered.slice('/pr-review '.length)), /A review\/comment command is already running for this conversation/);
   release();
   await quick;
   hold = undefined;

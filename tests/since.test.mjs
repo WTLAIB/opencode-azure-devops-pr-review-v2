@@ -1088,6 +1088,9 @@ test('near the beginning or the end of a file, how near it is belongs to the lin
   assert.equal(await compared({ before: 'one\r\ntwo\r\n', after: 'one\ntwo\n' }).now('/a.js:2'), true);
   assert.deepEqual([await compared({ before: 'one\ntwo', after: 'one\ntwo\r' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'one\ntwo' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'another\nx\ny\nz\none\ntwo\r' }).now('/a.js:6')], [false, false, false]);
   assert.equal(await compared({ before: ['z', 'y', 'x', 'w', 'one'].join('\n') + '\r', after: ['v', 'z', 'y', 'x', 'w', 'one'].join('\n') + '\r' }).now('/a.js:6'), true);
+  // The same line further up counts as the same text: which of the two stood there before is not known.
+  const seven = numbered(7).join('\n');
+  assert.deepEqual([await compared({ before: `${seven}\n${seven}\r`, after: `${seven}\r\r\n${seven}\r` }).now('/a.js:11'), await compared({ before: `${seven}\n${seven}\r`, after: `new\n${seven}\n${seven}\r` }).now('/a.js:12')], [false, true]);
   assert.equal(await compared({ before: '', after: ['one'] }).now('/a.js:1'), false);
 });
 
