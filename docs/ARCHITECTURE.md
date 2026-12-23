@@ -464,12 +464,11 @@ A review states its status, its coverage and its method separately:
   is made (`advice`). A command without a URL takes the PR of the
   conversation's current review: where a person used a review of another PR
   there while the run was under way, the receipt's command names this PR's
-  URL; and its `/pr-comment --exclude` example names this review where any
-  other one is the current one. Where a comment step follows, the receipt says
-  to wait for its end, since a command is refused until then. A run that was
-  stopped gives no such advice, also one that was stopped while its report was
-  delivered. The receipt names no file: a path is Azure DevOps' text, and the
-  panel reads a receipt's own lines.
+  URL. Where a comment step follows, the receipt says to wait for its end,
+  since a command is refused until then. A run that was stopped gives no such
+  advice, also one that was stopped while its report was delivered. The
+  receipt names no file: a path is Azure DevOps' text, and the panel reads a
+  receipt's own lines.
 - **Method.** Every review records `verification: "none"` and `method` (`kind:
   "reviewers"`; `version` 1, or 3 with `since` for a review made with
   `--since`, below): the models asked for (`requested`), for each pass its
@@ -643,17 +642,18 @@ record; the conditions are the [rules of these reviews](rules/since.md).
   way and what is beside it by finding ID, and says how to go on: fix and push
   (`fix`), run the next round without a push, where only something is in the
   way that nobody looked at (`look`), or nothing until there is another push
-  (`push`); whether that has to be a review of the whole PR; and the list that
-  would leave one more finding out (`leave`).
+  (`push`); and whether that has to be a review of the whole PR.
 - **Where it stands.** The report of a COMPLETE review opens with it, after
   the note on a source that moved: the round and the commits; for a `--since`
   review each earlier finding under its state and the new ones on changed and
   on unchanged code; the verdict; what is not in the way; how to go on; and a
-  link to each comment that can be closed (`threadPage`). The receipt has one
-  line of fixed form (`Wrap-up notice:`), in English like all of it, with the
-  command and the number of such comments, and a preview the same line
-  (`Wrap-up note:`), above a person's adjustments. The plan's items hold
-  nothing of it, so nothing of it is posted.
+  link to each comment that can be closed (`threadPage`). A level that a
+  person set for a finding is named as theirs there: the finding's own section
+  has the review's. The receipt has one line of fixed form (`Wrap-up
+  notice:`), in English like all of it, with the command and the number of
+  such comments, and a preview the same line (`Wrap-up note:`), above a
+  person's adjustments. The plan's items hold nothing of it, so nothing of it
+  is posted.
 - **The next round's command** is written by `sinceText` for every text and
   for the terminal panel (`nextRound` in `runtime.mjs`): short for a person
   who types it in the conversation, and whole for the panel.

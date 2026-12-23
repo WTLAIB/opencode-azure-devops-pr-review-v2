@@ -962,9 +962,9 @@ function renderCoverageNotice(run, status) {
  */
 function renderWrapUpNotice(run) {
   if (!run.wrapUp) return '';
-  const { line, way, whole, asks, leave, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run), { review = '' } = run.advice ?? {};
+  const { line, way, whole, asks, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run);
   const target = whole ? wholeAgain(run.wrapUp, wait) : `${command}${here}${wait}`;
-  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment${review ? ` ${review}` : ''} --exclude ${leave.join(',')} (the list replaces the saved one).`
+  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.`
     : way === 'look' ? `Run ${target}; nothing has to be pushed first.${asks ? ' It says so when there is nothing newer.' : ''}` : `After another push, run ${target}.`;
   const open = !comments ? '' : comments.unread ? ' Whether comments about fixed findings are still open on the PR could not be read.'
     : ` ${comments.threads.length} comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.`;

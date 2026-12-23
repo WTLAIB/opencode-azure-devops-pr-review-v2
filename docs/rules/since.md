@@ -340,23 +340,24 @@ counts it, and it is no approval.**
   earlier did not save them) gets no word of it, and so does a review that is
   not COMPLETE.
 - A new finding on code that this round's commits did not change was there to
-  be found before; whether it belongs to this PR's work is a person's call,
-  so a medium one is listed and only a high one is in the way. It takes
-  evidence (`sameCode`, `markUnchangedCode`): something was pushed; the
-  finding names lines of a HEAD file that R listed and every pass of R
-  reviewed; the lists give no reason to doubt which file its path holds; and
-  its lines stand at X as they are, with the three lines on each side of them
-  or as near to the file's beginning or end, by publication's mapper. Of
-  reports that were merged into one finding each has to show it. Whatever does
-  not, a read that fails too, counts as changed. The mark is the commit it was
-  shown for (`unchangedCode`, on the row and never in the finding), and each
-  later review shows it anew for its own commit, for the finding's lines and
-  for those of every report merged into it; once lost it does not come back. A
-  mark for another commit than that review's counts for nothing, and neither
-  does one in a record without a round: 0.8.0 copies rows whole. A marked
-  medium finding is in the way all the same where its check says "partly" or
-  "cannot tell", or said anything but "still there" of one that a reviewer
-  then reported again.
+  be found before; whether it belongs to this PR's work is a person's call, so
+  a medium one is listed and only a high one is in the way. It takes evidence
+  (`sameCode`, `markUnchangedCode`): something was pushed; the finding names
+  lines of a HEAD file that R listed and every pass of R reviewed; the lists
+  give no reason to doubt which file its path holds; and its lines stand at X
+  as they are, with the three lines on each side of them or as near to the
+  file's beginning or end, by publication's mapper. Of reports that were
+  merged into one finding each has to show it. Whatever does not, a read that
+  fails too, counts as changed. The mark is the commit it was shown for
+  (`unchangedCode`, on the row and never in the finding), and each later
+  review shows it anew for its own commit: for the finding's own lines, where
+  the program found them again at Y, and for those of every report merged into
+  it. A place that a check or a reviewer names instead shows nothing of them.
+  Once lost it does not come back. A mark for another commit than that
+  review's counts for nothing, and neither does one in a record without a
+  round: 0.8.0 copies rows whole. A marked medium finding is in the way all
+  the same where its check says "partly" or "cannot tell", or said anything
+  but "still there" of one that a reviewer then reported again.
 - The round is the record's own (`method.since.round`, `roundOf`): a review
   made without the flag is the first of its chain, one made at a later commit
   than R's is R's round and one more, and one at R's commit is R's round. R's
@@ -374,18 +375,23 @@ counts it, and it is no approval.**
   where there is such a comment; a read that fails is said and changes nothing
   else. The report links each thread and says what "fixed" rests on, a model's
   reading in this round or an earlier one; the receipt counts them. Stated
-  limits: Azure DevOps documents no address of a thread, and a comment that
-  quotes the lines of another can be known under the other's finding, as
-  above.
+  limits: Azure DevOps documents no address of a thread; a comment that quotes
+  the lines of another can be known under the other's finding, as above; and
+  where someone opened a thread with a copy of a comment, its hidden marker
+  included, and the comment's own thread is gone, a publication that is run
+  again knows the copy as AZPR's.
 - How to go on is one command, written in one place (`sinceText`): the
   review's own with `--since` and the comment flag that was typed, or, where
   `--since` could not build on this review (`unfit`) or the list of files was
   not whole, the same command for the whole PR. Where only something is in the
-  way that nobody looked at, it says that nothing has to be pushed first. A
-  command that names neither the PR nor the review is given with what it goes
-  by, this conversation's current review, or else names it. An example that
-  leaves a finding out names those left out already too: such a list replaces
-  the saved one.
+  way that nobody looked at, it says that nothing has to be pushed first. The
+  report's short command is given with the PR it takes without a URL, that of
+  this conversation's current review; the opening does not say that this
+  review is the current one, since a report is written before its review has
+  ended and a person can use another one meanwhile. That a finding can be left
+  out is said without a command: the comment commands stand at the end of the
+  report and of the receipt, with what they act on, and a list written here
+  would go by adjustments that a person may have changed since.
 - Say its limits where it is described: it counts what this review found and
   could settle. Nothing verified the findings, a review can miss a defect,
   "fixed" is a model's reading, a change can break code it does not touch,

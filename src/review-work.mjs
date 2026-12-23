@@ -810,7 +810,7 @@ export async function runReview(ctx, run, request) {
   }
   const settled = settleChecks(carriedRows, { again, unsettled, placed: since?.placed, now: { review: run.id, commit: snapshot.head } });
   const dispositions = [...settled.rows, ...fresh], stays = settled.rows.filter(row => row.status === 'REPORTED');
-  if (building) await markUnchangedCode(dispositions, fresh, { marked: since.marked, head: snapshot.head, same: since.same });
+  if (building) await markUnchangedCode(dispositions, fresh, { marked: since.marked, head: snapshot.head, same: since.same, placed: since.placed });
   const reportOf = ({ session, label, text: body }) => {
     const value = renameReferences(body, named(session, survivorOf));
     // A heading that says which session wrote it, such as "Reviewer 1 of 2, part 3 of 7".

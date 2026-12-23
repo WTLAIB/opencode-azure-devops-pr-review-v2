@@ -140,8 +140,8 @@ for the rest.
   findings on one severity scale.
 - **After a push, see what is left.** `--since` builds on the last review of
   the PR: it says which findings are fixed, partly fixed or still there,
-  reviews the files that changed and posts no comment twice. Every review says
-  whether the PR can be wrapped up, and what is in the way.
+  reviews the files that changed and posts no comment twice. Every completed
+  review says whether the PR can be wrapped up, and what is in the way.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.

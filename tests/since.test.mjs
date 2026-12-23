@@ -1152,9 +1152,10 @@ test('a finding is marked where its own place and that of every report merged in
   const merged = (id, into, location) => ({ id, status: 'MERGED', mergedInto: into, mergedFinding: { location } });
   const carriedOver = (id, location, more = {}) => place(id, location, { carried: { review: 'aaaaaaaa', commit: old }, ...more });
   // Every place on a file named "same" is as it was.
-  const marksOf = async (rows, fresh, { marked = old, pushed = true } = {}) => {
+  // Unless a test says otherwise, the program found every earlier finding again on the lines it is at.
+  const marksOf = async (rows, fresh, { marked = old, pushed = true, placed = new Map(rows.filter(row => row.carried).map(row => [row.id, row.finding.location])) } = {}) => {
     const asked = [];
-    await markUnchangedCode(rows, fresh, { marked, head: now, same: pushed ? async (location, { reviewed }) => { asked.push(`${reviewed ? 'reviewed ' : ''}${location}`); return location.startsWith('/same'); } : null });
+    await markUnchangedCode(rows, fresh, { marked, head: now, placed, same: pushed ? async (location, { reviewed }) => { asked.push(`${reviewed ? 'reviewed ' : ''}${location}`); return String(location).startsWith('/same'); } : null });
     return { marks: Object.fromEntries(rows.filter(row => Object.hasOwn(row, 'unchangedCode')).map(row => [row.id, row.unchangedCode === now ? 'now' : row.unchangedCode])), asked: asked.sort() };
   };
 
@@ -1169,6 +1170,12 @@ test('a finding is marked where its own place and that of every report merged in
   const kept = () => [carriedOver('F-11', '/same.js:11', { unchangedCode: old }), carriedOver('F-12', '/other.js:12', { unchangedCode: old }), carriedOver('F-13', '/same.js:13', { unchangedCode: old }), carriedOver('F-14', '/same.js:14', { unchangedCode: old }),
     carriedOver('F-15', '/same.js:15'), carriedOver('F-16', '/same.js:16', { unchangedCode: commit('another') }), carriedOver('F-17', '/same.js:17', { unchangedCode: true })];
   assert.deepEqual(await marksOf([...kept(), ...reports], reports), { marks: { 'F-11': 'now', 'F-13': 'now' }, asked: ['/other.js:12', '/other.js:22', '/same.js:11', '/same.js:13', '/same.js:14', '/same.js:21'] });
+  // What counts is where the program found the finding's own lines again. One whose lines it did not find, and that its
+  // check or a reviewer placed on other lines, stands where nothing changed and has lost its own; one that was reported
+  // again elsewhere is looked at on its own lines and at that report.
+  assert.deepEqual(await marksOf([carriedOver('F-11', '/same.js:40', { unchangedCode: old }), carriedOver('F-13', '/same.js:21', { unchangedCode: old }), carriedOver('F-14', '/same.js:22', { unchangedCode: old }), merged('F-21', 'F-13', '/same.js:21'), merged('F-23', 'F-14', '/same.js:22')],
+    [merged('F-21', 'F-13', '/same.js:21'), merged('F-23', 'F-14', '/same.js:22')], { placed: new Map([['F-13', '/same.js:13'], ['F-14', '/other.js:14']]) }),
+  { marks: { 'F-13': 'now' }, asked: ['/other.js:14', '/same.js:13', '/same.js:21', '/same.js:22', 'undefined'] });
   // An earlier review that made no marks of its own (0.8.0 copies what it does not know) has none to go by.
   assert.deepEqual(await marksOf(kept(), [], { marked: null }), { marks: {}, asked: [] });
 

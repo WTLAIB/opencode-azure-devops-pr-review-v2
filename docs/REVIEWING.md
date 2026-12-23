@@ -151,9 +151,10 @@ nothing that matters is left.
 
 1. Review the PR with `/pr-review <PR URL>`.
 2. Fix what is in the way. What you decide not to fix, leave out before the
-   review's comments are posted: **Adjust findings…** in the
-   [terminal panel](#terminal-panel), or `/pr-comment --exclude F-2,F-6`, which
-   replaces the list saved before. The next round keeps them left out.
+   review's comments are posted: **Adjust findings…** in the [terminal
+   panel](#terminal-panel), or `/pr-comment --exclude F-2,F-6`, which replaces
+   the list saved before. The next round keeps left out what is left out of
+   the review it builds on, the PR's latest one.
 3. Push.
 4. Pick **Review new commits…** at the foot of the panel, or type
    `/pr-review --since`.
@@ -204,10 +205,10 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
 - **Comments you can close.** After a review made with `--since`, the report
   links AZPR's comments that are still open on the PR although every finding
   they are about was judged fixed, in that round or an earlier one. That is a
-  model's reading of the code, so look at the correction before you close them
-  on the PR; AZPR closes and answers none. Azure DevOps documents no address
-  of a comment thread, so such a link may open the PR without going to the
-  comment.
+  model's reading of the code, so look at the correction, and at the comment,
+  before you close one on the PR; AZPR closes and answers none. Azure DevOps
+  documents no address of a comment thread, so such a link may open the PR
+  without going to the comment.
 - **Which round it is.** A review without `--since` is round 1. One made with
   `--since` after a push is the next round, and one made without a push
   belongs to the round before. "Or later" stands with the number where AZPR

@@ -73,7 +73,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     const first = await f.command('pr-review', url), R = reviewId(first), X = azure.state.head;
     assert.match(first, COMPLETE);
     assert.equal(noticeOf(first), 'cannot be wrapped up yet; round 1; commit bbbbbbbbbbbb. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 low (F-3). Fix what is in the way and push, then run /pr-review --since in this conversation. '
-      + 'A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment --exclude F-1 (the list replaces the saved one).');
+      + 'A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.');
     const report = reportOf(f, first), opening = report.slice(0, report.indexOf('\n\n**', report.indexOf(title) + title.length));
     assert.ok(report.indexOf(title) > 0 && report.indexOf(title) < 400, report.slice(0, 600));
     assert.match(opening, WORDS);
@@ -156,7 +156,9 @@ test('a person\'s adjustments change what is in the way: the preview says so wit
   state.second = [];
   const next = await f.command('pr-review', `${url} --since`);
   assert.match(noticeOf(next), /^can be wrapped up; round 3; commit ffffffffffff\. In the way: nothing\. Not in the way: 1 medium on unchanged code \(F-3\); 1 low \(F-2\); 1 left out by a person \(F-1\)\. /);
-  assert.ok(reportOf(f, next).includes('- Still there (3): F-1 (high, left out), F-2 (low), F-3 (medium)\n'), reportOf(f, next).slice(0, 900));
+  // Where a level is not the review's own, the opening says so: the finding's own section below has the review's.
+  assert.ok(reportOf(f, next).includes('- Still there (3): F-1 (high, left out), F-2 (low, set by a person), F-3 (medium)\n'), reportOf(f, next).slice(0, 900));
+  assert.match(reportOf(f, next), /\n- \*\*F-2\*\* \(medium, `/);
 });
 
 test('what nobody reviewed, a PR that moved and one that could not be looked at again are in the way, each with what to do about it', async t => {
@@ -187,7 +189,7 @@ test('the next round is named as a person types it and offered as a whole comman
     const typed = `/pr-${mode} --since${flag ? ` ${flag}` : ''}`, sent = roundSent(flag || SETTINGS[setting], { command: `/pr-${mode}` });
     const follows = !sent.endsWith('--no-comment');
     assert.ok(noticeOf(receipt).includes(` push, then run ${typed} in this conversation${follows ? ' once the automatic comment step that follows has ended' : ''}. A finding `), `${name}: ${noticeOf(receipt)}`);
-    assert.ok(reportOf(f, receipt).includes(`push, then run \`${typed}\`. A finding `), name);
+    assert.ok(reportOf(f, receipt).includes(`push, then run \`${typed}\`. Without a PR URL it takes `), name);
     // Where a comment step follows, the round is offered by that step's receipt, and by the review's own otherwise.
     const last = follows ? (await commentStep(f, receipt)).receipt : receipt;
     if (follows) {
@@ -275,23 +277,6 @@ test('where the list of the changed files is not shown to be whole, every text n
   assert.match(less, /\] COMPLETE; coverage complete, 1\/2 file\(s\) in every pass; /);
   assert.match(less, /\nCoverage notice: [^\n]* To have those files reviewed, run the same command again, for the whole PR\.\n/);
   assert.doesNotMatch(less, /--since/);
-});
-
-test('the receipt\'s example that leaves a finding out names its review where a person used another one of the PR here while the review was saved', async t => {
-  let looking = '';
-  // The person looks at the first review each time the second is saved, also the last time, right before its receipt.
-  const { f, state, url } = await rounds(t, { async reviewSaveHook(id) { if (looking && id !== looking) await f.command('pr-comment', `${looking} --show`); } });
-  state.first = [at('/src/A.java', 5, 'high')];
-  const first = await f.command('pr-review', url), R = reviewId(first);
-  assert.ok(noticeOf(first).endsWith(', or /pr-comment --exclude F-1 (the list replaces the saved one).'), noticeOf(first));
-  looking = R;
-  const second = await f.command('pr-review', url), N = reviewId(second);
-  looking = '';
-  assert.match(await f.command('pr-comment', '--list'), new RegExp(`- review ${R} [^\\n]*; current\\n`));
-  // The PR is the same, so the review command needs no URL.
-  assert.ok(noticeOf(second).includes(', then run /pr-review --since in this conversation. ') && noticeOf(second).endsWith(`, or /pr-comment ${N} --exclude F-1 (the list replaces the saved one).`), noticeOf(second));
-  assert.match(await f.command('pr-comment', `${N} --exclude F-1`), new RegExp(`; source review=${N}\\n[^]*Adjusted by a person: excluded F-1\\.`));
-  assert.deepEqual([(await savedReview(f, R)).adjustments, (await savedReview(f, N)).adjustments.excluded], [undefined, ['F-1']]);
 });
 
 test('the next round is offered where its command would go on, by the review that --since builds on and the organization of the settings; what is under way is not asked', async t => {

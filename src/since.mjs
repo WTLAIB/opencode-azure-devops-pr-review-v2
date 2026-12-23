@@ -288,11 +288,11 @@ function knownState(row, origin, { earlier, head }) {
  * missing, binary or too large file rejects: no place is given up because a read failed. Which failure is a missing
  * file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there).
  * @param {{earlier: object, head: string, base: string, listX: Map<string, object>, listY: Map<string, object>, renames?: string[][], changes: object[], map: Function}} input `head` and `base` are Y and B_Y
- * @returns {Promise<{rows: object[], retired: object[], placed: Set<string>}>} the kept rows in the earlier review's order, what was retired, and the IDs of the findings whose lines are shown unchanged
+ * @returns {Promise<{rows: object[], retired: object[], placed: Map<string, string>}>} the kept rows in the earlier review's order, what was retired, and by ID where the findings stand at Y whose lines are shown unchanged
  */
 export async function carryFindings({ earlier, head, base, listX, listY, renames = [], changes, map }) {
   const changeOf = new Map((changes ?? []).map(change => [change.path, change]));
-  const decided = new Map(), placed = new Set(), replaced = replacedFiles({ listX, listY, renames });
+  const decided = new Map(), placed = new Map(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
   const rows = earlier.final.dispositions;
   for (const row of rows) {
@@ -311,7 +311,7 @@ export async function carryFindings({ earlier, head, base, listX, listY, renames
       return mapped.start === start && mapped.end === end ? was : `${file}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}`;
     };
     const lines = await linesNow(), location = lines ?? file, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
-    if (lines) placed.add(row.id);
+    if (lines) placed.set(row.id, lines);
     const { check, origin: said, unsettled, ...kept } = row;
     decided.set(row.id, { carried: { ...kept, finding: { ...row.finding, location },
       inline: Boolean(lines) && side === 'head' && changeOf.has(path) && !changeOf.get(path).changeType?.includes('delete'),
@@ -379,17 +379,18 @@ export function sameCode({ X, Y, listX, listY, renames = [], covered, read, stop
  * - A new finding gets it where the test holds for its own place and for that of every report of this run that was merged
  *   into it (`same`, `reviewed`): the mark does not depend on which of them stays.
  * - A finding of the earlier review keeps it only where that review tested it (`marked`: the commit of a review that did,
- *   else null, since AZPR 0.8.0 copies what it does not know) and its lines are the same still, as are those of every
- *   report merged into it now. Once lost it does not come back.
+ *   else null, since AZPR 0.8.0 copies what it does not know) and its lines are the same still: the test holds where the
+ *   program found them again at Y (`placed`: a place that the check or a reviewer named instead says nothing of them), and
+ *   for every report merged into it now. Once lost it does not come back.
  * With nothing pushed (`same` is null) no mark is made: nothing tells which code this round changed.
  */
-export async function markUnchangedCode(rows, fresh, { marked, head, same }) {
+export async function markUnchangedCode(rows, fresh, { marked, head, same, placed }) {
   await Promise.all(rows.map(async row => {
     const had = Boolean(marked) && row.unchangedCode === marked;
     delete row.unchangedCode;
     if (row.status !== 'REPORTED' || (row.carried ? !had : !same)) return;
     const places = fresh.filter(report => report === row || (report.status === 'MERGED' && report.mergedInto === row.id)).map(report => (report.finding ?? report.mergedFinding).location);
-    if (row.carried && same) places.push(row.finding.location);
+    if (row.carried && same) places.push(placed.get(row.id));
     const shown = await Promise.all(places.map(place => (same ? same(place, { reviewed: !row.carried }) : false)));
     if (shown.every(Boolean)) row.unchangedCode = head;
   }));

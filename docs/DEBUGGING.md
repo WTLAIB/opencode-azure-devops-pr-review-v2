@@ -92,10 +92,10 @@ terminal UI, not by the service, and only when the terminal UI starts.
   where the whole PR has to be reviewed again, and in a notice that a version
   before 0.9.0 left; type the command its receipt or report names. A preview
   that an earlier version left in the conversation offers none; `/pr-comment
-  --show` shows it again with them. A review with more than 200 findings
-  offers none either; type the commands its receipt names. A run that a
-  version before 0.4.5 started cannot be stopped from the panel; type the
-  `/pr-stop` command its STARTED notice shows.
+  --show` shows it again with them. Of a review with more than 200 findings
+  only **Review new commits…** can be offered; type the other commands its
+  receipt names. A run that a version before 0.4.5 started cannot be stopped
+  from the panel; type the `/pr-stop` command its STARTED notice shows.
 - **The panel says RUNNING, and stopping answers "No active review in this
   conversation matches that request".** The OpenCode process that ran the
   run was restarted, so the run ended without a receipt and the panel has

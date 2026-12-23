@@ -2211,7 +2211,7 @@ const marksIn = final => Object.fromEntries(final.dispositions.filter(row => Obj
 
 test('--since: a new finding on code that the push left as it was is marked, with every report merged into it; the mark goes on with the finding for as long as that code stays, and never comes back', async t => {
   const text = { '/src/a.ts': lines(40), '/src/b.ts': lines(40) }, script = { find: () => [] };
-  const f = await context(t, { files: Object.keys(text), models: { reviewers: ['p/a', 'p/b'] }, sources: { ...text }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: input => (script.dedupe ?? noDuplicates)(input) });
+  const f = await context(t, { files: Object.keys(text), models: { reviewers: ['p/a', 'p/b'] }, sources: { ...text }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: input => (script.dedupe ?? noDuplicates)(input), check: input => (script.check ?? checking())(input) });
   const push = (head, path, from, to) => { text[path] = text[path].replace(`${from}\n`, `${to}\n`); return f.azure.push({ head, sources: { [path]: text[path] } }); };
   const first = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual([first.listWhole, first.openComments], [true, undefined]);
@@ -2256,6 +2256,14 @@ test('--since: a new finding on code that the push left as it was is marked, wit
   const again = await sinceRun(f, savedAs(partial, { id: '5555abcd' }));
   assert.deepEqual([again.snapshot.head, again.method.since.round, again.method.since.files, marksIn(again)], [LATER, 3, { reviewed: 1, carried: 1 }, { 'F-3': LATER, 'F-5': LATER }]);
   assert.ok(again.dispositions.some(row => row.status === 'REPORTED' && row.finding.location === '/src/b.ts:25'));
+
+  // The push changes the lines of a marked finding, and its check says that it is still there, on lines that nobody
+  // changed: the finding goes to those lines, and its mark, which was for the ones that are gone, does not.
+  f.azure.state.iteration = 4; f.azure.state.head = LAST; f.azure.state.sources['/src/a.ts'] = lines(40).replace('line 5\n', 'line 5 changed\n').replace('line 20\nline 21\n', 'other text\nmore of it\n');
+  script.find = () => []; script.check = checking(({ id }) => (id === 'F-3' ? { state: 'open', reason: 'It moved.', location: 'head:/src/a.ts:12' } : {}));
+  const moved = await sinceRun(f, savedAs(reloaded(third), { id: '7777abcd' })), at = id => moved.dispositions.find(row => row.id === id);
+  assert.deepEqual([at('F-3').finding.location, at('F-3').check.state, at('F-5').finding.location, marksIn(moved)], ['head:/src/a.ts:12', 'open', '/src/a.ts:36', { 'F-5': LAST }]);
+  script.check = undefined;
 
   // What AZPR 0.8.0 makes of such a chain: it copies the marks with the rows and names no round. The next review of this
   // version takes none of them over, and says that it is the third round or a later one.

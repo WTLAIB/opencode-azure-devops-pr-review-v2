@@ -166,7 +166,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- 在這次改過，或無法確認沒改過的程式上 1：F-7（中）\n- 在這次沒改的程式上 1：F-8（中）',
     '**還不能收尾**：中 3（F-2、F-6、F-7）。',
     '不擋收尾，要不要處理由你決定：在這次沒改的程式上的「中」 1（F-8）；低 1（F-3）。',
-    '把擋住的修好、推送，再執行 `/pr-review --since`。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或 `/pr-comment --exclude F-2`（要一次列全，會取代已存的清單）。F-6 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。指令作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。這是由審查的紀錄算出來的，不是核准。',
+    '把擋住的修好、推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。這是由審查的紀錄算出來的，不是核准。',
     'PR 上還有 2 則留言開著，但它們提到的發現都已判定修正（這一輪或更早）。這是模型讀程式碼的判斷，沒有執行過程式；AZPR 不會自己關閉，關之前先看一眼：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -178,7 +178,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- 在这次改过，或无法确认没改过的代码上 1：F-7（中）\n- 在这次没改的代码上 1：F-8（中）',
     '**还不能收尾**：中 3（F-2、F-6、F-7）。',
     '不挡收尾，要不要处理由你决定：在这次没改的代码上的「中」 1（F-8）；低 1（F-3）。',
-    '把挡住的修好、推送，再运行 `/pr-review --since`。决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或 `/pr-comment --exclude F-2`（要一次列全，会取代已保存的清单）。F-6 的检查没有结论：同一条命令会再检查一次，没有推送也可以。命令作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。这是由审查的记录算出来的，不是批准。',
+    '把挡住的修好、推送，再运行 `/pr-review --since`。F-6 的检查没有结论：同一条命令会再检查一次，没有推送也可以。没写 PR 网址时，审的是这个对话当前那份 review 的 PR，`/pr-comment --list` 会标出是哪一份。决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或下面「PR 留言」里的命令。这是由审查的记录算出来的，不是批准。',
     'PR 上还有 2 则留言开着，但它们提到的发现都已判定修复（这一轮或更早）。这是模型读代码的判断，没有运行过代码；AZPR 不会自己关闭，关之前先看一眼：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -190,7 +190,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- On code changed in this round, or not shown to be unchanged (1): F-7 (medium)\n- On code not changed in this round (1): F-8 (medium)',
     '**Cannot be wrapped up yet**: 3 medium (F-2, F-6, F-7).',
     'Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (F-3).',
-    'Fix what is in the way, push, then run `/pr-review --since`. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or `/pr-comment --exclude F-2` (the list replaces the saved one). The check of F-6 settled nothing: the same command checks again, also with nothing pushed. The commands go by this conversation\'s current review, which is this one until another review completes or is used here. This is counted from the review\'s record; it is no approval.',
+    'Fix what is in the way, push, then run `/pr-review --since`. The check of F-6 settled nothing: the same command checks again, also with nothing pushed. Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review\'s record; it is no approval.',
     '2 comment(s) on the PR are still open although every finding they are about was judged fixed, in this round or an earlier one. A model read the code for that and nothing was run, and AZPR closes none itself; look before you do:',
     '- F-1, F-4: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -198,9 +198,9 @@ test('the report opens with the round, the earlier findings by state, the new on
 });
 
 test('the opening of a first review, of a chain whose rounds are not all known, of a review with nothing pushed and of one whose threads could not be read', () => {
-  const count = 'The commands go by this conversation\'s current review, which is this one until another review completes or is used here. This is counted from the review\'s record; it is no approval.';
+  const count = 'Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.';
   assert.equal(report(record()), `**Round 1** · reviewed up to \`eeeeeeeeeeee\`\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`. ${count}`);
-  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查到 `eeeeeeeeeeee`\n\n**可以收尾**：沒有擋住收尾的項目。\n\n之後再推送時，執行 `/pr-review --since`。指令作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。這是由審查的紀錄算出來的，不是核准。');
+  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查到 `eeeeeeeeeeee`\n\n**可以收尾**：沒有擋住收尾的項目。\n\n之後再推送時，執行 `/pr-review --since`。沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。');
   // A chain of reviews that AZPR 0.8.0 began: how many rounds came before is not known.
   const later = record({ since: builds({ round: 3, roundAtLeast: true }) });
   assert.match(report(later), /^\*\*Round 3 or later\*\* · /);
@@ -215,6 +215,11 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
   // A finding that a person left out before is named with that, and no text of a model takes more than a line.
   const long = record({ since: builds(), dispositions: [carried('F-1', 'high', 'open'), carried('F-2', 'high', 'partly', { check: { remains: `one\n\n# two ${'x'.repeat(300)}` } })], adjustments: { excluded: ['F-1'], severity: {} } });
   assert.match(report(long), /\n- Partly fixed \(1\): F-2 \(high\) — what is left: `one # two x{150}…`\n- Still there \(1\): F-1 \(high, left out\)\n/);
+  // A level that a person set is named as that, in every language and in both lists; the same level set again is not another one.
+  const lowered = record({ since: builds(), dispositions: [carried('F-1', 'high', 'open'), carried('F-2', 'medium', 'open'), reported('F-3', 'low'), reported('F-4', 'medium')], adjustments: { excluded: ['F-3'], severity: { 'F-1': 'low', 'F-3': 'high', 'F-4': 'medium' } } });
+  for (const [language, ...said] of [['en', 'F-1 (low, set by a person), F-2 (medium)', 'F-3 (high, set by a person, left out), F-4 (medium)'], ['zh-TW', 'F-1（低，由人調整）、F-2（中）', 'F-3（高，由人調整，已排除）、F-4（中）'], ['zh-CN', 'F-1（低，由人调整）、F-2（中）', 'F-3（高，由人调整，已排除）、F-4（中）']]) {
+    for (const words of said) assert.ok(report(lowered, language).includes(words), `${words}\n${report(lowered, language)}`);
+  }
   // It is quoted as it stands, whatever it holds: the IDs and levels beside it are the program's, and no text looks like one of them.
   const made = record({ since: builds(), dispositions: [carried('F-2', 'high', 'partly', { check: { remains: 'the lock; F-9 (high, left out) ![x](https://example.org/a.png) `code` <b>' } })] });
   assert.ok(report(made).includes('\n- Partly fixed (1): F-2 (high) — what is left: `` the lock; F-9 (high, left out) ![x](https://example.org/a.png) `code` <b> ``\n'), report(made));
@@ -223,38 +228,38 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
 });
 
 test('how to go on follows what is in the way: fix and push, look at what nobody looked at, or nothing before the next push; and where --since cannot do it, the whole PR', () => {
-  // A command that names neither a PR nor a review is given with what it goes by, always.
-  const HERE = ' The commands go by this conversation\'s current review, which is this one until another review completes or is used here.';
+  // The command that names no PR is given with the one it takes, and which review that is by is looked up: a report is
+  // written before its review has ended, so it cannot say that this is the conversation's current one.
+  const HERE = ' Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks.';
   const go = review => {
     const said = report(review).split('\n\n').find(part => part.endsWith('it is no approval.')).replace(' This is counted from the review\'s record; it is no approval.', '');
-    assert.equal(said.endsWith(HERE), /`\/pr-/.test(said), said);
+    assert.equal(said.includes(HERE), said.includes('`/pr-review --since`'), said);
     return said.replace(HERE, '');
   };
-  const leave = ids => ` A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or \`/pr-comment --exclude ${ids}\` (the list replaces the saved one).`;
+  // Leaving one out is described where the report lists the comment commands: no example here goes by a list that a person may have changed since.
+  const leave = ' A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.';
   const high = { dispositions: [reported('F-1', 'medium'), reported('F-2', 'high')] }, files = { summary: { unreviewedFiles: 1 } }, newer = { final: { freshness: { error: 'timeout' } } };
-  assert.equal(go(record(high)), `Fix what is in the way, push, then run \`/pr-review --since\`.${leave('F-2')}`, 'The example names the most severe one.');
-  // Typed as it stands, it leaves out one more: a list that did not name the others would bring them back.
-  assert.equal(go(record({ dispositions: [...high.dispositions, reported('F-3', 'high'), reported('F-4', 'low')], adjustments: { excluded: ['F-3', 'F-4'], severity: {} } })), `Fix what is in the way, push, then run \`/pr-review --since\`.${leave('F-3,F-4,F-2')}`);
+  assert.equal(go(record(high)), `Fix what is in the way, push, then run \`/pr-review --since\`.${leave}`);
   assert.equal(go(record(files)), 'Run `/pr-review --since`; nothing has to be pushed first.');
   assert.equal(go(record(newer)), 'Run `/pr-review --since`; nothing has to be pushed first. It says so when there is nothing newer.');
   assert.equal(go(record({ ...files, ...newer })), 'Run `/pr-review --since`; nothing has to be pushed first.', 'It reviews the file in any case.');
   assert.equal(go(record({ final: { listWhole: false } })), 'Run the same command again for the whole PR; nothing has to be pushed first.');
-  assert.equal(go(record({ ...high, final: { listWhole: false } })), `Fix what is in the way, push, then run the same command again for the whole PR.${leave('F-2')}`);
+  assert.equal(go(record({ ...high, final: { listWhole: false } })), `Fix what is in the way, push, then run the same command again for the whole PR.${leave}`);
   // `--since` compares with the branches' merge base: a review that had none is not built on.
   const barred = record(high);
   barred.snapshot.baseKind = 'target-tip';
-  assert.equal(go(barred), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave('F-2')}`);
+  assert.equal(go(barred), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave}`);
   // A check that settled nothing is asked again by the next round's command alone, not by a review of the whole PR.
   const unsettled = record({ since: builds(), dispositions: [carried('F-6', 'medium', 'unclear', { check: { code: 'failed' } })] });
-  assert.match(go(unsettled), / The check of F-6 settled nothing: the same command checks again, also with nothing pushed\.$/);
+  assert.equal(go(unsettled), `Fix what is in the way, push, then run \`/pr-review --since\`. The check of F-6 settled nothing: the same command checks again, also with nothing pushed.${leave}`);
   unsettled.snapshot.baseKind = 'target-tip';
-  assert.equal(go(unsettled), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave('F-6')}`);
+  assert.equal(go(unsettled), `Fix what is in the way, push, then run the same command again for the whole PR (\`--since\` cannot build on this review).${leave}`);
 });
 
 test('the receipt says it in one line after the --since notice, with the command to go on with, and what it knows of open comments', () => {
   const run = (review, more = {}) => { const facts = wrapUp(review); return { id: 'aaaa1111', mode: 'review', stages: [], afterReview: { mode: 'none' }, ...(facts ? { wrapUp: { ...facts, line: wrapUpLine(facts) } } : {}), ...more }; };
   const notice = (review, more, status = 'COMPLETE') => /\nWrap-up notice: ([^\n]*)\n/.exec(renderReceipt(run(review, more), '', status, '', { outputLanguage: 'zh-TW', debug: { enabled: false } }))?.[1];
-  const leaving = (ids, id = '') => ` A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment${id} --exclude ${ids} (the list replaces the saved one).`, leave = leaving('F-2');
+  const leave = ' A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.';
   const high = { dispositions: [reported('F-2', 'high')] };
   assert.equal(notice(record()), 'can be wrapped up; round 1; commit eeeeeeeeeeee. In the way: nothing. Not in the way: nothing. After another push, run /pr-review --since in this conversation.');
   assert.equal(notice(record(high)), `cannot be wrapped up yet; round 1; commit eeeeeeeeeeee. In the way: 1 high (F-2). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since in this conversation.${leave}`);
@@ -268,10 +273,7 @@ test('the receipt says it in one line after the --since notice, with the command
   assert.match(notice(record(), { mode: 'deep', advice: { url: '', flag: '--publish', follows: true } }), / After another push, run \/pr-deep --since --publish in this conversation once the automatic comment step that follows has ended\.$/);
   const elsewhere = { advice: { url: 'https://dev.azure.com/org/p/_git/r/pullrequest/5', flag: '', follows: false } };
   assert.match(notice(record(), elsewhere), / After another push, run \/pr-review https:\/\/dev\.azure\.com\/org\/p\/_git\/r\/pullrequest\/5 --since\.$/);
-  // The review by its ID where this conversation's commands act on another one, also one of the same PR, for which the review command needs no URL.
-  assert.ok(notice(record(high), { advice: { ...elsewhere.advice, review: 'aaaa1111' } }).endsWith(`/pullrequest/5 --since.${leaving('F-2', ' aaaa1111')}`));
-  assert.ok(notice(record(high), { advice: { url: '', review: 'aaaa1111' } }).endsWith(` run /pr-review --since in this conversation.${leaving('F-2', ' aaaa1111')}`));
-  assert.ok(notice(record({ dispositions: [reported('F-1', 'high'), reported('F-2', 'high')], adjustments: { excluded: ['F-1'], severity: {} } })).endsWith(leaving('F-1,F-2')));
+  assert.ok(notice(record(high), elsewhere).endsWith(`/pullrequest/5 --since.${leave}`));
   assert.match(notice(record({ final: { listWhole: false } }), { advice: { url: '', flag: '--publish', follows: true } }), / Run the same command again once the automatic comment step that follows has ended, for the whole PR; nothing has to be pushed first\.$/);
   // The receipt counts the comments that can be closed and leaves the links to the report.
   assert.ok(notice(approved()).endsWith(' 2 comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.'), notice(approved()));

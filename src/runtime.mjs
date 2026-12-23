@@ -1923,11 +1923,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
     // What the receipt's word on what is left to do goes by (`renderCoverageNotice`, `renderSinceNotice`), read with the
     // receipt's text: whether the run was stopped, the comment flag that was typed, and whether the comment step runs
-    // first, since a command typed before it has ended is refused. A command that names neither goes by the
-    // conversation's current review: where a person used another one here while this run was under way, the receipt's
-    // review command names this PR's URL if that one is of another PR, and its `/pr-comment` names this review.
-    const bare = status === 'COMPLETE' || typed.current, current = currentReview(run.origin, run.origin);
-    run.advice = { stopped: Boolean(stopped), flag: request.flag ?? '', follows, url: bare && current?.prUrl !== request.prUrl ? request.prUrl : '', review: current?.id === run.id ? '' : run.id };
+    // first, since a command typed before it has ended is refused. A command without a URL takes the PR of the
+    // conversation's current review: where a person used a review of another PR here while this run was under way, the
+    // receipt's command names this one's URL.
+    const bare = status === 'COMPLETE' || typed.current;
+    run.advice = { stopped: Boolean(stopped), flag: request.flag ?? '', follows, url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };
     output.text = renderReceipt(run, enclosed, status, failure, settings);
     if (handsOn) output.next = { review, after, parentMetrics: run.performance };
     // Where no preview follows by itself (afterReview: none, a review that was stopped, or one without findings to

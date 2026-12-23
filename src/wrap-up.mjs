@@ -34,8 +34,7 @@ const STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']);
  *   look failed.
  * Not in the way (`beside`): `unchanged` (those medium ones), `low`, `left` (left out by a person), `needsInfo` (how
  * many findings need more information) and `gaps` (a reviewer named work it had not finished).
- * `again` are those in the way whose "cannot tell" another check could still settle, with nothing pushed. `leave` is
- * the list that leaves one of those in the way out too, as an example: such a list replaces the saved one.
+ * `again` are those in the way whose "cannot tell" another check could still settle, with nothing pushed.
  * How to go on is by `way`: 'fix' where a finding is in the way, 'look' where only something nobody looked at is, 'push'
  * where nothing is and there is only a later push to review. `whole` says that the next review has to be one of the
  * whole PR: `--since` cannot build on this one (`unfit`, why), or it reviews nothing that would show the list whole.
@@ -54,7 +53,7 @@ export function wrapUp(review) {
     if (row.status === 'NEEDS_INFO') beside.needsInfo++;
     if (row.status !== 'REPORTED') continue;
     const said = Object.hasOwn(severity, row.id) ? severity[row.id] : row.finding?.severity, unchanged = row.unchangedCode === head;
-    const finding = { id: row.id, level: LEVELS.includes(said) ? said : 'high', left: without.has(row.id), check: row.check };
+    const finding = { id: row.id, level: LEVELS.includes(said) ? said : 'high', set: said !== row.finding?.severity, left: without.has(row.id), check: row.check };
     if (row.carried) states[STATES.includes(row.check?.state) ? row.check.state : 'unclear'].push(finding);
     else fresh[unchanged ? 'unchanged' : 'changed'].push(finding);
     if (finding.left) beside.left.push(row.id);
@@ -68,9 +67,9 @@ export function wrapUp(review) {
     }
   }
   if (since) for (const row of since.retired) if (row.review === since.review && row.reason === 'fixed') states.fixed.push({ id: row.id });
-  const { error, threads } = final.openComments ?? {}, first = blocks.high[0] ?? blocks.medium[0], fix = Boolean(first);
+  const { error, threads } = final.openComments ?? {}, fix = blocks.high.length > 0 || blocks.medium.length > 0;
   const ready = !fix && !blocks.files && !blocks.partial && !blocks.newer, barred = unfit(review), whole = Boolean(barred) || blocks.partial;
-  return { ready, round: roundOf(review), commit: short(head), now: short(last.head), blocks, beside, again, leave: fix ? [...excluded, first] : [],
+  return { ready, round: roundOf(review), commit: short(head), now: short(last.head), blocks, beside, again,
     way: ready ? 'push' : fix ? 'fix' : 'look', whole, unfit: barred, asks: !fix && !whole && !blocks.files && blocks.newer === 'unknown',
     since: since ? { review: since.review, commit: since.short, pushed: since.commit !== head, files: since.files, states, fresh } : null,
     comments: error ? { unread: true } : threads?.length ? { threads } : null };
@@ -78,7 +77,7 @@ export function wrapUp(review) {
 
 const words = {
   en: {
-    levels: { high: 'high', medium: 'medium', low: 'low' }, about: words => ` (${words.join(', ')})`, out: 'left out', list: ', ', join: '; ', colon: ': ', end: '.', dash: ' — ', space: ' ', later: ' or later', code: text => ` \`${text}\``, tally: (n, what) => `${n} ${what}`,
+    levels: { high: 'high', medium: 'medium', low: 'low' }, about: words => ` (${words.join(', ')})`, set: 'set by a person', out: 'left out', list: ', ', join: '; ', colon: ': ', end: '.', dash: ' — ', space: ' ', later: ' or later', code: text => ` \`${text}\``, tally: (n, what) => `${n} ${what}`,
     round: number => `Round ${number}`, reviewed: commit => `reviewed up to ${commit}`, before: (commit, review) => ` (the round before: ${commit}, review ${review})`, same: review => `, as review ${review} was: nothing was pushed since`, files: ({ reviewed, carried }) => `${reviewed} file(s) reviewed now, ${carried} carried`,
     earlier: n => `Earlier findings: ${n || 'none'}`, fresh: n => `New findings: ${n || 'none'}`,
     states: { fixed: n => `Fixed (${n})`, partly: n => `Partly fixed (${n})`, open: n => `Still there (${n})`, unclear: n => `Cannot tell, which counts as not fixed (${n})` }, left: 'what is left',
@@ -88,13 +87,13 @@ const words = {
     moved: now => `newer commits that this review did not see (the PR was at ${now} when it ended)`, unknown: 'whether there are newer commits is not known: the last look at the PR failed',
     unchanged: 'medium on unchanged code', without: 'left out by a person', needsInfo: 'that need more information', gaps: 'checks that a reviewer named as not finished',
     fix: command => `Fix what is in the way, push, then run${command}.`, look: command => `Run${command}; nothing has to be pushed first.`, none: 'It says so when there is nothing newer.', push: command => `After another push, run${command}.`, whole: unfit => ` the same command again for the whole PR${unfit ? ' (`--since` cannot build on this review)' : ''}`,
-    leave: ids => `A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or \`/pr-comment --exclude ${ids}\` (the list replaces the saved one).`,
-    here: 'The commands go by this conversation\'s current review, which is this one until another review completes or is used here.',
+    leave: 'A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.',
+    here: 'Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks.',
     again: ids => `The check of ${ids} settled nothing: the same command checks again, also with nothing pushed.`, count: 'This is counted from the review\'s record; it is no approval.',
     comments: n => `${n} comment(s) on the PR are still open although every finding they are about was judged fixed, in this round or an earlier one. A model read the code for that and nothing was run, and AZPR closes none itself; look before you do`, unreadable: 'Whether comments about fixed findings are still open on the PR could not be read.',
   },
   tw: {
-    levels: { high: '高', medium: '中', low: '低' }, about: words => `（${words.join('，')}）`, out: '已排除', list: '、', join: '；', colon: '：', end: '。', dash: '，', space: '', later: '（或更後面）', code: text => ` \`${text}\``, tally: (n, what) => `${what} ${n}`,
+    levels: { high: '高', medium: '中', low: '低' }, about: words => `（${words.join('，')}）`, set: '由人調整', out: '已排除', list: '、', join: '；', colon: '：', end: '。', dash: '，', space: '', later: '（或更後面）', code: text => ` \`${text}\``, tally: (n, what) => `${what} ${n}`,
     round: number => `第 ${number} 輪`, reviewed: commit => `審查到 ${commit}`, before: (commit, review) => `（上一輪 ${commit}，審查 ${review}）`, same: review => `，和審查 ${review} 一樣：之後沒有新的推送`, files: ({ reviewed, carried }) => `這次審查 ${reviewed} 個檔案，沿用 ${carried} 個`,
     earlier: n => `先前的發現${n ? ` ${n} 則` : '：沒有'}`, fresh: n => `新發現${n ? ` ${n} 則` : '：沒有'}`,
     states: { fixed: n => `已修正 ${n}`, partly: n => `部分修正 ${n}`, open: n => `還在 ${n}`, unclear: n => `無法判斷 ${n}（當作還沒修好）` }, left: '還差',
@@ -104,13 +103,13 @@ const words = {
     moved: now => `有這份審查沒看到的新 commit（審查結束時 PR 在 ${now}）`, unknown: '不知道有沒有新的 commit，因為最後一次查看 PR 失敗',
     unchanged: '在這次沒改的程式上的「中」', without: '由人排除', needsInfo: '需要更多資訊', gaps: '審查者說沒做完的檢查',
     fix: command => `把擋住的修好、推送，再執行${command}。`, look: command => `執行${command}，不必先推送。`, none: '沒有新的 commit 時，它會直接說沒有。', push: command => `之後再推送時，執行${command}。`, whole: unfit => `同樣的指令，重新審查整個 PR${unfit ? '（`--since` 無法沿用這份審查）' : ''}`,
-    leave: ids => `決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或 \`/pr-comment --exclude ${ids}\`（要一次列全，會取代已存的清單）。`,
-    here: '指令作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。',
+    leave: '決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。',
+    here: '沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。',
     again: ids => `${ids} 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。`, count: '這是由審查的紀錄算出來的，不是核准。',
     comments: n => `PR 上還有 ${n} 則留言開著，但它們提到的發現都已判定修正（這一輪或更早）。這是模型讀程式碼的判斷，沒有執行過程式；AZPR 不會自己關閉，關之前先看一眼`, unreadable: 'PR 上已修正的發現，留言是不是還開著，這次讀不到。',
   },
   cn: {
-    levels: { high: '高', medium: '中', low: '低' }, about: words => `（${words.join('，')}）`, out: '已排除', list: '、', join: '；', colon: '：', end: '。', dash: '，', space: '', later: '（或更后面）', code: text => ` \`${text}\``, tally: (n, what) => `${what} ${n}`,
+    levels: { high: '高', medium: '中', low: '低' }, about: words => `（${words.join('，')}）`, set: '由人调整', out: '已排除', list: '、', join: '；', colon: '：', end: '。', dash: '，', space: '', later: '（或更后面）', code: text => ` \`${text}\``, tally: (n, what) => `${what} ${n}`,
     round: number => `第 ${number} 轮`, reviewed: commit => `审查到 ${commit}`, before: (commit, review) => `（上一轮 ${commit}，审查 ${review}）`, same: review => `，和审查 ${review} 一样：之后没有新的推送`, files: ({ reviewed, carried }) => `这次审查 ${reviewed} 个文件，沿用 ${carried} 个`,
     earlier: n => `先前的发现${n ? ` ${n} 则` : '：没有'}`, fresh: n => `新发现${n ? ` ${n} 则` : '：没有'}`,
     states: { fixed: n => `已修复 ${n}`, partly: n => `部分修复 ${n}`, open: n => `还在 ${n}`, unclear: n => `无法判断 ${n}（当作还没修好）` }, left: '还差',
@@ -120,8 +119,8 @@ const words = {
     moved: now => `有这份审查没看到的新 commit（审查结束时 PR 在 ${now}）`, unknown: '不知道有没有新的 commit，因为最后一次查看 PR 失败',
     unchanged: '在这次没改的代码上的「中」', without: '由人排除', needsInfo: '需要更多信息', gaps: '审查者说没做完的检查',
     fix: command => `把挡住的修好、推送，再运行${command}。`, look: command => `运行${command}，不必先推送。`, none: '没有新的 commit 时，它会直接说没有。', push: command => `之后再推送时，运行${command}。`, whole: unfit => `同样的命令，重新审查整个 PR${unfit ? '（`--since` 无法沿用这份审查）' : ''}`,
-    leave: ids => `决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或 \`/pr-comment --exclude ${ids}\`（要一次列全，会取代已保存的清单）。`,
-    here: '命令作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。',
+    leave: '决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或下面「PR 留言」里的命令。',
+    here: '没写 PR 网址时，审的是这个对话当前那份 review 的 PR，`/pr-comment --list` 会标出是哪一份。',
     again: ids => `${ids} 的检查没有结论：同一条命令会再检查一次，没有推送也可以。`, count: '这是由审查的记录算出来的，不是批准。',
     comments: n => `PR 上还有 ${n} 则留言开着，但它们提到的发现都已判定修复（这一轮或更早）。这是模型读代码的判断，没有运行过代码；AZPR 不会自己关闭，关之前先看一眼`, unreadable: 'PR 上已修复的发现，留言是不是还开着，这次读不到。',
   },
@@ -159,7 +158,7 @@ const quoted = value => { const line = typeof value === 'string' ? value.replace
  */
 export function renderWrapUp(facts, language, { command, link }) {
   const w = words[pick(language, 'en', 'tw', 'cn')], { blocks, beside } = phrases(facts, w), code = text => `\`${text}\``, { since, again } = facts;
-  const named = ({ id, level, left }) => { const about = [...(level ? [w.levels[level]] : []), ...(left ? [w.out] : [])]; return `${id}${about.length ? w.about(about) : ''}`; };
+  const named = ({ id, level, set, left }) => { const about = [...(level ? [w.levels[level]] : []), ...(set ? [w.set] : []), ...(left ? [w.out] : [])]; return `${id}${about.length ? w.about(about) : ''}`; };
   const partly = finding => { const rest = quoted(finding.check?.remains); return `${named(finding)}${rest ? `${w.dash}${w.left}${w.colon}${literal(rest)}` : ''}`; };
   const row = (what, findings, say = named, join = w.list) => (findings.length ? [`- ${what(findings.length)}${w.colon}${findings.map(say).join(join)}`] : []);
   const list = (title, rows) => `**${title}**${rows.length ? `\n\n${rows.join('\n')}` : ''}`;
@@ -175,9 +174,8 @@ export function renderWrapUp(facts, language, { command, link }) {
   const verdict = facts.ready ? w.ready : w.notReady, target = facts.whole ? w.whole(facts.unfit) : w.code(command);
   parts.push(`**${verdict[0].toUpperCase()}${verdict.slice(1)}**${w.colon}${blocks.length ? blocks.join(w.join) : w.nothing}${w.end}`);
   if (beside.length) parts.push(`${w.beside}${w.colon}${beside.join(w.join)}${w.end}`);
-  parts.push([w[facts.way](target), ...(facts.leave.length ? [w.leave(facts.leave.join(','))] : []), ...(facts.whole ? [] : again.length ? [w.again(again.join(w.list))] : facts.asks ? [w.none] : []),
-    // A command that names no PR and no review is given with what it goes by.
-    ...(facts.whole && !facts.leave.length ? [] : [w.here]), w.count].join(w.space));
+  // The command is the short one, so what it takes without a URL is said with it.
+  parts.push([w[facts.way](target), ...(facts.whole ? [] : [...(again.length ? [w.again(again.join(w.list))] : facts.asks ? [w.none] : []), w.here]), ...(facts.way === 'fix' ? [w.leave] : []), w.count].join(w.space));
   if (facts.comments) parts.push(facts.comments.unread ? w.unreadable : `${w.comments(facts.comments.threads.length)}${w.colon.trimEnd()}\n\n${facts.comments.threads.map(({ thread, findings }) => `- ${findings.join(w.list)}${w.colon}${link(thread)}`).join('\n')}`);
   return parts.join('\n\n');
 }

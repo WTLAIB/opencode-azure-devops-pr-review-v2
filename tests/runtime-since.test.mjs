@@ -63,13 +63,13 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 1 file(s) reviewed now, 1 carried; earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 2.\n`), receipt);
   assert.ok(receipt.includes(`\nFor this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${R} covered it. `), receipt);
   // The next line says whether the PR can be wrapped up: which findings are in the way, and how to go on.
-  assert.ok(receipt.includes(`; new findings: 2.\n\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${SINCE_HEAD.slice(0, 12)}. In the way: 4 high (F-1, F-2, F-3, F-4). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since in this conversation. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment --exclude F-1 (the list replaces the saved one).\n`), receipt);
+  assert.ok(receipt.includes(`; new findings: 2.\n\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${SINCE_HEAD.slice(0, 12)}. In the way: 4 high (F-1, F-2, F-3, F-4). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since in this conversation. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.\n`), receipt);
   // The report opens with the round, what it builds on, what became of the earlier findings, where the new ones stand
   // and what is in the way, before anything else.
   const report = f.notices.slice(from).find(n => n.sessionID === reportSession(receipt)).text;
   assert.ok(report.startsWith(`# AZPR ${N} — COMPLETE\n\n**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\` (the round before: \`${X.slice(0, 12)}\`, review ${R}) · 1 file(s) reviewed now, 1 carried\n\n**Earlier findings: 2**\n\n- Still there (2): F-1 (high), F-2 (high)\n\n` +
-    '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. A finding you will not fix can be left out, ' +
-    'as long as the comments are not posted: "Adjust findings…" in the terminal panel, or `/pr-comment --exclude F-1` (the list replaces the saved one). The commands go by this conversation\'s current review, which is this one until another review completes or is used here. This is counted from the review\'s record; it is no approval.\n\n**Reported findings were checked by their reviewer against the source'), report.slice(0, 1200));
+    '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. A finding you will not fix can be left out, ' +
+    'as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review\'s record; it is no approval.\n\n**Reported findings were checked by their reviewer against the source'), report.slice(0, 1200));
   assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - The check's reason: F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - The check's reason: F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
   assert.equal(report.split(`**Earlier finding:** still there, reported in review ${R} of \`${X.slice(0, 12)}\`.`).length - 1, 2);
 
@@ -208,7 +208,7 @@ test('--since after a push that changed no file of the PR runs only the check, w
   };
   // Both are the second round: the first after the push, the other without another one.
   const opening = (before, state, rest = '') => `**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\`${before} · 0 file(s) reviewed now, 2 carried\n\n**Earlier findings: 2**\n\n- ${state} (2): F-1 (high), F-2 (high)\n\n**New findings: none**\n\n**Cannot be wrapped up yet**: 2 high (F-1, F-2).\n\n` +
-    `Fix what is in the way, push, then run \`/pr-review --since\`. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or \`/pr-comment --exclude F-1\` (the list replaces the saved one). ${rest}The commands go by this conversation's current review, which is this one until another review completes or is used here. This is counted from the review's record; it is no approval.\n\n`;
+    `Fix what is in the way, push, then run \`/pr-review --since\`. ${rest}Without a PR URL it takes the PR of this conversation's current review, which \`/pr-comment --list\` marks. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review's record; it is no approval.\n\n`;
   const progress = (N, on, commit, became) => [`[AZPR ${N}] PROGRESS — PR #123 at ${SINCE_HEAD.slice(0, 10)}: 2 changed file(s).`,
     `[AZPR ${N}] PROGRESS — Since review ${on} of ${commit.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`,
     `[AZPR ${N}] PROGRESS — Review: no file is reviewed now, so no reviewer runs; the review is made of what is carried.`,
@@ -301,6 +301,8 @@ test('a check whose session OpenCode did not make: the receipt says why, and the
   assert.ok(receipt.startsWith(`[AZPR ${N}] COMPLETE; coverage complete, 1/1 file(s) in every pass; verification none\n\nSince notice: this review builds on review ${mine} (`), receipt.slice(0, 400));
   assert.ok(receipt.includes(`; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed (OpenCode made no session.). To have 2 finding(s) checked again, run /pr-review ${url(456)} --since --no-comment; nothing has to be pushed first.\n`), receipt.slice(0, 1200));
   assert.ok(!JSON.stringify(saved).includes('made no'), 'The review and its warnings say only that the check did not end.');
+  // The report was written before that: its short command says by which review it goes, and not that this is the one.
+  assert.match(receipt, /\n<azpr_report_data>\n[^]*, push, then run `\/pr-review --since --no-comment`\. The check of F-1, F-2 settled nothing: [^\n]+ Without a PR URL it takes the PR of this conversation's current review, which `\/pr-comment --list` marks\. /);
   assert.deepEqual([saved.method.since.review, saved.final.dispositions.map(row => [row.id, row.check.state, row.check.code])], [mine, [['F-1', 'unclear', 'failed'], ['F-2', 'unclear', 'failed']]]);
   // The command as it is written, in a conversation whose current review is the other PR's.
   assert.match(await f.command('pr-comment', '--list'), new RegExp(`- review ${other} [^\\n]*; current\\n`));
@@ -1115,6 +1117,9 @@ test('whether a person adjusted a --since review is asked when its step takes th
     assert.ok(offersNothing(f, receipt), variant);
     if (variant === 'no step') {
       assert.equal(commentCommands(receipt), COMMAND_LIST);
+      // F-3 is left out by now, and every such list replaces the saved one: what the review says about leaving a finding out gives none.
+      assert.match(receipt, /\nWrap-up notice: cannot be wrapped up yet; [^\n]* A finding you will not fix can be left out, [^\n]*, or the comment commands below\.\n/);
+      assert.doesNotMatch(/\nWrap-up notice: [^\n]*/.exec(receipt)[0], /--exclude/);
       await sleep(100);
       assert.equal(f.notices.filter(notice => notice.sessionID === 'ordinary').at(-1).text, receipt, 'No step follows the receipt.');
       assert.deepEqual([panelOf(f), lookups], [[N, 'COMPLETE', []], 0]);
