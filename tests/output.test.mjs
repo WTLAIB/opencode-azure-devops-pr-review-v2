@@ -258,12 +258,16 @@ test('evaluateDuplicates names the findings of the merges it did not apply, with
     assert.deepEqual(leftOut([['F-5', 'F-4'], [id, mergedInto]]), ids, JSON.stringify([id, mergedInto]));
   }
   assert.deepEqual(leftOut([['F-2', 'F-1'], ['F-2', 'F-3']]), ['F-2', 'F-3'], 'The first merge of F-2 is applied; whether it repeats F-3 stays open.');
-  // A merge that gives one of its two findings in two spellings may name either: it merges nothing. Of two lists none
-  // decides anything. The correction turn is told so.
+  // A merge that gives one of its two findings in two spellings may name either, and one with two reasons may have
+  // none: it merges nothing. Of two lists none decides anything. The correction turn is told so.
   const reason = 'Same cause and fix.', merge = { id: 'F-2', mergedInto: 'F-1', reason };
   for (const [entry, field] of [[{ id: 'F-2', mergedInto: 'F-1', merged_into: 'F-3', reason }, 'mergedInto'], [{ id: 'F-2', ID: 'F-3', mergedInto: 'F-1', reason }, 'id']]) {
     const { result, issues } = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [entry], report: '' }), { ids });
     assert.deepEqual([result.decided, result.merges, result.leftOut, issues], [true, [], ids, [`merged[0]: ${field} is given twice, in two spellings.`]], JSON.stringify(entry));
+  }
+  for (const entry of [{ ...merge, Reason: 'Another cause.' }, { ...merge, reason: '', Reason: reason }, { id: 'F-2', mergedInto: 'F-1', REASON: reason, Reason: reason }]) {
+    const { result, issues } = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [entry], report: '' }), { ids });
+    assert.deepEqual([result.merges, result.leftOut, issues], [[], ['F-1', 'F-2'], ['merged[0]: reason is given twice, in two spellings.']], JSON.stringify(entry));
   }
   for (const lists of [{ merged: [], Merged: [merge] }, { merged: [merge], Merged: [merge] }]) {
     const { result, issues } = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', ...lists, report: '' }), { ids });
@@ -313,6 +317,14 @@ test('evaluateFixChecks reads the form of each check: a state of the four, a rea
 
   // An entry that gives its ID in two spellings names one of them at most, and is no answer for it.
   assert.deepEqual([{ id: 'F-1', ID: 'F-2' }, { ID: 'F-1', Id: 'F-1' }].map(ids => read([{ ...ids, state: 'open', reason: 'r' }, row('F-3', 'open')]).result.checks.map(check => check.id)), [['F-3'], ['F-3']]);
+
+  // It names both all the same: another entry of either says a second thing of that finding, however the IDs are
+  // spelled and whichever comes first, and neither is taken.
+  for (const ids of [{ ID: 'F-1', Id: 'F-1' }, { id: 'F-1', ID: 'F-1' }, { id: 'F-1', ID: 'F-9' }, { id: 'F-9', ID: 'F-1' }, { ID: 'F-2', Id: 'F-1' }]) {
+    const entries = [row('F-1', 'fixed', { evidence: ['head:/a.js:3'] }), { ...ids, state: 'open', reason: 'r' }, row('F-3', 'open')];
+    for (const order of [entries, [entries[1], entries[0], entries[2]]]) assert.deepEqual(read(order).result.checks.map(check => check.id), ['F-3'], JSON.stringify(ids));
+  }
+  assert.match(read([row('F-1', 'open'), { ID: 'F-2', Id: 'F-1', state: 'open', reason: 'r' }]).issues[0], /^checks\[1\] \(F-2\): F-1 is checked more than once; a field is given twice, in two spellings\.$/);
 
   // Nothing but one list of entries answers: a list written as a string could give a key twice unseen, and of two
   // lists it is not known which one counts.

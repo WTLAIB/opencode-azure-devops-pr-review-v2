@@ -1280,13 +1280,30 @@ test('a review\'s receipt says what it builds on, by the forms of an ID and two 
   assert.match(receipt, /\nStatus: COMPLETE means at least one review session produced a usable result\. [^\n]+\nFor this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review abcd1234 covered it\. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed\.\n/);
   // A review that reported nothing says so, and a session of the check that failed is named, with what can be done
   // where a check of its findings is left to be made.
-  const noticeOf = since => /\nSince notice: [^\n]*: 2 file\(s\) reviewed now, 3 carried; ([^\n]*)\n/.exec(renderReceipt({ ...built, since: { ...built.since, method: sinceMethod(since) } }, '', 'COMPLETE', '', settings))[1];
+  const noticeOf = (since, more = {}) => /\nSince notice: [^\n]*: 2 file\(s\) reviewed now, 3 carried; ([^\n]*)\n/.exec(renderReceipt({ ...built, since: { ...built.since, method: sinceMethod(since) }, ...more }, '', 'COMPLETE', '', settings))[1];
   assert.equal(noticeOf({ findings: { new: 4 }, check: { findings: 0, sessions: 0, failed: 0 } }), 'earlier findings: none; new findings: 4.');
   assert.equal(noticeOf({ findings: { open: 0, partly: 1, unclear: 20, fixed: 3, new: 0 }, check: { findings: 24, sessions: 2, failed: 1, undecided: 19 } }),
-    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed; the same command checks 19 finding(s) again, also without a push.');
+    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed. To have 19 finding(s) checked again, run /pr-review --since in this conversation; nothing has to be pushed first.');
   // Where no check is left to be made, as where a reviewer reported each finding of the failed session again and
   // another check settles nothing of the others, none is promised.
   for (const unclear of [0, 1]) assert.equal(noticeOf({ findings: { open: 4, partly: 0, unclear, fixed: 0, new: 0 }, check: { findings: 5, sessions: 2, failed: 1, undecided: 0 } }), `earlier findings: 4 still there, 0 partly fixed, ${unclear} cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed.`);
+  // The command is that of the notice on files left out: this review's mode, the comment flag that was typed, the PR's
+  // URL where it would take another one, and after a comment step that follows.
+  const failed = { findings: { open: 0, partly: 0, unclear: 2, fixed: 0, new: 0 }, check: { findings: 2, sessions: 1, failed: 1, undecided: 2 } }, url = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7';
+  const told = more => /failed(.*)$/.exec(noticeOf(failed, more))[1];
+  for (const [more, command] of [[{ mode: 'deep', profile: 'deep' }, '/pr-deep --since in this conversation'], [{ advice: { flag: '--no-comment' } }, '/pr-review --since --no-comment in this conversation'],
+    [{ advice: { url, flag: '--publish' } }, `/pr-review ${url} --since --publish`], [{ advice: { follows: true } }, '/pr-review --since in this conversation once the automatic comment step that follows has ended'],
+    [{ advice: { url, follows: true } }, `/pr-review ${url} --since once the automatic comment step that follows has ended`]]) {
+    assert.equal(told(more), `. To have 2 finding(s) checked again, run ${command}; nothing has to be pushed first.`);
+  }
+  // Why it failed is said here where no session's line says it: each cause once, on this line, up to three of them.
+  const again = ' To have 2 finding(s) checked again, run /pr-review --since in this conversation; nothing has to be pushed first.', line = { ...run().stages[0], status: 'FAILED', error: 'The provider refused it.' };
+  assert.equal(told({ checkFailures: ['OpenCode made no\nsession.'] }), ` (OpenCode made no session.).${again}`);
+  assert.equal(told({ stages: [line], checkFailures: ['The provider refused it.'] }), `.${again}`);
+  assert.equal(told({ stages: [line], checkFailures: ['The provider refused it.', 'no usable answer'] }), ` (no usable answer).${again}`);
+  assert.equal(told({ checkFailures: ['a', 'b', 'c', 'd'] }), ` (a | b | c).${again}`);
+  assert.equal(told({ checkFailures: ['x'.repeat(300)] }), ` (${'x'.repeat(200)}).${again}`);
+  assert.equal(noticeOf({ findings: { open: 2, partly: 0, unclear: 0, fixed: 0, new: 0 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 } }, { checkFailures: ['a'] }), 'earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0.');
   // The notice stands among the run's notices, before the diagnostics, and the same words are written in every output language.
   assert.ok(receipt.indexOf('\nSince notice: ') < receipt.indexOf('\nStatus: COMPLETE means'));
   assert.ok(renderReceipt(built, '', 'COMPLETE', '', settings).includes('\nSince notice: this review builds on review abcd1234 (cccccccccccc → eeeeeeeeeeee): '));

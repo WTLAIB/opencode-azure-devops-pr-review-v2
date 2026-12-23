@@ -1417,7 +1417,7 @@ try {
 
   // A push that changes no file of the PR: no reviewer runs, and the earlier findings are checked. The two were
   // reported at two commits, so each has a session of its own, and the provider refuses one of them. That finding
-  // counts as not fixed, the receipt says that the same command checks it again, and the session that answered holds
+  // counts as not fixed, the receipt gives the command that checks it again, and the session that answered holds
   // the report.
   const laterHead = 'e'.repeat(40), since = async (text = '') => {
     const before = [requests.length, new Set(await sessionIds())];
@@ -1431,7 +1431,7 @@ try {
   const later = await since();
   refusedCheck = null;
   assert.ok(later.receipt.startsWith(`[AZPR ${later.id}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), later.receipt.slice(0, 500));
-  assert.ok(later.receipt.includes(`\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; earlier findings: 1 still there, 0 partly fixed, 1 cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed; the same command checks 1 finding(s) again, also without a push.\n`), later.receipt);
+  assert.ok(later.receipt.includes(`\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; earlier findings: 1 still there, 0 partly fixed, 1 cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed. To have 1 finding(s) checked again, run /pr-review --since in this conversation; nothing has to be pushed first.\n`), later.receipt);
   assert.match(later.receipt, /^- azpr-review-fix-check \[batch 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first\n- azpr-review-fix-check \[batch 2 of 2\]: FAILED; session=ses_\w+; model=fixture\/first[^\n]*\n\n/m, later.receipt);
   assert.deepEqual([later.created, [...new Set(later.asked.map(request => `${request.kind} ${request.model}`))], azure.callsTo('createThread').length], [2, ['check first'], quietWrites], 'Only the two checks run, and nothing is posted.');
   // Each session is told the commit its finding was reported at: the first review's for F-1, whatever it was carried through.

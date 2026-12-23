@@ -558,10 +558,10 @@ section says how it runs.
    `base` is O for it (`baseKind: "reported"`), and answers for each finding
    `fixed`, `partly`, `open` or `unclear` with a reason, the lines of the
    correction and, for one that is not fixed, what is left and where. The
-   runtime compares each cited file at O and at Y (`changedLines` in
-   `diff.mjs`) and accepts `fixed` or `partly` only with a line that changed
-   (`citedChange`); a correction turn names what is wrong, and what stays
-   wrong becomes `unclear`.
+   runtime compares each cited file at O and at Y, anew for each answer
+   (`changedLines` in `diff.mjs`), and accepts `fixed` or `partly` only with a
+   line that changed (`citedChange`); a correction turn names what is wrong,
+   and what stays wrong becomes `unclear`.
 7. **The review** (`runReview` with what steps 4 to 6 gave): new findings are
    numbered after the highest number the chain has used (`since.lastId`). R's
    findings enter the duplicate check with their states on them (`applyChecks`)
@@ -594,9 +594,11 @@ section says how it runs.
    text or for none. The texts: the method statement; the report's opening
    with the states of the earlier findings (`renderEarlier`), the fixed ones
    last, and its section of other findings that N does not hold
-   (`renderRetired`); the receipt's `Since notice:` line and its paragraph on
-   what COMPLETE means; and the disclosure line of comments. N stands alone
-   once saved.
+   (`renderRetired`); the receipt's `Since notice:` line (`renderSinceNotice`;
+   after a check that failed it gives the command that checks again what could
+   not be told, built as the one for files left out) and its paragraph on what
+   COMPLETE means; and the disclosure line of comments. N stands alone once
+   saved.
 9. **Comments**
    ([commenting](COMMENTING.md#comments-of-a-review-made-with---since)): a
    partly fixed finding is planned by what is left of it

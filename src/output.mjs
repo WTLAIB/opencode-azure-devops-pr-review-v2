@@ -201,8 +201,8 @@ function aliasFields(value, names, warnings) {
   return result;
 }
 
-/** Whether an object that `aliasFields` read gives a field in two spellings, which may say two things: such a field says nothing. */
-const givenTwice = (row, name) => Object.keys(row).filter(key => canonicalKey(key) === canonicalKey(name)).length > 1;
+/** Every value that an object which `aliasFields` read gives for a field: one, or one for each spelling of its name, which may say two things. */
+const given = (row, name) => Object.keys(row).filter(key => canonicalKey(key) === canonicalKey(name)).map(key => row[key]);
 
 function rows(value, warnings, label) {
   if (value == null) return [];
@@ -356,15 +356,15 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
   const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
   // Only one list of merges decides anything: another value merges nothing, however it could be read as one, and of
   // two lists it is not known which one counts.
-  const lists = givenTwice(source, 'merged'), decided = Array.isArray(source.merged) && !lists;
+  const lists = given(source, 'merged').length > 1, decided = Array.isArray(source.merged) && !lists;
   if (!decided) issues.push(lists ? '"merged" is given twice, in two spellings: give one list.' : '"merged" must be an array (use [] when none of the findings are duplicates).');
   for (const [index, item] of (decided ? source.merged : []).entries()) {
     const row = aliasFields(isObject(item) ? item : {}, ['id', 'mergedInto', 'reason'], warnings);
-    const both = key => givenTwice(row, key), [id, into] = ['id', 'mergedInto'].map(key => (both(key) ? '' : asText(row[key]).trim())), problems = [];
+    const both = key => given(row, key).length > 1, [id, into] = ['id', 'mergedInto'].map(key => (both(key) ? '' : asText(row[key]).trim())), problems = [];
     if (!assigned.has(id)) problems.push(both('id') ? 'id is given twice, in two spellings' : `id ${JSON.stringify(id)} is not an assigned finding`);
     if (!assigned.has(into) || into === id) problems.push(both('mergedInto') ? 'mergedInto is given twice, in two spellings' : 'mergedInto must name another assigned finding');
     // A reason is text: false or a list is none, however it would read once turned into text.
-    if (typeof row.reason !== 'string' || !text(row.reason)) problems.push('give a concrete reason');
+    if (both('reason') || typeof row.reason !== 'string' || !text(row.reason)) problems.push(both('reason') ? 'reason is given twice, in two spellings' : 'give a concrete reason');
     if (rowsById.has(id)) problems.push(`${id} is merged more than once`);
     if (problems.length) {
       issues.push(`merged[${index}]: ${problems.join('; ')}.`);
@@ -464,19 +464,19 @@ export function evaluateFixChecks(answerText, { ids }) {
   const parsed = parseModelJSON(answerText, { keys: ['checks'] });
   if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
-  const assigned = new Set(ids), issues = [], byId = new Map(), named = new Set(), twice = new Set();
+  const assigned = new Set(ids), issues = [], byId = new Map(), seen = new Set(), twice = new Set();
   // Only one list is read: one written as a string would be parsed without the rule that no key stands twice.
   const lists = new Set(), { checks } = aliasFields(parsed.value, ['checks'], lists), listed = Array.isArray(checks) && !lists.size;
   if (!listed) issues.push('"checks" must be an array with one entry per assigned finding.');
   for (const [index, item] of (listed ? checks : []).entries()) {
     const spelled = new Set(), row = aliasFields(isObject(item) ? item : {}, ['id', 'state', 'evidence', 'reason', 'remains', 'location'], spelled);
     const own = key => (typeof row[key] === 'string' ? row[key].trim() : '');
-    const id = asText(row.id).trim(), state = own('state').toLowerCase(), corrected = state === 'fixed' || state === 'partly', problems = [];
+    // The findings it names: two, where its ID stands in two spellings.
+    const named = new Set(given(row, 'id').map(value => asText(value).trim())), [id = ''] = named, state = own('state').toLowerCase(), corrected = state === 'fixed' || state === 'partly', problems = [];
     const evidence = corrected ? rows(row.evidence, warnings, 'evidence').filter(text).map(place => place.trim()) : [];
     if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
     // Two entries of one finding say two things of it: neither is taken.
-    if (named.has(id)) { twice.add(id); problems.push(`${id} is checked more than once`); }
-    named.add(id);
+    for (const one of named) { if (seen.has(one)) { twice.add(one); problems.push(`${one} is checked more than once`); } seen.add(one); }
     if (spelled.size) problems.push('a field is given twice, in two spellings');
     if (!CHECK_STATES.includes(state)) problems.push(`state must be ${CHECK_STATES.slice(0, -1).join(', ')} or ${CHECK_STATES.at(-1)}`);
     if (!own('reason')) problems.push('give a concrete reason');

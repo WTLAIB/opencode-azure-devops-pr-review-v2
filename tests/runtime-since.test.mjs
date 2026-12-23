@@ -15,7 +15,7 @@ import {
   finding, fixture, holding, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextSteps,
   notAttempted, offer, offersNothing, panelAt, panelOf, panelSource, plannedSince, receiptParts, reportSession,
   reviewFile, reviewId, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
-  stepStarted, stepsOf, threadText, within
+  stepStarted, stepsOf, threadText, twoPullRequests, within
 } from './runtime-fixture.mjs';
 
 test('/pr-review <URL> --since says what it builds on when it starts, as it goes and in its receipt, and saves a review that says so of itself', async t => {
@@ -218,7 +218,7 @@ test('--since after a push that changed no file of the PR runs only the check, w
   assert.deepEqual(told.slice(1, -1).filter(text => !text.includes('PROGRESS — Fix check')), progress(N, R, X, unsettled));
   // The receipt: the status of any review, the notice of what it builds on and of the check that failed, and the report.
   assert.ok(receipt.startsWith(`[AZPR ${N}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), receipt.slice(0, 400));
-  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed; the same command checks 2 finding(s) again, also without a push.\n`), receipt.slice(0, 1200));
+  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed. To have 2 finding(s) checked again, run /pr-review --since in this conversation; nothing has to be pushed first.\n`), receipt.slice(0, 1200));
   const report = /\nReport data:\n<azpr_report_data>\n([^]*)\n<\/azpr_report_data>\n/.exec(receipt)[1];
   assert.ok(report.startsWith(opening(R, X, unsettled)), report.slice(0, 300));
   // Its provenance says what was and what was not done, and names the models of the review it builds on.
@@ -274,6 +274,28 @@ test('--since after a push that changed no file of the PR runs only the check, w
   const after = panelAt(g);
   assert.deepEqual([...stepsOf(after), after.markdown], [N2, 'COMPLETE', ['Preview comments', 'Adjust findings…'], queued]);
   assert.ok(after.rows.length === 5 && after.rows.every(row => g.sessions.get(row.id).metadata.azpr.run === N2));
+});
+
+test('a check whose session OpenCode did not make: the receipt says why, and the command it gives checks this PR\'s findings again, also where a person used a review of another PR meanwhile', async t => {
+  const { azure, url } = twoPullRequests(['/src/A.java']);
+  let refused = false, looking = '';
+  const f = await fixture(t, { azure, creating(input) { if (refused && ROLES[input.agent]?.format === 'fix-check') throw new Error('OpenCode made no\nsession.'); },
+    // The person looks at the other PR's review each time this one is about to be saved, also the last time, right before the receipt.
+    async reviewSaveHook(id) { if (looking && id !== looking) await f.command('pr-comment', `${looking} --show`); } });
+  const other = reviewId(await f.command('pr-review', url(123))), mine = reviewId(await f.command('pr-review', url(456)));
+  azure.push({ head: SINCE_HEAD });
+  [refused, looking] = [true, other];
+  const receipt = await f.command('pr-review', '--since --no-comment'), N = reviewId(receipt), saved = await savedReview(f, N);
+  [refused, looking] = [false, ''];
+  // No session ran, so no line of the receipt says what failed: its notice does. No text a model is given holds it.
+  assert.ok(receipt.startsWith(`[AZPR ${N}] COMPLETE; coverage complete, 1/1 file(s) in every pass; verification none\n\nSince notice: this review builds on review ${mine} (`), receipt.slice(0, 400));
+  assert.ok(receipt.includes(`; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed (OpenCode made no session.). To have 2 finding(s) checked again, run /pr-review ${url(456)} --since --no-comment; nothing has to be pushed first.\n`), receipt.slice(0, 1200));
+  assert.ok(!JSON.stringify(saved).includes('made no'), 'The review and its warnings say only that the check did not end.');
+  assert.deepEqual([saved.method.since.review, saved.final.dispositions.map(row => [row.id, row.check.state, row.check.code])], [mine, [['F-1', 'unclear', 'failed'], ['F-2', 'unclear', 'failed']]]);
+  // The command as it is written, in a conversation whose current review is the other PR's.
+  assert.match(await f.command('pr-comment', '--list'), new RegExp(`- review ${other} [^\\n]*; current\\n`));
+  const [, command, options] = /, run \/(pr-review) (\S+ --since --no-comment); nothing/.exec(receipt), next = await f.command(command, options);
+  assert.ok(next.includes(`\nSince notice: this review builds on review ${N} (`) && next.includes('; earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0.\n'), next.slice(0, 1200));
 });
 
 test('a corrected answer of the check is read on its own, and one of which nothing can be used leaves the last usable answer standing, as at every stage', async t => {

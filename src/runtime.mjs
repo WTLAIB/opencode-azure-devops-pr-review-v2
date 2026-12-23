@@ -1915,11 +1915,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
     const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
-    // What the receipt's word on files left out goes by (`renderCoverageNotice`), read with the receipt's text: whether
-    // the run was stopped, whether a later `--since` can build on this review, the comment flag that was typed, and
-    // whether the comment step runs first, since a command typed before it has ended is refused. A command without a
-    // URL takes the PR of the conversation's current review: where a person used a review of another PR here while
-    // this run was under way, the receipt's command names this one's URL.
+    // What the receipt's word on what is left to do goes by (`renderCoverageNotice`, `renderSinceNotice`), read with the
+    // receipt's text: whether the run was stopped, whether a later `--since` can build on this review, the comment flag
+    // that was typed, and whether the comment step runs first, since a command typed before it has ended is refused. A
+    // command without a URL takes the PR of the conversation's current review: where a person used a review of another
+    // PR here while this run was under way, the receipt's command names this one's URL.
     const bare = status === 'COMPLETE' || typed.current;
     run.advice = { stopped: Boolean(stopped), unfit: status === 'COMPLETE' && review ? unfit(review) : '', flag: request.flag ?? '', follows,
       url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };

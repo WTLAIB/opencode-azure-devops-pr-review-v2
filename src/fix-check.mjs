@@ -68,11 +68,11 @@ async function checkPayload(task, { snapshot, store, outputLanguage }) {
 
 /**
  * A file's lines at Y (`head`) or at O (`base`), and which of them are new at Y or gone since O by the comparison of
- * its two versions (`changedLines`); null where the file itself cannot be read as text. The other version is the file
- * that the change list pairs it with: a rename's other path, else the same path; where the list pairs it with several,
- * no line is shown to have changed. Where no file is at that path (Azure DevOps' own word for it, `noSuchFile`), the
- * lines are new or gone only where the list calls this file added or deleted: a list that is not there says neither.
- * So a file that was only renamed shows no change, and neither does another version that could not be read.
+ * its two versions (`changedLines`); null where the two could not be compared, which shows nothing. The other version
+ * is the file that the change list pairs it with: a rename's other path, else the same path; a file that the list
+ * pairs with several has none. Where no file is at that path (Azure DevOps' own word for it, `noSuchFile`), the lines
+ * are new or gone only where the list calls this file added or deleted: a list that is not there says neither. So a
+ * file that was only renamed shows no change.
  */
 async function comparedSide(side, path, { view, azure, run }) {
   const head = side === 'head';
@@ -85,34 +85,31 @@ async function comparedSide(side, path, { view, azure, run }) {
       return { gone: noSuchFile(error) };
     }
   };
-  const { lines } = await linesOf(path, head ? view.head : view.base), none = { lines, changed: new Set() };
-  if (!lines) return null;
+  const { lines } = await linesOf(path, head ? view.head : view.base);
   // The entries of the list that are this file: a deleted file has no side at Y, an added one none at O.
   const entries = view.changes.filter(entry => !entry.changeType?.includes(head ? 'delete' : 'add') && (head ? entry.path : entry.originalPath ?? entry.path) === path);
-  if (entries.length > 1) return none;
+  if (!lines || entries.length > 1) return null;
   const [entry] = entries, other = await linesOf(!entry ? path : head ? entry.originalPath ?? path : entry.path, head ? view.base : view.head);
+  if (other.lines) return { lines, changed: head ? changedLines(other.lines, lines).added : changedLines(lines, other.lines).removed };
   // Without another version, by the list's word, every line is new, or gone.
-  if (!other.lines) return other.gone && entry?.changeType?.includes(head ? 'add' : 'delete') ? { lines, changed: { has: () => true } } : none;
-  return { lines, changed: head ? changedLines(other.lines, lines).added : changedLines(lines, other.lines).removed };
+  return other.gone && entry?.changeType?.includes(head ? 'add' : 'delete') ? { lines, changed: { has: () => true } } : null;
 }
 
 /**
- * Whether lines that a check cites hold a change: `{ place }`, the range as it is kept on record, or `{ problem }`,
- * with `repairable` where another answer can do better. The range names lines the file has, in a version that this
- * session's own tools showed (`reads`), and one of them holds text and is new at Y (`head:`) or gone since O
- * (`base:`), as `compared(side, path)` says.
+ * Whether lines that a check cites hold a change: `{ place }`, the range as it is kept on record, or `{ problem }`.
+ * The range names lines the file has, in a version that this session's own tools showed (`reads`), and one of them
+ * holds text and is new at Y (`head:`) or gone since O (`base:`), as `compared(side, path)` says.
  */
 async function citedChange(cited, { view, reads, compared }) {
-  const again = problem => ({ problem, repairable: true });
   const match = LOCATION.exec(cited), start = Number(match?.[3] ?? 0), end = Number(match?.[4] ?? start);
-  if (!start) return again(`${JSON.stringify(cited)} must be head:/path:line or head:/path:start-end, or base: with the same form for lines that are gone`);
+  if (!start) return { problem: `${JSON.stringify(cited)} must be head:/path:line or head:/path:start-end, or base: with the same form for lines that are gone` };
   const side = match[1] ?? 'head', path = match[2], place = `${side}:${path}:${start}${end === start ? '' : `-${end}`}`;
-  if (!reads?.has(`${side === 'head' ? view.head : view.base}\n${path}`)) return again(`this session did not read ${path} at ${side} with azpr_read_diff or azpr_read_file`);
+  if (!reads?.has(`${side === 'head' ? view.head : view.base}\n${path}`)) return { problem: `this session did not read ${path} at ${side} with azpr_read_diff or azpr_read_file` };
   const file = await compared(side, path);
-  if (!file) return { problem: `${path} at ${side} could not be compared` };
-  if (end < start || end > file.lines.length) return again(`${place} is outside ${path}, which has ${file.lines.length} line(s) at ${side}`);
+  if (!file) return { problem: `${path} at ${side} could not be compared with its version at ${side === 'head' ? 'base' : 'head'}` };
+  if (end < start || end > file.lines.length) return { problem: `${place} is outside ${path}, which has ${file.lines.length} line(s) at ${side}` };
   for (let line = start; line <= end; line++) if (file.changed.has(line) && file.lines[line - 1].trim()) return { place };
-  return again(`${place} holds no line that differs between base and head`);
+  return { problem: `${place} holds no line that differs between base and head` };
 }
 
 /**
@@ -123,17 +120,18 @@ async function citedChange(cited, { view, reads, compared }) {
  * without lines. Only ranges that hold a change are kept.
  */
 function checkHandler(task, { snapshot, placed, azure, run, locate }) {
-  const view = checkSnapshot(snapshot, task.origin), ids = task.rows.map(row => row.id), sides = new Map();
-  // Each file is compared once per side, however many ranges and turns name it.
-  const compared = (side, path) => {
-    const key = `${side}\n${path}`;
-    if (!sides.has(key)) sides.set(key, comparedSide(side, path, { view, azure, run }));
-    return sides.get(key);
-  };
+  const view = checkSnapshot(snapshot, task.origin), ids = task.rows.map(row => row.id);
   return {
     snapshot: view, splittable: ids.length > 1,
     async evaluate(answer, _previous, session) {
-      const { result, issues } = evaluateFixChecks(answer, { ids }), checks = [];
+      const { result, issues } = evaluateFixChecks(answer, { ids }), checks = [], sides = new Map();
+      // A file is compared once per side and answer, however many ranges name it; what could not be read for this
+      // answer is read again for the next.
+      const compared = (side, path) => {
+        const key = `${side}\n${path}`;
+        if (!sides.has(key)) sides.set(key, comparedSide(side, path, { view, azure, run }));
+        return sides.get(key);
+      };
       const byId = new Map(result.checks.map(check => [check.id, check]));
       for (const id of ids) {
         const { evidence = [], location, ...check } = byId.get(id) ?? { id, state: 'unclear', code: 'missing' };
@@ -142,8 +140,7 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
           for (const cited of new Set(evidence)) looked.push(await citedChange(cited, { view, reads: session?.reads, compared }));
           const shown = [...new Set(looked.flatMap(found => found.place ?? []))];
           if (!shown.length) {
-            const problems = [...new Set(looked.filter(found => found.repairable).map(found => found.problem))];
-            if (problems.length) issues.push(`${id}: state ${check.state} needs lines that changed; ${problems.join('; ')}.`);
+            issues.push(`${id}: state ${check.state} needs lines that changed; ${[...new Set(looked.map(found => found.problem))].join('; ')}.`);
             checks.push({ id, state: 'unclear', code: 'unverified', said: check.state, reason: check.reason });
             continue;
           }
@@ -211,9 +208,10 @@ export function applyChecks(rows, outcomes) {
  * 1. One that a reviewer of this run reported again (`again`: ID to the first such finding in the review's order) is
  *    no fixed one. One that is partly fixed stays that, with its text and its origin, which its correction lies
  *    after; it takes the new finding's lines where it has none. Any other is still there by this review's own word,
- *    also where an earlier one had said so, and its origin is this review (`now`): no change made before can later
- *    stand for its correction. It takes the new finding's text and place where the check called it fixed or its own
- *    lines are not shown unchanged (`placed`).
+ *    and its origin is this review (`now`): no change made before can later stand for its correction. What this
+ *    run's check said of it is kept beside that; what an earlier review's said is not, which no check of this one
+ *    did. It takes the new finding's text and place where the check called it fixed or its own lines are not shown
+ *    unchanged (`placed`).
  * 2. A fixed one is "cannot tell" (`compare`) where the comparison with the new findings did not settle whether it was
  *    reported again (`unsettled`). That stays on the row of any finding (its own `unsettled`), whatever the check
  *    said of it: a check of it alone, run again at this commit, settles no comparison (`carryFindings`).
@@ -232,9 +230,8 @@ export function settleChecks(rows, { again, unsettled, placed, now }) {
       row.check = { ...row.check, again: repeat.id };
       if (!hasLines(row.finding.location)) move(row, repeat.finding.location, repeat.inline);
     } else if (repeat) {
-      row.check = { ...row.check, state: 'open', ...(state === 'open' ? {} : { said: row.check.said ?? state }), again: repeat.id };
-      delete row.check.code;
-      delete row.check.review;
+      const { code, review, ...own } = row.check;
+      row.check = { ...(review ? {} : own), state: 'open', ...(review || state === 'open' ? {} : { said: own.said ?? state }), again: repeat.id };
       if (state === 'fixed' || !placed.has(row.id)) {
         move(row, repeat.finding.location, repeat.inline);
         row.finding = { ...repeat.finding, ...(row.finding.severity === undefined ? {} : { severity: row.finding.severity }) };

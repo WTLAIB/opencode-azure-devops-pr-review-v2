@@ -137,30 +137,37 @@ does what it did.**
   versions, in a file that the same session's tools showed at that commit. The
   two versions are the ones Azure DevOps' list pairs, so a rename alone shows
   no change; a file with no other version counts as new or gone only where the
-  list calls it added or deleted. What the comparison shows is what the
-  session is shown (`changedLines`), no finer: a line that only moved counts,
-  and so may one whose neighbours changed places around it (a stated limit);
-  past the comparison's limit a line counts only where its text stands nowhere
-  in the other version. Line endings and a byte order mark are not compared,
-  as no tool shows them: a correction of them alone is never shown (a stated
-  limit). An answer that fails this, leaves a finding out, gives a field twice
-  or, for a partly fixed one, does not say what is left, is asked for again in
-  the same session within the usual budget. A corrected answer is read on its
-  own, as at every stage: what it leaves out has no answer, and only one of
-  which nothing can be used leaves the last usable answer standing. What stays
-  wrong is "cannot tell" with its cause on record (`check.code`), and so is
-  every finding of a session that failed. A failed check costs its findings'
-  states and nothing else: neither the review's status nor its coverage
-  changes, and the same command checks again those of them that are still
-  "cannot tell", also without a push. A changed line is a necessary condition,
-  never a proof: every text that says "fixed" says that a model read the code,
-  that nothing was run and that nothing verified it.
+  list calls it added or deleted, and one whose path holds another file in the
+  other version is compared with that file, which can only show less (a stated
+  limit). Two versions that could not be compared show nothing; the next
+  answer has them read anew. What the comparison shows is what the session is
+  shown (`changedLines`), no finer: a line that only moved counts, and so may
+  one whose neighbours changed places around it (a stated limit); past the
+  comparison's limit a line counts only where its text stands nowhere in the
+  other version. Line endings and a byte order mark are not compared, as no
+  tool shows them: a correction of them alone is never shown (a stated limit).
+  An answer that fails this, leaves a finding out, gives a field twice or, for
+  a partly fixed one, does not say what is left, is asked for again in the
+  same session within the usual budget. A corrected answer is read on its own,
+  as at every stage: what it leaves out has no answer, and only one of which
+  nothing can be used leaves the last usable answer standing. What stays wrong
+  is "cannot tell" with its cause on record (`check.code`), and so is every
+  finding of a session that failed. A failed check costs its findings' states
+  and nothing else: neither the review's status nor its coverage changes, and
+  a later `--since` checks again those of them that are still "cannot tell",
+  also without a push. The receipt gives that command as it gives the one for
+  files left out (`sinceCommand`), and says why the check failed where no
+  session's line does (`checkFailures`); no warning says it, since those go to
+  the comment planner. A changed line is a necessary condition, never a proof:
+  every text that says "fixed" says that a model read the code, that nothing
+  was run and that nothing verified it.
 - No finding is fixed that a reviewer of the same run reported again
   (`settleChecks`): a new finding that the duplicate check merged into it, or
   that repeats it in every field, says so. Such a finding is still there
   whatever the check said, and its origin becomes N, so that no change made
-  before can later stand for its correction; it takes the new finding's text
-  and place where the check had called it fixed or its own lines are not
+  before can later stand for its correction. What an earlier review's check
+  said of it is dropped: no check of N said it. It takes the new finding's
+  text and place where the check had called it fixed or its own lines are not
   known. One that is partly fixed stays that, with its text and origin. And
   where the comparison did not settle whether it was reported again (it
   failed, or a merge that was not applied names the finding or one of its

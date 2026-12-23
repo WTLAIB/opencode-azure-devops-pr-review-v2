@@ -64,8 +64,8 @@ its lines changed or not and whether it was posted or not:
 
 A finding that is not fixed keeps its ID, its severity and your adjustments;
 one that you excluded is checked too and stays excluded. Where a check failed,
-run the same command again: it checks those findings again, also without a
-push.
+the receipt says how many findings can be checked again without a push, and
+gives the command.
 
 **"Fixed" is a model's reading of the code.** The mode's first model compares
 the commit where the finding was reported with the new one. AZPR accepts the

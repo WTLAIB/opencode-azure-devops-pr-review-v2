@@ -70,9 +70,9 @@ export function sameList(saved, listed) {
  * this holds: it is in L_X with the same fingerprint; Azure DevOps' comparison of the two iterations, where there is
  * one (`named`: every path its entries name, in any path field), names neither its path nor its earlier path; the
  * lists give no reason to doubt which file its path holds (`replacedFiles`, with the comparison's `renames`), so that
- * a finding retired for that reason stands on a file that is reviewed now wherever L_Y holds its path; and the
- * earlier review covered it in every pass (`covered`). Every other file is reviewed now. Both lists in the order of
- * `listY`.
+ * a finding whose lines are not known for that reason stands on a file that is reviewed now wherever L_Y holds its
+ * path; and the earlier review covered it in every pass (`covered`). Every other file is reviewed now. Both lists in
+ * the order of `listY`.
  * @param {{listX: Map<string, object>, listY: Map<string, object>, named?: Set<string>|null, renames?: string[][], covered: (path: string) => boolean}} input
  */
 export function reviewScope({ listX, listY, named = null, renames = [], covered }) {

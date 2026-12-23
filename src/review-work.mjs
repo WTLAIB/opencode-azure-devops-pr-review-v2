@@ -143,7 +143,7 @@ async function runSplittingPool(run, tasks, limit, worker) {
   });
   return outcomes;
 }
-/** The order of the reviewers' outcomes: by pass, shard and part of a split shard, for reports, IDs and coverage irrespective of the order in which they ran. */
+/** The order of the pool's outcomes, whatever the order in which they ended: the reviewers' by pass, shard and part of a split shard, those of the check of earlier findings by batch and part. */
 const byPass = ({ task: a }, { task: b }) => a.pass - b.pass || a.index - b.index || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 
 /**
@@ -539,11 +539,15 @@ export async function runReview(ctx, run, request) {
   const checkTask = since && checkRunner(ctx, run, { snapshot, store, placed: since.placed, locate: (finding, reads) => checkLocation(finding, { snapshot, azure, run, reads }) });
   const ended = await runSplittingPool(run, [...checks, ...tasks], settings.workflow.parallelSessions, task => (task.check ? checkTask(task) : reviewTask(task)));
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
-  const outcomes = ended.filter(({ task }) => !task.check).sort(byPass), checked = ended.filter(({ task }) => task.check);
+  const outcomes = ended.filter(({ task }) => !task.check).sort(byPass), checked = ended.filter(({ task }) => task.check).sort(byPass);
   // Of the sessions that failed for good, for the receipt: the models whose context a single file filled, which leaves
   // nothing to split, in the passes' order and not in that of the moments the sessions ended; and whether another failed.
   const failures = outcomes.filter(outcome => !outcome.result), full = failures.filter(({ task, error }) => error?.execution?.compaction && task.files.length === 1);
   if (failures.length) run.reviewerFailures = { full: [...new Set(full.map(({ task }) => stageModel(settings, task.role).replace(/#.*$/, '')))], other: failures.length > full.length };
+  // Why a check of earlier findings gave no answer: for the receipt, and no warning of the review, since those are
+  // given to the comment planner, which is told nothing of a check.
+  const unanswered = checked.filter(({ result }) => !result?.checks.some(check => !check.code));
+  if (unanswered.length) run.checkFailures = [...new Set(unanswered.map(({ error }) => error?.message || 'no usable answer'))];
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
   const collected = [], reports = [], answerReports = [], answerGaps = [], initialReports = [], unusableTexts = [], discovered = new Set();
@@ -856,7 +860,7 @@ export async function runReview(ctx, run, request) {
       ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration,
         files: { reviewed: reviewedNow, carried: since.carried.length },
         findings: { ...became, new: fresh.filter(row => row.status === 'REPORTED').length },
-        check: { findings: asked, sessions: checked.length, failed: checked.filter(({ result }) => !result?.checks.some(check => !check.code)).length, undecided: stays.filter(row => undecided(row.check)).length },
+        check: { findings: asked, sessions: checked.length, failed: unanswered.length, undecided: stays.filter(row => undecided(row.check)).length },
         lastId: offset + collected.length, retired: [...since.retired, ...settled.retired], models: since.models, comments: since.comments } } : {}) },
     // A person's adjustments of the earlier review, for its findings that are still there: the runtime puts them on
     // the new review's record.

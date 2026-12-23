@@ -19,7 +19,7 @@ const answerOf = (...checks) => JSON.stringify({ checks });
 
 /**
  * One session of the check over two versions of a repository (`o`, `y`: path to text, or an object as the client reads
- * a file, or an error; `now`: files at the merge base the pull request has now). `changes` is the list of what changed
+ * a file, or an error, or a list of these, one per read; `now`: files at the merge base the pull request has now). `changes` is the list of what changed
  * between them; it follows from the two versions unless a test gives another. The session's tools showed every file at both commits unless `read` names what they did. Each of
  * `answers` is one turn's; the runtime asks again while there are issues and answers.
  */
@@ -29,7 +29,7 @@ async function check({ rows, o = {}, y = {}, now = {}, changes, complete = true,
     .map(path => ({ path, changeType: [o[path] === undefined ? 'add' : y[path] === undefined ? 'delete' : 'edit'] }));
   const reads = [], azure = { async readFile(run, view, path, version) {
     reads.push(`${version === O ? 'O' : version === Y ? 'Y' : version} ${path}`);
-    const file = at[version]?.[path];
+    const held = at[version]?.[path], file = Array.isArray(held) && held.length > 1 ? held.shift() : [held].flat()[0];
     if (file instanceof Error) throw file;
     if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found', status: 404, code: 'GitItemNotFoundException' });
     return typeof file === 'string' ? { path, version, text: file } : { path, version, ...file };
@@ -77,6 +77,7 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
   const o = { '/a.js': lines('a', 'b', 'c'), '/from.js': lines('one', 'two', 'three') }, y = { '/a.js': lines('a', 'B', '', '  ', 'c'), '/to.js': lines('one', 'two', 'THREE') };
   const renamed = [{ path: '/a.js', changeType: ['edit'] }, { path: '/to.js', changeType: ['edit', 'rename'], originalPath: '/from.js' }];
   const unchanged = place => [`F-1: state fixed needs lines that changed; ${place} holds no line that differs between base and head.`];
+  const uncompared = (path, side, other) => [`F-1: state fixed needs lines that changed; ${path} at ${side} could not be compared with its version at ${other}.`];
   for (const [what, evidence, asked, repository = {}] of [
     ['an unchanged line', ['head:/a.js:1'], unchanged('head:/a.js:1')],
     ['new blank lines', ['head:/a.js:3-4'], unchanged('head:/a.js:3-4')],
@@ -91,14 +92,13 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
     ['a renamed file\'s unchanged lines', ['head:/to.js:1-2'], unchanged('head:/to.js:1-2')],
     ['a renamed file\'s earlier lines that still stand', ['base:/from.js:1-2'], unchanged('base:/from.js:1-2')],
     ['a file the session did not read there', ['head:/a.js:2'], ['F-1: state fixed needs lines that changed; this session did not read /a.js at head with azpr_read_diff or azpr_read_file.'], { read: [[O, '/a.js'], [Y, '/to.js']] }],
-    ['a new file in a list that does not name it', ['head:/to.js:1'], unchanged('head:/to.js:1'), { changes: [] }],
-    ['a deleted file in a list that does not name it', ['base:/from.js:1'], unchanged('base:/from.js:1'), { changes: [] }],
-    ['a path that two entries of the list give', ['head:/a.js:2'], unchanged('head:/a.js:2'), { changes: [...renamed, { path: '/a.js', changeType: ['edit', 'rename'], originalPath: '/z.js' }] }],
-    ['another version that could not be read', ['head:/a.js:2'], unchanged('head:/a.js:2'), { o: { ...o, '/a.js': new AzureError('No answer.', { kind: 'timeout' }) }, read: [[Y, '/a.js']] }],
-    ['a repository or commit that could not be found', ['head:/a.js:2'], unchanged('head:/a.js:2'), { o: { ...o, '/a.js': new AzureError('Not found.', { kind: 'not-found', status: 404, code: 'GitCommitDoesNotExistException' }) }, changes: [{ path: '/a.js', changeType: ['add'] }], read: [[Y, '/a.js']] }],
-    ['another version that is binary', ['head:/a.js:2'], unchanged('head:/a.js:2'), { o: { ...o, '/a.js': { binary: true } }, read: [[Y, '/a.js']] }],
-    // The cited version itself cannot be compared: another answer would not help, so none is asked for.
-    ['a binary file', ['head:/a.js:2'], [], { y: { ...y, '/a.js': { binary: true } } }], ['a file too large to be read', ['head:/a.js:2'], [], { y: { ...y, '/a.js': { tooLarge: true } } }], ['a read that failed', ['head:/a.js:2'], [], { y: { ...y, '/a.js': new AzureError('No answer.', { kind: 'timeout' }) } }],
+    ['a new file in a list that does not name it', ['head:/to.js:1'], uncompared('/to.js', 'head', 'base'), { changes: [] }],
+    ['a deleted file in a list that does not name it', ['base:/from.js:1'], uncompared('/from.js', 'base', 'head'), { changes: [] }],
+    ['a path that two entries of the list give', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { changes: [...renamed, { path: '/a.js', changeType: ['edit', 'rename'], originalPath: '/z.js' }] }],
+    ['another version that could not be read', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { o: { ...o, '/a.js': new AzureError('No answer.', { kind: 'timeout' }) }, read: [[Y, '/a.js']] }],
+    ['a repository or commit that could not be found', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { o: { ...o, '/a.js': new AzureError('Not found.', { kind: 'not-found', status: 404, code: 'GitCommitDoesNotExistException' }) }, changes: [{ path: '/a.js', changeType: ['add'] }], read: [[Y, '/a.js']] }],
+    ['another version that is binary', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { o: { ...o, '/a.js': { binary: true } }, read: [[Y, '/a.js']] }],
+    ['a binary file', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { y: { ...y, '/a.js': { binary: true } } }], ['a file too large to be read', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { y: { ...y, '/a.js': { tooLarge: true } } }], ['a read that failed', ['head:/a.js:2'], uncompared('/a.js', 'head', 'base'), { y: { ...y, '/a.js': new AzureError('No answer.', { kind: 'timeout' }) } }],
   ]) assert.deepEqual(await verdict(evidence, { o, y, changes: renamed, ...repository }), { ...REFUSED, asked }, what);
   // What the renamed file's edit changed does count, on either side.
   assert.deepEqual((await verdict(['head:/to.js:3', 'base:/from.js:3'], { o, y, changes: renamed })).evidence, ['head:/to.js:3', 'base:/from.js:3']);
@@ -167,6 +167,17 @@ test('an entry that breaks the form is no answer, and a corrected answer is read
   // Fixed and partly fixed name their lines; partly fixed says what is left.
   result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed', { evidence: [] }), said('F-2', 'partly', { remains: '' }))] });
   assert.match(result.issues[0].join('\n'), /checks\[0\] \(F-1\): state fixed needs "evidence"[\s\S]*checks\[1\] \(F-2\): state partly needs "remains"/);
+});
+
+test('two versions that could not be compared for one answer are compared anew for the next, and a file once per side and answer', async () => {
+  const failed = new AzureError('No answer.', { kind: 'timeout' }), fixed = answerOf(said('F-1', 'fixed', { evidence: ['head:/a.js:2', 'head:/a.js:1-2', 'base:/a.js:2'] }));
+  const missing = 'F-1: state fixed needs lines that changed; /a.js at head could not be compared with its version at base; /a.js at base could not be compared with its version at head.';
+  // The version at the origin cannot be read for the first answer, on either side, and can for the second.
+  let result = await check({ rows: [row('F-1')], ...REPO, o: { '/a.js': [failed, failed, REPO.o['/a.js']] }, read: [[O, '/a.js'], [Y, '/a.js']], answers: [fixed, fixed] });
+  assert.deepEqual([result.issues, result.checks[0].state, result.checks[0].evidence], [[[missing], []], 'fixed', ['head:/a.js:2', 'head:/a.js:1-2', 'base:/a.js:2']]);
+  // Three ranges on two sides are two comparisons, each of two versions, where both can be read.
+  result = await check({ rows: [row('F-1')], ...REPO, answers: [fixed] });
+  assert.deepEqual([result.checks[0].state, result.reads], ['fixed', ['Y /a.js', 'O /a.js', 'O /a.js', 'Y /a.js']]);
 });
 
 test('where a finding\'s own lines are not known, what is left needs a place at head that the session read; with known lines a place is not asked and not taken', async () => {
@@ -288,10 +299,11 @@ test('a finding that a reviewer reported again is still there, from this review 
     [found] = settle([checked('F-1', 'unclear', check)], { again: { 'F-1': repeat('F-9') } }).rows;
     assert.deepEqual([found.check.state, found.check.said, found.check.code, found.check.again], ['open', was, undefined, 'F-9'], JSON.stringify(check));
   }
-  // Said by an earlier review and taken over, as nothing was pushed since: now it is this review that says it.
-  for (const state of ['open', 'unclear']) {
-    [found] = settle([checked('F-1', state, { review: 'cccccccc' }, lines)], { again: { 'F-1': repeat('F-9') }, placed: ['F-1'] }).rows;
-    assert.deepEqual([found.check.state, found.check.again, found.check.review, found.origin], ['open', 'F-9', undefined, now('/a.js:7')], state);
+  // Said by an earlier review and taken over, as nothing was pushed since: now it is this review that says it, and
+  // what that one's check had said of it is not told as this one's, which asked nothing of it.
+  for (const [state, more] of [['open', {}], ['open', { said: 'fixed', again: 'F-3' }], ['unclear', { code: 'compare', said: 'fixed', evidence: ['head:/a.js:2'] }]]) {
+    [found] = settle([checked('F-1', state, { review: 'cccccccc', ...more }, lines)], { again: { 'F-1': repeat('F-9') }, placed: ['F-1'] }).rows;
+    assert.deepEqual([found.check, found.origin], [{ state: 'open', again: 'F-9' }, now('/a.js:7')], state);
   }
   // Partly fixed: the new finding is about what is left. Text and origin stay; a place is taken only where it has none.
   [found] = settle([checked('F-1', 'partly')], { again: { 'F-1': repeat('F-9') }, unsettled: ['F-1'] }).rows;

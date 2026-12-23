@@ -903,20 +903,28 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
 export const CONTEXT_LIMITS = `https://github.com/${REPOSITORY}/blob/main/docs/SETTINGS.md#how-much-context-a-session-may-use`;
 
 /**
+ * The command that goes on from a review with `--since`, for its receipt, and where and when to run it. `advice` is
+ * what it depends on when the receipt's text is made (`executeReview`): it carries the comment flag that was typed,
+ * without which the settings could post what the person kept from being posted, and the PR's URL where it would take
+ * another PR without one.
+ */
+function sinceCommand(run) {
+  const { flag = '', follows = false, url = '' } = run.advice ?? {};
+  return { command: `/pr-${run.mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`, here: url ? '' : ' in this conversation', wait: follows ? ' once the automatic comment step that follows has ended' : '' };
+}
+
+/**
  * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
  * session comes first, the models of the sessions that held a single file and met a compaction (`reviewerFailures`,
- * set once the reviewer sessions ended), and the command that has the files reviewed. `advice` is what that command
- * depends on when the receipt's text is made (`executeReview`): it carries the comment flag that was typed, without
- * which the settings could post what the person kept from being posted, and the PR's URL where it would take another
- * PR without one. The notice names no file: a path is Azure DevOps' text, and the panel reads a receipt's own lines.
+ * set once the reviewer sessions ended), and the command that has the files reviewed. The notice names no file: a path
+ * is Azure DevOps' text, and the panel reads a receipt's own lines.
  * '' where every pass reviewed every file, and for a run that was stopped, also while its report was delivered.
  */
 function renderCoverageNotice(run, status) {
   const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
-  const { stopped = false, unfit = '', flag = '', follows = false, url = '' } = run.advice ?? {};
+  const { stopped = false, unfit = '', url = '' } = run.advice ?? {}, { command, here, wait } = sinceCommand(run);
   const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
   if (stopped || (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status)))) return '';
-  const command = `/pr-${run.mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`, wait = follows ? ' once the automatic comment step that follows has ended' : '';
   const text = [
     ...(left ? [`The report names at its top the changed files that were not reviewed${summary.passes > 1 ? ', or not in every pass' : ''}.`] : []),
     ...(other ? ['A session failed; its line above or the report says why: where that needs a fix, fix it first.'] : []),
@@ -925,9 +933,27 @@ function renderCoverageNotice(run, status) {
     // What `--since` cannot build on is the word of the review's record, as that command reads it.
     !left ? url ? `Then run ${command}.` : 'Then run the same command again.'
       : unfit ? `To have those files reviewed, run the same command again${wait}, for the whole PR: --since cannot build on this review (${unfit}).`
-        : `To have those files reviewed, run ${command}${url ? '' : ' in this conversation'}${wait}: it reviews them and what changed since, and keeps the rest.`,
+        : `To have those files reviewed, run ${command}${here}${wait}: it reviews them and what changed since, and keeps the rest.`,
   ].join(' ');
   return `\nCoverage notice: ${text.replace(/^(?:The|A) /, word => word.toLowerCase())}\n`;
+}
+
+/**
+ * What a review made with `--since` builds on, and what became of that review's findings, in numbers. Where a session
+ * that checked them failed, the command that checks again what another check could still settle, and why it failed
+ * (`checkFailures`, set once the sessions ended) where no session's line above says that: one that could not be
+ * started has no line, and one whose answers could not be used did not fail as a session.
+ */
+function renderSinceNotice(run, since, head) {
+  let text = `this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.`;
+  const { failed, sessions, undecided } = since.check;
+  if (failed) {
+    const why = (run.checkFailures ?? []).filter(cause => !run.stages.some(stage => stage.error === cause)).slice(0, 3).map(cause => oneLine(cause).slice(0, 200)).join(' | ');
+    const { command, here, wait } = sinceCommand(run);
+    text += ` ${failed} of the ${sessions} session(s) that checked the earlier findings failed${why ? ` (${why})` : ''}.`;
+    if (undecided) text += ` To have ${undecided} finding(s) checked again, run ${command}${here}${wait}; nothing has to be pushed first.`;
+  }
+  return `\nSince notice: ${text}\n`;
 }
 
 /**
@@ -981,9 +1007,7 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.sourceMoved) body += `\nSource notice: the PR source moved during the review (${run.sourceMoved.reviewed.slice(0, 12)} → ${run.sourceMoved.current.slice(0, 12)}); the report describes ${run.sourceMoved.reviewed.slice(0, 12)}.\n`;
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
-  if (since && head) {
-    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed${since.check.undecided ? `; the same command checks ${since.check.undecided} finding(s) again, also without a push` : ''}.` : ''}\n`;
-  }
+  if (since && head) body += renderSinceNotice(run, since, head);
   if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
