@@ -181,6 +181,30 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.8.0 after publication (2026-12-24)
+
+The annotated [`v0.8.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.8.0) points to `c5501cd`,
+whose tree is that of `4881603`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51395346318), and from its archive
+the installer, `npm run check` and 1,034 tests. CI passed on main and on the
+tag. The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51395977228)
+published through trusted publishing with npm 11.21.3. The registry's
+integrity is that of the downloaded tarball and of a local pack of the tag,
+its 36 files are the tag's, and the provenance names the tag, the workflow,
+the commit and the package's digest. The release's archive matched
+`SHA256SUMS` and GitHub's archive of the tag, and installed.
+
+Registry integrity: `sha512-dg4NvbwYVe7TNpc0HmHN8riANhKB5MkA2p47oq5OffgPTWeJYLtnJcj3dp/emTr/w+p336in4YeYkPD26O8ycA==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version within three minutes after the publish run
+ended. The maintainer's machine, which had run the tested commit for the live
+run, then moved to npm 0.8.0 without a restart: its 36 files are the tag's,
+its settings unchanged, and `/pr-check` was READY with every row `ok`.
+
 ## 0.8.0 release candidate acceptance (2026-12-24)
 
 Commit `b5dbe4d` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -254,6 +278,22 @@ service, on the private test PR made for `--since` (7 changed files), with
 | What was posted | Nothing: all 86 requests of the three reviews and their previews were GET, and the PR's comments were the same before and after. |
 
 No answer needed a correction, and no tool failed.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code, and then [#116](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/116).
+Two separate sessions on `7b24dd6` found 17 points, of which 12 were
+corrected as necessary. Most were in what AZPR checks around the model's
+answer: which lines count as changed, when a reviewer's report is the earlier
+finding again, and how a corrected answer is read. Three rounds on the
+corrections ended with a simpler rule for each of the three. The full review
+of `bdb061c` found 9 points: 7 were corrected, one is now a stated limit and
+one, a slow answer that nobody gives, was left. The review of those
+corrections found one document statement that promised too much, which changed
+no code, so no further round followed. It also wanted a receipt's `--since`
+command to name the pull request always; one without a URL still goes by the
+review that is the conversation's current one when it is typed.
 
 ### Not verified
 
