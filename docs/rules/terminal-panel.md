@@ -286,14 +286,14 @@ written, and write a new one there, not here.
   (`/pr-comment <review> --show` makes that review the current one, so the
   panel shows that review's status and sessions). A review or a check that did
   not finish and whose receipt brings no document (refused by `--since`,
-  stopped, or failed before it had anything) changed nothing of what was there
-  and is passed over, from its start to its receipt: the panel goes back to
-  the notice before it, with that notice's document and that notice's offer,
-  never one worked out anew, so that the two stay of one moment. A line under
-  the header names the run and its status, since what stands below it must not
-  be taken for that run's result. Do not pass over a comment run, which may
-  have changed the review before it failed, nor a run that OpenCode ended,
-  whose review may be saved (its receipt says so).
+  stopped, or failed before it had anything) changed no review and no preview
+  that was there, and is passed over, from its start to its receipt: the panel
+  is about the last of the other notices, with that notice's document and that
+  notice's offer, never one worked out anew, so that the two stay of one
+  moment. A line under the header names the run and its status, since what
+  stands below it must not be taken for that run's result. Do not pass over a
+  comment run, which may have changed the review before it failed, nor a run
+  that OpenCode ended, whose review may be saved (its receipt says so).
   The conditions: [Terminal panel, "A run with nothing to
   show"](../ARCHITECTURE.md#terminal-panel).
   A status never stands above another review's document: the report of the

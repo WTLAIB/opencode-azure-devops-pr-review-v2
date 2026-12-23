@@ -1892,26 +1892,28 @@ preview, is no document: the report of the review it acted on stays in view.
 **A run with nothing to show is passed over.** That is a run of `/pr-review`,
 `/pr-deep`, `/pr-quick` or `/pr-check`, by its STARTED notice, that did not
 finish (`INCOMPLETE`, `CANCELLED` or `TIMED_OUT`) and whose receipt neither
-encloses a report nor names the session that holds one: `--since` refused it, it
-failed before it had anything, or it was stopped or timed out.
-It acted on no review and changed nothing of what was there. So none of its
-notices counts as what happened last, and the panel is what it was before that
-run started: the same run, status, sessions and document, and the same steps,
-offered by the same notice, whose word (`--seen`) is of the document on screen.
-One line under the header says so ("The last run (…) ended without a report
-(INCOMPLETE): …"), with the run's ID and its status word; why it ended is in its
-receipt, in the conversation. The line is there until something else happens in
-the conversation, and not over a run that started after the one it would name.
-Its sessions, where some are kept (`debug.enabled`), are named by its receipt
-and not listed. While such a run is under way it is shown alone, like any other,
-and where nothing else is there, as after the first review of a conversation,
-it is shown with its status and no document. Three kinds of run are never
-passed over: a comment run, which may have saved adjustments or dropped the
-saved preview before it failed, so that what was shown before it may no longer
-hold; a run that OpenCode ended (`INTERRUPTED`), whose review may have been
-saved, which its receipt says; and one whose receipt brings a document (the
-draft of a review that did not complete, a PARTIAL report, a check's table),
-which is what happened last and offers nothing.
+encloses a report nor names the session that holds one: `--since` refused it,
+it failed before it had anything, or it was stopped or timed out. It changed no
+review and no preview that was there. So none of its notices counts as what
+happened last, and the panel is what it would be without them, as a rule what
+it showed before that run started: the same run, status, sessions and document,
+and the same steps, offered by the same notice, whose word (`--seen`) is of the
+document on screen. One line under the header says so ("The last run (…) ended
+without a report (INCOMPLETE): …"), with the ID of the run that ended and its
+status word; why it ended is in its receipt, in the conversation. The line
+stays while the text scrolls and until something else happens in the
+conversation, and it is not there over a run that started after the one it
+would name. The sessions of the run that ended, where some are left, are named
+by its receipt and not listed. While such a run is under way it is shown alone,
+like any other, and where nothing else is there, as after the first review of a
+conversation, it is shown with its status and no document.
+
+Three kinds of run are never passed over: a comment run, which may have saved
+adjustments or dropped the saved preview before it failed, so that what was
+shown before it may no longer hold; a run that OpenCode ended (`INTERRUPTED`),
+whose review may have been saved, which its receipt says; and one whose receipt
+brings a document (the draft of a review that did not complete, a PARTIAL
+report, a check's table), which is what happened last and offers nothing.
 
 - A row's state is `running` while the host says that the session's model is
   at work. Otherwise it is what the run's receipt says of that stage

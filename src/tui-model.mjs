@@ -40,7 +40,7 @@ const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
 // whose process ended before it had one (a later process delivers it): the run has ended, but that is not what
 // happened last.
 const REPLACED = 'REPLACED', INTERRUPTED = 'INTERRUPTED';
-// What the receipt of a run says that did not finish and knows that nothing came of it.
+// The status of a run that did not finish, where the run itself says so (INTERRUPTED is a later process's word).
 const UNFINISHED = ['INCOMPLETE', 'CANCELLED', 'TIMED_OUT'];
 const REPORT_HEAD = '# AZPR ';
 // `/pr-comment [review] --show` answers at once with a review's saved preview, and names the review.
@@ -597,8 +597,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // An INTERRUPTED that is all there is (its run ended before it said that it started) is the subject all the same.
   const counts = notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text));
   const last = notices.findLast(counts);
-  // A run with nothing to show is passed over, from its start to its receipt: the panel goes back to what was there
-  // before it, that notice's document with that notice's offer. Where nothing else was there, the run is shown.
+  // A run with nothing to show is passed over, from its start to its receipt: the panel is about the last of the other
+  // notices, that notice's document with that notice's offer. Where there is nothing else, the run is shown.
   const remains = notice => !(notice.run && nothingToShow(notice.run));
   const subject = notices.findLast(notice => counts(notice) && remains(notice))
     ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED && remains(notice)) ?? last;
