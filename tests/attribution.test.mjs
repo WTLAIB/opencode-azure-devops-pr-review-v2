@@ -831,18 +831,18 @@ test('a stage is named in plain words: the stage, which of its sessions in paren
 
 // ------------------------------------------------------------ a review made with --since
 // What such a review's method records of the review it builds on (`method.since`, version 3).
-const SINCE = { review: 'abcd1234', commit: 'c'.repeat(40), iteration: 1, files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0 }, lastId: 7, retired: [], models: ['p/old'], comments: [] };
+const SINCE = { review: 'abcd1234', commit: 'c'.repeat(40), iteration: 1, files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, lastId: 7, retired: [], models: ['p/old'], comments: [] };
 const sinceMethod = (since = {}, extra = {}) => method({ version: 3, since: { ...SINCE, ...since }, ...extra });
 const CARRIED = { review: 'abcd1234', commit: 'c'.repeat(40) };
 /** A finding of the earlier review as this one holds it: still there, unless a test says otherwise. */
 const earlier = (id, severity = 'high', extra = {}) => reported(id, severity, { carried: CARRIED, origin: { ...CARRIED, location: 'head:/src/a.ts:3' }, check: { state: 'open', reason: `${id} still stands.` }, ...extra });
 
 test('what a review says it builds on is taken by its form: an ID, a commit and counts, or nothing', () => {
-  const record = { review: 'abcd1234', commit: 'c'.repeat(40), short: 'cccccccccccc', files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0 }, retired: [], models: ['p/old'] };
+  const record = { review: 'abcd1234', commit: 'c'.repeat(40), short: 'cccccccccccc', files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, retired: [], models: ['p/old'] };
   assert.deepEqual(sinceRecord(sinceMethod()), record);
   // A review of 0.6.0 to 0.7.2 (version 2) builds on an earlier one as well; it knows no states and no check.
   const none2 = { open: 0, partly: 0, unclear: 0, fixed: 0 };
-  assert.deepEqual(sinceRecord(sinceMethod({ findings: { carried: 1, retired: 1, new: 2 }, check: undefined }, { version: 2 })), { ...record, findings: { ...none2, new: 2 }, check: { findings: 0, sessions: 0, failed: 0 } });
+  assert.deepEqual(sinceRecord(sinceMethod({ findings: { carried: 1, retired: 1, new: 2 }, check: undefined }, { version: 2 })), { ...record, findings: { ...none2, new: 2 }, check: { findings: 0, sessions: 0, failed: 0, undecided: 0 } });
   assert.deepEqual([1, 2, 3, 4, '3', undefined].map(version => madeSince({ version })), [false, true, true, false, false, false]);
   assert.deepEqual([undefined, null].map(madeSince), [false, false]);
   // Every other method says nothing: version 1, a later version, another kind, no record, a record that is no
@@ -855,8 +855,8 @@ test('what a review says it builds on is taken by its form: an ID, a commit and 
   // Counts are numbers or zero, a retired row has a finding's ID, and a model is a reference as settings take one.
   const odd = sinceRecord(sinceMethod({ files: { reviewed: -1, carried: '3' }, findings: null, retired: [{ id: 'F-2', reason: 'changed' }, { id: 'F 2' }, null, 'F-3', { id: 3 }, { id: ['F-9'], reason: 'changed' }], models: ['p/a', 'no slash', 7, 'p/b#high'] }));
   assert.deepEqual([odd.files, odd.findings, odd.retired, odd.models], [{ reviewed: 0, carried: 0 }, { ...none2, new: 0 }, [{ id: 'F-2', reason: 'changed' }], ['p/a', 'p/b#high']]);
-  const bare = sinceRecord(sinceMethod({ files: undefined, findings: { open: 1.5, fixed: 2, partly: '1' }, check: { findings: -3, sessions: 2 }, retired: 'F-1', models: null }));
-  assert.deepEqual([bare.files, bare.findings, bare.check, bare.retired, bare.models], [{ reviewed: 0, carried: 0 }, { ...none2, fixed: 2, new: 0 }, { findings: 0, sessions: 2, failed: 0 }, [], []]);
+  const bare = sinceRecord(sinceMethod({ files: undefined, findings: { open: 1.5, fixed: 2, partly: '1' }, check: { findings: -3, sessions: 2, undecided: 1 }, retired: 'F-1', models: null }));
+  assert.deepEqual([bare.files, bare.findings, bare.check, bare.retired, bare.models], [{ reviewed: 0, carried: 0 }, { ...none2, fixed: 2, new: 0 }, { findings: 0, sessions: 2, failed: 0, undecided: 1 }, [], []]);
 });
 
 test('the method of a --since review says what it builds on first, and of this run only what this run did', () => {
@@ -1278,13 +1278,15 @@ test('a review\'s receipt says what it builds on, by the forms of an ID and two 
   assert.ok(receipt.includes('\nSince notice: this review builds on review abcd1234 (cccccccccccc → eeeeeeeeeeee): 2 file(s) reviewed now, 3 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 2.\n'), receipt);
   // The paragraph on the status is followed by what COMPLETE means for such a review.
   assert.match(receipt, /\nStatus: COMPLETE means at least one review session produced a usable result\. [^\n]+\nFor this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review abcd1234 covered it\. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed\.\n/);
-  // A review that reported nothing says so, and a session of the check that failed is named with what can be done.
+  // A review that reported nothing says so, and a session of the check that failed is named, with what can be done
+  // where a check of its findings is left to be made.
   const noticeOf = since => /\nSince notice: [^\n]*: 2 file\(s\) reviewed now, 3 carried; ([^\n]*)\n/.exec(renderReceipt({ ...built, since: { ...built.since, method: sinceMethod(since) } }, '', 'COMPLETE', '', settings))[1];
   assert.equal(noticeOf({ findings: { new: 4 }, check: { findings: 0, sessions: 0, failed: 0 } }), 'earlier findings: none; new findings: 4.');
-  assert.equal(noticeOf({ findings: { open: 0, partly: 1, unclear: 20, fixed: 3, new: 0 }, check: { findings: 24, sessions: 2, failed: 1 } }),
-    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed: the same command checks again those of their findings that are "cannot tell", also without a push.');
-  // Where a reviewer reported every finding of a failed session again, no check of them is left to be made, and none is promised.
-  assert.equal(noticeOf({ findings: { open: 4, partly: 0, unclear: 0, fixed: 0, new: 0 }, check: { findings: 4, sessions: 1, failed: 1 } }), 'earlier findings: 4 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed.');
+  assert.equal(noticeOf({ findings: { open: 0, partly: 1, unclear: 20, fixed: 3, new: 0 }, check: { findings: 24, sessions: 2, failed: 1, undecided: 19 } }),
+    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed; the same command checks 19 finding(s) again, also without a push.');
+  // Where no check is left to be made, as where a reviewer reported each finding of the failed session again and
+  // another check settles nothing of the others, none is promised.
+  for (const unclear of [0, 1]) assert.equal(noticeOf({ findings: { open: 4, partly: 0, unclear, fixed: 0, new: 0 }, check: { findings: 5, sessions: 2, failed: 1, undecided: 0 } }), `earlier findings: 4 still there, 0 partly fixed, ${unclear} cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed.`);
   // The notice stands among the run's notices, before the diagnostics, and the same words are written in every output language.
   assert.ok(receipt.indexOf('\nSince notice: ') < receipt.indexOf('\nStatus: COMPLETE means'));
   assert.ok(renderReceipt(built, '', 'COMPLETE', '', settings).includes('\nSince notice: this review builds on review abcd1234 (cccccccccccc → eeeeeeeeeeee): '));

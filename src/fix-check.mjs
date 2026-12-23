@@ -213,9 +213,10 @@ export function applyChecks(rows, outcomes) {
  * this order:
  * 1. One that a reviewer of this run reported again (`again`: ID to the first such finding in the review's order) is
  *    no fixed one. One that is partly fixed stays that, with its text and its origin, which its correction lies
- *    after; it takes the new finding's lines where it has none. Any other is still there, and its origin is this
- *    review (`now`): no change made before can later stand for its correction. It takes the new finding's text and
- *    place where the check called it fixed or its own lines are not shown unchanged (`placed`).
+ *    after; it takes the new finding's lines where it has none. Any other is still there by this review's own word,
+ *    also where an earlier one had said so, and its origin is this review (`now`): no change made before can later
+ *    stand for its correction. It takes the new finding's text and place where the check called it fixed or its own
+ *    lines are not shown unchanged (`placed`).
  * 2. A fixed one is "cannot tell" (`compare`) where the comparison with the new findings did not settle whether it was
  *    reported again (`unsettled`). That stays on the row of any finding (its own `unsettled`), whatever the check
  *    said of it: a check of it alone, run again at this commit, settles no comparison (`carryFindings`).
@@ -236,6 +237,7 @@ export function settleChecks(rows, { again, unsettled, placed, now }) {
     } else if (repeat) {
       row.check = { ...row.check, state: 'open', ...(state === 'open' ? {} : { said: row.check.said ?? state }), again: repeat.id };
       delete row.check.code;
+      delete row.check.review;
       if (state === 'fixed' || !placed.has(row.id)) {
         move(row, repeat.finding.location, repeat.inline);
         row.finding = { ...repeat.finding, ...(row.finding.severity === undefined ? {} : { severity: row.finding.severity }) };

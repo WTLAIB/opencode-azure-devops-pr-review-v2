@@ -305,6 +305,15 @@ test('evaluateFixChecks reads the form of each check: a state of the four, a rea
   const next = read([row('F-2', 'nonsense'), row('F-3', 'open')], { before });
   assert.deepEqual(next.result.checks.map(check => [check.id, check.reason]), [['F-1', 'Stood.'], ['F-3', 'Reason of F-3.']]);
   assert.equal(next.issues.at(-1), 'No usable check for F-2, F-4.');
+  // An entry that does not say which finding it is about may be about any that the answer leaves out: none of them keeps
+  // what stood. One about another finding, by a name of its own, says nothing of them.
+  for (const [entry, keeps] of [[{ ID: 'F-1', Id: 'F-1', state: 'open', reason: 'r' }, false], [{ ...row('F-1', 'open'), id: 'f-1' }, false], [{ ...row('F-1', 'open'), id: 'F-01' }, false], [{ state: 'open', reason: 'r' }, false], ['F-1 is open', false],
+    [row('F-9', 'open'), true]]) {
+    const { result, issues } = read([entry, row('F-3', 'open')], { before });
+    assert.deepEqual(result.checks.map(check => check.id), keeps ? ['F-1', 'F-2', 'F-3'] : ['F-3'], JSON.stringify(entry));
+    assert.match(issues[0], /^checks\[0\]: id "[^"]*" is not an assigned finding/);
+    assert.equal(issues.at(-1), `No usable check for ${keeps ? 'F-4' : 'F-1, F-2, F-4'}.`);
+  }
 
   // Nothing but one list of entries answers: a list written as a string could give a key twice unseen, and of two
   // lists it is not known which one counts.

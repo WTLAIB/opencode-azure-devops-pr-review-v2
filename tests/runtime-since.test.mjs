@@ -85,7 +85,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   // The saved review says what it is by itself, and the earlier review's record is as it was, byte for byte.
   const saved = await savedReview(f, N);
   assert.equal(saved.method.version, 3);
-  assert.deepEqual(saved.method.since, { review: R, commit: X, iteration: 1, files: { reviewed: 1, carried: 1 }, findings: { open: 2, partly: 0, unclear: 0, fixed: 0, new: 2 }, check: { findings: 2, sessions: 1, failed: 0 }, lastId: 4, retired: [],
+  assert.deepEqual(saved.method.since, { review: R, commit: X, iteration: 1, files: { reviewed: 1, carried: 1 }, findings: { open: 2, partly: 0, unclear: 0, fixed: 0, new: 2 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [],
     models: ['fixture/review-a', 'fixture/review-b'], comments: [] });
   assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.status, row.finding.location, row.carried ?? null]), [
     ['F-1', 'REPORTED', 'head:/src/A.java:1', { review: R, commit: X }], ['F-2', 'REPORTED', 'head:/src/A.java:1', { review: R, commit: X }],
@@ -218,7 +218,7 @@ test('--since after a push that changed no file of the PR runs only the check, w
   assert.deepEqual(told.slice(1, -1).filter(text => !text.includes('PROGRESS — Fix check')), progress(N, R, X, unsettled));
   // The receipt: the status of any review, the notice of what it builds on and of the check that failed, and the report.
   assert.ok(receipt.startsWith(`[AZPR ${N}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), receipt.slice(0, 400));
-  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed: the same command checks again those of their findings that are "cannot tell", also without a push.\n`), receipt.slice(0, 1200));
+  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed; the same command checks 2 finding(s) again, also without a push.\n`), receipt.slice(0, 1200));
   const report = /\nReport data:\n<azpr_report_data>\n([^]*)\n<\/azpr_report_data>\n/.exec(receipt)[1];
   assert.ok(report.startsWith(opening(R, X, unsettled)), report.slice(0, 300));
   // Its provenance says what was and what was not done, and names the models of the review it builds on.
@@ -347,7 +347,7 @@ test('a review made with --since stands alone: with the review it builds on gone
     ['F-1', 'head:/src/A.java:1', { review: N, commit: SINCE_HEAD }], ['F-2', 'head:/src/A.java:1', { review: N, commit: SINCE_HEAD }],
     ['F-3', 'head:/src/B.java:1', { review: N, commit: SINCE_HEAD }], ['F-4', 'head:/src/B.java:1', { review: N, commit: SINCE_HEAD }],
     ['F-5', 'head:/src/C.java:1', null], ['F-6', 'head:/src/C.java:1', null]]);
-  assert.deepEqual(saved.method.since, { review: N, commit: SINCE_HEAD, iteration: 2, files: { reviewed: 1, carried: 2 }, findings: { open: 4, partly: 0, unclear: 0, fixed: 0, new: 2 }, check: { findings: 4, sessions: 2, failed: 0 }, lastId: 6, retired: [],
+  assert.deepEqual(saved.method.since, { review: N, commit: SINCE_HEAD, iteration: 2, files: { reviewed: 1, carried: 2 }, findings: { open: 4, partly: 0, unclear: 0, fixed: 0, new: 2 }, check: { findings: 4, sessions: 2, failed: 0, undecided: 0 }, lastId: 6, retired: [],
     models: ['fixture/review-a', 'fixture/review-b'], comments: [] });
   // A finding is compared from the commit it was first reported at, by the word of the review that holds it now.
   assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.origin?.review, row.origin?.commit]), [['F-1', R, X], ['F-2', R, X], ['F-3', N, SINCE_HEAD], ['F-4', N, SINCE_HEAD], ['F-5', undefined, undefined], ['F-6', undefined, undefined]]);

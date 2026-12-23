@@ -250,15 +250,21 @@ function originOf(row, earlier) {
 }
 
 /**
+ * Whether another check of a finding could still settle what became of it, with nothing pushed since: a "cannot tell",
+ * but for one that stands because the comparison with what the reviewers reported is open (`compare`), which a check
+ * of the finding alone does not make.
+ */
+export const undecided = check => check.state === 'unclear' && check.code !== 'compare';
+
+/**
  * What is known of an earlier finding at Y without looking at the source; null where a check has to. With nothing
  * pushed since the earlier review, what that review says of it stands (`review` names the one that found it), but for
- * a "cannot tell" that a check of the finding could still settle: one that stands because the duplicate check failed
- * is none of those, since another check of the finding alone does not compare it with what the reviewers reported.
- * And a finding that was reported at Y itself is still there: nothing changed since.
+ * a "cannot tell" that a check of the finding could still settle (`undecided`). And a finding that was reported at Y
+ * itself is still there: nothing changed since.
  */
 function knownState(row, origin, { earlier, head }) {
   const check = earlier.method?.version === 3 && isObject(row.check) ? row.check : null;
-  const stands = check && CHECK_STATES.includes(check.state) && check.state !== 'fixed' && (check.state !== 'unclear' || check.code === 'compare');
+  const stands = check && CHECK_STATES.includes(check.state) && check.state !== 'fixed' && !undecided(check);
   if (stands && head === earlier.snapshot.head) return { ...check, review: text(check.review) ? check.review : earlier.id };
   return origin.commit === head ? { state: 'open', code: 'same-commit' } : null;
 }

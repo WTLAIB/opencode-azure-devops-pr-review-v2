@@ -578,7 +578,8 @@ section says how it runs.
    pass of this run reviewed, not of those the run was to review.
 8. **The record**: `method.version` 3 with `method.since`: R's ID, X and its
    iteration, the counts of files, of the earlier findings by state and of the
-   new ones, the findings and sessions of the check, `lastId`, what left the
+   new ones, the findings and sessions of the check and how many findings
+   another one could still settle (`undecided`), `lastId`, what left the
    findings along the chain (`retired`; a fixed one with the check's reason
    and lines), the models of the reviews it builds on, and the rows of posted
    comments it was given. Each earlier finding's row has `carried`, `origin`

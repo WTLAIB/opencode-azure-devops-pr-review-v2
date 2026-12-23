@@ -335,9 +335,9 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
  * merges are applied in the answer's order, and one that would bring two
  * findings of a session together is refused, reported for a correction turn and
  * otherwise left out. `leftOut` lists the findings of which a merge that was
- * not applied leaves open whether they repeat each other: the two it names,
- * with the others of their groups, or every finding of the check where it does
- * not name two of them, since which it meant is not known.
+ * not applied leaves open whether they repeat each other: the two it names (of
+ * a refused one, everything the two stand for by then), or every finding of the
+ * check where it does not name two of them, since which it meant is not known.
  * @param {string} answerText
  * @param {{ids: string[], sessions?: Record<string, string[]>}} options the findings of the checked file
  */
@@ -443,6 +443,8 @@ export function evaluateRatings(answerText, { ids }) {
 
 /** What a check of earlier findings may say of one: corrected, corrected in part, still there, or not settled by the source. */
 export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']);
+/** An ID as the runtime gives one to a finding of a review. */
+const FINDING_ID = /^F-[1-9]\d*$/;
 
 /**
  * Read one check of earlier findings: per assigned finding a state, a reason and what the state rests on. Only the
@@ -450,8 +452,9 @@ export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']
  * the lines of the correction, for `partly` also what is left; and no field in two spellings, which may say two
  * things. Whether those lines changed and whether a place is one, the caller asks of the source. An entry that fails
  * is reported for a correction turn and is no answer otherwise: its finding stays without a state, as one that no
- * answer names does. A finding that a corrected answer does not name keeps what stood of it before (`before`, by ID);
- * one it names, it answers for.
+ * answer names does. A finding that a corrected answer leaves out keeps what stood of it before (`before`, by ID); one
+ * it names, it answers for; and where an entry does not say which finding it is about, it may be about any of those
+ * left out, and none of them keeps anything.
  * @param {string} answerText
  * @param {{ids: string[], before?: Map<string, object>}} options the findings to check, and the entries that stood after the session's last answer that could be read
  */
@@ -461,6 +464,7 @@ export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
   if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const assigned = new Set(ids), issues = [], byId = new Map(), named = new Set(), twice = new Set();
+  let nameless = false;
   // Only one list is read: one written as a string would be parsed without the rule that no key stands twice.
   const lists = new Set(), { checks } = aliasFields(parsed.value, ['checks'], lists), listed = Array.isArray(checks) && !lists.size;
   if (!listed) issues.push('"checks" must be an array with one entry per assigned finding.');
@@ -469,7 +473,7 @@ export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
     const own = key => (typeof row[key] === 'string' ? row[key].trim() : '');
     const id = asText(row.id).trim(), state = own('state').toLowerCase(), corrected = state === 'fixed' || state === 'partly', problems = [];
     const evidence = corrected ? rows(row.evidence, warnings, 'evidence').filter(text).map(place => place.trim()) : [];
-    if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
+    if (!assigned.has(id)) { nameless ||= !FINDING_ID.test(id); problems.push(`id ${JSON.stringify(id)} is not an assigned finding`); }
     // Two entries of one finding say two things of it: neither is taken.
     if (named.has(id)) { twice.add(id); problems.push(`${id} is checked more than once`); }
     named.add(id);
@@ -482,7 +486,7 @@ export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
     byId.set(id, { id, state, reason: own('reason'), evidence, ...(state === 'partly' ? { remains: own('remains') } : {}), ...(state !== 'fixed' && own('location') ? { location: own('location') } : {}) });
   }
   for (const id of twice) byId.delete(id);
-  for (const id of ids) if (!named.has(id) && before.has(id)) byId.set(id, before.get(id));
+  if (!nameless) for (const id of ids) if (!named.has(id) && before.has(id)) byId.set(id, before.get(id));
   const missing = ids.filter(id => !byId.has(id));
   if (missing.length) issues.push(`No usable check for ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ', ...' : ''}.`);
   return { issues, result: { structured: true, checks: ids.flatMap(id => byId.get(id) ?? []), warnings: [...warnings], ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };

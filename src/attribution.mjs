@@ -113,7 +113,7 @@ export function sinceRecord(method) {
   return { review: since.review, commit: since.commit, short: since.commit.slice(0, 12),
     files: { reviewed: count(since.files?.reviewed), carried: count(since.files?.carried) },
     findings: Object.fromEntries([...EARLIER_STATES, 'new'].map(key => [key, count(since.findings?.[key])])),
-    check: Object.fromEntries(['findings', 'sessions', 'failed'].map(key => [key, count(since.check?.[key])])),
+    check: Object.fromEntries(['findings', 'sessions', 'failed', 'undecided'].map(key => [key, count(since.check?.[key])])),
     retired: (Array.isArray(since.retired) ? since.retired : []).filter(row => row && typeof row === 'object' && typeof row.id === 'string' && FINDING.test(row.id)),
     models: (Array.isArray(since.models) ? since.models : []).filter(isModelReference) };
 }
@@ -982,7 +982,7 @@ export function renderReceipt(run, report, status, error, settings) {
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
   if (since && head) {
-    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed${since.findings.unclear ? ': the same command checks again those of their findings that are "cannot tell", also without a push' : ''}.` : ''}\n`;
+    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed${since.check.undecided ? `; the same command checks ${since.check.undecided} finding(s) again, also without a push` : ''}.` : ''}\n`;
   }
   if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);

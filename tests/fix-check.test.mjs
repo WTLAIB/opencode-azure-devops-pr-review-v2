@@ -162,7 +162,14 @@ test('an entry that breaks the form is no answer, one of a corrected answer repl
     result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, ...slips] });
     assert.deepEqual([result.checks.map(({ state, code }) => [state, code]), result.turns.at(-1).usable], [[['unclear', 'missing'], ['unclear', 'missing']], false]);
   }
+  // An entry that does not say which finding it is about may be about one the answer leaves out: that one keeps nothing.
+  for (const entry of [{ ID: 'F-1', Id: 'F-1', state: 'open', reason: 'Still there.' }, { ...said('F-1', 'open'), id: 'f-1' }]) {
+    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, 'Sorry.', answerOf(entry, said('F-2', 'open'))] });
+    assert.deepEqual(result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]], JSON.stringify(entry));
+  }
   // What one session said stands in that session alone: another one answers for every finding.
+  result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial] });
+  assert.deepEqual(result.checks.map(({ id, state }) => [id, state]), [['F-1', 'fixed'], ['F-2', 'unclear']]);
   const anew = await result.handler.evaluate(answerOf(said('F-2', 'open')), undefined, { reads: new Set([`${O}\n/a.js`, `${Y}\n/a.js`]) });
   assert.deepEqual(anew.result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]]);
   // The stage says whether every finding was settled.
@@ -299,11 +306,18 @@ test('a finding that a reviewer reported again is still there, from this review 
     [found] = settle([checked('F-1', 'unclear', check)], { again: { 'F-1': repeat('F-9') } }).rows;
     assert.deepEqual([found.check.state, found.check.said, found.check.code, found.check.again], ['open', was, undefined, 'F-9'], JSON.stringify(check));
   }
+  // Said by an earlier review and taken over, as nothing was pushed since: now it is this review that says it.
+  for (const state of ['open', 'unclear']) {
+    [found] = settle([checked('F-1', state, { review: 'cccccccc' }, lines)], { again: { 'F-1': repeat('F-9') }, placed: ['F-1'] }).rows;
+    assert.deepEqual([found.check.state, found.check.again, found.check.review, found.origin], ['open', 'F-9', undefined, now('/a.js:7')], state);
+  }
   // Partly fixed: the new finding is about what is left. Text and origin stay; a place is taken only where it has none.
   [found] = settle([checked('F-1', 'partly')], { again: { 'F-1': repeat('F-9') }, unsettled: ['F-1'] }).rows;
   assert.deepEqual([found.check.state, found.check.again, found.finding.summary, found.finding.location, found.inline, found.origin], ['partly', 'F-9', 'Summary of F-1.', 'head:/b.js:4', true, origin]);
   [found] = settle([checked('F-1', 'partly', {}, lines)], { again: { 'F-1': repeat('F-9') } }).rows;
   assert.deepEqual([found.finding, found.origin], [lines.finding, origin]);
+  [found] = settle([checked('F-1', 'partly', { review: 'cccccccc' }, lines)], { again: { 'F-1': repeat('F-9') } }).rows;
+  assert.deepEqual([found.check.state, found.check.again, found.check.review], ['partly', 'F-9', 'cccccccc'], 'What is left is still what that review found.');
 });
 
 test('a finding called fixed is "cannot tell" where the comparison with the new findings did not settle it; the other states do not change for that', () => {

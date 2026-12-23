@@ -13,7 +13,7 @@ import { searchLimitation, stageName } from './attribution.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
 import { applyChecks, checkRunner, checkTasks, settleChecks } from './fix-check.mjs';
 import { splitsWork } from './session.mjs';
-import { prepareSince, LOCATION } from './since.mjs';
+import { prepareSince, undecided, LOCATION } from './since.mjs';
 
 export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -653,34 +653,37 @@ export async function runReview(ctx, run, request) {
   const standsFor = new Map([...carriedIds].map(id => [id, [carriedSource]]));
   // A new record that repeats a carried finding is that finding once more, and the carried one stays. The runtime
   // takes it for a repeat only where it is identical in every field as each is written (its level compared with the
-  // one the carried finding's reviewer gave, its place with the one the finding has now; where its lines are not
-  // known, also with those it had in the earlier review and where it was last reported), where its text holds no
-  // finding ID in a place a reference could stand (a saved text does not say which of its IDs were references, so
-  // texts that hold one are never matched by their letters) and where one carried finding matches. Every other
-  // repeat is the duplicate check's.
-  const carriedTexts = new Map();
-  for (const row of carriedRows) {
-    if (row.status !== 'REPORTED') continue;
-    for (const location of new Set([row.finding.location, ...(since.placed.has(row.id) ? [] : [row.carried.location ?? row.finding.location, row.origin.location])])) {
-      const key = findingKey({ ...row.finding, location, severity: row.reviewerSeverity });
-      carriedTexts.set(key, [...(carriedTexts.get(key) ?? []), row]);
+  // one the carried finding's reviewer gave), where its text holds no finding ID in a place a reference could stand
+  // (a saved text does not say which of its IDs were references, so texts that hold one are never matched by their
+  // letters) and where one carried finding matches. Every other repeat is the duplicate check's.
+  // A finding whose lines are not known may be repeated where it stands now, where it stood in the earlier review or
+  // where it was last reported, but at one place only: the first of them at which a usable record repeats it. The same
+  // words at another are another record, since a session files one finding per place that needs its own correction.
+  const placesOf = row => [...new Set([row.finding.location, ...(since.placed.has(row.id) ? [] : [row.carried.location ?? row.finding.location, row.origin.location])])];
+  const repeatable = new Map(carriedRows.filter(row => row.status === 'REPORTED')
+    .map(row => [row, placesOf(row).map(location => findingKey({ ...row.finding, location, severity: row.reviewerSeverity }))]));
+  const namesNoFinding = finding => PROSE_FIELDS.every(key => renameReferences(finding[key], ANY_ID) === finding[key]);
+  // How many carried findings a record written so could repeat, and the new records written as exactly one of them.
+  const matches = new Map(), written = new Map();
+  for (const key of [...repeatable.values()].flat()) matches.set(key, (matches.get(key) ?? 0) + 1);
+  if (repeatable.size) collected.forEach((entry, index) => {
+    const key = findingKey(entry.finding);
+    if (matches.get(key) === 1 && namesNoFinding(entry.finding)) written.set(key, [...(written.get(key) ?? []), fresh[index]]);
+  });
+  for (const [first, places] of repeatable) {
+    const at = places.find(key => written.get(key)?.some(row => row.status === 'REPORTED')) ?? places[0];
+    for (const row of written.get(at) ?? []) {
+      // A record that needs information reports nothing again: it is no alias of a finding that may leave.
+      if (row.status !== 'REPORTED' && first.check.state === 'fixed') continue;
+      if (row.status === 'REPORTED') {
+        standsFor.get(first.id).push(...row.sessions);
+        first.alsoReported = [...(first.alsoReported ?? []), { id: row.id, sessions: row.sessions, severity: row.reviewerSeverity }];
+      }
+      Object.assign(row, { status: 'MERGED', mergedInto: first.id, reason: `Identical in every field to ${first.id}. [Runtime: exact duplicate.]`, mergedFinding: row.finding ?? row.partialFinding });
+      delete row.finding; delete row.inline; delete row.partialFinding;
+      duplicates++;
     }
   }
-  const namesNoFinding = finding => PROSE_FIELDS.every(key => renameReferences(finding[key], ANY_ID) === finding[key]);
-  if (carriedTexts.size) collected.forEach((entry, index) => {
-    const same = carriedTexts.get(findingKey(entry.finding)) ?? [], row = fresh[index];
-    if (same.length !== 1 || !namesNoFinding(entry.finding)) return;
-    const [first] = same;
-    // A record that needs information reports nothing again: it is no alias of a finding that may leave.
-    if (row.status !== 'REPORTED' && first.check.state === 'fixed') return;
-    if (row.status === 'REPORTED') {
-      standsFor.get(first.id).push(...row.sessions);
-      first.alsoReported = [...(first.alsoReported ?? []), { id: row.id, sessions: row.sessions, severity: row.reviewerSeverity }];
-    }
-    Object.assign(row, { status: 'MERGED', mergedInto: first.id, reason: `Identical in every field to ${first.id}. [Runtime: exact duplicate.]`, mergedFinding: row.finding ?? row.partialFinding });
-    delete row.finding; delete row.inline; delete row.partialFinding;
-    duplicates++;
-  });
   for (const status of ['REPORTED', 'NEEDS_INFO']) for (const entry of fresh.filter(row => row.status === status)) {
     const key = keys.get(entry.id);
     if (!kept.has(key)) { kept.set(key, entry); continue; }
@@ -856,7 +859,7 @@ export async function runReview(ctx, run, request) {
       ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration,
         files: { reviewed: reviewedNow, carried: since.carried.length },
         findings: { ...became, new: fresh.filter(row => row.status === 'REPORTED').length },
-        check: { findings: asked, sessions: checked.length, failed: checked.filter(({ result }) => !result?.checks.some(check => !check.code)).length },
+        check: { findings: asked, sessions: checked.length, failed: checked.filter(({ result }) => !result?.checks.some(check => !check.code)).length, undecided: stays.filter(row => undecided(row.check)).length },
         lastId: offset + collected.length, retired: [...since.retired, ...settled.retired], models: since.models, comments: since.comments } } : {}) },
     // A person's adjustments of the earlier review, for its findings that are still there: the runtime puts them on
     // the new review's record.
