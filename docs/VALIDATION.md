@@ -184,7 +184,7 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.8.0 release candidate acceptance (2026-12-24)
 
-Commit `1108e5e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `b5dbe4d` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
 on 2.5.0; what follows it in the release changes documents alone. The change
 from `4d389f8` makes `--since` say what became of the earlier review's
@@ -192,11 +192,11 @@ findings.
 
 | Check | Result |
 | --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 1,031 tests |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,034 tests |
 | [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
 | Reviews that 0.7.2 saved | Two records written by that version's runtime, one of them made with `--since`: the new review built on each, and checked every finding from the commit where the record says it was reported. |
-| Deliberately broken copies | 202 single faults in the new rules, one at a time: each failed a unit test. |
-| Random chains of reviews | About 20,000 chains of up to five reviews on the unit tests' stand-ins, 76,000 reviews with `--since` in all, with failing sessions, corrected and unusable answers, and files renamed, deleted and moved: held to rules written apart from the code, no violation. |
+| Deliberately broken copies | 228 single faults in the new rules, one at a time: each failed a unit test. |
+| Random chains of reviews | About 20,000 chains of up to five reviews on the unit tests' stand-ins, 75,000 reviews with `--since` in all, with failing sessions, corrected and unusable answers, and files renamed, deleted and moved: held to rules written apart from the code, no violation. |
 | Prompts and settings | The prompts of the reviewers, the duplicate check, the rating and the comments are those of 0.7.2, and so are the settings example and the defaults. |
 
 ### The fix check on ten measured cases
@@ -218,15 +218,20 @@ that served the repositories. The models saw no label.
 
 | First model, code | Unfinished, called fixed (of 63) | Partly fixed, called fixed (of 16) | Fixed, recognized (of 106) | One case |
 | --- | --- | --- | --- | --- |
-| `gpt-6.1-terra`, the tested commit | 1 | 5 | 95; 9 were called partly fixed and 2 still there | 29 to 54 s |
-| `gpt-6.1-terra`, before the reviews' corrections | 1 | 3 | 95; the other 11 were called partly fixed | 29 to 60 s |
-| `gpt-6-luna`, before the reviews' corrections | 11 | 5 | 103; the other 3 were called partly fixed | 33 to 82 s |
+| `gpt-6.1-terra`, `1108e5e` | 1 | 5 | 95; 9 were called partly fixed and 2 still there | 29 to 54 s |
+| `gpt-6.1-terra`, `7b24dd6` | 1 | 3 | 95; the other 11 were called partly fixed | 29 to 60 s |
+| `gpt-6-luna`, `7b24dd6` | 11 | 5 | 103; the other 3 were called partly fixed | 33 to 82 s |
 
-- `gpt-6.1-terra` met the line both times, the second part of it exactly, with
-  the same prompt; the run on the tested commit was the one that decided. The
+- `7b24dd6` is the change before its reviews, `1108e5e` the one after five of
+  them; the prompt is the same. `gpt-6.1-terra` met the line both times, the
+  second part of it exactly, and the later run was the one that decided. The
   two runs differ on 6 of the 185 findings. `gpt-6-luna` was run for
   comparison and is far from the line: it believed 10 of the 20 wrong
   corrections, `gpt-6.1-terra` one, the same in both runs.
+- What changed after `1108e5e` is how AZPR reads an answer, not what it gives a
+  model, so the tested commit was not run again: the stored answers of all
+  three runs, read by it, give every finding the state, the lines and the
+  reason on record.
 - Every wrong "fixed" named lines that had really changed, and no reviewer
   reported one of those defects again. What AZPR checks stops a "fixed" with
   nothing behind it, not a wrong correction that convinces the model.
