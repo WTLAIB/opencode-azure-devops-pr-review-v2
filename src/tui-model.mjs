@@ -572,9 +572,16 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const entries = conversation === sessionID ? entriesOf(conversation)
     : mergeEntries(entriesOf(conversation), entriesOf(sessionID)).sort((a, b) => byCreation(a.id, b.id));
   const notices = noticesOf(entries);
+  // Each run's start, progress and receipts, sorted out once: a conversation may hold hundreds of runs.
+  const told = new Map();
+  for (const notice of notices) {
+    if (!notice.run || notice.kind === 'NOTE') continue;
+    if (!told.has(notice.run)) told.set(notice.run, []);
+    told.get(notice.run).push(notice);
+  }
+  const notesOf = run => told.get(run) ?? [];
   // A run's status is its last receipt, INTERRUPTED only where it has no other: one that arrives after its run's
   // own receipt (whose record could not be removed) changes neither the status nor what that receipt offers.
-  const notesOf = run => notices.filter(notice => notice.run === run && notice.kind !== 'NOTE');
   const receiptOf = run => {
     const receipts = notesOf(run).filter(notice => notice.kind === 'RECEIPT');
     return receipts.findLast(notice => notice.status !== INTERRUPTED) ?? receipts.at(-1);
