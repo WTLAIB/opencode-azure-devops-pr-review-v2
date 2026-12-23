@@ -905,8 +905,8 @@ test('a --since step whose new finding is already discussed on the PR names the 
   assert.equal(f.azure.state.threads.length, threads, 'Nothing was posted.');
 });
 
-test('whether a person adjusted a --since review is asked when its step takes the comment lock: adjusted while its sessions were cleaned up, it is only previewed, also after --reset; once its publication began, the step plans nothing; one that nobody adjusted is posted by itself, also where a person posted it meanwhile', async t => {
-  for (const variant of ['adjusted', 'reset', 'excluded', 'published', 'posted', 'no step']) {
+test('whether a person adjusted a --since review is asked when its step takes the comment lock: adjusted while its sessions were cleaned up, it is only previewed, also after --reset; once its publication began, the step plans nothing; where the step cannot start, its next step posts nothing; one that nobody adjusted is posted by itself, also where a person posted it meanwhile', async t => {
+  for (const variant of ['adjusted', 'reset', 'excluded', 'published', 'no model', 'posted', 'no step']) {
     // The deletion of one session of the review waits for OpenCode. The run's command locks are released by then,
     // and the review can be named from its STARTED notice.
     let armed = false, entered, release;
@@ -934,7 +934,7 @@ test('whether a person adjusted a --since review is asked when its step takes th
     // known only under the lock. So its model is looked up in the host's catalog, once.
     let lookups = 0;
     const list = f.context.model.list;
-    f.context.model.list = async () => { lookups++; return list(); };
+    f.context.model.list = async () => { lookups++; return variant === 'no model' ? { data: [] } : list(); };
     release();
     const receipt = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${N}] COMPLETE`)))).text;
     // The review's receipt offers nothing once a command acted on the review, whatever follows it.
@@ -990,6 +990,14 @@ test('whether a person adjusted a --since review is asked when its step takes th
       assert.equal(f.azure.state.threads.length, threads);
       assert.match(await f.command('pr-comment', `${N} --publish`), /\nPublication \(ALREADY_PRESENT=4\):\n/);
       assert.equal(f.azure.state.threads.length, threads);
+      continue;
+    }
+    if (variant === 'no model') {
+      // The step was to plan the preview once more, and the host no longer offers the model for it. The preview the
+      // person's command saved stays; the step was not to post it, so its receipt names the command that plans.
+      assert.equal(parts.head, `${stepHead(step.run, 'INCOMPLETE', N, '--publish')}Reason: [AZPR] The selected review.reviewers[0] model (fixture/review-a) is unavailable in the host catalog. No fallback was selected.\n` +
+        `\nThe review is kept. Fix the cause, then run /pr-comment ${N} again; comments that already exist are skipped.\n`);
+      assert.deepEqual([plannedSince(f, prompts), saved.plan, f.azure.state.threads.length], [[], plan, 0]);
       continue;
     }
     // A person adjusted N: also where the adjustment was lifted again. The publication is not attempted; the

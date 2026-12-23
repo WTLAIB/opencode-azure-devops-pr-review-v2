@@ -401,7 +401,7 @@ test('under its coverage line a report names the changed files that the numbers 
   assert.equal(rows(partly, 'zh-TW'), '\n- 未審查（1 個）：`/d.ts`\n- 有審查，但不是每次都審過（1 個）：`/b.ts`');
   assert.equal(rows(partly, 'zh-CN'), '\n- 未审查（1 个）：`/d.ts`\n- 有审查，但不是每次都审过（1 个）：`/b.ts`');
   // Whichever pass missed a file, in the order of the changed files and not of the passes' lists.
-  assert.equal(rows(review(files, [['/d.ts', '/b.ts', '/a.ts'], ['/d.ts', '/c.ts', '/a.ts'], files])), '\n- Reviewed, but not in every pass (2): `/b.ts`, `/c.ts`');
+  assert.equal(rows(review(files, [[...files].reverse(), ['/d.ts', '/b.ts', '/a.ts'], ['/d.ts', '/c.ts', '/a.ts']])), '\n- Reviewed, but not in every pass (2): `/b.ts`, `/c.ts`');
   assert.equal(rows(review(files, [['/d.ts'], ['/d.ts']]), 'zh-TW'), '\n- 未審查（3 個）：`/a.ts`、`/b.ts`、`/c.ts`');
   // One pass has one number, and so one row. Nothing is named where every pass reviewed every file, or where the
   // record does not say which files a pass reviewed.
@@ -427,9 +427,9 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
   const receipt = (extra = {}, status = 'COMPLETE') => renderReceipt({ ...run(), reviewSummary: { coverage: left }, ...extra }, '', status, '', settings);
   const notice = (...values) => /\nCoverage notice: ([^\n]*)\n/.exec(receipt(...values))?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass.';
-  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.';
+  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest.';
   const limit = models => `ven with a single file to review, a session filled the context of its model (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
-  const cause = 'session failed for a reason that its line above gives: deal with that first.';
+  const cause = 'session failed for the reason its line above gives: where that needs a fix, fix it first.';
   // A file that a reviewer left out has no cause to deal with.
   assert.equal(notice(), `${names} ${since}`);
   assert.equal(notice({ reviewerFailures: { full: [], other: true } }), `${names} A ${cause} ${since}`);
@@ -439,9 +439,11 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
   assert.equal(notice({ reviewSummary: { coverage: coverage({ files: 4, passes: 2, reviewedOnce: 4, reviewedByAll: 3, failedSessions: 1 }) } }), `${names} ${since}`);
   assert.equal(notice({ reviewSummary: { coverage: { ...left, passes: 1 } } }), `the report names at its top the changed files that were not reviewed. ${since}`);
   // The command is the review's own mode: `--since` builds on a review of the same mode only.
-  for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`Then run /pr-${mode} --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.`), mode);
-  // A review that `--since` would refuse to build on: the whole PR, with that command's own reason.
-  assert.equal(notice({ unfit: 'its list of the changed files was incomplete' }), `${names} Then review the whole PR again with /pr-review: --since cannot build on this review (its list of the changed files was incomplete).`);
+  for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`Then run /pr-${mode} --since in this conversation: it reviews those files and what changed since, and keeps the rest.`), mode);
+  // The comment flag that was typed goes with it: without it the settings would decide what follows that review.
+  for (const flag of ['--preview', '--publish', '--no-comment']) assert.ok(notice({ flag }).endsWith(`Then run /pr-review --since ${flag} in this conversation: it reviews those files and what changed since, and keeps the rest.`), flag);
+  // A review that `--since` would refuse to build on: the command that was typed, for the whole PR, with that flag's own reason.
+  assert.equal(notice({ unfit: 'its list of the changed files was incomplete' }), `${names} Then run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
   // Without a usable review there is nothing to build on: only a full context is said, and the same command again.
   for (const status of ['INCOMPLETE', 'PARTIAL']) {
     const none = { reviewSummary: status === 'PARTIAL' ? { coverage: { ...left, reviewedOnce: 0, reviewedByAll: 0 } } : undefined };

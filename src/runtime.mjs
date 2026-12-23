@@ -1834,6 +1834,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!typed.current) nameConversation(run, request.target);
       if (mode === 'check') { run.phase = 'source check'; return runCheck(run, request); }
       run.phase = 'review';
+      // The comment flag that was typed: a command that the receipt gives for the same PR carries it.
+      run.flag = request.flag;
       // The earlier review of a `--since` run: chosen among the reviews this process holds, of any conversation,
       // and copied in the same step, with what it knows of comments, so that the run works from that copy.
       const earlier = snapshot => {
@@ -2129,6 +2131,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const planning = !publish || !review.plan || Boolean(adjust) || Boolean(auto && sinceOf(review));
     if (planning && !modeReady(settings, review.profile)) throw new Error(`[AZPR] Review ${review.id} is a /pr-${review.profile} review, and models.${review.profile}.reviewers names no model to plan its comments with. Name one there (its first entry plans the comments) and restart the OpenCode service${review.plan ? `, or post the saved preview with /pr-comment ${review.id} --publish` : ''}.`);
     let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false;
+    // The step of a review made with `--since` that a person adjusted: it plans the preview, and posting it is a person's.
+    const previewsOnly = () => Boolean(auto && sinceOf(review) && everAdjusted(review));
     const step = auto && `(automatic ${auto.mode === 'publish' ? 'publication' : 'preview'} after review ${review.id} completed; ${auto.source})`;
     const { run, status, report, failure } = await workflow({ origin: review.origin, notifySession, mode: 'comment', planning, publishes: Boolean(publish),
       profile: review.profile, review, lockKey: targetKey(review.target), startNote: ` It acts on ${describeReview(review)}.`,
@@ -2141,7 +2145,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // review it builds on). The step such a review hands on keeps what a typed command keeps for an adjusted
       // review: once its publication began (a command typed while the review's sessions were cleaned up), it is not
       // planned again; and it is never posted by itself: the step plans the preview, and posting it is a person's.
-      const waits = Boolean(auto && sinceOf(review) && everAdjusted(review));
+      const waits = previewsOnly();
       if (waits && publicationStarted(review)) throw new Error(plannedNoMore(review));
       const posts = Boolean(publish) && !waits;
       if (adjust) {
@@ -2319,13 +2323,15 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     noteChange(run, review, 'choice');
     const safe = enclose('comment', report);
     // A held preview says itself what to do; an adjustment says whether it was saved. The command that posts is named
-    // only where this run was to post: one that was to plan a new preview can end beside an earlier one.
+    // only where this run was to post, or where the posting of that preview had begun: a run that was to plan a new
+    // preview can end beside an earlier one, which nobody asked to post.
+    const posting = publish && review.plan && (!previewsOnly() || publicationStarted(review));
     const retry = failure && ['INCOMPLETE', 'FAILED', 'PARTIALLY_POSTED'].includes(status) && !hold
       ? adjust && !changed.length ? '\nNothing was changed. Fix the cause, then run the adjustment again.\n'
         // A review made with `--since` holds adjustments from the start (those it carries): they are saved only
         // where the review itself has a copy on disk, which the save notice says where it has none.
         : everAdjusted(review) && !review.plan && !unsavedOf(run).has('review') ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
-        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${publish && review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
+        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${posting ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
     const moved = run.movedHold;
     const holds = moved ? `Automatic publication posted nothing: the PR's source is not the reviewed commit (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`

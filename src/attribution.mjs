@@ -810,22 +810,23 @@ export const CONTEXT_LIMITS = `https://github.com/${REPOSITORY}/blob/main/docs/S
 /**
  * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
  * session comes first, which models' context a single file filled (`reviewerFailures`, set once the reviewer sessions
- * ended), and the command that has the files reviewed. It names no file: a path is Azure DevOps' text, and the panel
- * reads a receipt's own lines. '' where every pass reviewed every file, and for a run that was stopped.
+ * ended), and the command that has the files reviewed, with the comment flag that was typed (`flag`): without it the
+ * settings could post what the person kept from being posted. It names no file: a path is Azure DevOps' text, and the
+ * panel reads a receipt's own lines. '' where every pass reviewed every file, and for a run that ended as stopped.
  */
 function renderCoverageNotice(run, status) {
-  const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {}, command = `/pr-${run.mode}`;
+  const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
   const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
   if (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status))) return '';
   const text = [
     ...(left ? [`The report names at its top the changed files that were not reviewed${summary.passes > 1 ? ', or not in every pass' : ''}.`] : []),
-    ...(other ? ['A session failed for a reason that its line above gives: deal with that first.'] : []),
+    ...(other ? ['A session failed for the reason its line above gives: where that needs a fix, fix it first.'] : []),
     ...(full.length ? [`Even with a single file to review, a session filled the context of its model (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
     // Without a usable review nothing was saved, so the command that was typed is run again, also one with `--since`.
     // What `--since` cannot build on is the word of the review's record, as that command reads it.
     !left ? 'Then run the same command again.'
-      : run.unfit ? `Then review the whole PR again with ${command}: --since cannot build on this review (${run.unfit}).`
-        : `Then run ${command} --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.`,
+      : run.unfit ? `Then run the same command again, for the whole PR: --since cannot build on this review (${run.unfit}).`
+        : `Then run /pr-${run.mode} --since${run.flag ? ` ${run.flag}` : ''} in this conversation: it reviews those files and what changed since, and keeps the rest.`,
   ].join(' ');
   return `\nCoverage notice: ${text[0].toLowerCase()}${text.slice(1)}\n`;
 }

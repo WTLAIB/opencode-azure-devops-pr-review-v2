@@ -935,16 +935,16 @@ test('a compaction the host attempts marks context overflow and the shard is spl
 test('a file that never fits is named in the report, and the command its receipt gives reviews just that file once the limit is raised', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'], both = ['azpr-review-reviewer', 'azpr-review-reviewerb'];
   // A host on which a session that is given /d.ts fills its context, for the roles named, until the limit is raised.
-  const small = async (roles, paths = files) => {
+  const small = async (roles, paths = files, options = {}) => {
     let raised = false;
-    const f = await fixture(t, { files: paths, async during({ role, packet, compact }) {
+    const f = await fixture(t, { files: paths, ...options, async during({ role, packet, compact }) {
       if (!raised && roles.includes(role) && packet.assignment.files.includes('/d.ts')) await compact();
     } });
     return { f, raise() { raised = true; } };
   };
   const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
-  const since = ' Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.';
+  const since = ' Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest.';
   const limit = models => `ven with a single file to review, a session filled the context of its model (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
   for (const [roles, models, head, row] of [
     [both, 'fixture/review-a, fixture/review-b', 'coverage incomplete, 3/4 file(s) reviewed, 3/4 in every pass', 'incomplete (1 changed file(s) not reviewed) — 3/4 changed file(s) reviewed, 3/4 in all 2 passes\n\n- Not reviewed (1): `/d.ts`'],
@@ -974,17 +974,29 @@ test('a file that never fits is named in the report, and the command its receipt
   assert.equal(noticeOf(ended), `e${limit('fixture/review-a, fixture/review-b')} Then run the same command again.`);
   raise();
   assert.match(await one.command(), COMPLETE);
+  // The settings post after every review, and this one was typed with --no-comment. So is the command its receipt
+  // gives: that review is followed by no comment step either, and nothing is posted.
+  const quiet = await small(both, files, { settings: s => { s.afterReview = { review: 'publish' }; } });
+  const first = await quiet.f.command('pr-review', `${quiet.f.azure.prUrl()} --no-comment`);
+  assert.ok(noticeOf(first).endsWith(since.replace('--since', '--since --no-comment')), first);
+  quiet.raise();
+  const [, name, options] = /Then run \/(pr-review) (--since --no-comment) in this conversation/.exec(first);
+  const second = await quiet.f.command(name, options);
+  assert.match(second, COMPLETE);
+  await sleep(100);
+  assert.equal(quiet.f.notices.filter(notice => /\] STARTED \/pr-comment/.test(notice.text)).length, 0, 'No comment step.');
+  assert.equal(quiet.f.azure.callsTo('createThread').length, 0);
 });
 
 test('a receipt with files left out says of another failure only that it comes first, and names --since only where that can build on the review', async t => {
   const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
-  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.';
+  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest.';
   const refused = ({ role }) => role === 'azpr-review-reviewer' ? { $provider: 401, $providerType: 'provider.auth' } : undefined;
   const f = await fixture(t, { files: ['/a.ts', '/b.ts'], answer: refused });
   const receipt = await f.command();
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/2 file\(s\) in every pass; verification none\n/);
-  assert.equal(noticeOf(receipt), `${names}A session failed for a reason that its line above gives: deal with that first. ${since}`);
+  assert.equal(noticeOf(receipt), `${names}A session failed for the reason its line above gives: where that needs a fix, fix it first. ${since}`);
   assert.doesNotMatch(receipt, /opencode\.json|compact/);
   // A reviewer that left a file out failed in nothing: the files and the command alone.
   const g = await fixture(t, { files: ['/a.ts', '/b.ts'], answer(input) {
@@ -998,7 +1010,7 @@ test('a receipt with files left out says of another failure only that it comes f
   h.azure.state.base = undefined;
   const whole = await h.command();
   assert.match(whole, /^\[AZPR [a-f0-9]{8}\] COMPLETE; /);
-  assert.ok(noticeOf(whole).endsWith('Then review the whole PR again with /pr-review: --since cannot build on this review (Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch).'), whole);
+  assert.ok(noticeOf(whole).endsWith('Then run the same command again, for the whole PR: --since cannot build on this review (Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch).'), whole);
   assert.match(await h.command('pr-review', '--since'), /cannot be built on: Azure DevOps reported no merge base for it/, 'What that command answers.');
   // A run that was stopped says nothing of the kind.
   const entered = deferred(), release = deferred();
@@ -1308,13 +1320,19 @@ test('comment preview, publication, idempotent re-publication and a restart in b
 
 test('direct --publish plans and posts in one command; a failed write is retried safely later', async t => {
   const f = await fixture(t);
-  await f.command();
+  const first = await f.command();
   let failures = 1;
   f.azure.state.fail.createThread = () => { if (failures-- > 0) return azureError(503, 'ServiceUnavailableException', 'Service temporarily unavailable.'); };
   const partial = await f.command('pr-comment', '--publish');
   assert.match(partial, /\] PARTIALLY_POSTED/);
   assert.match(partial, /FAILED; error=Azure DevOps failed thread creation \(HTTP 503 ServiceUnavailableException/);
   assert.equal(f.azure.callsTo('createThread').length, 3, 'A failed write is not repeated within one publication.');
+  // A publication that was typed and ended before it could post anything: its next step is that command again.
+  f.azure.state.fail.pr = () => azureError(401, 'UnauthorizedRequestException', 'The token expired.');
+  const refused = await f.command('pr-comment', '--publish');
+  assert.match(refused, /\] INCOMPLETE; source review=/);
+  assert.ok(refused.includes(`\nThe review is kept. Fix the cause, then run /pr-comment ${reviewId(first)} --publish again; comments that already exist are skipped.\n`), refused);
+  delete f.azure.state.fail.pr;
   const done = await f.command('pr-comment', '--publish');
   assert.match(done, /\] POSTED/);
   assert.equal(f.azure.state.threads.length, 3);

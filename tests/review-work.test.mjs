@@ -353,6 +353,14 @@ test('a run remembers for its receipt whose context a single file filled, in the
   for (const [execution, failureClass] of [[{ provider: { status: 413 } }, 'overflow'], [{ outputLimit: true }, 'output-limit'], [{ provider: { status: 401 } }, 'permanent']]) {
     assert.deepEqual(await outcome(['p/a', 'p/b'], (pass, paths) => (pass === 0 && holds(paths, '/b.ts') ? failure(execution, failureClass) : null)), { full: [], other: true }, JSON.stringify(execution));
   }
+  // An incomplete list that names no file gives a session no file: raising a limit has no file to review then.
+  const none = await context(t, { files, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass }) => {
+    if (pass === 0) throw full;
+    return answer(payload, []);
+  } }), snapshot = none.ctx.azure.snapshot;
+  none.ctx.azure = { ...none.ctx.azure, snapshot: async (...args) => ({ ...(await snapshot(...args)), files: [], changes: [], filesComplete: false }) };
+  await runReview(none.ctx, none.run, none.request);
+  assert.deepEqual([none.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => call.payload.assignment.files), none.run.reviewerFailures], [[[]], { full: [], other: true }]);
   // Nothing failed for good: no session at all, or only one whose two halves did the work.
   assert.equal(await outcome(['p/a', 'p/b'], () => null), undefined);
   assert.equal(await outcome(['p/a', 'p/b'], (_pass, paths) => (paths.length > 1 ? full : null)), undefined);

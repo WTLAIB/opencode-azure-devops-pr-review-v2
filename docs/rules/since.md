@@ -23,7 +23,8 @@ written, and write a new one there, not here.
   same stages, prompts, tools and model snapshot, on fewer files. What decides
   it is `since.mjs`. A command without the flag gives every model, the
   conversation, Azure DevOps and the disk what it gave before; only its usage
-  errors name the flag. After the URL come at most `--since` and one comment
+  errors name the flag, and the receipt of a review that left files out, for
+  having them reviewed. After the URL come at most `--since` and one comment
   flag, in either order. Without a URL (`/pr-review --since`) the PR, and only
   the PR, is that of the conversation's current review; a URL after `--since`
   is refused, so that a URL a person typed never becomes context for another
