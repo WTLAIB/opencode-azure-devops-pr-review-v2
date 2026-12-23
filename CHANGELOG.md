@@ -10,6 +10,8 @@ panel. That is one that was stopped, that failed before it had anything, or a
   at its foot. Until now they came back only with `/pr-comment --show`.
 - A line under the header names the run that ended and its status. Its receipt
   in the conversation says why, as before.
+- In one of a review's own sessions the panel could fall back to what an
+  earlier notice said, where the conversation was in no tab. It keeps up now.
 - Chinese reports use the wording of a work document, such as 已達結案條件 for
   "can be wrapped up". What they say is unchanged.
 
