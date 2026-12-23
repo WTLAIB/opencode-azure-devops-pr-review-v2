@@ -1889,6 +1889,29 @@ takes as fact is the runtime's own text, never a model's. A receipt that
 encloses nothing, as a comment run's does when it failed before it had a
 preview, is no document: the report of the review it acted on stays in view.
 
+**A run with nothing to show is passed over.** That is a run of `/pr-review`,
+`/pr-deep`, `/pr-quick` or `/pr-check`, by its STARTED notice, whose receipt
+neither encloses a report nor names the session that holds one: `--since`
+refused it, it failed before it had anything, or it was stopped or timed out.
+It acted on no review and changed nothing of what was there. So none of its
+notices counts as what happened last, and the panel is what it was before that
+run started: the same run, status, sessions and document, and the same steps,
+offered by the same notice, whose word (`--seen`) is of the document on screen.
+One line under the header says so ("The last run (…) ended without a report
+(INCOMPLETE): …"), with the run's ID and its status word; why it ended is in its
+receipt, in the conversation. The line is there until something else happens in
+the conversation, and not over a run that started after the one it would name.
+Its sessions, where some are kept (`debug.enabled`), are named by its receipt
+and not listed. While such a run is under way it is shown alone, like any other,
+and where nothing else is there, as after the first review of a conversation,
+it is shown with its status and no document. Three kinds of run are never
+passed over: a comment run, which may have saved adjustments or dropped the
+saved preview before it failed, so that what was shown before it may no longer
+hold; a run that OpenCode ended (`INTERRUPTED`), whose review may have been
+saved, which its receipt says; and one whose receipt brings a document (the
+draft of a review that did not complete, a PARTIAL report, a check's table),
+which is what happened last and offers nothing.
+
 - A row's state is `running` while the host says that the session's model is
   at work. Otherwise it is what the run's receipt says of that stage
   (`complete`, `failed`, `interrupted`), and `finished` until a receipt names
@@ -2137,7 +2160,8 @@ the one shown, offers nothing, and the commands are typed as the receipt says
 them. `buildPanel` also holds an offer to its document (planning only under a
 report, never under a preview) and gives it the ID of its notice (`offer`).
 Only the notice that happened last offers: once a run starts or another
-receipt arrives, what a review or a preview offered is gone.
+receipt arrives, what a review or a preview offered is gone. It is back where
+that run is passed over ([above](#terminal-panel)).
 
 **A finished review offers its next round.** Its command goes with the notice
 as a whole (`azpr.next.again`, made by `nextRound` in `runtime.mjs` with
@@ -2167,9 +2191,8 @@ list whose question names the PR and whose first row reviews nothing. The
 second row says what follows: the comments are previewed, none are made, or
 they are POSTED without another question. AZPR does not look for new commits
 by itself: with nothing pushed, no file to review and no finding to check
-again, the run ends without a model and says so, and its receipt offers
-nothing, so the panel's steps are gone until a preview is shown again
-(`/pr-comment --show`).
+again, the run ends without a model and says so. Its receipt offers nothing,
+and the panel goes back to what it showed before, this step included.
 
 **A run under way offers to be stopped.** A STARTED notice ends with the
 command that stops its run, in the conversation and with an ID to copy. The
@@ -2200,8 +2223,9 @@ click that was aimed at it in the moment its run ends is therefore a click on
 that first step, pressed and let go on one offer like any other: after a
 preview that is **Post N comments…**, which asks first; after a review that no
 preview follows (`afterReview: none`) it is **Preview comments**, which is
-sent at once, so a preview is planned that was not asked for. Nothing is
-posted by it.
+sent at once, so a preview is planned that was not asked for. The same goes for
+a run that is passed over: the earlier steps take the place of its Stop. Nothing
+is posted by it.
 
 `src/tui-actions.mjs` turns an offer into the steps and into the commands
 they send. It imports nothing, so the order of its dialogs is tested with
@@ -2280,8 +2304,9 @@ place (a preview planned again), and keeps one empty row under its header,
 which the text that scrolls never touches. Where it has no document to show
 it says so: "No report or preview yet." while a run is under way, and "This
 run ended with no report or preview to show." once the run has a receipt (a
-run that was stopped, or one that failed before it had anything), since "yet"
-would have a person wait for what is not coming.
+run that was stopped, or one that failed before it had anything, with nothing
+before it to go back to), since "yet" would have a person wait for what is not
+coming.
 
 **The view is shipped as its source.** OpenCode compiles a plugin's JSX when
 it loads it, also in a package it installed (OpenTUI 0.9.0 and later,

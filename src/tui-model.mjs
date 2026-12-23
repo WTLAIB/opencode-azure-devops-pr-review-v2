@@ -614,7 +614,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // Where a run was passed over and nothing happened since, the view says so: what it shows is from before that run
   // and must not be taken for its result. Not where it shows a run that started after that one.
   const startOf = run => notices.findIndex(notice => notice.run === run && notice.kind === 'STARTED');
-  const passedOver = last && last !== subject && last.run !== run && startOf(run) < startOf(last.run) ? { run: last.run, status: receiptOf(last.run).status } : undefined;
+  const passedOver = last?.run && last.run !== run && startOf(run) < startOf(last.run) ? { run: last.run, status: receiptOf(last.run).status } : undefined;
   // A comment run belongs with the review it acts on: that review's sessions and report stay in view.
   // Any other run stands alone, so a review under way never shows the report of the review before it.
   const reviewRun = SOURCE_REVIEW.exec(receipt?.text.split('\n')[0] ?? '')?.[1] ?? ACTS_ON.exec(started?.text ?? '')?.[1] ?? run;

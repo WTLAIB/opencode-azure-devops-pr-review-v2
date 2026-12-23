@@ -86,7 +86,8 @@ written, and write a new one there, not here.
   `runtime.mjs`), and `stopOf` holds that to its form and to the run the
   very notice starts. That notice offers from then until the run has a
   receipt, whatever progress the run reports in between, and offers nothing
-  but stopping; a preview's steps are gone once a run starts. `/pr-stop`
+  but stopping; a preview's steps are gone once a run starts (and back where
+  that run is passed over, below). `/pr-stop`
   names its run and carries no word: the runtime stops only a run of the
   caller's conversation that is still under way, so a step that arrives
   late stops nothing, and no other run. What the runtime answers to a stop
@@ -283,7 +284,18 @@ written, and write a new one there, not here.
 - What the panel is about is what happened last: a run that started,
   progressed or ended, or a saved preview shown again, which names its
   review (`/pr-comment <review> --show` makes that review the current one,
-  so the panel shows that review's status and sessions). A status never
+  so the panel shows that review's status and sessions). A review or a check
+  whose receipt brings no document (refused by `--since`, stopped, or failed
+  before it had anything) changed nothing of what was there and is passed
+  over, from its start to its receipt: the panel goes back to the notice
+  before it, with that notice's document and that notice's offer, never one
+  worked out anew, so that the two stay of one moment. A line under the
+  header names the run and its status, since what stands below it must not be
+  taken for that run's result. Do not pass over a comment run, which may have
+  changed the review before it failed, nor a run that OpenCode ended, whose
+  review may be saved (its receipt says so).
+  The conditions: [Terminal panel, "A run with nothing to
+  show"](../ARCHITECTURE.md#terminal-panel). A status never
   stands above another review's document: the report of the session on
   screen is shown only for the review shown, or while nothing is known of
   any run yet. A receipt that encloses nothing (a comment run that failed
