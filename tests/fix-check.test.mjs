@@ -153,8 +153,9 @@ test('an entry that breaks the form is no answer, and a corrected answer is read
     result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed'), said('F-2', 'solved')), nothing] });
     assert.deepEqual([result.checks.map(check => check.state), result.turns.map(turn => turn.usable)], [['unclear', 'unclear'], [true, false]], nothing);
   }
-  // The stage says whether every finding was settled.
-  assert.deepEqual([result.outcome.result.status, (await check({ rows: rows.slice(0, 1), ...REPO, answers: [answerOf(said('F-1', 'unclear', { location: '' }))] })).outcome.result.status], ['PARTIAL', 'COMPLETE']);
+  // The stage says whether every finding has an answer: with one of two it is usable, and not complete.
+  const statusOf = async (...entries) => (await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(...entries)] })).outcome.result.status;
+  assert.deepEqual([await statusOf(said('F-1', 'fixed')), await statusOf(said('F-1', 'fixed'), said('F-2', 'unclear', { location: '' }))], ['PARTIAL', 'COMPLETE']);
   // Two entries of one finding say two things of it: neither is taken, in either order.
   for (const two of [[said('F-1', 'fixed'), said('F-1', 'open')], [said('F-1', 'open'), said('F-1', 'fixed')]]) assert.deepEqual((await check({ rows: rows.slice(0, 1), ...REPO, answers: [answerOf(...two)] })).checks, [{ id: 'F-1', state: 'unclear', code: 'missing' }]);
   // An answer without usable JSON, or without a check, says nothing of any finding and is not usable; its JSON is asked for again as it was.

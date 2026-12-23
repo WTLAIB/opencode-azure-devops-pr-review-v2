@@ -184,6 +184,7 @@ export function checkRunner({ azure, runStage, progress, settings }, run, { snap
   };
 }
 
+/** Whether a location names lines, and not its file alone. */
 export const hasLines = location => Boolean(LOCATION.exec(String(location ?? '').trim())?.[3]);
 /** Give a finding another place, and keep the one it had in the earlier review on record. */
 function move(row, location, inline) {

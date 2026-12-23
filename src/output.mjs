@@ -356,13 +356,13 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
   const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
   // Only one list of merges decides anything: another value merges nothing, however it could be read as one, and of
   // two lists it is not known which one counts.
-  const decided = Array.isArray(source.merged) && !givenTwice(source, 'merged');
-  if (!decided) issues.push('"merged" must be an array (use [] when none of the findings are duplicates).');
+  const lists = givenTwice(source, 'merged'), decided = Array.isArray(source.merged) && !lists;
+  if (!decided) issues.push(lists ? '"merged" is given twice, in two spellings: give one list.' : '"merged" must be an array (use [] when none of the findings are duplicates).');
   for (const [index, item] of (decided ? source.merged : []).entries()) {
     const row = aliasFields(isObject(item) ? item : {}, ['id', 'mergedInto', 'reason'], warnings);
-    const [id, into] = ['id', 'mergedInto'].map(key => (givenTwice(row, key) ? '' : asText(row[key]).trim())), problems = [];
-    if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
-    if (!assigned.has(into) || into === id) problems.push('mergedInto must name another assigned finding');
+    const both = key => givenTwice(row, key), [id, into] = ['id', 'mergedInto'].map(key => (both(key) ? '' : asText(row[key]).trim())), problems = [];
+    if (!assigned.has(id)) problems.push(both('id') ? 'id is given twice, in two spellings' : `id ${JSON.stringify(id)} is not an assigned finding`);
+    if (!assigned.has(into) || into === id) problems.push(both('mergedInto') ? 'mergedInto is given twice, in two spellings' : 'mergedInto must name another assigned finding');
     // A reason is text: false or a list is none, however it would read once turned into text.
     if (typeof row.reason !== 'string' || !text(row.reason)) problems.push('give a concrete reason');
     if (rowsById.has(id)) problems.push(`${id} is merged more than once`);

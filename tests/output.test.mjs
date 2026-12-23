@@ -258,15 +258,16 @@ test('evaluateDuplicates names the findings of the merges it did not apply, with
     assert.deepEqual(leftOut([['F-5', 'F-4'], [id, mergedInto]]), ids, JSON.stringify([id, mergedInto]));
   }
   assert.deepEqual(leftOut([['F-2', 'F-1'], ['F-2', 'F-3']]), ['F-2', 'F-3'], 'The first merge of F-2 is applied; whether it repeats F-3 stays open.');
-  // A field in two spellings may say two things: such an entry merges nothing, and of two lists none decides anything.
+  // A merge that gives one of its two findings in two spellings may name either: it merges nothing. Of two lists none
+  // decides anything. The correction turn is told so.
   const reason = 'Same cause and fix.', merge = { id: 'F-2', mergedInto: 'F-1', reason };
-  for (const entry of [{ id: 'F-2', mergedInto: 'F-1', merged_into: 'F-3', reason }, { id: 'F-2', ID: 'F-3', mergedInto: 'F-1', reason }]) {
+  for (const [entry, field] of [[{ id: 'F-2', mergedInto: 'F-1', merged_into: 'F-3', reason }, 'mergedInto'], [{ id: 'F-2', ID: 'F-3', mergedInto: 'F-1', reason }, 'id']]) {
     const { result, issues } = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [entry], report: '' }), { ids });
-    assert.deepEqual([result.decided, result.merges, result.leftOut, issues.length], [true, [], ids, 1], JSON.stringify(entry));
+    assert.deepEqual([result.decided, result.merges, result.leftOut, issues], [true, [], ids, [`merged[0]: ${field} is given twice, in two spellings.`]], JSON.stringify(entry));
   }
   for (const lists of [{ merged: [], Merged: [merge] }, { merged: [merge], Merged: [merge] }]) {
     const { result, issues } = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', ...lists, report: '' }), { ids });
-    assert.deepEqual([result.decided, result.merges, issues.length], [false, [], 1], JSON.stringify(lists));
+    assert.deepEqual([result.decided, result.merges, issues], [false, [], ['"merged" is given twice, in two spellings: give one list.']], JSON.stringify(lists));
   }
   assert.deepEqual(leftOut([['F-1', 'F-2'], ['F-2', 'F-1'], ['F-4', 'F-3']]), ['F-1', 'F-2']);
   // A refused merge leaves everything open that it would have brought together.
