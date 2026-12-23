@@ -350,8 +350,8 @@ const lines = (...rows) => `${rows.join('\n')}\n`;
 const numbered = (count, change = {}) => Array.from({ length: count }, (_, index) => change[index + 1] ?? `line ${index + 1}`);
 const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.`, ...more.finding } });
 
-/** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y; `reads` names every file read. */
-async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa' }) {
+/** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y (against B then, `base` now); `reads` names every file read. */
+async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', method, head = Y, base = commit('B2') }) {
   const reads = [];
   const read = async (path, version) => {
     const where = version === X ? 'X' : version === Y ? 'Y' : version;
@@ -361,15 +361,17 @@ async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa' }) {
     if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
     return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
   };
-  const result = await carryFindings({ earlier: { id, snapshot: { head: X }, final: { dispositions: rows } }, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
+  const result = await carryFindings({ earlier: { id, snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
     changes: [...changedFiles(y).values()], map: rangeMapper(read, X, Y) });
   return { ...result, reads };
 }
-/** Each row's fate in a word: where it is carried, or why it was retired. */
+/** Each row's fate in a word: the lines it has now where they are shown unchanged, its file alone where they are not, each with the place it had; or why it was retired. */
 const fates = result => Object.fromEntries([
-  ...result.rows.map(row => [row.id, row.status === 'REPORTED' ? `carried ${row.finding.location}${row.carried.location ? `, was ${row.carried.location}` : ''}` : `alias of ${row.mergedInto}`]),
+  ...result.rows.map(row => [row.id, row.status === 'REPORTED' ? `${result.placed.has(row.id) ? 'carried' : 'file only'} ${row.finding.location}${row.carried.location ? `, was ${row.carried.location}` : ''}` : `alias of ${row.mergedInto}`]),
   ...result.retired.map(row => [row.id, `retired: ${row.reason}`]),
 ]);
+/** The same of a run's result, whose `retired` holds the whole chain's. */
+const fatesNow = result => fates({ ...result, retired: result.retiredNow });
 
 test('a finding on a file with the earlier fingerprint is carried as it is, on either side, without a read', async () => {
   const a = entry('/a.js'), renamed = entry('/new.js', { type: 'edit, rename', from: '/old.js' }), gone = entry('/gone.js', { type: 'delete' });
@@ -380,14 +382,14 @@ test('a finding on a file with the earlier fingerprint is carried as it is, on e
   assert.deepEqual(result.reads, []);
   assert.deepEqual(result.retired, []);
   assert.deepEqual(result.rows.map(row => row.id), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5', 'F-6', 'F-7'], 'In the earlier review\'s order.');
-  // A carried row is the earlier row with where it came from; its text, level and sessions are untouched.
-  assert.deepEqual(result.rows[0], { ...rows[0], inline: true, carried: { review: 'aaaaaaaa', commit: X } });
+  // A carried row is the earlier row with the review it came from and where it was reported; its text, level and sessions are untouched.
+  assert.deepEqual(result.rows[0], { ...rows[0], inline: true, carried: { review: 'aaaaaaaa', commit: X }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
   assert.notEqual(result.rows[0], rows[0]);
   // Whether a comment can stand inline is decided anew: a HEAD finding on a file of the later list that is not deleted.
   assert.deepEqual(result.rows.map(row => row.inline), [true, false, false, true, false, true, false]);
 });
 
-test('a HEAD finding on a file that changed is carried with the lines it has now where each of its lines is unchanged, and retired with the reason otherwise', async () => {
+test('a HEAD finding on a file that changed has the lines it has now where each of its lines is unchanged, and its file alone otherwise', async () => {
   const file = numbered(40);
   const at = {
     X: { '/a.js': lines(...file), '/crlf.js': lines(...file), '/bom.js': lines(...file), '/twice.js': lines('a', 'unique', 'b', 'same', 'c'), '/less.js': lines('same', 'a', 'same', 'b'),
@@ -408,41 +410,42 @@ test('a HEAD finding on a file that changed is carried with the lines it has now
   const result = await carry({ x: paths.map(path => changed(path)[0]), y: paths.filter(path => path !== '/left.js').map(path => changed(path)[1]).concat(entry('/left.js', { type: 'delete' })), rows, at });
   assert.deepEqual(fates(result), {
     'F-1': 'carried /a.js:5-6, was /a.js:3-4', // two lines were added above it
-    'F-2': 'retired: changed', // a line inside its range changed
-    'F-3': 'retired: changed',
+    'F-2': 'file only /a.js, was /a.js:19-21', // a line inside its range changed
+    'F-3': 'file only /a.js, was /a.js:20',
     'F-4': 'carried /a.js:32, was /a.js:30',
     'F-5': 'carried /crlf.js:5-6', // another line ending does not make a line differ
-    'F-6': 'retired: changed', // a byte order mark does
+    'F-6': 'file only /bom.js, was /bom.js:1', // a byte order mark does
     'F-7': 'carried /bom.js:2-3',
-    'F-8': 'retired: repeated', // its text stands once more elsewhere
+    'F-8': 'file only /twice.js, was /twice.js:4', // its text stands once more elsewhere
     'F-9': 'carried /twice.js:2',
-    'F-10': 'retired: repeated', // its text stands once less
-    'F-11': 'retired: limit', // inside an edit beyond the diff's limit (2,300 lines rewritten): unknown, not changed
+    'F-10': 'file only /less.js, was /less.js:3', // its text stands once less
+    'F-11': 'file only /big.js, was /big.js:400-401', // inside an edit beyond the diff's limit (2,300 lines rewritten): unknown, not changed
     'F-12': 'carried /big.js:5', // before it
     'F-13': 'carried /big.js:2500', // and after it
-    'F-14': 'retired: binary',
-    'F-15': 'retired: too-large',
-    'F-16': 'retired: gone', // the file is deleted at Y
-    'F-17': 'retired: range', // lines the file never had
+    'F-14': 'file only /bin.js, was /bin.js:2', // binary now
+    'F-15': 'file only /large.js, was /large.js:2', // too large now
+    'F-16': 'file only /left.js, was /left.js:2', // the file is deleted at Y
+    'F-17': 'file only /short.js, was /short.js:2-3', // lines the file never had
     'F-18': 'carried /short.js:2',
   });
   // A file is read once per commit, the earlier commit first; the later one only where the earlier gave lines.
   assert.deepEqual(result.reads, paths.flatMap(path => [`X ${path}`, `Y ${path}`]));
   // A carried finding that moved keeps its text and says where it stood; its own fields are the earlier ones.
   const moved = result.rows.find(row => row.id === 'F-1');
-  assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
-  // A retired row says what it was: its ID, its review, its status, the reason and, for a reported one, its level, place and summary.
-  assert.deepEqual(result.retired[0], { id: 'F-2', review: 'aaaaaaaa', status: 'REPORTED', reason: 'changed', severity: 'medium', location: '/a.js:19-21', summary: 'Summary of F-2.' });
+  assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
+  // So does one whose lines are not shown unchanged: no change of a line retires a finding, but no comment stands inline without lines.
+  assert.deepEqual(result.rows.find(row => row.id === 'F-2'), { ...rows[1], finding: { ...rows[1].finding, location: '/a.js' }, inline: false, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' } });
+  assert.deepEqual(result.retired, []);
   assert.deepEqual(result.rows.find(row => row.id === 'F-13').inline, true);
 });
 
 test('a finding written with its side keeps the side when its lines move', async () => {
-  const result = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', 'head:/a.js:2-3'), reported('F-2', 'head:/a.js:3')],
-    at: { X: { '/a.js': lines('a', 'b', 'c') }, Y: { '/a.js': lines('new', 'a', 'b', 'c') } } });
-  assert.deepEqual(fates(result), { 'F-1': 'carried head:/a.js:3-4, was head:/a.js:2-3', 'F-2': 'carried head:/a.js:4, was head:/a.js:3' });
+  const result = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', 'head:/a.js:2-3'), reported('F-2', 'head:/a.js:3'), reported('F-3', 'head:/a.js:4')],
+    at: { X: { '/a.js': lines('a', 'b', 'c', 'd') }, Y: { '/a.js': lines('new', 'a', 'b', 'c', 'D') } } });
+  assert.deepEqual(fates(result), { 'F-1': 'carried head:/a.js:3-4, was head:/a.js:2-3', 'F-2': 'carried head:/a.js:4, was head:/a.js:3', 'F-3': 'file only head:/a.js, was head:/a.js:4' });
 });
 
-test('a BASE finding is carried only with the earlier fingerprint; a finding on a file outside the lists is decided by the file\'s bytes', async () => {
+test('a BASE finding keeps its lines only where the base or the fingerprint is the earlier one; a finding on a file outside the lists is decided by the file\'s bytes', async () => {
   const text = lines(...numbered(12));
   const result = await carry({
     x: [entry('/a.js'), entry('/new.js', { type: 'edit, rename', from: '/old.js' }), entry('/only-x.js')],
@@ -453,43 +456,47 @@ test('a BASE finding is carried only with the earlier fingerprint; a finding on 
       Y: { '/lib/same.js': text, '/lib/moved.js': `// header\n${text}`, '/lib/changed.js': lines(...numbered(12, { 4: 'other' })), '/only-y.js': text } },
   });
   assert.deepEqual(fates(result), {
-    'F-1': 'retired: base', // the file's entry differs, if only at the source commit: nothing read at the later commit checks lines of the base
-    'F-2': 'retired: base', // the renamed file's blob at the common commit is another one
-    'F-3': 'retired: base', // its file is in the earlier list alone
-    'F-4': 'retired: base', // in neither list: no reading of the later side checks its lines
+    'F-1': 'file only base:/a.js, was base:/a.js:3', // the file's entry differs, if only at the source commit: nothing read at the later commit checks lines of the base
+    'F-2': 'file only base:/old.js, was base:/old.js:3', // the renamed file's blob at the common commit is another one
+    'F-3': 'file only base:/only-x.js, was base:/only-x.js:1', // its file is in the earlier list alone
+    'F-4': 'file only base:/nowhere.js, was base:/nowhere.js:1', // in neither list: no reading of the later side checks its lines
     'F-5': 'carried /lib/same.js:4', // outside both lists and unchanged
     'F-6': 'carried /lib/moved.js:5, was /lib/moved.js:4', // outside both lists, the base moved
-    'F-7': 'retired: changed',
+    'F-7': 'file only /lib/changed.js, was /lib/changed.js:4',
     'F-8': 'carried /only-y.js:2', // in the later list alone
   });
-  assert.deepEqual(result.rows.map(row => [row.id, row.inline]), [['F-5', false], ['F-6', false], ['F-8', true]], 'A comment stands inline on a HEAD finding of a file the later list holds.');
+  assert.deepEqual(result.rows.filter(row => row.inline).map(row => row.id), ['F-8'], 'A comment stands inline on a HEAD finding with lines in a file the later list holds.');
+  // The target side is that of the merge base: with the same one, its lines are the same lines, whatever the lists say of the files.
+  const same = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], base: commit('B'), rows: [reported('F-1', 'base:/a.js:3', { inline: false }), reported('F-2', 'base:/nowhere.js:1', { inline: false })] });
+  assert.deepEqual(fates(same), { 'F-1': 'carried base:/a.js:3', 'F-2': 'carried base:/nowhere.js:1' });
+  assert.deepEqual([same.reads, same.rows.map(row => row.inline)], [[], [false, false]]);
 });
 
 test('the file of a BASE finding is the one entry whose path at the common commit is the finding\'s', async () => {
   const base = [reported('F-1', 'base:/a.js:1', { inline: false })];
   // An added file has no side at the common commit: a file of that path there is not the entry's.
   let lists = [entry('/a.js', { type: 'add' })];
-  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' });
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'file only base:/a.js, was base:/a.js:1' });
   // Two entries give the path at the common commit (the file was edited and also renamed elsewhere): neither is taken.
   lists = [entry('/a.js'), entry('/copy.js', { type: 'rename', from: '/a.js' })];
-  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' });
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'file only base:/a.js, was base:/a.js:1' });
   // A path that two entries give stands for both of them, in whichever order the list gives them: a rename of the
   // file to /q.js beside another entry of /q.js makes /q.js one more entry of the finding's path there.
   const renamed = entry('/q.js', { type: 'rename', from: '/a.js' });
   for (const other of [entry('/q.js'), entry('/q.js', { type: 'add' })]) {
     for (const two of [[other, renamed], [renamed, other]]) {
       lists = [entry('/a.js'), ...two];
-      assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+      assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: base })), { 'F-1': 'file only base:/a.js, was base:/a.js:1' }, two.map(one => one.changeType).join(', then '));
     }
   }
   // An entry of such a path that names no earlier path stands for the path itself: with a rename from it elsewhere, two entries give it.
   for (const two of [[entry('/q.js'), renamed], [renamed, entry('/q.js')]]) {
     lists = [...two, entry('/r.js', { type: 'rename', from: '/q.js' })];
-    assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+    assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'file only base:/q.js, was base:/q.js:1' }, two.map(one => one.changeType).join(', then '));
   }
   // Such a path is no one file at the common commit either, also where an added file comes first.
   for (const two of [[entry('/q.js', { type: 'add' }), entry('/q.js')], [entry('/q.js'), entry('/q.js', { type: 'add' })]]) {
-    assert.deepEqual(fates(await carry({ x: two, y: two, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'retired: base' }, two.map(one => one.changeType).join(', then '));
+    assert.deepEqual(fates(await carry({ x: two, y: two, rows: [reported('F-1', 'base:/q.js:1', { inline: false })] })), { 'F-1': 'file only base:/q.js, was base:/q.js:1' }, two.map(one => one.changeType).join(', then '));
   }
   // One entry gives it: under its own path, or as its earlier path.
   for (const one of [[entry('/a.js')], [entry('/b.js', { type: 'edit, rename', from: '/a.js' })], [entry('/a.js', { type: 'delete' })]]) {
@@ -497,30 +504,30 @@ test('the file of a BASE finding is the one entry whose path at the common commi
   }
   // The path a renamed file has now is not its path at the common commit.
   lists = [entry('/b.js', { type: 'edit, rename', from: '/a.js' })];
-  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/b.js:1', { inline: false })] })), { 'F-1': 'retired: base' });
+  assert.deepEqual(fates(await carry({ x: lists, y: lists, rows: [reported('F-1', 'base:/b.js:1', { inline: false })] })), { 'F-1': 'file only base:/b.js, was base:/b.js:1' });
 });
 
-test('a finding on a path that the lists do not show to hold the same file is retired as renamed, whatever the bytes there say', async () => {
+test('a finding on a path that the lists do not show to hold the same file has its file alone, whatever the bytes there say', async () => {
   const text = lines('one', 'two', 'three');
   const everywhere = paths => Object.fromEntries(paths.map(path => [path, text]));
   const a = entry('/a.js'), finding = [reported('F-1', '/a.js:2')];
   // The file was renamed since and another file took its path, holding the finding's lines unchanged.
   let result = await carry({ x: [a], y: [entry('/n.js', { type: 'rename', from: '/a.js', head: '/a.js head', base: '/a.js base' }), entry('/a.js', { type: 'add', head: 'fresh' })], rows: finding, at: { X: everywhere(['/a.js']), Y: everywhere(['/a.js', '/n.js']) } });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /a.js, was /a.js:2' });
   assert.deepEqual(result.reads, [], 'Which file a path holds is asked of the lists before any byte is read.');
-  assert.deepEqual(result.retired, [{ id: 'F-1', review: 'aaaaaaaa', status: 'REPORTED', reason: 'renamed', severity: 'medium', location: '/a.js:2', summary: 'Summary of F-1.' }]);
+  assert.equal(result.rows[0].inline, false);
   // A file was renamed onto the finding's path since, with those lines.
   result = await carry({ x: [a], y: [entry('/a.js', { type: 'edit, rename', from: '/z.js' })], rows: finding, at: { X: everywhere(['/a.js']), Y: everywhere(['/a.js']) } });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /a.js, was /a.js:2' });
   // A path that a rename had reached before holds a new file now, while the renamed file moved on.
   result = await carry({ x: [entry('/b.js', { type: 'rename', from: '/a.js' })], y: [entry('/c.js', { type: 'rename', from: '/a.js' }), entry('/b.js', { type: 'add' })], rows: [reported('F-1', '/b.js:2')], at: { X: everywhere(['/b.js']), Y: everywhere(['/b.js', '/c.js']) } });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /b.js, was /b.js:2' });
   // A rename from the finding's path that only the comparison of the iterations names: the fingerprints are equal.
   result = await carry({ x: [a], y: [a], between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }], rows: finding });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /a.js, was /a.js:2' });
   // A finding on a file outside the earlier list that was renamed since.
   result = await carry({ x: [a], y: [a, entry('/lib/v.js', { type: 'rename', from: '/lib/u.js' })], rows: [reported('F-1', '/lib/u.js:2'), reported('F-2', '/a.js:1')], at: { X: everywhere(['/lib/u.js']), Y: everywhere(['/lib/u.js', '/lib/v.js']) } });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: renamed', 'F-2': 'carried /a.js:1' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /lib/u.js, was /lib/u.js:2', 'F-2': 'carried /a.js:1' });
   // A BASE finding is not asked this: its file is the one at the common commit, and its fingerprint decides.
   result = await carry({ x: [a], y: [a], between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }], rows: [reported('F-1', 'base:/a.js:2', { inline: false })] });
   assert.deepEqual(fates(result), { 'F-1': 'carried base:/a.js:2' });
@@ -530,41 +537,82 @@ test('a finding on a path that the lists do not show to hold the same file is re
   assert.deepEqual(fates(result), { 'F-1': 'carried /b.js:3, was /b.js:2' });
 });
 
-test('a merged row stays an alias where its finding is carried and is retired with it otherwise; a row that needs information and one without a readable place are retired', async () => {
+test('a merged row stays an alias of a finding that is kept, whatever became of that one\'s lines; a row that needs information, one without a readable place and their aliases are retired', async () => {
   const rows = [
     reported('F-1', '/a.js:2'), { id: 'F-2', status: 'MERGED', mergedInto: 'F-1', finding: { id: 'F-2', location: '/a.js:2' } },
     reported('F-3', '/b.js:2'), { id: 'F-4', status: 'MERGED', mergedInto: 'F-3', finding: { id: 'F-4', location: '/b.js:2' } },
     { id: 'F-5', status: 'NEEDS_INFO', finding: { id: 'F-5', severity: 'high', location: '/a.js:9', summary: 'Unclear.' } },
     reported('F-6', '/a.js'), reported('F-7', 'somewhere in the parser'), reported('F-8', 'HEAD:/a.js:2'), { id: 'F-9', status: 'REPORTED', finding: null },
-    { id: 'F-10', status: 'MERGED', finding: { id: 'F-10' } }, { id: 'F-11', status: 'MERGED', mergedInto: 'F-5', finding: { id: 'F-11' } },
+    { id: 'F-10', status: 'MERGED', finding: { id: 'F-10' } }, { id: 'F-11', status: 'MERGED', mergedInto: 'F-5', finding: { id: 'F-11' } }, { id: 'F-12', status: 'MERGED', mergedInto: 'F-7', finding: { id: 'F-12' } },
   ];
   const result = await carry({ x: [entry('/a.js'), entry('/b.js')], y: [entry('/a.js'), entry('/b.js', { head: 'new' })], rows, at: { X: { '/b.js': lines('a', 'b') }, Y: { '/b.js': lines('a', 'B') } } });
   assert.deepEqual(fates(result), {
     'F-1': 'carried /a.js:2', 'F-2': 'alias of F-1',
-    'F-3': 'retired: changed', 'F-4': 'retired: merged',
+    'F-3': 'file only /b.js, was /b.js:2', 'F-4': 'alias of F-3',
     'F-5': 'retired: needs-info',
-    'F-6': 'retired: location', 'F-7': 'retired: location', 'F-8': 'retired: location', 'F-9': 'retired: location',
-    'F-10': 'retired: merged', 'F-11': 'retired: merged',
+    'F-6': 'file only /a.js', 'F-7': 'retired: location', 'F-8': 'retired: location', 'F-9': 'retired: location',
+    'F-10': 'retired: merged', 'F-11': 'retired: merged', 'F-12': 'retired: merged',
   });
   // An alias is the earlier row as it was; a retired alias names the finding it stood for; a retired row that was not reported carries no place or level.
   assert.deepEqual(result.rows[1], rows[1]);
   const retired = Object.fromEntries(result.retired.map(row => [row.id, row]));
-  assert.deepEqual(retired['F-4'], { id: 'F-4', review: 'aaaaaaaa', status: 'MERGED', reason: 'merged', into: 'F-3' });
+  assert.deepEqual(retired['F-12'], { id: 'F-12', review: 'aaaaaaaa', status: 'MERGED', reason: 'merged', into: 'F-7' });
   assert.deepEqual(retired['F-10'], { id: 'F-10', review: 'aaaaaaaa', status: 'MERGED', reason: 'merged' });
   assert.deepEqual(retired['F-5'], { id: 'F-5', review: 'aaaaaaaa', status: 'NEEDS_INFO', reason: 'needs-info' });
-  assert.deepEqual(retired['F-6'], { id: 'F-6', review: 'aaaaaaaa', status: 'REPORTED', reason: 'location', severity: 'medium', location: '/a.js', summary: 'Summary of F-6.' });
+  assert.deepEqual(retired['F-7'], { id: 'F-7', review: 'aaaaaaaa', status: 'REPORTED', reason: 'location', severity: 'medium', location: 'somewhere in the parser', summary: 'Summary of F-7.' });
   assert.deepEqual(retired['F-9'], { id: 'F-9', review: 'aaaaaaaa', status: 'REPORTED', reason: 'location' });
   // Every row of the earlier review is in the outcome exactly once.
   assert.deepEqual([...result.rows, ...result.retired].map(row => row.id).sort(), rows.map(row => row.id).sort());
 });
 
-test('a read that fails for another reason than a missing, binary or too large file ends the decision: no finding is dropped for it', async () => {
+test('a read that fails for another reason than a missing, binary or too large file ends the decision: no place is given up for it', async () => {
   const timeout = new AzureError('Azure DevOps did not answer in time.', { kind: 'timeout', transient: true });
   await assert.rejects(carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { X: { '/a.js': 'a\n' }, Y: { '/a.js': timeout } } }), error => error === timeout);
   await assert.rejects(carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { X: { '/a.js': timeout } } }), error => error === timeout);
-  // A file that is missing at the earlier commit is a reason of its own.
+  // A file that is missing at the earlier commit shows no lines.
   const result = await carry({ x: [entry('/a.js')], y: [entry('/a.js', { head: 'new' })], rows: [reported('F-1', '/a.js:1')], at: { Y: { '/a.js': 'a\n' } } });
-  assert.deepEqual(fates(result), { 'F-1': 'retired: unreadable' });
+  assert.deepEqual(fates(result), { 'F-1': 'file only /a.js, was /a.js:1' });
+});
+
+const V = commit('V'), W = commit('W');
+const madeWith = (version, since = { review: '99999999', commit: W }) => ({ kind: 'reviewers', version, since });
+
+test('where a finding was reported is the word of the record that has it: of a review of 0.8.0, of what one of 0.6.0 to 0.7.2 carried, or of the earlier review itself', async () => {
+  const a = [entry('/a.js')], from = (review, commit, location) => ({ review, commit, ...(location ? { location } : {}) });
+  const originsOf = async (method, rows) => Object.fromEntries((await carry({ x: a, y: a, rows, method })).rows.map(row => [row.id, row.origin]));
+  const here = location => ({ review: 'aaaaaaaa', commit: X, location });
+  // Version 1 knows no earlier review: a field of that name is not read.
+  assert.deepEqual(await originsOf(madeWith(1), [reported('F-1', '/a.js:2', { carried: from('99999999', W), origin: from('99999999', V) })]), { 'F-1': here('/a.js:2') });
+  // Version 2 names the review before it on the rows it carried, with the place there where that was another.
+  assert.deepEqual(await originsOf(madeWith(2), [reported('F-1', '/a.js:2', { carried: from('99999999', W) }), reported('F-2', '/a.js:3', { carried: from('99999999', W, '/a.js:1'), origin: from('88888888', V, '/a.js:9') }), reported('F-3', '/a.js:4')]),
+    { 'F-1': { review: '99999999', commit: W, location: '/a.js:2' }, 'F-2': { review: '99999999', commit: W, location: '/a.js:1' }, 'F-3': here('/a.js:4') });
+  // Version 3 says it itself, also of a finding whose review is older than the one it was carried from.
+  assert.deepEqual(await originsOf(madeWith(3), [reported('F-1', '/a.js:2', { carried: from('99999999', W, '/a.js:5'), origin: from('88888888', V, '/a.js:9') }), reported('F-2', '/a.js:3')]),
+    { 'F-1': { review: '88888888', commit: V, location: '/a.js:9' }, 'F-2': here('/a.js:3') });
+  // What is not of that form is none: the finding is compared from the earlier review.
+  for (const odd of [null, 'F-1', from('99999999'), from('review', V), from('88888888', 'main'), from(88888888, V)]) assert.deepEqual(await originsOf(madeWith(3), [reported('F-1', '/a.js:2', { origin: odd })]), { 'F-1': here('/a.js:2') }, JSON.stringify(odd));
+  assert.deepEqual(await originsOf(madeWith(3), [reported('F-1', '/a.js:2', { origin: from('88888888', V, 7) })]), { 'F-1': { review: '88888888', commit: V, location: '/a.js:2' } });
+});
+
+test('without a push the state an earlier review holds stands, and a finding reported at this commit is still there; only a check of the finding settles the rest', async () => {
+  const a = [entry('/a.js')], origin = { review: '88888888', commit: V, location: '/a.js:9' };
+  const states = async (rows, { method = madeWith(3), head = X } = {}) => Object.fromEntries((await carry({ x: a, y: a, head, method, rows })).rows.map(row => [row.id, row.check]));
+  const check = (state, more) => ({ state, reason: 'As the check said.', ...more });
+  const rows = [reported('F-1', '/a.js:1', { origin, check: check('open') }), reported('F-2', '/a.js:2', { origin, check: check('partly', { evidence: ['head:/a.js:3'], remains: 'One case.', review: '77777777' }) }),
+    reported('F-3', '/a.js:3', { origin, check: { state: 'unclear', code: 'failed' } }), reported('F-4', '/a.js:4', { origin, check: check('unclear') }), reported('F-5', '/a.js:5', { origin, check: check('unclear', { code: 'unverified', said: 'fixed' }) }),
+    reported('F-6', '/a.js:6', { origin, check: check('unclear', { code: 'compare', said: 'fixed' }) }), reported('F-7', '/a.js:7'), reported('F-8', '/a.js:8', { origin, check: check('fixed') }), reported('F-9', '/a.js:9', { origin, check: 'open' }), reported('F-10', '/a.js:9', { origin })];
+  assert.deepEqual(await states(rows), {
+    'F-1': { ...check('open'), review: 'aaaaaaaa' }, 'F-2': { ...check('partly', { evidence: ['head:/a.js:3'], remains: 'One case.' }), review: '77777777' }, // the review that found it stays named
+    'F-3': undefined, 'F-4': undefined, 'F-5': undefined, // "cannot tell" that a check can still settle
+    'F-6': { ...check('unclear', { code: 'compare', said: 'fixed' }), review: 'aaaaaaaa' }, // one that another check of the finding alone cannot
+    'F-7': { state: 'open', code: 'same-commit' }, // reported at this commit
+    'F-8': undefined, 'F-9': undefined, 'F-10': undefined, // no state a saved review has of a finding it holds
+  });
+  // After a push every finding is checked, whatever the earlier review said, and none of its words goes on.
+  assert.deepEqual(new Set(Object.values(await states(rows, { head: Y }))), new Set([undefined]));
+  // A state is that of a review of version 3 alone.
+  for (const version of [1, 2]) assert.deepEqual(await states([reported('F-1', '/a.js:1', { check: check('partly') }), reported('F-2', '/a.js:2', { carried: { review: '99999999', commit: W }, check: check('open') })], { method: madeWith(version) }),
+    { 'F-1': { state: 'open', code: 'same-commit' }, 'F-2': version === 1 ? { state: 'open', code: 'same-commit' } : undefined }, `version ${version}`);
 });
 
 // ------------------------------------------------------------------ one run
@@ -647,7 +695,7 @@ async function refusal(world, input) {
   return error;
 }
 
-test('--since settles which files are reviewed now and what becomes of every earlier finding, before any session', async () => {
+test('--since settles which files are reviewed now, and of every earlier finding its place now and where it was reported, before any session', async () => {
   const text = lines(...numbered(10));
   const iterations = [first, second([entry('/c.js', { head: 'new' }), A, BB, entry('/d.js', { type: 'add' })])];
   const world = service(iterations, { between: [entry('/c.js', { head: 'new', base: '/c.js head' })], at: { [X]: { '/c.js': text }, [Y]: { '/c.js': `added\n${lines(...numbered(10, { 8: 'line 8 changed' }))}` } } });
@@ -661,31 +709,34 @@ test('--since settles which files are reviewed now and what becomes of every ear
   assert.deepEqual([result.review, result.commit, result.iteration], ['aaaaaaaa', X, 1]);
   assert.deepEqual(result.reviewed, ['/c.js', '/d.js'], 'In the order of the PR\'s list now.');
   assert.deepEqual(result.carried, ['/a.js', '/b.js']);
-  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'alias of F-2', 'F-7': 'retired: needs-info', 'F-4': 'retired: changed' });
+  assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'alias of F-2', 'F-7': 'retired: needs-info', 'F-4': 'file only /c.js, was /c.js:7-9' });
   assert.deepEqual(result.retired, result.retiredNow, 'An earlier review made without --since holds no retired findings.');
+  // What a check of them compares from: the reviewed commit, against the base of its iteration, with what the comparison of the two iterations lists.
+  assert.deepEqual([...result.origins], [[X, { commit: X, base: B, changes: [{ path: '/c.js', changeType: ['edit'] }], complete: true }]]);
+  assert.deepEqual(result.rows.filter(row => row.status === 'REPORTED').map(row => [row.id, row.origin, row.check]), [['F-1', '/a.js:2'], ['F-2', '/c.js:3'], ['F-4', '/c.js:7-9']].map(([id, location]) => [id, { review: 'aaaaaaaa', commit: X, location }, undefined]));
   assert.equal(result.lastId, 7, 'The highest number among all rows, whatever their status.');
   // A gap stands for the files of its answer that are still carried, and names the review that held it.
   assert.deepEqual(result.gaps, [{ pass: 1, session: 's1', files: ['/a.js'], gaps: ['The retry path was not traced.'], review: 'aaaaaaaa' }]);
-  // A person's adjustments stay with the reported findings that are carried: not with an alias, a retired finding or an unknown ID.
-  assert.deepEqual(result.adjustments, { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: 'aaaaaaaa' });
+  // A person's adjustments stay with every reported finding: not with an alias, a retired finding or an unknown ID.
+  assert.deepEqual(result.adjustments, { excluded: ['F-1', 'F-4'], severity: { 'F-2': 'low', 'F-4': 'high' }, carried: 'aaaaaaaa' });
   assert.deepEqual(result.models, ['p/a', 'p/b']);
 });
 
 test('--since builds on a review that was itself made with --since: the chain\'s numbers, retired findings, gaps and models go on', async () => {
   const iterations = [first, second()];
   const earlier = reviewOf(snapshotOf([first]), {
-    id: 'bbbbbbbb', rows: [reported('F-2', '/a.js:2'), reported('F-12', '/c.js:1')],
+    id: 'bbbbbbbb', rows: [reported('F-2', '/a.js:2'), reported('F-12', '/c.js:1'), { id: 'F-13', status: 'NEEDS_INFO', finding: { id: 'F-13' } }],
     method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, models: ['p/old', 'p/a'],
       retired: [{ id: 'F-1', review: 'aaaaaaaa', status: 'REPORTED', reason: 'changed', severity: 'high', location: '/a.js:9', summary: 'Earlier.' }, { id: 'F-41', review: '99999999', status: 'MERGED', reason: 'merged', into: 'F-1' }] } },
     gaps: [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }],
-    adjustments: { excluded: ['F-12'], severity: {}, carried: 'aaaaaaaa' },
+    adjustments: { excluded: ['F-13'], severity: {}, carried: 'aaaaaaaa' },
   });
   const result = await prepare(service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } }), { snapshot: snapshotOf(iterations), earlier });
   assert.equal(result.lastId, 41, 'The highest number the chain has used: of a row, of what the earlier review says, or of a finding retired along the chain.');
-  assert.deepEqual(result.retired.map(row => [row.id, row.review, row.reason]), [['F-1', 'aaaaaaaa', 'changed'], ['F-41', '99999999', 'merged'], ['F-12', 'bbbbbbbb', 'changed']]);
-  assert.deepEqual(result.retiredNow.map(row => row.id), ['F-12']);
+  assert.deepEqual(result.retired.map(row => [row.id, row.review, row.reason]), [['F-1', 'aaaaaaaa', 'changed'], ['F-41', '99999999', 'merged'], ['F-13', 'bbbbbbbb', 'needs-info']]);
+  assert.deepEqual(result.retiredNow.map(row => row.id), ['F-13']);
   assert.deepEqual(result.gaps, [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }], 'A gap keeps the review that named it.');
-  assert.equal(result.adjustments, null, 'Adjustments of findings that are no longer carried are none.');
+  assert.equal(result.adjustments, null, 'Adjustments of findings that are not kept are none.');
   assert.deepEqual(result.models, ['p/a', 'p/b', 'p/old']);
   // Its own highest number counts where it is the highest.
   const higher = reviewOf(snapshotOf([first]), { rows: [reported('F-50', '/a.js:2')], method: { version: 2, since: { review: 'aaaaaaaa', commit: commit('W'), lastId: 30, retired: [] } } });
@@ -713,13 +764,13 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   assert.deepEqual([long.lastId, long.retired.length], [200_000, 200_000]);
 });
 
-test('--since hands on every row of comments the earlier review knew, once: also of a finding that is not carried', async () => {
+test('--since hands on every row of comments the earlier review knew, once: also of a finding that is not kept', async () => {
   const iterations = [first, second()];
   const world = () => service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } });
   const rowsOf = async comments => (await prepare(world(), { snapshot: snapshotOf(iterations),
     earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:1'), { id: 'F-3', status: 'NEEDS_INFO', finding: { id: 'F-3' } }], comments }) })).comments;
   const row = (marker, thread, ...findings) => ({ marker, thread, findings });
-  // F-1 is carried and F-2 retired (its line changed); F-3 was never reported and F-9 is no finding of the review.
+  // F-1 stands where it stood and the line of F-2 changed; F-3 was never reported and F-9 is no finding of the review.
   // The comment of each may still be on the PR: every row goes on, in the order it was given, with the names that are names.
   const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', '', 7, 'F-2')];
   assert.deepEqual(await rowsOf(rows), [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')]);
@@ -739,7 +790,7 @@ test('--since at the commit that was reviewed reviews the files a pass did not c
   const result = await prepare(world, { snapshot: snapshotOf([first]), earlier });
   assert.deepEqual(world.calls, [], 'The lists are the snapshot\'s own, and the two commits are one.');
   assert.deepEqual([result.reviewed, result.carried], [['/b.js'], ['/a.js', '/c.js']]);
-  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /b.js:2', 'F-2': 'carried /a.js:1' }, 'A finding on a file that is reviewed again stays where its file did not change.');
+  assert.deepEqual(fatesNow(result), { 'F-1': 'carried /b.js:2', 'F-2': 'carried /a.js:1' }, 'A finding on a file that is reviewed again stays where its file did not change.');
   // A review saved before 0.5.11 says no files per pass: it serves where its coverage is whole, and then every file was covered.
   const old = reviewOf(snapshotOf([first]), { final: { fileCoverage: undefined } });
   const iterations = [first, second()];
@@ -757,25 +808,68 @@ test('a later commit that changed no file of the PR leaves nothing to review, an
   const world = service(merged);
   const result = await prepare(world, { snapshot: snapshotOf(merged), earlier });
   assert.deepEqual([result.reviewed, result.carried], [[], ['/a.js', '/b.js', '/c.js']], 'The run is made of what is carried: it is no refusal.');
-  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'carried /a.js:2' });
+  assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2' });
   assert.deepEqual(world.calls, ['commits', 'list 1', 'between 1..2']);
   // The same lists, and a comparison that names one file as edited: the second witness alone sends it to the reviewers.
   const witnessed = await prepare(service(merged, { between: [entry('/b.js', { head: '/b.js head', base: 'earlier' })] }), { snapshot: snapshotOf(merged), earlier });
   assert.deepEqual([witnessed.reviewed, witnessed.carried], [['/b.js'], ['/a.js', '/c.js']]);
-  assert.deepEqual(fates({ rows: witnessed.rows, retired: witnessed.retiredNow }), { 'F-1': 'carried /a.js:2' });
+  assert.deepEqual(fatesNow(witnessed), { 'F-1': 'carried /a.js:2' });
 });
 
-test('every finding retired as renamed stands on a file that is reviewed now, where the PR still lists its path', async () => {
+test('every finding whose path a rename concerns stands on a file that is reviewed now, where the PR still lists that path', async () => {
   const iterations = [first, second([A, BB, C, entry('/moved.js', { type: 'rename', from: '/a.js' })])];
   const earlier = reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/b.js:1')] });
   const result = await prepare(service(iterations, { between: [entry('/moved.js', { type: 'rename', from: '/a.js' })] }), { snapshot: snapshotOf(iterations), earlier });
-  assert.deepEqual(fates({ rows: result.rows, retired: result.retiredNow }), { 'F-1': 'retired: renamed', 'F-2': 'carried /b.js:1' });
+  assert.deepEqual(fatesNow(result), { 'F-1': 'file only /a.js, was /a.js:2', 'F-2': 'carried /b.js:1' });
   assert.deepEqual([result.reviewed, result.carried], [['/a.js', '/moved.js'], ['/b.js', '/c.js']]);
   // The same where the comparison alone names the rename and the fingerprints are equal.
   const quiet = [first, second([A, BB, C])];
   const other = await prepare(service(quiet, { between: [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }] }), { snapshot: snapshotOf(quiet), earlier });
-  assert.deepEqual(fates({ rows: other.rows, retired: other.retiredNow }), { 'F-1': 'retired: renamed', 'F-2': 'carried /b.js:1' });
+  assert.deepEqual(fatesNow(other), { 'F-1': 'file only /a.js, was /a.js:2', 'F-2': 'carried /b.js:1' });
   assert.deepEqual([other.reviewed, other.carried], [['/a.js'], ['/b.js', '/c.js']]);
+});
+
+test('a finding reported before the earlier review is compared from there: with the base its iteration had and what changed since, as far as Azure DevOps says it', async () => {
+  // Three iterations: V (against another base) was reviewed first, X built on it, Y is the latest.
+  const zero = { id: 1, source: V, common: commit('B0'), entries: [A] }, one = { ...first, id: 2 }, two = { ...second(), id: 3 };
+  const row = (id, commit, more) => reported(id, '/a.js:2', { origin: { review: '99999999', commit, location: '/a.js:1' }, ...more });
+  const earlierOf = (rows, all) => reviewOf(snapshotOf(all.slice(0, -1)), { rows, method: { version: 3, since: { review: '99999999', commit: V, lastId: 9, retired: [] } } });
+  const run = async (rows, { all = [zero, one, two], between, ...more } = {}) => {
+    const world = service(all, { between: undefined, at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } }, ...more }), answer = world.azure.changesBetween;
+    world.azure.changesBetween = async (...input) => { const given = between?.(input[2], input[3]); if (given instanceof Error) { world.calls.push(`between ${input[2]}..${input[3]}`); throw given; } return answer(...input).then(result => ({ ...result, ...given })); };
+    return { result: await prepare(world, { snapshot: snapshotOf(all), earlier: earlierOf(rows, all) }), calls: world.calls };
+  };
+  const files = [{ path: '/a.js', changeType: ['edit'] }];
+  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { files, complete: false } : undefined) });
+  assert.deepEqual(calls, ['commits', 'list 2', 'between 2..3', 'between 1..3'], 'Each commit is asked for once.');
+  assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes: files, complete: false }, { commit: X, base: B, changes: [], complete: true }]);
+  // A commit that no iteration names any more, a comparison that fails and iterations that disagree on the base cost the help, not the run.
+  ({ result, calls } = await run([row('F-1', W)]));
+  assert.deepEqual([[...result.origins.values()], calls.includes('between 1..3')], [[{ commit: W, base: null, changes: [], complete: false }], false]);
+  ({ result } = await run([row('F-1', V)], { between: from => (from === 1 ? new AzureError('No answer.', { kind: 'timeout' }) : undefined) }));
+  assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes: [], complete: false }]);
+  const again = { id: 2, source: V, common: commit('B9'), entries: [A] };
+  ({ result, calls } = await run([row('F-1', V)], { all: [zero, again, { ...first, id: 3 }, { ...second(), id: 4 }] }));
+  assert.deepEqual([[...result.origins.values()].map(item => [item.commit, item.base]), calls.at(-1)], [[[V, null]], 'between 2..4'], 'The latest iteration of the commit, and no base where they name several.');
+  // A run that was stopped ends there.
+  const stopped = new AzureError('Stopped.', { kind: 'aborted' }), all = [zero, one, two], world = service(all, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } } }), answer = world.azure.changesBetween;
+  const active = { id: 'run', active: true };
+  world.azure.changesBetween = (...input) => { if (input[2] !== 1) return answer(...input); active.active = false; return Promise.reject(stopped); };
+  await assert.rejects(prepareSince({ azure: world.azure }, active, { request: REQUEST, mode: 'review', snapshot: snapshotOf(all), earlier: earlierOf([row('F-1', V)], all) }), error => error === stopped);
+});
+
+test('--since at the commit that was reviewed is refused only where no file and no finding is left to look at', async () => {
+  const origin = { review: '99999999', commit: W, location: '/a.js:2' }, since = { review: '99999999', commit: W, lastId: 9, retired: [] };
+  const at = (rows, version) => ({ snapshot: snapshotOf([first]), earlier: reviewOf(snapshotOf([first]), { rows, method: version === 1 ? {} : { version, since } }) });
+  const checked = check => reported('F-1', '/a.js:2', { carried: { review: '99999999', commit: W }, origin, check });
+  const never = [{ id: 'F-2', status: 'NEEDS_INFO', finding: { id: 'F-2' } }, { id: 'F-3', status: 'MERGED', mergedInto: 'F-1', finding: { id: 'F-3' } }];
+  for (const [what, rows, version] of [['its own findings', [reported('F-1', '/a.js:2'), ...never], 1], ['a state that stands', [checked({ state: 'open', reason: 'So it is.' })], 3], ['partly fixed', [checked({ state: 'partly', remains: 'One case.' })], 3],
+    ['a comparison that failed', [checked({ state: 'unclear', code: 'compare', said: 'fixed' })], 3], ['no finding', [], 3]]) assert.equal((await refusal(service([first]), at(rows, version))).since, 'nothing', what);
+  // A check that failed can be run again, and so can one that no review before 0.8.0 made.
+  for (const [what, rows, version] of [['a failed check', [checked({ state: 'unclear', code: 'failed' })], 3], ['one the source did not settle', [checked({ state: 'unclear', reason: 'Not in the repository.' })], 3], ['a finding that 0.7.2 carried', [checked(undefined)], 2]]) {
+    const result = await prepare(service([first]), at(rows, version));
+    assert.deepEqual([result.reviewed, result.carried, fatesNow(result), result.rows[0].check, [...result.origins.keys()]], [[], ['/a.js', '/b.js', '/c.js'], { 'F-1': 'carried /a.js:2' }, undefined, [W]], what);
+  }
 });
 
 // ------------------------------------------------------------------ where no review is made
@@ -908,7 +1002,7 @@ test('a request that fails is none of the cases: the run fails with that failure
   }
 });
 
-test('only a file that Azure DevOps says is not there is gone: a 404 for the repository, the commit or nothing named ends the run and retires no finding', async () => {
+test('only a file that Azure DevOps says is not there is gone: a 404 for the repository, the commit or nothing named ends the run and gives up no place', async () => {
   // F-1 stands on a file outside the PR's changed files, so its lines are read at both commits.
   const iterations = [first, second()], text = lines('a', 'b');
   const input = () => ({ snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/lib/support.js:1', { inline: false })] }) });
@@ -919,11 +1013,11 @@ test('only a file that Azure DevOps says is not there is gone: a 404 for the rep
       await assert.rejects(prepare(service(iterations, { at }), input()), error => error === failure && !(error instanceof SinceRefusal), code || 'a 404 that names nothing');
     }
   }
-  // Azure DevOps' word for an item that is not there retires the finding, with the commit it was missing at.
+  // Azure DevOps' word for an item that is not there, at either commit, leaves the finding its file alone.
   const gone = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text } } }), input());
-  assert.deepEqual(gone.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'gone']]);
+  assert.deepEqual(fatesNow(gone), { 'F-1': 'file only /lib/support.js, was /lib/support.js:1' });
   const unreadable = await prepare(service(iterations, { at: { [Y]: { '/lib/support.js': text } } }), input());
-  assert.deepEqual(unreadable.retiredNow.map(row => [row.id, row.reason]), [['F-1', 'unreadable']]);
+  assert.deepEqual(fatesNow(unreadable), { 'F-1': 'file only /lib/support.js, was /lib/support.js:1' });
   const there = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': text } } }), input());
-  assert.deepEqual([there.retiredNow, there.rows.map(row => row.id)], [[], ['F-1']]);
+  assert.deepEqual(fatesNow(there), { 'F-1': 'carried /lib/support.js:1' });
 });

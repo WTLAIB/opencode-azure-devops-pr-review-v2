@@ -1246,6 +1246,30 @@ test('shell: "inherit" keeps the host decision and exposes the tool; only an all
   const g = await fixture(t, { settings(s) { s.shell = 'ask'; } });
   const ask = await g.emit('permission', 'evaluate', { agent: 'azpr-review-reviewerb', action: 'shell', resources: ['*'], effect: 'allow' });
   assert.equal(ask.effect, 'ask', 'shell: "ask" is the explicit opt-in to approvals.');
+  // The roles that run no shell command whatever the setting says are refused one, and say so of themselves; a
+  // setting that denies it to every role is named as the reason.
+  const h = await fixture(t);
+  for (const [host, name] of [[f, 'inherit'], [g, 'ask'], [h, 'deny']]) for (const agent of ['azpr-review-fix-check', 'azpr-review-rating']) for (const effect of ['allow', 'ask']) {
+    const refused = await host.emit('permission', 'evaluate', { agent, action: 'shell', resources: ['*'], effect });
+    assert.deepEqual([refused.effect, refused.message], ['deny', name === 'deny' ? 'AZPR settings deny shell for private reviewers (shell: "deny").' : 'This AZPR reviewer runs no shell command.'], `${agent} ${name} ${effect}`);
+  }
+});
+
+test('the check of earlier findings is offered the tools that read source and no other, whatever the shell setting, and reads its BASE at the commit the findings were reported at', async t => {
+  const seen = [];
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], settings(s) { s.shell = 'inherit'; }, async during({ session, role, invoke }) {
+    if (role !== 'azpr-review-fix-check' || session.turns > 1) return;
+    seen.push(session.visibleTools.slice().sort());
+    seen.push((await invoke(session, 'azpr_read_file', { path: '/src/A.java', version: 'base' })).output.split('\n')[0]);
+    for (const [tool, input] of [['azpr_pr_threads', {}], ['shell', { command: 'ls' }]]) await assert.rejects(invoke(session, tool, input), /./, tool);
+  } });
+  await f.command();
+  const X = f.azure.state.head;
+  f.azure.push({ head: 'e'.repeat(40), sources: { '/src/B.java': 'a changed first line\n' } });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --since`), COMPLETE);
+  assert.deepEqual(seen[0], ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'glob', 'grep', 'read']);
+  assert.ok(f.sessionsFor('azpr-review-reviewer')[0].visibleTools.includes('shell') && f.sessionsFor('azpr-review-reviewer')[0].visibleTools.includes('azpr_pr_threads'), 'A reviewer has both under this setting.');
+  assert.match(seen[1], new RegExp(`^/src/A\\.java at BASE \\(the commit the findings were reported at\\) ${X.slice(0, 12)}`));
 });
 
 test('a hung Azure DevOps read is aborted, retried and reported without blocking the review', async t => {
@@ -2060,7 +2084,7 @@ test('--help answers every command at once with its usage; no run, model or Azur
     const text = await help(name);
     assert.match(text, new RegExp(`^\\[AZPR\\] /${name} <Azure DevOps PR URL> \\[--since\\] \\[--preview \\| --publish \\| --no-comment\\] \\[context\\]\\n`), name);
     // --since is shown with what it does, with its form without a URL, and with what happens where it cannot be done.
-    assert.ok(text.includes(`\n  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings whose lines are shown unchanged\n`), name);
+    assert.ok(text.includes(`\n  /${name} <URL> --since       review what changed since the latest saved review of this PR, and check which of that review's findings are fixed\n`), name);
     assert.ok(text.includes(`\n  /${name} --since             the same for the PR of this conversation's current review\n`), name);
     assert.match(text, /\n--since goes with one of the other flags, in either order\. Where it cannot build on the earlier review \(a rebase, another target branch, a file that left the PR, other models than that review's\), it reviews nothing and names the command that reviews the whole PR\.\n/, name);
     assert.match(text, new RegExp(`/${name} <URL> --no-comment  review only`));

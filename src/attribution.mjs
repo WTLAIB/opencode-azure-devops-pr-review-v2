@@ -6,7 +6,7 @@ import { ROLES, MAX_ARCHIVE_MEGABYTES, REPOSITORY, isModelReference } from './co
 // `reviewers` names the method of every review of this pipeline.
 const vocabulary = {
   en: { title: 'AI review provenance', disclaimer: 'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.',
-    roles: { review: 'Review', dedupe: 'Duplicate check', rating: 'Severity rating' }, pass: n => ` (pass ${n})`, stage: 'Stage', model: 'Selected provider/model ID', sessions: 'Sessions', count: 'Findings reported', dispositions: 'Finding dispositions', finding: 'Finding', result: 'Result', merged: 'Merged into',
+    roles: { 'fix-check': 'Fix check', review: 'Review', dedupe: 'Duplicate check', rating: 'Severity rating' }, pass: n => ` (pass ${n})`, stage: 'Stage', model: 'Selected provider/model ID', sessions: 'Sessions', count: 'Findings reported', dispositions: 'Finding dispositions', finding: 'Finding', result: 'Result', merged: 'Merged into',
     note: 'IDs identify the models selected in OpenCode, not independently verified provider backend identities. Host auxiliary models and the original chat model are not part of this ledger.', comment: 'AI-generated review; not human review or approval. Models:',
     method: { one: 'One reviewer session per shard reviewed the changed files.', several: n => `${n} independent reviewer passes reviewed the changed files, each shard in a session of its own.`,
       oneAsked: 'One reviewer session per shard was asked to review the changed files.', severalAsked: n => `${n} independent reviewer passes were asked to review the changed files, each shard in a session of its own.`,
@@ -18,19 +18,21 @@ const vocabulary = {
       dedupeFailed: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
       rated: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`, unrated: 'The severities are the reviewers\' own.',
       end: 'No separate verification ran, and nothing was decided by voting.',
-      since: { lead: (review, commit, reviewed, carried) => `This review builds on review ${review} of commit ${commit}. ${reviewed} changed file(s) were reviewed now; ${carried} changed file(s) are carried from that review as it covered them, and its findings that are carried were not reviewed again.`,
-        none: (review, commit, carried) => `This review builds on review ${review} of commit ${commit}. No file had to be reviewed now, so no session ran: ${carried} changed file(s) are carried from that review as it covered them, and its findings that are carried were not reviewed again.`,
+      since: { lead: (review, commit, reviewed, carried) => `This review builds on review ${review} of commit ${commit}. ${reviewed} changed file(s) were reviewed now; ${carried} changed file(s) are carried from that review as it covered them.`,
+        none: (review, commit, carried) => `This review builds on review ${review} of commit ${commit}. No file had to be reviewed now, so no reviewer ran: ${carried} changed file(s) are carried from that review as it covered them.`,
+        checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which read the source at the commit each was reported at and at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
+        checkFailed: count => `${count} of those sessions failed or gave no usable answer; their findings count as not fixed.`,
         one: 'One reviewer session per shard reviewed the files reviewed now.', several: n => `${n} independent reviewer passes reviewed the files reviewed now, each shard in a session of its own.`,
         oneAsked: 'One reviewer session per shard was asked to review the files reviewed now.', severalAsked: n => `${n} independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.`,
         checks: 'Each reviewer of this run checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
         checksSome: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
-        rated: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; a carried finding keeps the level it had.',
-        unrated: 'The findings this run reported have their reviewers\' own severities; a carried finding keeps the level it had.', level: 'A carried finding keeps the level it had.' } },
+        rated: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; an earlier finding keeps the level it had.',
+        unrated: 'The findings this run reported have their reviewers\' own severities; an earlier finding keeps the level it had.', level: 'An earlier finding keeps the level it had.' } },
     lead: 'AI-generated review; not human review or approval. ', quick: 'Review method: quick review, not independently verified', reviewers: 'Review method: findings checked by their reviewer against the source, no separate verification',
     sinceReviewers: 'Review method: findings checked by their reviewer against the source, in this review or in an earlier review of this PR that it builds on; no separate verification',
     coverage: 'coverage incomplete', models: 'Models:', separator: '; ', end: '. ' },
   tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發佈，不表示該使用者已驗證這些結論。',
-    roles: { review: '審查', dedupe: '重複檢查', rating: '嚴重度評定' }, pass: n => `（第 ${n} 次）`, stage: '階段', model: '實際選用的 provider/model ID', sessions: '工作階段數', count: '回報問題數', dispositions: '問題處置', finding: '問題', result: '結果', merged: '合併至',
+    roles: { 'fix-check': '修正檢查', review: '審查', dedupe: '重複檢查', rating: '嚴重度評定' }, pass: n => `（第 ${n} 次）`, stage: '階段', model: '實際選用的 provider/model ID', sessions: '工作階段數', count: '回報問題數', dispositions: '問題處置', finding: '問題', result: '結果', merged: '合併至',
     note: '此處記錄 OpenCode 實際選用的模型 ID，不是對供應商後端模型身分的獨立驗證；不包含主對話及宿主的輔助模型。', comment: 'AI 審查，非人工審查或核准。模型：',
     method: { one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
       oneAsked: '每個分片的變更檔交給一個審查工作階段審查。', severalAsked: n => `變更檔安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
@@ -42,19 +44,21 @@ const vocabulary = {
       dedupeFailed: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
       rated: '嚴重度由一個沒有工具的評定工作階段只依發現的文字評定。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者給的等級。`, unrated: '嚴重度是審查者自己給的。',
       end: '沒有另外的驗證，也不是多數決。',
-      since: { lead: (review, commit, reviewed, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次審查了 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用那份審查的覆蓋結果，沿用的發現沒有重新審查。`,
-        none: (review, commit, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次沒有需要審查的檔案，所以沒有工作階段執行：${carried} 個變更檔沿用那份審查的覆蓋結果，沿用的發現沒有重新審查。`,
+      since: { lead: (review, commit, reviewed, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次審查了 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用那份審查的覆蓋結果。`,
+        none: (review, commit, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次沒有需要審查的檔案，所以沒有審查者執行：${carried} 個變更檔沿用那份審查的覆蓋結果。`,
+        checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，讀的是當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
+        checkFailed: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；那些發現當作還沒修好。`,
         one: '這次審查的檔案，每個分片由一個審查工作階段審查。', several: n => `這次審查的檔案由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
         oneAsked: '這次審查的檔案，每個分片交給一個審查工作階段審查。', severalAsked: n => `這次審查的檔案安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
         checks: '這次的審查者依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
         checksSome: '這次給出可用審查的工作階段依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
-        rated: '這次回報的發現，嚴重度由一個沒有工具的評定工作階段只依發現的文字評定；沿用的發現維持原來的等級。',
-        unrated: '這次回報的發現，嚴重度是審查者自己給的；沿用的發現維持原來的等級。', level: '沿用的發現維持原來的等級。' } },
+        rated: '這次回報的發現，嚴重度由一個沒有工具的評定工作階段只依發現的文字評定；先前的發現維持原來的等級。',
+        unrated: '這次回報的發現，嚴重度是審查者自己給的；先前的發現維持原來的等級。', level: '先前的發現維持原來的等級。' } },
     lead: 'AI 審查，非人工審查或核准。', quick: '審查方式：快速審查，未經獨立驗證', reviewers: '審查方式：發現由審查者依原始碼自行查證，沒有另外的驗證',
     sinceReviewers: '審查方式：發現由審查者依原始碼自行查證（這次審查，或它沿用的同一個 PR 先前的審查），沒有另外的驗證',
     coverage: '覆蓋不完整', models: '模型：', separator: '；', end: '。' },
   cn: { title: 'AI 审查来源', disclaimer: '本报告由 AI 产生，不代表人工批准。使用个人账号发布，不表示该用户已验证这些结论。',
-    roles: { review: '审查', dedupe: '重复检查', rating: '严重度评定' }, pass: n => `（第 ${n} 次）`, stage: '阶段', model: '实际选用的 provider/model ID', sessions: '会话数', count: '报告问题数', dispositions: '问题处置', finding: '问题', result: '结果', merged: '合并至',
+    roles: { 'fix-check': '修正检查', review: '审查', dedupe: '重复检查', rating: '严重度评定' }, pass: n => `（第 ${n} 次）`, stage: '阶段', model: '实际选用的 provider/model ID', sessions: '会话数', count: '报告问题数', dispositions: '问题处置', finding: '问题', result: '结果', merged: '合并至',
     note: '此处记录 OpenCode 实际选用的模型 ID，不是对供应商后端模型身份的独立验证；不包含主对话及宿主的辅助模型。', comment: 'AI 审查，非人工审查或批准。模型：',
     method: { one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
       oneAsked: '每个分片的变更文件交给一个审查会话审查。', severalAsked: n => `变更文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
@@ -66,14 +70,16 @@ const vocabulary = {
       dedupeFailed: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
       rated: '严重度由一个没有工具的评定会话只依发现的文字评定。', kept: count => `${count} 则发现没有可用的评定，沿用审查者给的等级。`, unrated: '严重度是审查者自己给的。',
       end: '没有另外的验证，也不是多数决。',
-      since: { lead: (review, commit, reviewed, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次审查了 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用那份审查的覆盖结果，沿用的发现没有重新审查。`,
-        none: (review, commit, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次没有需要审查的文件，所以没有会话运行：${carried} 个变更文件沿用那份审查的覆盖结果，沿用的发现没有重新审查。`,
+      since: { lead: (review, commit, reviewed, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次审查了 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用那份审查的覆盖结果。`,
+        none: (review, commit, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次没有需要审查的文件，所以没有审查者运行：${carried} 个变更文件沿用那份审查的覆盖结果。`,
+        checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，读的是当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
+        checkFailed: count => `其中 ${count} 个会话失败或没有可用的答案；那些发现当作还没修好。`,
         one: '这次审查的文件，每个分片由一个审查会话审查。', several: n => `这次审查的文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
         oneAsked: '这次审查的文件，每个分片交给一个审查会话审查。', severalAsked: n => `这次审查的文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
         checks: '这次的审查者依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
         checksSome: '这次给出可用审查的会话依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
-        rated: '这次报告的发现，严重度由一个没有工具的评定会话只依发现的文字评定；沿用的发现维持原来的等级。',
-        unrated: '这次报告的发现，严重度是审查者自己给的；沿用的发现维持原来的等级。', level: '沿用的发现维持原来的等级。' } },
+        rated: '这次报告的发现，严重度由一个没有工具的评定会话只依发现的文字评定；先前的发现维持原来的等级。',
+        unrated: '这次报告的发现，严重度是审查者自己给的；先前的发现维持原来的等级。', level: '先前的发现维持原来的等级。' } },
     lead: 'AI 审查，非人工审查或批准。', quick: '审查方式：快速审查，未经独立验证', reviewers: '审查方式：发现由审查者依源码自行查证，没有另外的验证',
     sinceReviewers: '审查方式：发现由审查者依源码自行查证（这次审查，或它沿用的同一个 PR 先前的审查），没有另外的验证',
     coverage: '覆盖不完整', models: '模型：', separator: '；', end: '。' },
@@ -92,21 +98,32 @@ const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : 
 
 const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/, FINDING = /^[A-Za-z]+-\d+$/;
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+// What a finding of the review that a `--since` review builds on can be in it, in the order a person reads them:
+// what is left to do first.
+const EARLIER_STATES = Object.freeze(['open', 'partly', 'unclear', 'fixed']);
 /**
- * What the method of a review made with `--since` says of the review it builds on (`method.since`, version 2), as
- * far as text is made of it: the earlier review's ID and commit by their form (`namesEarlier`), and the counts as
- * numbers. null for every other method, and for a record whose ID or commit is not of that form: nothing is said
- * of such a one, and it is no review of a known kind (`reviewMethod`).
+ * What the method of a review made with `--since` says of the review it builds on (`method.since`), as far as text
+ * is made of it: the earlier review's ID and commit by their form (`namesEarlier`), and the counts as numbers. null
+ * for every other method, and for a record whose ID or commit is not of that form: nothing is said of such a one,
+ * and it is no review of a known kind (`reviewMethod`).
  */
 export function sinceRecord(method) {
-  const since = method?.kind === 'reviewers' && method.version === 2 ? method.since : null;
+  const since = method?.kind === 'reviewers' && madeSince(method) ? method.since : null;
   if (!namesEarlier(since)) return null;
   return { review: since.review, commit: since.commit, short: since.commit.slice(0, 12),
     files: { reviewed: count(since.files?.reviewed), carried: count(since.files?.carried) },
-    findings: { carried: count(since.findings?.carried), retired: count(since.findings?.retired), new: count(since.findings?.new) },
+    findings: Object.fromEntries([...EARLIER_STATES, 'new'].map(key => [key, count(since.findings?.[key])])),
+    check: Object.fromEntries(['findings', 'sessions', 'failed'].map(key => [key, count(since.check?.[key])])),
     retired: (Array.isArray(since.retired) ? since.retired : []).filter(row => row && typeof row === 'object' && typeof row.id === 'string' && FINDING.test(row.id)),
     models: (Array.isArray(since.models) ? since.models : []).filter(isModelReference) };
 }
+
+/**
+ * Whether a method is that of a review made with `--since`: version 3, whose earlier findings were each checked
+ * against the source (fix-check.mjs), or version 2 of AZPR 0.6.0 to 0.7.2, which carried or retired them by whether
+ * their lines had changed. Every reader that asks for such a review asks here.
+ */
+export const madeSince = method => method?.version === 2 || method?.version === 3;
 
 /**
  * Whether a value is what a review made with `--since` says of the review it builds on, as far as any reader goes
@@ -252,14 +269,15 @@ export function methodText(method, language) {
   // The passes reviewed the files where every session gave a usable review; otherwise they were asked to, and
   // only the sessions that gave one checked their findings (none, where no session did).
   const ok = answered({ method }), all = ok && !failed;
-  // A review that builds on an earlier one says so first, and says of this run only what this run did: its
-  // sessions reviewed the files reviewed now, checked and rated the findings this run reported, and nothing in it
-  // looked at a carried finding again. Without a session (no file had to be reviewed) it says that.
+  // A review that builds on an earlier one says so first, and says of this run only what this run did: how many of
+  // the earlier findings were checked, and that its reviewers reviewed the files reviewed now and checked and rated
+  // the findings this run reported. Without a reviewer (no file had to be reviewed) it says that.
   const since = sinceRecord(method);
   if (since) {
-    const v = m.since;
-    if (!sessions) return [v.none(since.review, since.short, since.files.carried), v.level, m.end].join(pick(language, ' ', '', ''));
-    return [v.lead(since.review, since.short, since.files.reviewed, since.files.carried),
+    const v = m.since, { findings, sessions: asked, failed: lost } = since.check;
+    const earlier = [...(asked ? [v.checked(findings, asked)] : []), ...(lost ? [v.checkFailed(lost)] : [])];
+    if (!sessions) return [v.none(since.review, since.short, since.files.carried), ...earlier, v.level, m.end].join(pick(language, ' ', '', ''));
+    return [v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier,
       passes.length > 1 ? (all ? v.several : v.severalAsked)(passes.length) : all ? v.one : v.oneAsked, ...(failed ? [m.failed(failed, sessions)] : []), all ? v.checks : v.checksSome,
       ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
       rated ? v.rated : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
@@ -322,15 +340,22 @@ const reportVocabulary = {
     left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
     reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer',
-    since: { banner: (r, x, y, f, g) => `This review builds on review ${r}: that review describes \`${x}\`, this one \`${y}\`. Files: ${f.reviewed} reviewed now, ${f.carried} carried. Findings: ${g.carried} carried and not reviewed again, ${g.retired} of that review retired, ${g.new} reported new.`,
-      label: 'Carried', carried: (r, x) => `from review ${r} of \`${x}\`; not reviewed again.`, was: place => ` In that review it stood at ${place}.`,
-      decision: r => `carried from review ${r}: checked in the review that reported them, not in this run; no separate verification ran.`,
-      retired: 'Findings this review no longer holds', retiredNote: r => `These are findings of review ${r}, or of a review before it, that this review does not hold: nothing here says whether a defect is still there.`,
-      earlier: ' (retired before this run; a text of this review still names it)',
-      reasons: { changed: 'the comparison of its file at the two commits does not show its lines unchanged and still together', repeated: 'the text of its lines stands more than once in the file, at the earlier commit or at this one, and it is not shown to be the same occurrence', limit: 'its file changed too much for its lines to be followed',
+    since: { banner: (r, x, y, f, earlier, added) => `This review builds on review ${r}: that review describes \`${x}\`, this one \`${y}\`. Files: ${f.reviewed} reviewed now, ${f.carried} carried. Earlier findings: ${earlier}. New findings: ${added}.`,
+      states: { open: 'still there', partly: 'partly fixed', unclear: 'cannot tell', fixed: 'fixed' }, counted: (n, state) => `${n} ${state}`, join: ', ', list: ', ', none: 'none',
+      heading: 'Earlier findings', groups: { open: 'Still there', partly: 'Partly fixed', unclear: 'Cannot tell (counts as not fixed)', fixed: 'Fixed' }, group: (name, n) => `${name}: ${n}`,
+      judged: 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.',
+      left: 'What is left', because: 'The check\'s reason', where: 'Corrected at', gone: (place, x) => `${place} (in \`${x}\`, gone now)`, more: n => `${n} more`, sentence: '. ', colon: ': ', about: about => ` (${about})`,
+      notes: { 'same-commit': 'The PR is still at the commit it was reported at', failed: 'Its check did not finish; `--since` checks it again', missing: 'The check gave no usable answer for it',
+        unverified: state => `The check called it ${state}, but no line it names is shown to have changed`, compare: 'The check called it fixed, but whether a reviewer of this run reported it again could not be settled',
+        again: 'A reviewer of this run reported it again', overruled: 'A reviewer of this run reported it again, though the check called it fixed', stands: r => `as review ${r} found; nothing was pushed since` },
+      label: 'Earlier finding', from: (r, x) => `reported in review ${r} of \`${x}\``, at: place => `, at ${place}`, now: 'reported again in this review',
+      decision: r => `from review ${r}: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.`,
+      retired: 'Other findings this review does not hold', retiredNote: r => `These are findings of review ${r}, or of a review before it, that are not among this review's findings; each line says why.`,
+      earlier: ' (it left the findings before this review; a text of this review still names it)',
+      reasons: { fixed: 'a check found it fixed', changed: 'the comparison of its file at the two commits does not show its lines unchanged and still together', repeated: 'the text of its lines stands more than once in the file, at the earlier commit or at this one, and it is not shown to be the same occurrence', limit: 'its file changed too much for its lines to be followed',
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
         gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
-        merged: into => `it was merged into ${into}, which is retired`, 'needs-info': 'it needed more information and was never reported' } } },
+        merged: into => `it was merged into ${into}, which this review does not hold either`, 'needs-info': 'it needed more information and was never reported' } } },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
     banner: '回報的發現由審查者依原始碼自行查證；沒有另外的驗證。', complete: '完整', incomplete: '不完整',
@@ -338,15 +363,22 @@ const reportVocabulary = {
     left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `有審查，但不是每次都審過（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
     reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者',
-    since: { banner: (r, x, y, f, g) => `這份審查沿用審查 ${r}：那份審查描述的是 \`${x}\`，這份是 \`${y}\`。檔案：這次審查 ${f.reviewed} 個，沿用 ${f.carried} 個。發現：沿用 ${g.carried} 則（沒有重新審查），那份審查的發現作廢 ${g.retired} 則，新回報 ${g.new} 則。`,
-      label: '沿用', carried: (r, x) => `來自 \`${x}\` 的審查 ${r}；沒有重新審查。`, was: place => `在那份審查裡的位置是 ${place}。`,
-      decision: r => `沿用自審查 ${r}：查證是在回報它們的那次審查做的，這次沒有重做；沒有另外的驗證。`,
-      retired: '這份審查不再保留的發現', retiredNote: r => `這些是審查 ${r} 或它之前的審查裡的發現，這份審查不再保留：這裡沒有說缺陷是否還在。`,
-      earlier: '（在這次之前已作廢；這份審查的文字仍提到它）',
-      reasons: { changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
+    since: { banner: (r, x, y, f, earlier, added) => `這份審查沿用審查 ${r}：那份審查描述的是 \`${x}\`，這份是 \`${y}\`。檔案：這次審查 ${f.reviewed} 個，沿用 ${f.carried} 個。先前的發現：${earlier}。新發現：${added} 則。`,
+      states: { open: '還在', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, counted: (n, state) => `${state} ${n} 則`, join: '，', list: '、', none: '沒有',
+      heading: '先前的發現', groups: { open: '還在', partly: '部分修正', unclear: '無法判斷（當作還沒修好）', fixed: '已修正' }, group: (name, n) => `${name}：${n} 則`,
+      judged: '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
+      left: '還差什麼', because: '檢查的理由', where: '修正的地方', gone: (place, x) => `${place}（在 \`${x}\` 裡，現在已不在）`, more: n => `另有 ${n} 處`, sentence: '。', colon: '：', about: about => `（${about}）`,
+      notes: { 'same-commit': 'PR 還停在回報它的那個 commit', failed: '它的檢查沒有完成；再執行一次 `--since` 會重新檢查', missing: '檢查沒有對它給出可用的答案',
+        unverified: state => `檢查說它${state}，但指出的行沒有一行確認有變動`, compare: '檢查說它已修正，但這次的審查者是不是又回報了它，無法確定',
+        again: '這次的審查者又回報了它', overruled: '檢查說它已修正，但這次的審查者又回報了它', stands: r => `沿用審查 ${r} 的判斷，之後沒有新的推送` },
+      label: '先前的發現', from: (r, x) => `由 \`${x}\` 的審查 ${r} 回報`, at: place => `，當時在 ${place}`, now: '這次審查又回報了它',
+      decision: r => `來自審查 ${r}：回報它的那次審查由審查者自行查證；現在的狀態見「先前的發現」。沒有另外的驗證。`,
+      retired: '這份審查不再保留的其他發現', retiredNote: r => `這些是審查 ${r} 或它之前的審查裡的發現，不在這份審查的發現之中；每一行說明原因。`,
+      earlier: '（在這份審查之前就已移出；這份審查的文字仍提到它）',
+      reasons: { fixed: '檢查認為它已修正', changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
         gone: '它的檔案不在了', renamed: 'Azure DevOps 列出了牽涉到它路徑的重新命名，無法確認這個路徑上還是先前那份審查看到的那個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
-        merged: into => `它被併入 ${into}，而 ${into} 已作廢`, 'needs-info': '它需要更多資訊，從未回報' } } },
+        merged: into => `它被併入 ${into}，而 ${into} 也不在這份審查裡了`, 'needs-info': '它需要更多資訊，從未回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
     banner: '报告的发现由审查者依源码自行查证；没有另外的验证。', complete: '完整', incomplete: '不完整',
@@ -354,15 +386,22 @@ const reportVocabulary = {
     left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `有审查，但不是每次都审过（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者',
-    since: { banner: (r, x, y, f, g) => `这份审查沿用审查 ${r}：那份审查描述的是 \`${x}\`，这份是 \`${y}\`。文件：这次审查 ${f.reviewed} 个，沿用 ${f.carried} 个。发现：沿用 ${g.carried} 则（没有重新审查），那份审查的发现作废 ${g.retired} 则，新报告 ${g.new} 则。`,
-      label: '沿用', carried: (r, x) => `来自 \`${x}\` 的审查 ${r}；没有重新审查。`, was: place => `在那份审查里的位置是 ${place}。`,
-      decision: r => `沿用自审查 ${r}：查证是在报告它们的那次审查做的，这次没有重做；没有另外的验证。`,
-      retired: '这份审查不再保留的发现', retiredNote: r => `这些是审查 ${r} 或它之前的审查里的发现，这份审查不再保留：这里没有说缺陷是否还在。`,
-      earlier: '（在这次之前已作废；这份审查的文字仍提到它）',
-      reasons: { changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
+    since: { banner: (r, x, y, f, earlier, added) => `这份审查沿用审查 ${r}：那份审查描述的是 \`${x}\`，这份是 \`${y}\`。文件：这次审查 ${f.reviewed} 个，沿用 ${f.carried} 个。先前的发现：${earlier}。新发现：${added} 则。`,
+      states: { open: '还在', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, counted: (n, state) => `${state} ${n} 则`, join: '，', list: '、', none: '没有',
+      heading: '先前的发现', groups: { open: '还在', partly: '部分修复', unclear: '无法判断（当作还没修好）', fixed: '已修复' }, group: (name, n) => `${name}：${n} 则`,
+      judged: '这些状态是模型读代码后的判断：这项检查没有运行代码，也没有另外的验证。对于修复，AZPR 只确认了它指出的行确实有变动。',
+      left: '还差什么', because: '检查的理由', where: '修复的地方', gone: (place, x) => `${place}（在 \`${x}\` 里，现在已不在）`, more: n => `另有 ${n} 处`, sentence: '。', colon: '：', about: about => `（${about}）`,
+      notes: { 'same-commit': 'PR 还停在报告它的那个 commit', failed: '它的检查没有完成；再运行一次 `--since` 会重新检查', missing: '检查没有对它给出可用的答案',
+        unverified: state => `检查说它${state}，但指出的行没有一行确认有变动`, compare: '检查说它已修复，但这次的审查者是不是又报告了它，无法确定',
+        again: '这次的审查者又报告了它', overruled: '检查说它已修复，但这次的审查者又报告了它', stands: r => `沿用审查 ${r} 的判断，之后没有新的推送` },
+      label: '先前的发现', from: (r, x) => `由 \`${x}\` 的审查 ${r} 报告`, at: place => `，当时在 ${place}`, now: '这次审查又报告了它',
+      decision: r => `来自审查 ${r}：报告它的那次审查由审查者自行查证；现在的状态见“先前的发现”。没有另外的验证。`,
+      retired: '这份审查不再保留的其他发现', retiredNote: r => `这些是审查 ${r} 或它之前的审查里的发现，不在这份审查的发现之中；每一行说明原因。`,
+      earlier: '（在这份审查之前就已移出；这份审查的文字仍提到它）',
+      reasons: { fixed: '检查认为它已修复', changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
         range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
         gone: '它的文件不在了', renamed: 'Azure DevOps 列出了牵涉到它路径的重命名，无法确认这个路径上还是先前那份审查看到的那个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
-        merged: into => `它被并入 ${into}，而 ${into} 已作废`, 'needs-info': '它需要更多信息，从未报告' } } },
+        merged: into => `它被并入 ${into}，而 ${into} 也不在这份审查里了`, 'needs-info': '它需要更多信息，从未报告' } } },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
 
@@ -553,20 +592,31 @@ function extraOutput(value, known) {
   const fence = '`'.repeat(length);
   return `\n\n${fence}json\n${text}\n${fence}`;
 }
+/** What a row of a review made with `--since` says became of its finding (fix-check.mjs), as an object; its state is one of `EARLIER_STATES`, and what is none counts as "cannot tell". */
+const checkOf = row => (row.check !== null && typeof row.check === 'object' ? { ...row.check, state: EARLIER_STATES.includes(row.check.state) ? row.check.state : 'unclear' } : { state: 'unclear' });
+/** A model's words as one line. */
+const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+
 /**
- * One finding of a report. `from` is where a carried finding came from, and it is the caller's word: the row of a
- * review made with `--since` (`renderFinalReport`). It is never read from the finding, whose fields a model wrote:
- * a field named `carried` there is one more field the report prints as it is, like any it does not know.
+ * One finding of a report. `row` is given for a finding of the earlier review that a review made with `--since`
+ * builds on, and is the caller's word (`renderFinalReport`): nothing of it is read from the finding, whose fields a
+ * model wrote (a field named `carried` or `check` there is one more field the report prints as it is, like any it
+ * does not know). Its line says the finding's state, where it was reported, each part by its form and the place as
+ * literal text, and of a partly fixed one what is left.
  */
-function renderFinding(finding = {}, w, from = null) {
+function renderFinding(finding = {}, w, row = null) {
   finding ??= {};
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
-  // A finding carried from the review this one builds on says so, with that review's lines where they moved: the
-  // review's ID and commit by their form, the earlier place as literal text.
-  const known = from !== null && typeof from === 'object' && typeof from.review === 'string' && REVIEW_ID.test(from.review) && typeof from.commit === 'string' && COMMIT.test(from.commit);
-  const carried = known ? `\n\n**${w.since.label}:** ${w.since.carried(from.review, from.commit.slice(0, 12))}${typeof from.location === 'string' && from.location ? w.since.was(literalPath(from.location)) : ''}` : '';
-  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${carried}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
+  let earlier = '';
+  if (row) {
+    const v = w.since, check = checkOf(row), origin = namesEarlier(row.origin) ? row.origin : null;
+    const from = check.again && check.state === 'open' ? v.now
+      : origin ? `${v.from(origin.review, origin.commit.slice(0, 12))}${typeof origin.location === 'string' && origin.location && origin.location !== finding.location ? v.at(literalPath(origin.location)) : ''}` : '';
+    const left = check.state === 'partly' ? oneLine(check.remains) : '';
+    earlier = `\n\n**${v.label}:** ${[v.states[check.state], from].filter(Boolean).join(v.join)}${v.sentence}${left ? `${v.left}${v.colon}${left}` : ''}`.trimEnd();
+  }
+  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${earlier}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
 }
 
 function renderSnapshot(final) {
@@ -602,10 +652,51 @@ function renderCoverage(final, w) {
   return `\n\n**${w.coverage}**\n\n${rows}`;
 }
 
+// How many of the lines a correction is made of a report names; the rest is counted.
+const LINES_SHOWN = 3;
+
 /**
- * The section of a report that lists what a review made with `--since` no longer holds of the reviews it builds on:
- * the findings the earlier review reported and this run retired, each with its reason, and any other retired
- * finding (one that review held without reporting it, or one retired earlier along the chain) that this report still
+ * The section of a report that says what became of each finding of the earlier review, what is left to do first and
+ * the fixed ones last: `''` where that review reported none. A state is the word of the finding's row, or for a
+ * fixed one of its entry among what left the findings. Who says what stays apart: a phrase of the vocabulary is the
+ * runtime's, the reason and what is left are the check's own words, each on one line, and only where there is such a
+ * reason does the section say that a model judged. Where it was corrected is named for a correction that stands, as
+ * literal text: lines of `head` as they are now, lines of `base` as gone since the commit it was reported at.
+ */
+function renderEarlier(final, since, w) {
+  const v = w.since, groups = Object.fromEntries(EARLIER_STATES.map(state => [state, []]));
+  for (const row of final.dispositions) if (row.status === 'REPORTED' && row.carried) groups[checkOf(row).state].push({ ...row.finding, id: row.id, origin: row.origin, check: checkOf(row) });
+  for (const row of since.retired) if (leftFixed(row, since)) groups.fixed.push({ ...row, check: checkOf({ check: { ...row.check, state: 'fixed' } }) });
+  const lead = ({ code, said, again }) => (code === 'unverified' ? v.notes.unverified(v.states[said] ?? v.states.fixed) : ['same-commit', 'failed', 'missing', 'compare'].includes(code) ? v.notes[code]
+    : again ? said === 'fixed' ? v.notes.overruled : v.notes.again : '');
+  const corrected = ({ check: { state, evidence }, origin }) => {
+    const places = ['fixed', 'partly'].includes(state) && Array.isArray(evidence) ? evidence.filter(place => typeof place === 'string') : [];
+    const shown = places.slice(0, LINES_SHOWN).map(place => (place.startsWith('base:') ? v.gone(literalPath(place.slice('base:'.length)), namesEarlier(origin) ? origin.commit.slice(0, 12) : '—') : literalPath(place)));
+    return [...shown, ...(places.length > shown.length ? [v.more(places.length - shown.length)] : [])].join(v.list);
+  };
+  const item = finding => {
+    const { check } = finding, where = corrected(finding), note = lead(check), reason = oneLine(check.reason);
+    const about = [['high', 'medium', 'low'].includes(finding.severity) ? finding.severity : '', finding.location ? literalPath(displayLocation(finding.location)) : ''].filter(Boolean).join(', ');
+    const stands = typeof check.review === 'string' && REVIEW_ID.test(check.review) ? v.about(v.notes.stands(check.review)) : '';
+    const left = check.state === 'partly' ? oneLine(check.remains) : '', why = note && reason ? `${note}${v.sentence}${v.because}${v.colon}${reason}` : note || reason;
+    const said = [...(left ? [`${v.left}${v.colon}${left}`] : []), ...(why || stands ? [`${why}${stands}`.trim()] : []), ...(where ? [`${v.where}${v.colon}${where}`] : [])];
+    return [`- **${finding.id}**${about ? v.about(about) : ''}${oneLine(finding.summary) ? ` — ${oneLine(finding.summary)}` : ''}`, ...said.map(text => `  - ${text}`)].join('\n');
+  };
+  const shown = EARLIER_STATES.filter(state => groups[state].length);
+  if (!shown.length) return '';
+  const judged = shown.some(state => groups[state].some(({ check }) => oneLine(check.reason)));
+  return `## ${v.heading}\n\n${judged ? `${v.judged}\n\n` : ''}${shown.map(state => `### ${v.group(v.groups[state], groups[state].length)}\n\n${groups[state].map(item).join('\n')}`).join('\n\n')}\n\n`;
+}
+/** Whether a finding left the findings in this review because it is fixed: the section above lists it. */
+const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
+
+/** The counts of a review's earlier findings by their state: all four, or that there are none. */
+const earlierCounts = (since, v) => (EARLIER_STATES.some(state => since.findings[state]) ? EARLIER_STATES.map(state => v.counted(since.findings[state], v.states[state])).join(v.list) : v.none);
+
+/**
+ * The section of a report that lists what else a review made with `--since` does not hold of the reviews it builds
+ * on: a finding the earlier review reported that left for another reason than its correction, and any other one that
+ * left (one that review held without reporting it, or one that left earlier along the chain) that this report still
  * names (a reader meets that ID and finds no finding for it).
  * What names is the report as this module renders it: every other section (`shown`) and this one's own text.
  * Nothing is read that this text does not show, and nothing it shows goes unread, whichever field it came from. A
@@ -620,7 +711,6 @@ function renderRetired(shown, since, w) {
   // A reason is one of the vocabulary's own words; `merged` names the finding the row was merged into.
   const word = row => (typeof row.reason === 'string' && Object.hasOwn(w.since.reasons, row.reason) ? w.since.reasons[row.reason] : null);
   const into = row => (typeof word(row) === 'function' && typeof row.into === 'string' && FINDING.test(row.into) ? row.into : '');
-  const summaryOf = row => (typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '');
   const reason = row => {
     const known = word(row);
     return typeof known === 'function' ? known(into(row) || '—') : known ?? '—';
@@ -628,21 +718,22 @@ function renderRetired(shown, since, w) {
   const line = row => {
     const level = ['high', 'medium', 'low'].includes(row.severity) ? row.severity : '', place = typeof row.location === 'string' && row.location ? literalPath(row.location) : '';
     const about = [level, place].filter(Boolean).join(', ');
-    const summary = summaryOf(row);
+    const summary = oneLine(row.summary);
     return `- **${row.id}**${about ? ` (${about})` : ''}${summary ? ` — ${summary}` : ''}: ${reason(row)}${now(row) ? '' : w.since.earlier}`;
   };
-  // What the earlier review reported and this run retired is listed, and so is every other retired finding that
-  // the report names. The section is part of the report: a row it lists names too, in whatever the row shows (its
-  // summary, the finding its reason names). So the list grows until nothing shown names a finding that is not listed.
-  const listed = new Set(since.retired.filter(row => now(row) && row.status === 'REPORTED'));
+  // What the earlier review reported and left in this run is listed, and so is every other one that the report
+  // names, but for the fixed ones that a section of their own lists. The section is part of the report: a row it
+  // lists names too, in whatever the row shows (its summary, the finding its reason names). So the list grows until
+  // nothing shown names a finding that is not listed.
+  const others = since.retired.filter(row => !leftFixed(row, since)), listed = new Set(others.filter(row => now(row) && row.status === 'REPORTED'));
   const section = () => {
-    const rows = since.retired.filter(row => listed.has(row));
+    const rows = others.filter(row => listed.has(row));
     return rows.length ? `\n\n## ${w.since.retired}\n\n${w.since.retiredNote(since.review)}\n\n${rows.map(line).join('\n')}` : '';
   };
   for (let grown = true; grown;) {
     grown = false;
     const text = `${shown}${section()}`;
-    for (const row of since.retired) {
+    for (const row of others) {
       if (listed.has(row) || !names(text, row.id)) continue;
       listed.add(row);
       grown = true;
@@ -668,26 +759,27 @@ export function renderFinalReport(final, language) {
   // review whose PR source moved during it says that first, whatever its status.
   const usable = final.status === 'COMPLETE';
   const moved = final.sourceMoved ? `**${movedBanner(final.sourceMoved, language)}**\n\n` : '';
-  // A review that builds on an earlier one says so next: that review and its commit, this one's commit, and what
-  // was reviewed now, carried, retired and reported new.
+  // A review that builds on an earlier one says so next: that review and its commit, this one's commit, what was
+  // reviewed now, what became of the earlier findings and how many are new. After its coverage comes what became of
+  // each earlier finding.
   const since = sinceRecord(final.method), head = COMMIT.test(final.snapshot?.head ?? '') ? final.snapshot.head.slice(0, 12) : '—';
-  const built = since ? `**${w.since.banner(since.review, since.short, head, since.files, since.findings)}**\n\n` : '';
-  const banner = `${moved}${built}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n`;
+  const built = since ? `**${w.since.banner(since.review, since.short, head, since.files, earlierCounts(since, w.since), since.findings.new)}**\n\n` : '';
+  const banner = `${moved}${built}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n${since ? renderEarlier(final, since, w) : ''}`;
   // The move first: it is on record only, never among the warnings that comment planning is given.
   const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
-  // Which findings are carried, and from where, is the word of their rows, and only in a review made with `--since`.
-  const carriedFrom = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d.carried]) : []);
-  // What this run reported passed this run's checks; what is carried was checked in the review that reported it.
-  const carriedIds = reported.filter(f => carriedFrom.has(f.id)).map(f => f.id);
+  // Which findings are the earlier review's is the word of their rows, and only in a review made with `--since`.
+  const earlierRows = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d]) : []);
+  // What this run reported passed this run's checks; an earlier finding was checked in the review that reported it.
+  const carriedIds = reported.filter(f => earlierRows.has(f.id)).map(f => f.id);
   const reportedIds = reported.filter(f => !carriedIds.includes(f.id)).map(f => f.id);
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...(carriedIds.length ? [`- **${carriedIds.join(', ')} — REPORTED:** ${w.since.decision(since.review)}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
   const reference = [...(final.initialObservations ?? []).map(f => renderFinding(f, w)), ...(final.unstructuredInitials ?? [])].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
-  // The report in two parts, around the section of retired findings of a review made with `--since`: that section
-  // lists what the rest of the report names, so it is given the rest as it is shown.
-  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, carriedFrom.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
+  // The report in two parts, around the section of what else a review made with `--since` does not hold: that
+  // section lists what the rest of the report names, so it is given the rest as it is shown.
+  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, earlierRows.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
   const after = `\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
   return `${before}${since ? renderRetired(`${before}${after}`, since, w) : ''}${after}`;
 }
@@ -886,7 +978,9 @@ export function renderReceipt(run, report, status, error, settings) {
   if (run.sourceMoved) body += `\nSource notice: the PR source moved during the review (${run.sourceMoved.reviewed.slice(0, 12)} → ${run.sourceMoved.current.slice(0, 12)}); the report describes ${run.sourceMoved.reviewed.slice(0, 12)}.\n`;
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
-  if (since && head) body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; findings: ${since.findings.carried} carried, ${since.findings.retired} retired, ${since.findings.new} new.\n`;
+  if (since && head) {
+    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed: the same command checks those findings again, also without a push.` : ''}\n`;
+  }
   if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
@@ -895,7 +989,8 @@ export function renderReceipt(run, report, status, error, settings) {
     : run.mode === 'comment'
       ? ''
       : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
-  if (since && head) body += `For this review, made with --since: COMPLETE means that a session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed. The files and findings carried from review ${since.review} were not reviewed again: a carried file counts as that review covered it, and a carried finding was checked in the review that reported it.\n`;
+  if (since && head) body += `For this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${since.review} covered it. ` +
+    'That an earlier finding is fixed is a model\'s reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n';
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';
   if (report) {
     const last = run.reportStage;

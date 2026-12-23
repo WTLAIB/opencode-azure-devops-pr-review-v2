@@ -23,7 +23,24 @@ test('versions resolve to the snapshot; anything else is refused', () => {
   assert.deepEqual(resolveVersion('A'.repeat(40), snapshot), { sha: snapshot.base, label: 'BASE (merge base)' });
   assert.equal(resolveVersion('c'.repeat(40), snapshot).label, 'commit');
   assert.equal(resolveVersion('base', { ...snapshot, baseKind: 'target' }).label, 'BASE (target branch)');
+  assert.deepEqual(resolveVersion('base', { ...snapshot, baseKind: 'reported' }), { sha: snapshot.base, label: 'BASE (the commit the findings were reported at)' });
   for (const bad of ['main', 'abc123', 42]) assert.throws(() => resolveVersion(bad, snapshot), /version/);
+});
+
+test('a stage that compares with another commit reads that one as BASE, and no page of it is taken for one of the PR\'s', async () => {
+  const ORIGIN = 'c'.repeat(40), run = {}, reads = [];
+  const azure = { readFile: async (_run, _snapshot, path, version) => { reads.push(version[0]); return { path, version, text: `${version[0]}\nsame\n`, size: 7 }; } };
+  const review = { ...snapshot, changes: [{ path: '/src/a.ts', changeType: ['edit'] }] }, check = { ...snapshot, base: ORIGIN, baseKind: 'reported', changes: [{ path: '/src/a.ts', changeType: ['edit'] }] };
+  const read = (name, path, from, args = {}) => runReviewTool(name, { path, ...args }, { azure, run, snapshot: from }).then(answer => answer.text);
+  assert.match(await read('azpr_read_diff', '/src/a.ts', review), /^\/src\/a\.ts — BASE aaaaaaaaaaaa → HEAD bbbbbbbbbbbb \(edit\)[^]*\n- 1   \| a\n\+   1 \| b\n/);
+  assert.match(await read('azpr_read_diff', '/src/a.ts', check), /^\/src\/a\.ts — BASE cccccccccccc → HEAD bbbbbbbbbbbb \(edit\)[^]*\n- 1   \| c\n\+   1 \| b\n/);
+  assert.match(await read('azpr_read_file', '/src/a.ts', check, { version: 'base' }), /BASE \(the commit the findings were reported at\) cccccccccccc[^]*\n1 \| c\n/);
+  // The list of a check says what changed between its two commits, which is not what the PR changed.
+  assert.match(await read('azpr_read_diff', '/src/b.ts', review), /\(not in the PR's changed files\)/);
+  assert.match(await read('azpr_read_diff', '/src/b.ts', check), /\(not in the list of files changed between the two\)/);
+  // The same two commits under the other name are another page: its text says which list it speaks of.
+  assert.match(await read('azpr_read_diff', '/src/b.ts', { ...review, baseKind: 'reported' }), /\(not in the list of files changed between the two\)/);
+  assert.deepEqual([...new Set(reads)].sort(), ['a', 'b', 'c']);
 });
 
 test('file reads are numbered with real line numbers and bounded by lines and bytes', () => {

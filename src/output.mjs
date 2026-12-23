@@ -334,7 +334,9 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
  * never end up in one group, neither directly nor through a third finding:
  * merges are applied in the answer's order, and one that would bring two
  * findings of a session together is refused, reported for a correction turn and
- * otherwise left out.
+ * otherwise left out. `leftOut` lists the findings that a merge which was not
+ * applied names, with the others of their groups: of those it is not settled
+ * whether they repeat each other.
  * @param {string} answerText
  * @param {{ids: string[], sessions?: Record<string, string[]>}} options the findings of the checked file
  */
@@ -347,7 +349,7 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
   }
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'merged', 'report'], warnings);
-  const assigned = new Set(ids), issues = [], rowsById = new Map();
+  const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
   // Only a list of merges decides anything: another value merges nothing, however it could be read as one.
   const decided = Array.isArray(source.merged);
   if (!decided) issues.push('"merged" must be an array (use [] when none of the findings are duplicates).');
@@ -359,7 +361,11 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
     // A reason is text: false or a list is none, however it would read once turned into text.
     if (typeof row.reason !== 'string' || !text(row.reason)) problems.push('give a concrete reason');
     if (rowsById.has(id)) problems.push(`${id} is merged more than once`);
-    if (problems.length) { issues.push(`merged[${index}]: ${problems.join('; ')}.`); continue; }
+    if (problems.length) {
+      issues.push(`merged[${index}]: ${problems.join('; ')}.`);
+      for (const named of [id, into]) if (assigned.has(named)) leftOut.add(named);
+      continue;
+    }
     rowsById.set(id, { id, mergedInto: into, reason: asText(row.reason).trim() });
   }
   // A cycle names no finding that stays: its rows are reported and left out.
@@ -368,7 +374,7 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
     const seen = new Set([row.id]);
     let target = row.mergedInto;
     while (rowsById.has(target) && !seen.has(target)) { seen.add(target); target = rowsById.get(target).mergedInto; }
-    if (rowsById.has(target)) { cyclic.add(row.id); issues.push(`${row.id}: the merges form a cycle; keep one of these findings and merge the others into it.`); }
+    if (rowsById.has(target)) { cyclic.add(row.id); leftOut.add(row.id); issues.push(`${row.id}: the merges form a cycle; keep one of these findings and merge the others into it.`); }
   }
   // The groups grow in the answer's order. Each has the finding that stays (`kept`), its members and the sessions
   // that reported them; a merge whose group shares a session with the group it would join is refused.
@@ -384,6 +390,7 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
       const own = from.members.find(id => (sessions[id] ?? []).includes(shared)), twin = into.members.find(id => (sessions[id] ?? []).includes(shared));
       issues.push(`${row.id} into ${row.mergedInto}: ${own} and ${twin} were both reported by the session ${JSON.stringify(shared)}, which filed them as separate findings, so they cannot end up in one finding. Merge only the one that repeats the other session's finding, if any, and leave the other separate.`);
       refused++;
+      for (const id of [...from.members, ...into.members]) leftOut.add(id);
       continue;
     }
     for (const session of from.sessions) into.sessions.add(session);
@@ -394,7 +401,7 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
   // Every merged finding names the finding its group keeps, also where its own target was merged later.
   const merges = applied.map(row => ({ ...row, mergedInto: groupOf.get(row.id).kept }));
   const unmerged = issues.length ? [`Some duplicate-check merges were invalid and were not applied${refused ? ` (${refused} would have joined two findings of one reviewer session)` : ''}; those findings stay reported.`] : [];
-  return { issues, result: { status: 'COMPLETE', structured: true, decided, merges, refused, report: asText(source.report).trim(), warnings: [...warnings, ...unmerged],
+  return { issues, result: { status: 'COMPLETE', structured: true, decided, merges, refused, ...(leftOut.size ? { leftOut: ids.filter(id => leftOut.has(id)) } : {}), report: asText(source.report).trim(), warnings: [...warnings, ...unmerged],
     ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };
 }
 
@@ -431,6 +438,55 @@ export function evaluateRatings(answerText, { ids }) {
   const kept = missing.length ? [`${missing.length} finding(s) got no usable rating and keep their reviewer's severity.`] : [];
   return { issues, result: { status: 'COMPLETE', structured: true, ratings: [...byId.values()], report: asText(source.report).trim(), warnings: [...warnings, ...kept],
     ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };
+}
+
+/** What a check of earlier findings may say of one: corrected, corrected in part, still there, or not settled by the source. */
+export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']);
+
+/**
+ * Read one check of earlier findings: per assigned finding a state, a reason and what the state rests on. Only the
+ * form of an entry is asked here: an assigned ID, once, a state of the four and a reason; for `fixed` and `partly`
+ * the lines of the correction, for `partly` also what is left. Whether those lines changed and whether a place is
+ * one, the caller asks of the source. An entry that fails is reported for a correction turn and is no answer
+ * otherwise: its finding stays without a state, as one that no answer names does. A finding that a corrected answer
+ * does not name keeps what the answer before it said of it (`before`, by ID); one it names, it answers for.
+ * @param {string} answerText
+ * @param {{ids: string[], before?: Map<string, object>}} options the findings to check, and the entries of the answer before this one that stood
+ */
+export function evaluateFixChecks(answerText, { ids, before = new Map() }) {
+  const warnings = new Set();
+  const parsed = parseModelJSON(answerText, { keys: ['checks'] });
+  if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
+  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
+  const source = aliasFields(parsed.value, ['checks'], warnings);
+  const assigned = new Set(ids), issues = [], byId = new Map(), named = new Set(), twice = new Set();
+  if (!Array.isArray(source.checks)) issues.push('"checks" must be an array with one entry per assigned finding.');
+  for (const [index, item] of rows(source.checks, warnings, 'checks').entries()) {
+    const row = aliasFields(isObject(item) ? item : {}, ['id', 'state', 'evidence', 'reason', 'remains', 'location'], warnings);
+    const own = key => (typeof row[key] === 'string' ? row[key].trim() : '');
+    const id = asText(row.id).trim(), state = own('state').toLowerCase(), corrected = state === 'fixed' || state === 'partly', problems = [];
+    const evidence = corrected ? rows(row.evidence, warnings, 'evidence').filter(text).map(place => place.trim()) : [];
+    if (!assigned.has(id)) problems.push(`id ${JSON.stringify(id)} is not an assigned finding`);
+    // Two entries of one finding say two things of it: neither is taken.
+    if (named.has(id)) { twice.add(id); problems.push(`${id} is checked more than once`); }
+    named.add(id);
+    if (!CHECK_STATES.includes(state)) problems.push(`state must be ${CHECK_STATES.slice(0, -1).join(', ')} or ${CHECK_STATES.at(-1)}`);
+    if (!own('reason')) problems.push('give a concrete reason');
+    if (corrected && !evidence.length) problems.push(`state ${state} needs "evidence": the lines of the correction, such as head:/path:12-14, or base:/path:12-14 for lines that are gone`);
+    if (state === 'partly' && !own('remains')) problems.push('state partly needs "remains": the defect that is left');
+    if (problems.length) { issues.push(`checks[${index}]${assigned.has(id) ? ` (${id})` : ''}: ${problems.join('; ')}.`); continue; }
+    byId.set(id, { id, state, reason: own('reason'), evidence, ...(state === 'partly' ? { remains: own('remains') } : {}), ...(state !== 'fixed' && own('location') ? { location: own('location') } : {}) });
+  }
+  for (const id of twice) byId.delete(id);
+  for (const id of ids) if (!named.has(id) && before.has(id)) byId.set(id, before.get(id));
+  const missing = ids.filter(id => !byId.has(id));
+  if (missing.length) issues.push(`No usable check for ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ', ...' : ''}.`);
+  return { issues, result: { structured: true, checks: ids.flatMap(id => byId.get(id) ?? []), warnings: [...warnings], ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };
+}
+
+export function fixCheckRepairPrompt(issues, { parseOnly = false } = {}) {
+  if (parseOnly) return parseRepairPrompt(issues);
+  return `AZPR runtime: your check of the earlier findings needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (checks) with exactly one entry for every ID in assignment.findingIds; keep the entries that need no correction as they are. Where no line that changed between the two commits holds a correction, the state is open or unclear.`;
 }
 
 export function ratingRepairPrompt(issues, { parseOnly = false } = {}) {

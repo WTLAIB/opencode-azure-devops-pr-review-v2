@@ -5,7 +5,9 @@
  * same REST client, queue and per-run cache as its own calls. A tool always
  * works on the repository of the run's snapshot, never on a model-chosen
  * organization or repository, and there are no write tools: only the runtime
- * posts comments. Output is bounded and says how to read further.
+ * posts comments. A stage can be given another BASE than the snapshot's
+ * (`baseKind`): the answers then name that one. Output is bounded and says how
+ * to read further.
  */
 import { isCommitSha, normalizePath } from './azure.mjs';
 import { DIFF_DEFAULTS, diffHunks, renderHunk, splitLines } from './diff.mjs';
@@ -121,7 +123,7 @@ export function reviewToolDefinitions() {
 /** "head", "base" or a full SHA, resolved against the run's snapshot. */
 export function resolveVersion(version, snapshot) {
   const value = version === undefined || version === null ? 'head' : typeof version === 'string' ? version.trim() : null;
-  const baseLabel = snapshot.baseKind === 'target' ? 'BASE (target branch)' : 'BASE (merge base)';
+  const baseLabel = `BASE (${{ target: 'target branch', reported: 'the commit the findings were reported at' }[snapshot.baseKind] ?? 'merge base'})`;
   if (value === null) throw new ToolInputError('version must be a string: "head", "base" or a full commit SHA.');
   if (value === '' || value.toLowerCase() === 'head') return { sha: snapshot.head, label: 'HEAD (PR source)' };
   if (value.toLowerCase() === 'base') return { sha: snapshot.base, label: baseLabel };
@@ -222,7 +224,8 @@ export function renderDiff(options) {
  * deleted file with content.
  */
 export function diffView({ path, change, base, head, snapshot, context, fromHunk = 1 }) {
-  const kind = change ? `${change.changeType.join(', ') || 'changed'}${change.originalPath ? ` from ${change.originalPath}` : ''}` : 'not in the PR\'s changed files';
+  const kind = change ? `${change.changeType.join(', ') || 'changed'}${change.originalPath ? ` from ${change.originalPath}` : ''}`
+    : snapshot.baseKind === 'reported' ? 'not in the list of files changed between the two' : 'not in the PR\'s changed files';
   const title = `${path} — BASE ${snapshot.base.slice(0, 12)} → HEAD ${snapshot.head.slice(0, 12)} (${kind})`;
   const unreadable = [base, head].find(file => file?.binary || file?.tooLarge);
   if (unreadable) return { text: `${title}: ${unreadable.binary ? 'binary' : `larger than AZPR reads (${unreadable.size} bytes)`} at ${unreadable === base ? 'BASE' : 'HEAD'}; no diff is shown.`, sides: [] };
@@ -450,7 +453,7 @@ async function reviewTool(name, input, { azure, run, snapshot, signal }) {
     // a one-sided view unless the snapshot itself says it is an add/delete.
     const complete = (base || types.includes('add')) && (head || types.includes('delete'));
     const { text, sides } = complete ? renderedPage(run,
-      [name, snapshot.base, snapshot.head, path, change?.originalPath, change?.changeType, args.context, fromHunk], render) : render();
+      [name, snapshot.base, snapshot.baseKind, snapshot.head, path, change?.originalPath, change?.changeType, args.context, fromHunk], render) : render();
     // Only versions whose source the answer showed count as read by the session.
     const reads = sides.map(side => side === 'base' ? { path: change?.originalPath ?? path, version: snapshot.base } : { path, version: snapshot.head });
     return { text, reads, ...(typeof head?.text === 'string' ? { observation: { path, version: snapshot.head, text: head.text } } : {}) };

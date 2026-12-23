@@ -1182,15 +1182,19 @@ test('one word names a review\'s preview and adjustments: another preview or ano
 
 const EARLIER = 'c'.repeat(40);
 /**
- * A review made with `--since` on review 1234abcd of `EARLIER`: a record of this pipeline with version 2 of its
- * method. `carried` are the IDs of the findings it took over from that review, `since` what its record says beyond
- * the plain one (the rows of comments it was given, the findings retired along the chain).
+ * A review made with `--since` on review 1234abcd of `EARLIER`: a record of this pipeline with version 3 of its
+ * method. `carried` are the IDs of the findings it took over from that review, `checks` what its check said of them
+ * where that is not "still there", `since` what its record says beyond the plain one (the rows of comments it was
+ * given, the findings that left along the chain).
  */
-const sinceReview = (findings = [finding('F-1')], { carried = [], since = {}, toolText = observed } = {}) => {
+const sinceReview = (findings = [finding('F-1')], { carried = [], checks = {}, since = {}, toolText = observed } = {}) => {
   const from = { review: '1234abcd', commit: EARLIER };
-  const base = reviewersRows(findings.map(f => row(f, carried.includes(f.id) ? { carried: from } : {})), toolText);
-  const method = { ...METHOD, version: 2, since: { ...from, iteration: 1, files: { reviewed: 1, carried: 1 },
-    findings: { carried: carried.length, retired: 0, new: findings.length - carried.length }, lastId: findings.length, retired: [], models: ['x/y'], comments: [], ...since } };
+  const checked = f => ({ carried: from, origin: { ...from, location: f.location }, check: { state: 'open', reason: 'The line is as it was.', ...checks[f.id] } });
+  const base = reviewersRows(findings.map(f => row(f, carried.includes(f.id) ? checked(f) : {})), toolText);
+  const states = carried.map(id => checks[id]?.state ?? 'open'), of = state => states.filter(one => one === state).length;
+  const method = { ...METHOD, version: 3, since: { ...from, iteration: 1, files: { reviewed: 1, carried: 1 },
+    findings: { open: of('open'), partly: of('partly'), unclear: of('unclear'), fixed: 0, new: findings.length - carried.length }, check: { findings: carried.length, sessions: 1, failed: 0 },
+    lastId: findings.length, retired: [], models: ['x/y'], comments: [], ...since } };
   return { ...base, method, final: { ...base.final, method } };
 };
 // A row of comments as a review hands it on: a marker, its thread and the findings its item named.
@@ -1202,16 +1206,41 @@ test('a review made with --since is a review of this pipeline that says what it 
   const r = sinceReview([finding('F-1')], { carried: ['F-1'] });
   assert.deepEqual([reviewMethod(r), sinceOf(r)], ['reviewers', r.method.since]);
   assert.deepEqual(publishableFindings(r).map(f => f.id), ['F-1']);
-  // Version 2 that does not say what it builds on is of no known kind: nothing of it is planned or posted.
-  for (const since of [undefined, null, 'x', [], 7]) {
-    const odd = { ...r, method: { ...r.method, since } };
-    assert.deepEqual([reviewMethod(odd), sinceOf(odd), publishableFindings(odd)], [null, null, []], JSON.stringify(since) ?? 'undefined');
+  // Versions 0.6.0 to 0.7.2 saved such a review as version 2, which this version reads as well.
+  const older = { ...r, method: { ...r.method, version: 2 } };
+  assert.deepEqual([reviewMethod(older), sinceOf(older), publishableFindings(older).map(f => f.id)], ['reviewers', r.method.since, ['F-1']]);
+  // Either number that does not say what it builds on is of no known kind: nothing of it is planned or posted. Nor
+  // is anything of a number this version does not know.
+  for (const version of [2, 3]) for (const since of [undefined, null, 'x', [], 7]) {
+    const odd = { ...r, method: { ...r.method, version, since } };
+    assert.deepEqual([reviewMethod(odd), sinceOf(odd), publishableFindings(odd)], [null, null, []], `${version}: ${JSON.stringify(since) ?? 'undefined'}`);
   }
+  for (const version of [4, '3', 3.5]) assert.deepEqual([reviewMethod({ ...r, method: { ...r.method, version } }), sinceOf({ ...r, method: { ...r.method, version } })], [null, null], String(version));
   // Version 1 builds on nothing, whatever its record holds; nor does a review of another kind, or one that contradicts itself.
   const plain = { ...r, method: { ...r.method, version: 1 } };
   assert.deepEqual([reviewMethod(plain), sinceOf(plain)], ['reviewers', null]);
   assert.equal(sinceOf({ ...r, verification: 'independent' }), null);
   for (const other of [{ ...reviewersRows([]), method: undefined, verification: 'independent' }, { ...reviewersRows([]), method: undefined, profile: 'quick' }, reviewersRows([]), null, undefined]) assert.equal(sinceOf(other), null);
+});
+
+test('a comment on an earlier finding that is partly fixed says what is left, never what was corrected', () => {
+  const checks = { 'F-1': { state: 'partly', reason: 'The guard is back in open(), not in close().', evidence: ['head:/src/a.ts:1'], remains: 'close() still drops the guard.' }, 'F-3': { state: 'unclear', reason: 'The helper is not readable.', remains: 'Not a word for a comment.' } };
+  const r = sinceReview([finding('F-1'), finding('F-2'), finding('F-3')], { carried: ['F-1', 'F-3'], checks });
+  // What comments are planned from: what is left and the check's reason stand for the finding's own text, of which a
+  // part is done; its counterevidence and its suggestion go, since nothing says whether they still hold.
+  const [partly, open, unclear] = publishableFindings(r);
+  assert.deepEqual(partly, { ...body('F-1'), id: 'F-1', shard: '1/1 pass 1', summary: 'close() still drops the guard.', evidence: 'The guard is back in open(), not in close().', counterevidence: '', suggestion: '' });
+  assert.deepEqual([open, unclear].map(({ shard, ...rest }) => rest), [{ ...body('F-2'), id: 'F-2' }, { ...body('F-3'), id: 'F-3' }], 'Every other finding keeps its text.');
+  // So do the planner's input and the row of the PR summary, which take the finding from there; the record keeps it as it was reported.
+  assert.deepEqual(commentFindings(r)[0], partly);
+  const { summary } = assemblePlan(r, []);
+  assert.match(summary.content, /close\(\) still drops the guard\./);
+  assert.doesNotMatch(summary.content, /Defect F-1/);
+  assert.equal(r.final.dispositions[0].finding.summary, 'Defect F-1');
+  // A person's level stands with it as with any finding, and a row without what is left keeps its own text.
+  assert.deepEqual(commentFindings({ ...r, adjustments: { excluded: [], severity: { 'F-1': 'low' }, changes: [] } })[0], { ...partly, severity: 'low' });
+  const bare = sinceReview([finding('F-1')], { carried: ['F-1'], checks: { 'F-1': { state: 'partly', remains: ' ' } } });
+  assert.equal(publishableFindings(bare)[0].summary, 'Defect F-1');
 });
 
 test('a review hands on the rows it was given and the rows of its own ledger that say an inline comment is on the PR', () => {

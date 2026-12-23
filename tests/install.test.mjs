@@ -19,11 +19,11 @@ const TEAM_PAT = 'team-private-pat-0123456789abcdef';
 const requiredFiles = [
   'install.sh', 'LICENSE', 'scripts/merge-settings.py', 'config/settings.example.json',
   ...['plugin.js', 'setup.mjs', 'session.mjs', 'runtime.mjs', 'config.mjs', 'output.mjs', 'comments.mjs', 'comment-data.mjs', 'comment-work.mjs', 'diagnostics.mjs', 'attribution.mjs',
-    'host.mjs', 'tool-queue.mjs', 'azure.mjs', 'diff.mjs', 'search.mjs', 'review-tools.mjs', 'review-work.mjs', 'since.mjs', 'store.mjs',
+    'host.mjs', 'tool-queue.mjs', 'azure.mjs', 'diff.mjs', 'search.mjs', 'review-tools.mjs', 'review-work.mjs', 'since.mjs', 'fix-check.mjs', 'store.mjs',
     // The terminal part: what the panel shows, what setup asks (the server part shares its RPC definition), what the
     // panel's rows do, and the view, whose JSX OpenCode compiles when it loads it.
     'tui-model.mjs', 'tui-setup.mjs', 'tui-actions.mjs', 'tui-view.jsx'].map(name => 'src/' + name),
-  ...['common', 'review', 'dedupe', 'rating', 'comment-policy', 'comment-plan'].map(name => 'src/prompts/' + name + '.md'),
+  ...['common', 'review', 'fix-check', 'dedupe', 'rating', 'comment-policy', 'comment-plan'].map(name => 'src/prompts/' + name + '.md'),
 ];
 const roots = [];
 test.after(() => {
@@ -72,7 +72,7 @@ async function installedAgents(s) {
   const prompts = Object.fromEntries(names.map(name => [name, readFileSync(join(s.root, destination, 'prompts', name + '.md'), 'utf8')]));
   const agents = buildAgents(settings, prompts);
   // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
-  assert.equal(Object.keys(agents).length, 10);
+  assert.equal(Object.keys(agents).length, 12);
   assert.deepEqual(agents['azpr-review-rating'].model, agents['azpr-review-reviewer'].model, 'Without a named rater the first reviewer model rates.');
   // The installed rating prompt compiles with a named rater as well, and no rating role exists where the rating is off.
   const rated = structuredClone(settings);
@@ -171,7 +171,7 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   const s = setup(); minimalSource(s);
   ok(install(s, ['--settings', profile(s)]));
   await loadDirectoryEntry(s);
-  assert.equal(readdirSync(installed(s, '')).length, 30); // 20 server modules + 4 of the terminal part + 2 entries + metadata + settings + prompts + license
+  assert.equal(readdirSync(installed(s, '')).length, 31); // 21 server modules + 4 of the terminal part + 2 entries + metadata + settings + prompts + license
   // The terminal part's entry is the installer's, like the server part's: it hands on the view, which is installed as
   // the source has it.
   assert.equal(readFileSync(installed(s, 'tui.js'), 'utf8'), "export { default } from './tui-view.jsx';\n");
@@ -201,8 +201,8 @@ test('replacement replaces the temporary entry symlink with a generated regular 
   original(s); clean(s);
 });
 
-test('34-file manual source package installs and compiles every role without optional files or npm', async () => {
-  const s = setup(); minimalSource(s); assert.equal(requiredFiles.length, 34);
+test('36-file manual source package installs and compiles every role without optional files or npm', async () => {
+  const s = setup(); minimalSource(s); assert.equal(requiredFiles.length, 36);
   ok(install(s, ['--settings', profile(s)]));
   for (const name of ['README.md', 'docs', 'uninstall.sh', 'settings.schema.json', 'node_modules']) assert.ok(!existsSync(installed(s, name)));
   const agents = await installedAgents(s);
