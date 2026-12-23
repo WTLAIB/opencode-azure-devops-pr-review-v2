@@ -10,9 +10,9 @@
 // the sessions' `metadata.azpr` (src/tui-model.mjs works out what to show). It reads no settings file:
 // the server part writes that setting into the metadata of its notices. After a review or a comment
 // preview, and while a run is under way, it lists what can be done next in one row at its foot, picked
-// instead of typed: each sends the command a person would type (/pr-comment, or /pr-stop for the run
-// under way), to the session on screen, after asking what is needed (src/tui-actions.mjs). It sends
-// nothing by itself, and never a prompt.
+// instead of typed: each sends the command a person would type (/pr-comment, a review's own command with
+// `--since` for the next round, or /pr-stop for the run under way), to the session on screen, after asking
+// what is needed (src/tui-actions.mjs). It sends nothing by itself, and never a prompt.
 //
 // The dialogs of /pr-setup ask for AZPR's settings (src/tui-setup.mjs says what and in which order) and
 // hand every answer to the server part over the plugin's RPC. They read and write no file and make no
@@ -411,6 +411,7 @@ function Panel(props) {
       { id: "azpr.panel.publish", title: "AZPR panel: post the previewed comments", group: "AZPR", bind: "p", enabled: () => offers("publish"), run: () => act("publish") },
       { id: "azpr.panel.adjust", title: "AZPR panel: leave findings out or change a level", group: "AZPR", bind: "a", enabled: () => offers("adjust"), run: () => act("adjust") },
       { id: "azpr.panel.reset", title: "AZPR panel: reset your adjustments", group: "AZPR", bind: "u", enabled: () => offers("reset"), run: () => act("reset") },
+      { id: "azpr.panel.again", title: "AZPR panel: review the new commits", group: "AZPR", bind: "r", enabled: () => offers("again"), run: () => act("again") },
       { id: "azpr.panel.stop", title: "AZPR panel: stop the run under way", group: "AZPR", bind: "s", enabled: () => offers("stop"), run: () => act("stop") },
     ],
   }))

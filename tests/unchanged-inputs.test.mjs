@@ -1,0 +1,136 @@
+// What a model is given, what is posted to the PR and what a review saves, held to what an earlier release did with
+// the same commands. The digests below were computed with this file on the source of the release that BASELINE names.
+// A deliberate change to a prompt, a tool, a stage's input, a comment or a saved review changes them: say so where that
+// change is recorded, and compute them again. `AZPR_TEXTS=<new directory> node --test tests/unchanged-inputs.test.mjs`
+// writes what each digest is made of there, one file a name, and prints the digests: written once with the earlier
+// source and once with this one, the two directories show what differs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ROLES } from '../src/config.mjs';
+import { azureError } from './fake-azure.mjs';
+import { CORRECTED, FIRST_LINE, SINCE_HEAD, defaultAnswer, finding, fixture, laterReviewers, reviewId, savedReview } from './runtime-fixture.mjs';
+
+const BASELINE = '0.8.0';
+const DIGESTS = {
+  agents: '062cd9e9319178e0', tools: '8e569f8e13933b60', initial: '9ecdbd8ef2e48899', dedupe: '1acbe3652c92ff2c', rating: 'c3b5365d7a8c0369',
+  'comment-plan': 'b85846cdeb4a3c22', 'fix-check': '6291dd9ed14dffb6', requests: '1752d42c4ec2857c', answers: 'b7f66cfbe764ac9d', posted: 'e6683242886df221',
+  'review 1': '23fb9d6420158c33', 'review 2': 'bc41c5c3bcb6a2ea', 'review 3': '44e9cd1471e0558d', 'review 4': 'd9f7a85083e5bf8f',
+};
+
+/** What a later release adds to a saved review, by its own words: taken out before the rest is compared. */
+const ADDED = { since: ['round', 'roundAtLeast'], final: ['listWhole', 'openComments'], row: ['unchangedCode'] };
+function without(review) {
+  const copy = structuredClone(review);
+  for (const method of [copy.method, copy.final.method]) for (const name of ADDED.since) delete method.since?.[name];
+  for (const name of ADDED.final) delete copy.final[name];
+  for (const row of copy.final.dispositions) for (const name of ADDED.row) delete row[name];
+  return copy;
+}
+
+/**
+ * Text of a run without what differs from run to run: the IDs of its runs, sessions, messages and grants, its
+ * directories and the times. Runs get their numbers in the order of the commands.
+ */
+const plain = (text, f, runs) => runs.reduce((said, id, index) => said.replaceAll(id, `<run ${index + 1}>`), text.replaceAll(f.directory, '<directory>'))
+  .replace(/\b(?:ses|msg|call|answer|step|notice)_\d+\b/g, '<id>').replace(/"azprGrant":"[0-9a-f-]{36}"/g, '"azprGrant":"<grant>"').replace(/\bdata-[A-Za-z0-9]{6}\b/g, '<data>').replace(/\b20\d\d-\d\d-\d\dT[\d:.]+Z\b/g, '<time>');
+
+// A file long enough for a finding far from the line that the pushes change.
+const LAST = '/src/B.java:9', FAR = Array.from({ length: 11 }, (_, index) => `line ${index + 2} of B, which no push changes`);
+const LATER_HEAD = 'f'.repeat(40);
+const sourceOfB = first => [first, ...FAR, ''].join('\n');
+
+/**
+ * Runs a chain of commands on one PR, in one process, and gives as rows of text, by name, everything that must not
+ * change: a review, its preview and its publication; a review made with `--since` after a push, with one earlier
+ * finding fixed, one partly and one that cannot be told, and a new one on lines the push left alone; its preview
+ * adjusted, and its publication; another `--since` without a push, while the PR's threads cannot be read; and one
+ * after a second push, with its preview and publication, which takes over a person's adjustments.
+ */
+async function chain(t) {
+  const state = {}, shown = [], requests = [], later = laterReviewers(state);
+  const first = { '/src/A.java': 'a changed first line', '/src/B.java': 'another first line' };
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java', '/src/C.java'],
+    settings: settings => { settings.workflow.shardFiles = 2; },
+    // Every request of a private session as it leaves AZPR's hook: what the host is given to send, and which tools it lists.
+    prepared({ role, turn, frame: { system, messages, tools, model } }) { requests.push(JSON.stringify({ role, turn, model, system, messages, tools: Object.keys(tools) })); },
+    // Each session asks every tool it is offered once, the same way: what the tools answer is part of what a model reads.
+    async during({ session, role, turn, invoke }) {
+      if (turn) return;
+      const asked = [['azpr_read_diff', { path: '/src/B.java' }], ['azpr_read_file', { path: '/src/A.java', version: 'base' }], ['azpr_search_code', { query: 'second line' }],
+        ['azpr_find_files', { pattern: '*.java' }], ['azpr_list_files', { path: '/src' }], ['azpr_pr_threads', {}]];
+      for (const [tool, input] of asked.filter(([name]) => session.visibleTools.includes(name))) {
+        const answer = await invoke(session, tool, input).catch(error => ({ refused: error.message }));
+        shown.push(JSON.stringify({ role, tool, answer: answer.output ?? answer }));
+      }
+    },
+    answer(input) {
+      const { role, packet } = input, format = ROLES[role].format, items = packet.assignment?.findings ?? [];
+      // Both passes report the defect in C.java, so that the duplicate check has something to merge.
+      if (format === 'dedupe' && !state.later) return { status: 'COMPLETE', merged: items.some(item => item.location.includes('C.java')) ? [{ id: items[1].id, into: items[0].id, reason: 'The same dropped guard.' }] : [], report: '' };
+      if (format === 'rating') return { status: 'COMPLETE', ratings: packet.assignment.findingIds.map((id, index) => ({ id, severity: state.later ? 'medium' : ['high', 'medium', 'low'][index % 3], reason: 'By its text.' })), report: '' };
+      if (format === 'initial' && !state.later && packet.assignment.files.includes('/src/C.java')) return { ...defaultAnswer(input), findings: [finding('F-1', '/src/C.java', 'medium', 'One defect that both passes report')] };
+      // The second pass sees a defect that was there before, on lines far from those that the push changed.
+      if (format === 'initial' && state.later === true && ROLES[role].slot === 1) {
+        const answer = later(input);
+        return { ...answer, findings: [...answer.findings, { ...finding('F-2', '/src/B.java', 'medium', 'A defect that nobody saw before'), location: `head:${LAST}` }] };
+      }
+      if (format === 'comment-plan' && state.later) {
+        const plan = defaultAnswer(input), far = new Set(packet.findings.filter(item => item.location.endsWith(LAST)).map(item => item.id));
+        return { ...plan, comments: plan.comments.map(comment => (far.has(comment.findingId) ? { ...comment, startLine: 9, endLine: 9, anchor: FAR[7] } : { ...comment, anchor: first[comment.path] ?? comment.anchor })) };
+      }
+      return later(input);
+    } });
+  f.azure.state.sources['/src/B.java'] = sourceOfB('fixture code');
+  const url = f.azure.prUrl(), runs = [];
+  const run = async (name, text) => runs.push(reviewId(await f.command(name, text)));
+  await run('pr-review', url);
+  await run('pr-comment', '');
+  await run('pr-comment', '--publish');
+  f.azure.push({ head: SINCE_HEAD, sources: { ...FIRST_LINE, '/src/B.java': sourceOfB('another first line') } });
+  Object.assign(state, { later: true, checks: { 'F-1': CORRECTED, 'F-2': { state: 'partly', reason: 'One path is left.', remains: 'The timeout path.', evidence: true }, 'F-3': { state: 'unclear', reason: 'Its caller is not in this repository.' } } });
+  await run('pr-review', `${url} --since the retries matter`);
+  await run('pr-comment', '--exclude F-2 --severity F-3=high');
+  await run('pr-comment', '--publish');
+  f.azure.state.fail.threads = () => azureError(403, 'UnauthorizedRequestException', 'The threads cannot be read now.');
+  await run('pr-review', `${url} --since`);
+  delete f.azure.state.fail.threads;
+  f.azure.push({ head: LATER_HEAD, sources: { '/src/A.java': 'a first line changed again\nsecond line of /src/A.java\n' } });
+  first['/src/A.java'] = 'a first line changed again';
+  Object.assign(state, { later: 'one', checks: { 'F-3': { state: 'unclear', reason: 'Its caller is not in this repository.' }, 'F-6': CORRECTED } });
+  await run('pr-review', `${url} --since`);
+  await run('pr-comment', '');
+  await run('pr-comment', '--publish');
+  const reviews = await Promise.all([0, 3, 6, 7].map(index => savedReview(f, runs[index])));
+  const inputs = Object.groupBy(f.prompts(), call => ROLES[call.role].format), text = value => plain(typeof value === 'string' ? value : JSON.stringify(value), f, runs);
+  const agents = [...f.agents.values()].filter(agent => agent.id.startsWith('azpr-')).map(({ id, system, permissions, model }) => ({ id, system, permissions, model }));
+  const tools = (await f.registry.list()).filter(tool => tool.name.startsWith('azpr_')).map(({ name, description, input, options }) => ({ name, description, input, options }));
+  return { reviews, given: { agents: agents.map(text).sort(), tools: tools.map(text).sort(),
+    ...Object.fromEntries(Object.entries(inputs).map(([format, calls]) => [format, calls.map(call => text(`${call.role}\n${call.text}`)).sort()])),
+    requests: requests.map(text).sort(), answers: shown.map(text).sort(), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
+    ...Object.fromEntries(reviews.map((review, index) => [`review ${index + 1}`, [text(without(review))]])) } };
+}
+
+test(`what the models are given, what is posted and what a review saves is what ${BASELINE} gives, posts and saves`, async t => {
+  const { given, reviews } = await chain(t);
+  const directory = process.env.AZPR_TEXTS;
+  const digests = Object.fromEntries(Object.entries(given).map(([name, rows]) => [name, createHash('sha256').update(rows.join('\n')).digest('hex').slice(0, 16)]));
+  if (directory) {
+    await mkdir(directory, { recursive: true });
+    for (const [name, rows] of Object.entries(given)) await writeFile(join(directory, `${name}.txt`), rows.map(row => row.replaceAll('\\n', '\n')).join('\n\n========\n\n'));
+    console.log(JSON.stringify(digests, null, 2));
+  }
+  // The chain is what it is said to be: every kind of stage ran, the earlier findings met every state, a person's
+  // adjustments went along, and comments were posted three times.
+  assert.deepEqual(reviews.map(review => review.method.since?.findings), [undefined, { open: 0, partly: 1, unclear: 1, fixed: 1, new: 3 }, { open: 3, partly: 1, unclear: 1, fixed: 0, new: 0 }, { open: 3, partly: 0, unclear: 1, fixed: 1, new: 0 }]);
+  const { agents, tools, ...rows } = Object.fromEntries(Object.entries(given).map(([name, texts]) => [name, texts.length]));
+  assert.deepEqual(rows, { initial: 8, dedupe: 2, rating: 2, 'comment-plan': 2, 'fix-check': 4, requests: 18, answers: 92, posted: 9, 'review 1': 1, 'review 2': 1, 'review 3': 1, 'review 4': 1 });
+  assert.deepEqual(digests, DIGESTS);
+  // And it holds what this release adds to a record, so that none of it can reach a model or the PR unseen.
+  const facts = ({ method, final, snapshot }) => ({ round: method.since?.round, whole: final.listWhole, open: final.openComments?.threads?.map(({ findings }) => findings.join(' ')) ?? typeof final.openComments?.error,
+    marked: final.dispositions.filter(row => row.unchangedCode === snapshot.head).map(row => row.id) });
+  assert.deepEqual(reviews.map(facts), [{ round: undefined, whole: true, open: 'undefined', marked: [] }, { round: 2, whole: true, open: ['F-1'], marked: ['F-7'] },
+    { round: 2, whole: true, open: 'string', marked: ['F-7'] }, { round: 3, whole: true, open: ['F-1', 'F-6'], marked: ['F-7'] }]);
+});

@@ -94,7 +94,7 @@ function words(language) {
   if (!/^zh(?:-|$)/i.test(language)) return vocabulary.en;
   return new Intl.Locale(language).maximize().script === 'Hant' ? vocabulary.tw : vocabulary.cn;
 }
-const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : words(language) === vocabulary.cn ? cn : en;
+export const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : words(language) === vocabulary.cn ? cn : en;
 
 const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/, FINDING = /^[A-Za-z]+-\d+$/;
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
@@ -111,11 +111,22 @@ export function sinceRecord(method) {
   const since = method?.kind === 'reviewers' && madeSince(method) ? method.since : null;
   if (!namesEarlier(since)) return null;
   return { review: since.review, commit: since.commit, short: since.commit.slice(0, 12),
+    round: Number.isSafeInteger(since.round) && since.round > 0 ? { number: since.round, atLeast: since.roundAtLeast === true } : null,
     files: { reviewed: count(since.files?.reviewed), carried: count(since.files?.carried) },
     findings: Object.fromEntries([...EARLIER_STATES, 'new'].map(key => [key, count(since.findings?.[key])])),
     check: Object.fromEntries(['findings', 'sessions', 'failed', 'undecided'].map(key => [key, count(since.check?.[key])])),
     retired: (Array.isArray(since.retired) ? since.retired : []).filter(row => row && typeof row === 'object' && typeof row.id === 'string' && FINDING.test(row.id)),
     models: (Array.isArray(since.models) ? since.models : []).filter(isModelReference) };
+}
+
+/**
+ * Which round of its chain a review is, by its own record alone: the first where it was made without `--since`, else the
+ * one that record names. AZPR 0.6.0 to 0.8.0 named none: such a review is the second round or a later one where it
+ * was made after a push, and the first or a later one where it was made at the commit of the review it builds on.
+ */
+export function roundOf({ method, snapshot }) {
+  const since = sinceRecord(method);
+  return since ? since.round ?? { number: since.commit === snapshot?.head ? 1 : 2, atLeast: true } : { number: 1, atLeast: false };
 }
 
 /**
@@ -161,13 +172,13 @@ export function renderCommentActions(id, language, after, { unsaved = false, car
   // The short commands come first: a person should not have to find or type the review ID. The
   // ID form stays, since a short command copied from an old receipt acts on the current review.
   const [heading, preview, adjust, publish, current, retention] = pick(language,
-    ['PR comments', 'Preview the comments (a model runs; nothing is posted)', 'Leave findings out or change a level, with the IDs of the report, then read the new preview', 'Post the saved preview as the PAT owner',
+    ['PR comments', 'Preview the comments (a model runs; nothing is posted)', 'Leave findings out or change a level, with the IDs of the report (each list replaces the saved one), then read the new preview', 'Post the saved preview as the PAT owner',
       `These commands need no review ID: they act on this conversation's current review, which is this one until another review completes or is used here. To act on this review later, add its ID, for example \`/pr-comment ${id} --publish\`; \`/pr-comment --list\` shows the saved reviews and \`/pr-comment --help\` every option.`,
       'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart, unless the receipt says that a save failed. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
-    ['PR 留言', '預覽留言（會用到模型，不會發布）', '排除發現或改嚴重度（用報告裡的 ID），再看新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
+    ['PR 留言', '預覽留言（會用到模型，不會發布）', '排除發現或改嚴重度（用報告裡的 ID；新的清單會取代已存的），再看新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
       `這些指令不需要 review ID：會作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。之後要指定這一份時加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
       'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用，除非收據說存檔失敗。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
-    ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
+    ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID；新的清单会取代已存的），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
       `这些命令不需要 review ID：会作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。之后要指定这一份时加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
       'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用，除非回执说存档失败。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
   // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
@@ -340,8 +351,7 @@ const reportVocabulary = {
     left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
     reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer',
-    since: { banner: (r, x, y, f, earlier, added) => `This review builds on review ${r}: that review describes \`${x}\`, this one \`${y}\`. Files: ${f.reviewed} reviewed now, ${f.carried} carried. Earlier findings: ${earlier}. New findings: ${added}.`,
-      states: { open: 'still there', partly: 'partly fixed', unclear: 'cannot tell', fixed: 'fixed' }, counted: (n, state) => `${n} ${state}`, join: ', ', list: ', ', none: 'none',
+    since: { states: { open: 'still there', partly: 'partly fixed', unclear: 'cannot tell', fixed: 'fixed' }, join: ', ', list: ', ',
       heading: 'Earlier findings', groups: { open: 'Still there', partly: 'Partly fixed', unclear: 'Cannot tell (counts as not fixed)', fixed: 'Fixed' }, group: (name, n) => `${name}: ${n}`,
       judged: 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.',
       left: 'What is left', because: 'The check\'s reason', where: 'Corrected at', gone: (place, x) => `${place} (in \`${x}\`, gone now)`, more: n => `${n} more`, sentence: '. ', colon: ': ', about: about => ` (${about})`,
@@ -363,8 +373,7 @@ const reportVocabulary = {
     left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `有審查，但不是每次都審過（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
     reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者',
-    since: { banner: (r, x, y, f, earlier, added) => `這份審查沿用審查 ${r}：那份審查描述的是 \`${x}\`，這份是 \`${y}\`。檔案：這次審查 ${f.reviewed} 個，沿用 ${f.carried} 個。先前的發現：${earlier}。新發現：${added} 則。`,
-      states: { open: '還在', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, counted: (n, state) => `${state} ${n} 則`, join: '，', list: '、', none: '沒有',
+    since: { states: { open: '還在', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, join: '，', list: '、',
       heading: '先前的發現', groups: { open: '還在', partly: '部分修正', unclear: '無法判斷（當作還沒修好）', fixed: '已修正' }, group: (name, n) => `${name}：${n} 則`,
       judged: '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
       left: '還差什麼', because: '檢查的理由', where: '修正的地方', gone: (place, x) => `${place}（在 \`${x}\` 裡，現在已不在）`, more: n => `另有 ${n} 處`, sentence: '。', colon: '：', about: about => `（${about}）`,
@@ -386,8 +395,7 @@ const reportVocabulary = {
     left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `有审查，但不是每次都审过（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者',
-    since: { banner: (r, x, y, f, earlier, added) => `这份审查沿用审查 ${r}：那份审查描述的是 \`${x}\`，这份是 \`${y}\`。文件：这次审查 ${f.reviewed} 个，沿用 ${f.carried} 个。先前的发现：${earlier}。新发现：${added} 则。`,
-      states: { open: '还在', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, counted: (n, state) => `${state} ${n} 则`, join: '，', list: '、', none: '没有',
+    since: { states: { open: '还在', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, join: '，', list: '、',
       heading: '先前的发现', groups: { open: '还在', partly: '部分修复', unclear: '无法判断（当作还没修好）', fixed: '已修复' }, group: (name, n) => `${name}：${n} 则`,
       judged: '这些状态是模型读代码后的判断：这项检查没有运行代码，也没有另外的验证。对于修复，AZPR 只确认了它指出的行确实有变动。',
       left: '还差什么', because: '检查的理由', where: '修复的地方', gone: (place, x) => `${place}（在 \`${x}\` 里，现在已不在）`, more: n => `另有 ${n} 处`, sentence: '。', colon: '：', about: about => `（${about}）`,
@@ -409,7 +417,7 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 // are matched against every listed path) and of those a review left out; the rest is counted.
 export const PATHS_SHOWN = 20;
 
-/** A path as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
+/** A path, or another text of one line that is not the program's, as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
   const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
   const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
@@ -630,7 +638,7 @@ function renderSnapshot(final) {
   return `${s.organization}/${s.project}/${s.repository} · PR #${s.prId} · ${s.title ? `"${s.title}" · ` : ''}${s.status}\n\n` +
     `- head (source): \`${s.head}\`\n- base (target): \`${s.base}\`\n` +
     `- final recheck: ${fresh.error ? `failed (${fresh.error})` : `head \`${fresh.head ?? '—'}\`, base \`${fresh.base ?? '—'}\`, status ${fresh.status ?? '—'}`}\n` +
-    `- changed files (${s.filesComplete ? 'complete list' : 'partial list from Azure'}): ${files || '—'}` +
+    `- changed files (${!s.filesComplete ? 'partial list from Azure' : final.listWhole === false ? 'not shown to be the whole list' : 'complete list'}): ${files || '—'}` +
     (final.discoveredFiles?.length ? `\n- paths reported by reviewers outside Azure's list: ${final.discoveredFiles.join(', ')}` : '');
 }
 
@@ -693,8 +701,8 @@ function renderEarlier(final, since, w) {
 /** Whether a finding left the findings in this review because it is fixed: the section above lists it. */
 const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
 
-/** The counts of a review's earlier findings by their state: all four, or that there are none. */
-const earlierCounts = (since, v) => (EARLIER_STATES.some(state => since.findings[state]) ? EARLIER_STATES.map(state => v.counted(since.findings[state], v.states[state])).join(v.list) : v.none);
+/** The counts of a review's earlier findings by their state, for its receipt: all four, or that there are none. */
+const earlierCounts = since => (EARLIER_STATES.some(state => since.findings[state]) ? EARLIER_STATES.map(state => `${since.findings[state]} ${reportVocabulary.en.since.states[state]}`).join(', ') : 'none');
 
 /**
  * The section of a report that lists what else a review made with `--since` does not hold of the reviews it builds
@@ -748,9 +756,11 @@ function renderRetired(shown, since, w) {
 /**
  * The report of a review: status, coverage and method stated separately at the
  * top, then the findings that are still reported, with the level in effect
- * (and the reviewer's own where the rating changed it).
+ * (and the reviewer's own where the rating changed it). `opening` is what the
+ * report of a COMPLETE review says first: whether the PR can be wrapped up
+ * (`renderWrapUp` in wrap-up.mjs).
  */
-export function renderFinalReport(final, language) {
+export function renderFinalReport(final, language, opening = '') {
   const w = reportWords(language);
   const reported = final.dispositions.filter(d => d.status === 'REPORTED').map(d => ({ ...d.finding, id: d.id, reviewerSeverity: d.reviewerSeverity }));
   const pendingInfo = final.dispositions.filter(d => d.status === 'NEEDS_INFO' && d.partialFinding).map(d => ({ ...d.partialFinding, id: d.id }));
@@ -762,12 +772,11 @@ export function renderFinalReport(final, language) {
   // review whose PR source moved during it says that first, whatever its status.
   const usable = final.status === 'COMPLETE';
   const moved = final.sourceMoved ? `**${movedBanner(final.sourceMoved, language)}**\n\n` : '';
-  // A review that builds on an earlier one says so next: that review and its commit, this one's commit, what was
-  // reviewed now, what became of the earlier findings and how many are new. After its coverage comes what became of
-  // each earlier finding.
-  const since = sinceRecord(final.method), head = COMMIT.test(final.snapshot?.head ?? '') ? final.snapshot.head.slice(0, 12) : '—';
-  const built = since ? `**${w.since.banner(since.review, since.short, head, since.files, earlierCounts(since, w.since), since.findings.new)}**\n\n` : '';
-  const banner = `${moved}${built}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n${since ? renderEarlier(final, since, w) : ''}`;
+  // Whether the PR can be wrapped up comes next (`renderWrapUp`), and with it, for a review that builds on an earlier
+  // one, that review and its commit, what was reviewed now, and what its findings became. After the coverage comes
+  // each of those findings.
+  const since = sinceRecord(final.method);
+  const banner = `${moved}${opening ? `${opening}\n\n` : ''}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n${since ? renderEarlier(final, since, w) : ''}`;
   // The move first: it is on record only, never among the warnings that comment planning is given.
   const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
   // Which findings are the earlier review's is the word of their rows, and only in a review made with `--since`.
@@ -903,15 +912,23 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
 export const CONTEXT_LIMITS = `https://github.com/${REPOSITORY}/blob/main/docs/SETTINGS.md#how-much-context-a-session-may-use`;
 
 /**
- * The command that goes on from a review with `--since`, for its receipt, and where and when to run it. `advice` is
- * what it depends on when the receipt's text is made (`executeReview`): it carries the comment flag that was typed,
- * without which the settings could post what the person kept from being posted, and the PR's URL where it would take
- * another PR without one.
+ * The command that reviews what changed since a review: the one place that writes it. `flag` is the comment flag that
+ * was typed for that review, without which the settings could post what the person kept from being posted; `url` names
+ * the PR where the command could take another one without it.
+ */
+export const sinceText = ({ mode, url = '', flag = '' }) => `/pr-${mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`;
+
+/**
+ * That command for a review's own receipt, and where and when to run it. `advice` is what it depends on when the
+ * receipt's text is made (`executeReview`).
  */
 function sinceCommand(run) {
   const { flag = '', follows = false, url = '' } = run.advice ?? {};
-  return { command: `/pr-${run.mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`, here: url ? '' : ' in this conversation', wait: follows ? ' once the automatic comment step that follows has ended' : '' };
+  return { command: sinceText({ mode: run.mode, url, flag }), here: url ? '' : ' in this conversation', wait: follows ? ' once the automatic comment step that follows has ended' : '' };
 }
+
+/** The way out where `--since` cannot go on from a review (`whole` in `run.wrapUp`): the command that was typed, for the whole PR, and what bars it where the review's record does. */
+const wholeAgain = ({ unfit }, wait) => `the same command again${wait}, for the whole PR${unfit ? `: --since cannot build on this review (${unfit})` : ''}`;
 
 /**
  * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
@@ -922,7 +939,7 @@ function sinceCommand(run) {
  */
 function renderCoverageNotice(run, status) {
   const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
-  const { stopped = false, unfit = '', url = '' } = run.advice ?? {}, { command, here, wait } = sinceCommand(run);
+  const { stopped = false, url = '' } = run.advice ?? {}, { command, here, wait } = sinceCommand(run);
   const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
   if (stopped || (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status)))) return '';
   const text = [
@@ -930,12 +947,28 @@ function renderCoverageNotice(run, status) {
     ...(other ? ['A session failed; its line above or the report says why: where that needs a fix, fix it first.'] : []),
     ...(full.length ? [`OpenCode tried to compact a session that had a single file to review, as it does when the model's context is full (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
     // Without a usable review nothing was saved, so the command that was typed is run again, also one with `--since`.
-    // What `--since` cannot build on is the word of the review's record, as that command reads it.
+    // Whether `--since` can go on from the review is one answer, which the line on wrapping up goes by as well.
     !left ? url ? `Then run ${command}.` : 'Then run the same command again.'
-      : unfit ? `To have those files reviewed, run the same command again${wait}, for the whole PR: --since cannot build on this review (${unfit}).`
+      : run.wrapUp?.whole ? `To have those files reviewed, run ${wholeAgain(run.wrapUp, wait)}.`
         : `To have those files reviewed, run ${command}${here}${wait}: it reviews them and what changed since, and keeps the rest.`,
   ].join(' ');
   return `\nCoverage notice: ${text.replace(/^(?:The|A) /, word => word.toLowerCase())}\n`;
+}
+
+/**
+ * Whether the PR can be wrapped up (`run.wrapUp`, set with the report: the answer of `wrapUp` in wrap-up.mjs and, as
+ * `line`, the line a preview has too), how to go on from here, and how many comments on the PR can be closed. '' for a
+ * review that is not COMPLETE.
+ */
+function renderWrapUpNotice(run) {
+  if (!run.wrapUp) return '';
+  const { line, way, whole, asks, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run);
+  const target = whole ? wholeAgain(run.wrapUp, wait) : `${command}${here}${wait}`;
+  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.`
+    : way === 'look' ? `Run ${target}; nothing has to be pushed first.${asks ? ' It says so when there is nothing newer.' : ''}` : `After another push, run ${target}.`;
+  const open = !comments ? '' : comments.unread ? ' Whether comments about fixed findings are still open on the PR could not be read.'
+    : ` ${comments.threads.length} comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.`;
+  return `\nWrap-up notice: ${line} ${go}${open}\n`;
 }
 
 /**
@@ -945,7 +978,7 @@ function renderCoverageNotice(run, status) {
  * started has no line, and one whose answers could not be used did not fail as a session.
  */
 function renderSinceNotice(run, since, head) {
-  let text = `this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.`;
+  let text = `this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since)}; new findings: ${since.findings.new}.`;
   const { failed, sessions, undecided } = since.check;
   if (failed) {
     const why = (run.checkFailures ?? []).filter(cause => !run.stages.some(stage => stage.error === cause)).slice(0, 3).map(cause => oneLine(cause).slice(0, 200)).join(' | ');
@@ -1008,6 +1041,7 @@ export function renderReceipt(run, report, status, error, settings) {
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
   if (since && head) body += renderSinceNotice(run, since, head);
+  if (reviewing && status === 'COMPLETE') body += renderWrapUpNotice(run);
   if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });

@@ -77,11 +77,16 @@ test('the terminal part is shipped as its JSX source and binds only what OpenCod
   assert.doesNotMatch(parts, /\bfetch\(|dev\.azure\.com\/[^{<]|session\.(?:prompt|synthetic)\b/, 'The terminal part asks Azure DevOps nothing and sends no prompt or notice.');
   // One place sends a command of the server part: the steps at the panel's foot, which a person picks. What they
   // send is made in tui-actions.mjs, of two commands and no other: /pr-comment for what a review or a preview
-  // offers, and /pr-stop for the run under way, made in one place of that run's ID alone. Setup and the model of
-  // the panel send nothing.
+  // offers, and /pr-stop for the run under way, made in one place of that run's ID alone. The one command it does not
+  // make is the next round's: the runtime wrote it, tui-model.mjs lets through one of the three review commands with
+  // `--since` and a comment flag alone, and the step hands it on as it is. Setup and the model of the panel send
+  // nothing.
   assert.equal([...view.matchAll(/session\.command\(/g)].length, 1, 'The view sends a command in one place.');
   assert.doesNotMatch(read('src/tui-model.mjs') + read('src/tui-setup.mjs') + read('src/tui-actions.mjs'), /session\.command\b/);
-  assert.deepEqual([...new Set([...read('src/tui-actions.mjs').matchAll(/name: '([^']+)'/g)].map(match => match[1]))].sort(), ['pr-comment', 'pr-stop'], 'The steps send /pr-comment or /pr-stop and nothing else.');
+  assert.deepEqual([...new Set([...read('src/tui-actions.mjs').matchAll(/name: '([^']+)'/g)].map(match => match[1]))].sort(), ['pr-comment', 'pr-stop'], 'The steps make /pr-comment or /pr-stop and nothing else.');
+  assert.deepEqual([...read('src/tui-actions.mjs').matchAll(/\bname: (?!')([^}]*)\}/g)].map(match => match[1].trim()), ['again.name, text: again.text'], 'What is not made here is the next round\'s command, as the runtime wrote it.');
+  assert.deepEqual([...read('src/tui-model.mjs').matchAll(/^const NEXT_ROUND = (.+);$/gm)].map(match => match[1].match(/^\/\^\\\/\(pr-\(\?:([a-z|]+)\)\) .* --since \(([a-z|-]+)\)\)\$\/$/)?.slice(1)), [['review|quick|deep', '--preview|--publish|--no-comment']],
+    'The next round is a review command with --since and one comment flag, from its first character to its last.');
   assert.deepEqual([...read('src/tui-actions.mjs').matchAll(/name: 'pr-stop'[^}]*/g)].map(match => match[0].trim()), ["name: 'pr-stop', text: next.stop"], '/pr-stop names the run it was offered for, and nothing else.');
   // One command of its own, to show or hide the panel. Whether the panel opens by itself is a setting of AZPR
   // (terminalPanel), which reaches it with the notices: it keeps no preference of its own.

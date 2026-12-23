@@ -47,8 +47,8 @@ all that some agents are handed of it (`tests/release.test.mjs` holds that).
 | [Persistence and privacy](docs/rules/persistence.md) | Saved reviews; the pages in which a model reads a large private value (what a run hands its models, what their tools returned, a saved review's observations), and a list that its run no longer wants; the private state directory; a run's record, its sessions and their deletion; a run whose process ended; what a receipt says was not saved; when a review may be evicted; what diagnostics may record | `store.mjs`, `comment-data.mjs`, `runtime.mjs`, `host.mjs`, `diagnostics.mjs`, `comment-work.mjs`, `review-tools.mjs`, `review-work.mjs`, `attribution.mjs` |
 | [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive, and a turn that fails for them or for the output limit; where a turn begins and ends (an interrupt, a decline) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
 | [Publication](docs/rules/publication.md) | Posting comments: the PR's head and a PR that moved, a PR that is completed or abandoned, the order of the requests, automatic publication and what it holds back, markers and attempt records, a person's adjustments, planning pages and the grouping pass, one comment for several places | `comments.mjs`, `comment-work.mjs`, `attribution.mjs`, `azure.mjs`, `runtime.mjs`, `diff.mjs`, `store.mjs`, `prompts/comment-plan.md` |
-| [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files are carried; what becomes of the earlier findings (the fix check, what counts as fixed, a finding that is reported again); finding IDs along a chain; earlier findings in the duplicate check and the rating; coverage, and COMPLETE without a reviewer; its record and its texts; its comments around those already posted | `since.mjs`, `fix-check.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
-| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the view's JSX, which the host compiles, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
+| [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files are carried; what becomes of the earlier findings (the fix check, what counts as fixed, a finding that is reported again); finding IDs along a chain; earlier findings in the duplicate check and the rating; coverage, and COMPLETE without a reviewer; its record and its texts; its comments around those already posted. Of every completed review: whether the PR can be wrapped up and what is in the way, the round, new findings on code that did not change, comments that can be closed, the next round's command | `since.mjs`, `wrap-up.mjs`, `fix-check.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
+| [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks (the next round's is the runtime's), the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the view's JSX, which the host compiles, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
 | [Setup](docs/rules/setup.md) | `/pr-setup`: its options and dialogs; the token, its file and its check; the organization; the RPC; a first setup that is loaded at once; the commands of a process without usable settings | `setup.mjs`, `tui-setup.mjs`, `tui-view.jsx`, `azure.mjs`, `runtime.mjs`, `config.mjs`, `tool-queue.mjs` |
 
 Some rules below are general, and an area's file holds what is particular to
@@ -56,7 +56,8 @@ that area. Before relying on one of these, read the file named with it:
 
 - Finding IDs, duplicates, the rating's input, coverage and when a review is
   COMPLETE, for a review made with `--since`, which carries files of an
-  earlier one and checks what became of its findings:
+  earlier one and checks what became of its findings; and what every completed
+  review says of wrapping the PR up:
   [Reviews made with `--since`](docs/rules/since.md).
 - Which reads count for a finding, which tools a request lists, a turn that
   failed (someone else's message, an interrupt, the output limit) and the
@@ -68,7 +69,7 @@ that area. Before relying on one of these, read the file named with it:
   [Persistence and privacy](docs/rules/persistence.md). What the package ships
   and may depend on: [Terminal panel](docs/rules/terminal-panel.md).
 
-Two subjects have rules in the files of several areas:
+Three subjects have rules in the files of several areas:
 
 - Which review a conversation's commands act on:
   [Authorization](docs/rules/authorization.md) (who chooses it, and that the
@@ -83,6 +84,10 @@ Two subjects have rules in the files of several areas:
   0.4.x)
   and [Setup](docs/rules/setup.md) (how `/pr-setup` writes them and the token
   file).
+- The next round of a review: [Reviews made with
+  `--since`](docs/rules/since.md) (its command, and when `--since` can build on
+  a review) and [Terminal panel](docs/rules/terminal-panel.md) (the step that
+  sends it).
 
 Keep the table and these two lists current: when a rule gains a subject, or a
 file that implements it, say so here.
@@ -167,7 +172,9 @@ file that implements it, say so here.
   them is deliberate (a hash test locks them).
 - That an earlier finding is fixed is no verification either: it is one
   model's reading of the code, of which the runtime shows only that lines it
-  names changed ([Reviews made with `--since`](docs/rules/since.md)).
+  names changed. Nor does a review that says the PR can be wrapped up approve
+  it: the program counts what is left from the record (`wrap-up.mjs`), and no
+  text calls it more ([Reviews made with `--since`](docs/rules/since.md)).
 - `reviewMethod` in `comments.mjs` is the one place that tells from the
   record alone how a saved review's findings were produced. A record of no
   known kind (one that 0.4.x saved among them) can be listed and shown, and
@@ -186,9 +193,9 @@ file that implements it, say so here.
   follow-up replaced or one that is not usable, so a session without an entry
   is not thereby one that finished its files; which files count is what the
   passes' lists say. The review that holds them makes one thing of them: its
-  report names the files that the two numbers leave out. Its receipt asks them
-  only whether `--since` could build on it (`unfit`), and no stage and no
-  comment of it is made of them. A later review made with `--since` reads them:
+  report names the files that the two numbers leave out. What it says of
+  going on asks them only whether `--since` could build on it (`unfit`), and
+  no stage and no comment of it is made of them. A later review made with `--since` reads them:
   for the files it carries, the coverage it counts for those and the gaps it
   names for them.
 

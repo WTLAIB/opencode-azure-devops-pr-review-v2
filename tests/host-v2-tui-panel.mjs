@@ -30,9 +30,11 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
  * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
  * them, and commands start all the same.
- * Last, a review made with --since after a push that changed no file of the PR: its one session checks
- * the earlier findings, and the panel lists it and shows the report it holds, with a review's steps
- * under it.
+ * Last, a review made with --since after a push that changed no file of the PR, started with the panel's
+ * step for the new commits, which asks first: its one session checks the earlier findings, and the panel
+ * lists it and shows the report it holds, which opens with the round and what is in the way of wrapping
+ * the PR up, with a review's steps under it. And a fork of the conversation, whose panel is about what was
+ * said last there and offers the next round of its review.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
@@ -49,6 +51,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syntheticOf } from '../src/tui-model.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), binary = process.argv[2], native = process.argv[3] === '--native';
 const published = native && process.argv[4] === '--package' ? process.argv[5] : undefined;
@@ -415,7 +418,7 @@ function barDrawn(shot, where) {
   }
 }
 /** The questions and the list a step opens. */
-const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Stop this run\?/;
+const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Stop this run\?|Review what was pushed to PR #\d+\?/;
 /**
  * `handled`, for what must not have opened a step's question or list: the word typed would go there. Such a
  * question can open a moment after the release that picked its step, so the screen is looked at again then.
@@ -436,7 +439,7 @@ async function quiet(word, what) {
  * the keyboard from it. The words hold none of the panel's keys, which would act where the panel has it.
  */
 async function promptKeeps(word, what) {
-  assert.doesNotMatch(word, /[cpausqjk]/);
+  assert.doesNotMatch(word, /[cpausqjkr]/);
   type(word);
   await see(new RegExp(`┃\\s+${word}`), what);
   key('C-u');
@@ -683,14 +686,16 @@ try {
   await see(/5 session\(s\) were deleted when their run ended\./, 'The panel does not say that the sessions of the reviewers and of the duplicate check were deleted.');
   assert.doesNotMatch(screen(), /● [a-z]+ +(?:Review \(|Duplicate check)/, 'A deleted session is still listed.');
   // No preview follows this review by itself (afterReview is none in this fixture), so the panel offers one, and
-  // the findings to adjust before it; nothing can be posted before a preview was read.
-  await see(/\[c\] Preview comments\s+\[a\] Adjust findings…/, 'After a review that no preview follows the panel does not offer one, and the findings to adjust before it.');
+  // the findings to adjust before it; nothing can be posted before a preview was read. The review's next round, for
+  // what is pushed after it, stands last.
+  await see(/\[c\] Preview comments\s+\[a\] Adjust findings…\s+\[r\] Review new commits…/, 'After a review that no preview follows the panel does not offer one, the findings to adjust before it and the next round.');
   assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?/);
   const receipt = (await inbox()).findLast(text => text.startsWith(`[AZPR ${review}] COMPLETE`));
   assert.doesNotMatch(receipt, /<azpr_report_data>/, 'With returnReport: receipt the report is only in its session; the panel read it there.');
   // The receipt states status, coverage and verification apart, and names every stage that ran: the four
   // reviewer sessions by their pass and shard, then the duplicate check and the rating, both with the first model.
   assert.equal(receipt.split('\n')[0], `[AZPR ${review}] COMPLETE; coverage complete, 6/6 file(s) in every pass; verification none`);
+  assert.ok(receipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 1; commit ${HEAD.slice(0, 12)}. In the way: 4 high (F-1, F-2, F-4, F-5). Not in the way: 2 low (F-3, F-6). Fix what is in the way and push, then run /pr-review --since in this conversation.`), receipt.slice(0, 1600));
   assert.deepEqual(stageLines(receipt), [...REVIEWER_STAGES('COMPLETE'), `azpr-review-dedupe: COMPLETE; model=fixture/${FIRST}`, `azpr-review-rating: COMPLETE; model=fixture/${FIRST}`]);
   assert.match(receipt, /\nSession notice: 5 reviewer session\(s\) of this run were deleted when it ended; only a session that holds the report or draft is kept \(deletePrivateSessions\)\. debug\.enabled keeps them all\.\n/);
   const reportSession = /^- azpr-review-rating: COMPLETE; session=(ses_[A-Za-z0-9]+)/m.exec(receipt)[1];
@@ -724,7 +729,7 @@ try {
   assert.equal(azure.state.threads.length, 0, 'A preview posts nothing.');
   // What the preview offers next, as the receipt names it, is listed in the panel: the summary and four comments
   // can be posted, and the findings adjusted. Nothing was adjusted yet, so there is nothing to undo.
-  await see(/\[p\] Post 5 comments…\s+\[a\] Adjust findings…/, 'The panel does not list what the preview offers, posting first.');
+  await see(/\[p\] Post 5 comments…\s+\[a\] Adjust findings…\s+\[r\] Review new commits…/, 'The panel does not list what the preview offers, posting first and the next round last.');
   assert.doesNotMatch(screen(), /\[u\] Reset adjustments/);
   // They are one row at the panel's foot: on the line of the host's status bar, under a line that is level with
   // the lower edge of the prompt, with the last row of the screen empty on both sides.
@@ -750,12 +755,12 @@ try {
   const middle = await steadyShot(shot => shot.thumb[0] > shot.first, 'The thumb dragged down did not move.');
   assert.ok(middle.thumb.at(-1) < middle.foot - 1, 'The thumb dragged half its way went to the end of the track.');
   assert.doesNotMatch(middle.dump, /Sessions \(click one to open it\)/, 'The text did not move with the thumb.');
-  await promptKeeps('middle-rolled', 'A drag of the thumb gave the panel the keyboard.');
+  await promptKeeps('middle-held', 'A drag of the thumb gave the panel the keyboard.');
   // Dragged past the end of the track: the end of the preview, where the wheel moves nothing further.
   await dragAt([W, middle.thumb[0] + 1], [W, Math.min(H, middle.foot + 3)]);
   const end = await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged past the end of the track did not reach it.');
   assert.notDeepEqual(scrolled(end), scrolled(middle), 'The text did not go on to the end with the thumb.');
-  await promptKeeps('bottom-rolled', 'A drag of the thumb past the track gave the panel the keyboard.');
+  await promptKeeps('bottom-held', 'A drag of the thumb past the track gave the panel the keyboard.');
   const [overText, overRow] = [W - Math.floor(top.width / 2), Math.floor((top.first + top.foot) / 2) + 1];
   mouse(65, overText, overRow);
   await promptKeeps('wheel-held', 'A notch of the wheel at the end of the preview gave the panel the keyboard.');
@@ -772,13 +777,13 @@ try {
   const down = await steadyShot(shot => scrolled(shot).join('\n') !== scrolled(higher).join('\n'), 'A notch of the wheel down over the bar did not move the text.');
   assert.equal(shiftOf(higher, down), 3, 'A notch of the wheel down over the bar did not move the text three rows.');
   assert.deepEqual(scrolled(down), scrolled(up), 'Three rows down over the bar are not where three rows up had been.');
-  await promptKeeps('wheel-rolled', 'The wheel gave the panel the keyboard.');
+  await promptKeeps('wheel-moved', 'The wheel gave the panel the keyboard.');
   // A press on the first row of the track, from near the end: the top of the preview.
   assert.ok(!down.thumb.includes(down.first), 'Near the end of the preview the thumb covers the first row of the track.');
   mouse(0, W, down.first + 1); mouse(0, W, down.first + 1, 'm');
   const back = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
   assert.deepEqual(scrolled(back), scrolled(top), 'A press on the first row of the track did not show the top of the preview.');
-  await promptKeeps('river-bend', 'A press on the track gave the panel the keyboard.');
+  await promptKeeps('left-bend', 'A press on the track gave the panel the keyboard.');
   // The thumb dragged from the top onto a step and let go there: the text scrolls, and the step is not picked.
   const post = await spot('Post 5 comments…');
   await dragAt([W, back.thumb[0] + 1], post);
@@ -945,6 +950,8 @@ try {
   // 10. What the preview offers is picked instead of typed. The panel is read to its end first, and the prompt
   // has the keyboard, as it has for a person who reads with the mouse: a key of the panel is a letter there.
   await see(/\[p\] Post 5 comments…\s+\[a\] Adjust findings…/, 'The panel does not list what the preview offers next.');
+  // The review's next round is not among them: a review command is refused in one of AZPR's own sessions.
+  assert.doesNotMatch(screen(), /Review new commits…/, 'The next round is offered in a session where its command would be refused.');
   await click('Sessions (click one to open it)');
   key('End');
   await see(shown => panelOpen(shown) && !/Sessions \(click one to open it\)/.test(shown) && /\[a\] Adjust findings…/.test(shown), 'The row did not stay in its place while the preview scrolled to its end.');
@@ -1088,19 +1095,41 @@ try {
   assert.ok(panelOpen(screen()), 'A release the host made up for "close" closed the panel.');
   result.rows = `${result.rows}; after a preview its next steps are one row at the panel's foot: findings left out from their list (applied with a click and with the key at its foot) and the comments posted without typing; a click leaves the keyboard with the prompt`;
 
-  // 11. A review made with --since, typed in the conversation after a push that changed no file of the PR. No
-  // reviewer runs: the one session checks the earlier review's findings, all still there, and holds the report. The
-  // panel, asked for, lists that session (the one the earlier review keeps is that review's) and shows the report,
-  // which opens with what the review builds on and what became of those findings. The earlier review was adjusted in
-  // step 10, and the review that builds on it carries those adjustments: its foot offers a preview, the findings to
-  // adjust and the reset of what was adjusted, and nothing to post. A terminal of its own: the one above ended with
-  // a press that was never let go.
+  // 11. A review made with --since, started in the conversation with the panel's step after a push that changed no
+  // file of the PR. No reviewer runs: the one session checks the earlier review's findings, all still there, and holds
+  // the report. The panel lists that session (the one the earlier review keeps is that review's) and shows the report,
+  // which opens with the round, what became of those findings and what is in the way. The earlier review was adjusted
+  // in step 10, and the review that builds on it carries those adjustments: its foot offers a preview, the findings to
+  // adjust, the reset of what was adjusted and the next round, and nothing to post. A terminal of its own: the one
+  // above ended with a press that was never let go.
   await closeTerminal();
   const reviewedHead = azure.state.head, pushedHead = 'd'.repeat(40);
   azure.push({ head: pushedHead });
+  // (Another plugin tells the conversation so much first that the numbers of its messages gain a digit before AZPR's
+  // next notices, for step 12.)
+  for (let note = 1; note <= 40; note++) await api(`/api/session/${origin}/synthetic`, { text: `Note ${note} of another plugin.`, resume: false });
   await openTerminal(170, 46);
   const beforeSince = requests.length, sessionsBeforeSince = (await api('/api/session')).data.map(session => session.id).sort();
-  await command('pr-review', REVIEW_SUGGESTION, `${PR_URL} --since`);
+  // terminalPanel is manual since step 8: the panel opens when it is asked for. The last thing this conversation was
+  // told is the saved preview shown again in step 8, which offers the next round of its review.
+  await command('pr-panel', 'The sessions of the review in this conversation');
+  await see(/\[r\] Review new commits…/, 'In the conversation the saved preview does not offer the next round.');
+  // It asks first, with "no" first: Enter alone reviews nothing.
+  const toldInOrigin = (await inbox()).length;
+  await click('Review new commits…');
+  await see(/Review what was pushed to PR #321\?/, 'A click on the step did not ask before a review.');
+  await see(/No, not now\s+If your fixes are not pushed yet/, 'Declining is not the first row, or does not say when to take it.');
+  await see(/Yes, review it\s+No comments are prepared or posted/, 'The question does not say what becomes of the comments, which is this review\'s setting (afterReview: none).');
+  key('Enter');
+  await see(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
+  await sleep(1500);
+  assert.equal((await inbox()).length, toldInOrigin, 'Declined: nothing was sent.');
+  await click('Sessions (click one to open it)');
+  key('r');
+  await see(/Review what was pushed to PR #321\?/, 'The key did not ask before a review.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
   // The run's receipt, found by its start notice, which says what a run with the flag does.
   const sinceEnd = async () => {
     const texts = await inbox(), started = texts.findLast(text => /\] STARTED \/pr-review \(/.test(text) && text.includes(' It reviews what changed since the latest saved review of PR #321 (repository) '));
@@ -1112,28 +1141,64 @@ try {
   assert.ok(sinceReceipt, 'The review made with --since did not end with a receipt.');
   const sinceRun = /^\[AZPR ([a-f0-9]{8})\]/.exec(sinceReceipt)[1];
   assert.ok(sinceReceipt.startsWith(`[AZPR ${sinceRun}] COMPLETE; coverage complete, 6/6 file(s) in every pass; verification none\n`), sinceReceipt.slice(0, 600));
+  assert.equal((await inbox()).filter(text => /\] STARTED \/pr-/.test(text)).length, 1, 'The step was sent once.');
+  // What a person left out in step 10 is not in the way, and the flag the step carried is this review's own.
+  assert.ok(sinceReceipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${pushedHead.slice(0, 12)}. In the way: 2 high (F-4, F-5). Not in the way: 2 low (F-3, F-6); 2 left out by a person (F-1, F-2). Fix what is in the way and push, then run /pr-review --since --no-comment in this conversation.`), sinceReceipt.slice(0, 1600));
   assert.match(sinceReceipt, new RegExp(`\\nSince notice: this review builds on review ${review} \\(${reviewedHead.slice(0, 12)} → ${pushedHead.slice(0, 12)}\\): 0 file\\(s\\) reviewed now, 6 carried; earlier findings: 6 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0\\.\\n`), sinceReceipt.slice(0, 900));
   const checkSession = /^- azpr-review-fix-check: COMPLETE; session=(ses_\w+); model=fixture\/first$/m.exec(sinceReceipt)?.[1];
   assert.ok(checkSession, sinceReceipt.slice(0, 1200));
   assert.deepEqual(requests.slice(beforeSince).map(request => [request.stage, request.model, request.sessionID]), [['fix-check', FIRST, checkSession], ['fix-check', FIRST, checkSession]], 'Only the check of the earlier findings asks a model.');
   assert.deepEqual((await api('/api/session')).data.map(session => session.id).filter(id => !sessionsBeforeSince.includes(id)), [checkSession], 'It is the one session of the run.');
-  // terminalPanel is manual since step 8: the panel opens when it is asked for.
-  await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'The panel does not show the review made with --since.');
   const inPanel = shot => scrolled(shot).join(' ').replace(/\s+/g, ' ');
-  const sinceShot = await steadyShot(shot => inPanel(shot).includes(`This review builds on review ${review}: that review describes`), 'The panel does not show the report of the review made with --since.');
+  const sinceShot = await steadyShot(shot => inPanel(shot).includes(`Round 2 · reviewed up to ${pushedHead.slice(0, 12)} (the round before: ${reviewedHead.slice(0, 12)}, review ${review}) · 0 file(s) reviewed now, 6 carried`), 'The report of the review made with --since does not open with its round.');
   assert.match(inPanel(sinceShot), /Sessions \(click one to open it\).*● complete +Fix check/, 'The panel does not list the session that checked the earlier findings.');
   assert.doesNotMatch(inPanel(sinceShot), /● [a-z]+ +(?:Review \(|Duplicate check|Severity rating)/, 'The panel lists a session of the earlier review.');
-  await steadyShot(shot => /Earlier findings: 6 still there, 0 partly fixed, 0 cannot tell, 0 fixed\. New findings: 0\./.test(inPanel(shot)), 'The report does not open with what became of the earlier findings.');
+  // (A row can break after an opening bracket, which leaves a space behind it here.)
+  assert.match(inPanel(sinceShot).replaceAll('( ', '('), /Earlier findings: 6 .*Still there \(6\): F-1 \(high, left out\), F-2 \(high, left out\), F-3 \(low\), F-4 \(high\), F-5 \(high\), F-6 \(low\) New findings: none Cannot be wrapped up yet: 2 high \(F-4, F-5\)\./, 'The report does not open with what became of the earlier findings and what is in the way.');
   assert.ok(sinceReceipt.includes(`\nThis review carries a person's adjustments from review ${review} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n`), 'The receipt does not say that the review carries the adjustments of the earlier one.');
-  await see(/\[c\] Preview comments\s+\[a\] Adjust findings…\s+\[u\] Reset adjustments/, 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust and the reset of what was adjusted.');
+  // Four steps do not fit in one row of this panel: they wrap as whole items.
+  await see(shown => ['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments', '[r] Review new commits…'].every(step => shown.includes(step)), 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust, the reset of what was adjusted and the next round.');
   assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
-  result.since = 'a review made with --since after a push that changed no file: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report and offers a preview, the findings to adjust and the reset of the adjustments it carries, and nothing to post';
+  result.since = 'a review made with --since after a push that changed no file, started with the panel\'s step, asked first with "no" first: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report, which opens with the round and what is in the way, and offers a preview, the findings to adjust, the reset of the adjustments it carries and the next round, and nothing to post';
+
+  // 12. A fork of the conversation, once what waited in its inbox was delivered. The host copies the delivered messages
+  // into it, each with what the runtime stored beside it, under one ID for all of them, the fork's, and each message's
+  // number, which has no leading zeros: these do not sort as text. The panel reads them in their order (`syntheticOf`),
+  // so it is about what was said last there. The next round is offered there too: its command names the PR.
+  await closeTerminal();
+  const thanked = requests.length;
+  await api(`/api/session/${origin}/prompt`, { text: 'And thanks again.' });
+  await api(`/api/experimental/session/${origin}/wait`, {});
+  turns.push(...requests.slice(thanked));
+  const delivered = async id => (await api(`/api/session/${id}/context`)).data.filter(message => message.type === 'synthetic');
+  const original = await delivered(origin), fork = (await api(`/api/session/${origin}/fork`, {})).data.id, copies = await delivered(fork);
+  assert.deepEqual(copies.map(({ text, metadata }) => ({ text, metadata })), original.map(({ text, metadata }) => ({ text, metadata })), 'The fork does not hold what the conversation was told, with what was stored beside it.');
+  const copiedAs = copies.map(message => /^(msg_[^_]+)_([1-9]\d*)$/.exec(message.id)), last = copies.at(-1).id;
+  assert.ok(copiedAs.every(Boolean) && new Set(copiedAs.map(match => match[1])).size === 1, `The copied messages do not have the fork's ID and a number: ${copies.map(message => message.id).join(', ')}`);
+  assert.ok(copies.some(message => message.id > last), `Sorted as text, the last message is the last one here: this fork does not show that the numbers count (${copiedAs.map(match => match[2]).join(', ')}).`);
+  assert.deepEqual(syntheticOf(copies.toReversed(), []).map(entry => entry.id), copies.map(message => message.id), 'The panel does not read a fork\'s notices in the conversation\'s order.');
+  await openTerminal(170, 46, fork);
+  await command('pr-panel', 'The sessions of the review in this conversation');
+  await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'In the fork the panel is not about what was said last.');
+  await click('Review new commits…');
+  await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  // Nothing was pushed, so the command says that and asks no model. It went to the fork, and builds on the PR's latest review.
+  const beforeFork = requests.length;
+  const endedInFork = async () => (await api(`/api/session/${fork}/inbox`)).data.map(item => item.payload?.text ?? '').find(text => /^\[AZPR [a-f0-9]{8}\] (?!STARTED|PROGRESS)/.test(text));
+  let inFork;
+  for (let attempt = 0; attempt < 300 && !(inFork = await endedInFork()); attempt++) await sleep(200);
+  assert.ok(inFork?.includes(`--since reviewed nothing: nothing changed since review ${sinceRun} (the PR is still at ${pushedHead.slice(0, 12)})`), `The step picked in the fork did not end with its receipt there: ${inFork?.slice(0, 600)}`);
+  assert.equal(requests.length, beforeFork, 'A review with nothing pushed and nothing to check asked a model.');
+  result.fork = `a fork of the conversation holds its ${copies.length} delivered notices (numbers ${copiedAs[0][2]} to ${copiedAs.at(-1)[2]}); the panel there is about the last one, and its step reviews the same PR`;
 
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
-  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s own prompt the conversation\'s: the panel asked none.');
+  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s two prompts the conversation\'s: the panel asked none.');
   // Which model each stage asked: the second reviewer model only reviews; the first one also checks the
   // duplicates and the earlier findings, rates (without tools) and plans the comments.
   assert.deepEqual([...new Set(requests.filter(request => request.model === SECOND).map(request => request.stage))], ['review']);

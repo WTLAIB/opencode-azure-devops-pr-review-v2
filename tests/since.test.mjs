@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { AzureError, buildSnapshot, changedFiles, listedFiles, namedPaths, renamedPaths } from '../src/azure.mjs';
 import { rangeMapper } from '../src/diff.mjs';
-import { SinceRefusal, carryFindings, earlierCopy, earlierReview, prepareSince, replacedFiles, reviewScope, sameFingerprint, sameList } from '../src/since.mjs';
+import { SinceRefusal, carryFindings, earlierCopy, earlierReview, fixedComments, markUnchangedCode, prepareSince, replacedFiles, reviewScope, sameCode, sameFingerprint, sameList } from '../src/since.mjs';
 
 const hex = text => createHash('sha1').update(String(text)).digest('hex');
 // Azure DevOps writes a change entry's blob IDs in upper case (measured on a test PR); commits are compared in lower case.
@@ -1035,4 +1035,195 @@ test('only a file that Azure DevOps says is not there is gone: a 404 for the rep
   assert.deepEqual(fatesNow(unreadable), { 'F-1': 'file only /lib/support.js, was /lib/support.js:1' });
   const there = await prepare(service(iterations, { at: { [X]: { '/lib/support.js': text }, [Y]: { '/lib/support.js': text } } }), input());
   assert.deepEqual(fatesNow(there), { 'F-1': 'carried /lib/support.js:1' });
+});
+
+// ------------------------------------------------------------------ what a person can deal with
+
+/**
+ * The question whether code at Y is as it was at X (`sameCode`), over one file whose lines are given at both commits,
+ * unless `at` gives the files; `reads` names every file read. The file is listed at both commits with other bytes and
+ * every pass covered it, unless the lists or `covered` say otherwise.
+ */
+function compared({ before, after, at = { X: { '/a.js': before }, Y: { '/a.js': after } }, x = [entry('/a.js')], y = [entry('/a.js', { head: 'new' })], between = [], covered = () => true, stopped }) {
+  const reads = [];
+  const read = async (path, version) => {
+    const where = version === X ? 'X' : 'Y', file = at[where][path];
+    reads.push(`${where} ${path}`);
+    if (file instanceof Error) throw file;
+    if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found', status: 404, code: 'GitItemNotFoundException' });
+    return typeof file === 'string' ? { path, version, latin1: file } : Array.isArray(file) ? { path, version, latin1: lines(...file) } : { path, version, ...file };
+  };
+  const same = sameCode({ X, Y, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between), covered, read, stopped });
+  return { reads, same, now: (location, options = { reviewed: true }) => same(location, options) };
+}
+
+test('code is as it was where its lines and three more on each side are: a line changed, taken out or put in there says otherwise, and one beyond them does not', async () => {
+  // The finding stands on lines 6 and 7 of twelve at X, so lines 3 to 10 are looked at.
+  const file = numbered(12), changed = [], removed = [], added = [];
+  for (let line = 1; line <= 12; line++) {
+    if (!await compared({ before: file, after: numbered(12, { [line]: 'another line' }) }).now('/a.js:6-7')) changed.push(line);
+    // With a line less or more above it, the finding stands a line further up or down at Y.
+    if (![6, 7].includes(line) && !await compared({ before: file, after: file.filter((_, index) => index !== line - 1) }).now(line < 6 ? '/a.js:5-6' : '/a.js:6-7')) removed.push(line);
+    if (!await compared({ before: file, after: file.toSpliced(line - 1, 0, 'a new line') }).now(line <= 6 ? '/a.js:7-8' : '/a.js:6-7')) added.push(line);
+  }
+  assert.deepEqual(changed, [3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(removed, [3, 4, 5, 8, 9, 10]);
+  assert.deepEqual(added, [4, 5, 6, 7, 8, 9, 10], 'A line put in before one of lines 4 to 10 stands among those looked at.');
+  // Every way to write a place at the source commit is read alike.
+  for (const location of ['/a.js:6-7', 'head:/a.js:6-7', 'head:/a.js:6', ' /a.js:7 ']) assert.equal(await compared({ before: file, after: numbered(12, { 1: 'another line' }) }).now(location), true, location);
+});
+
+test('near the beginning or the end of a file, how near it is belongs to the lines looked at', async () => {
+  const file = numbered(12), above = ['a new first line', ...file], below = [...file, 'a new last line'];
+  const at = async (after, moved) => { const same = []; for (let line = 1; line <= 12; line++) if (await compared({ before: file, after }).now(`/a.js:${line + moved}`)) same.push(line); return same; };
+  assert.deepEqual(await at(above, 1), [4, 5, 6, 7, 8, 9, 10, 11, 12], 'A line put in before the first one is seen from lines 1 to 3.');
+  assert.deepEqual(await at(below, 0), [1, 2, 3, 4, 5, 6, 7, 8, 9], 'And one after the last from lines 10 to 12.');
+  assert.deepEqual(await at(file.slice(1), -1), [5, 6, 7, 8, 9, 10, 11, 12], 'The first line taken out.');
+  assert.deepEqual(await at(file.slice(0, -1), 0), [1, 2, 3, 4, 5, 6, 7, 8], 'The last line taken out: line 12 is not in the file any more.');
+  // A file shorter than what is looked at, one without a last line break, and an empty one.
+  assert.equal(await compared({ before: ['one', 'two'], after: ['one', 'two'] }).now('/a.js:1-2'), true);
+  assert.equal(await compared({ before: 'one\ntwo', after: 'one\ntwo\n' }).now('/a.js:2'), true);
+  assert.equal(await compared({ before: ['one', 'two'], after: ['one', 'two', ''] }).now('/a.js:2'), false);
+  // A carriage return is a part of a line break where a line feed follows it, and a character of its line where the file ends with it.
+  assert.equal(await compared({ before: 'one\r\ntwo\r\n', after: 'one\ntwo\n' }).now('/a.js:2'), true);
+  assert.deepEqual([await compared({ before: 'one\ntwo', after: 'one\ntwo\r' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'one\ntwo' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'another\nx\ny\nz\none\ntwo\r' }).now('/a.js:6')], [false, false, false]);
+  assert.equal(await compared({ before: ['z', 'y', 'x', 'w', 'one'].join('\n') + '\r', after: ['v', 'z', 'y', 'x', 'w', 'one'].join('\n') + '\r' }).now('/a.js:6'), true);
+  // The same line further up counts as the same text: which of the two stood there before is not known.
+  const seven = numbered(7).join('\n');
+  assert.deepEqual([await compared({ before: `${seven}\n${seven}\r`, after: `${seven}\r\r\n${seven}\r` }).now('/a.js:11'), await compared({ before: `${seven}\n${seven}\r`, after: `new\n${seven}\n${seven}\r` }).now('/a.js:12')], [false, true]);
+  assert.equal(await compared({ before: '', after: ['one'] }).now('/a.js:1'), false);
+});
+
+test('for random edits code is as it was exactly where the lines looked at stand next to each other at the earlier commit too', async () => {
+  let state = 90; const random = n => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return Math.floor((state / 2 ** 32) * n); };
+  const seen = { true: 0, false: 0 };
+  for (let round = 0; round < 400; round++) {
+    // Every line's text stands once, so what is next to what is known without a comparison.
+    let number = 0; const line = () => `text ${++number}`, before = Array.from({ length: 1 + random(14) }, line), after = [...before];
+    for (let edits = random(4); edits > 0; edits--) after.splice(random(after.length + 1), random(3), ...Array.from({ length: random(3) }, line));
+    if (!after.length) continue;
+    const framed = rows => ['<3', '<2', '<1', ...rows, '1>', '2>', '3>'], joined = rows => `\n${rows.join('\n')}\n`, earlier = joined(framed(before));
+    const world = compared({ before, after });
+    for (let tries = 0; tries < 4; tries++) {
+      const start = 1 + random(after.length), end = Math.min(after.length, start + random(3)), expected = earlier.includes(joined(framed(after).slice(start - 1, end + 6)));
+      seen[expected]++;
+      assert.equal(await world.now(`/a.js:${start}-${end}`), expected, JSON.stringify({ before, after, start, end }));
+    }
+  }
+  assert.ok(seen.true > 300 && seen.false > 300, JSON.stringify(seen));
+});
+
+test('code is not shown to be as it was without the evidence: a place at the merge base or without lines, a file that is not the same one or that a pass left out, text that stands more often now, and a file that cannot be read', async () => {
+  const file = numbered(12), later = numbered(12, { 1: 'another line' });
+  const world = (more = {}) => compared({ before: file, after: later, ...more });
+  assert.equal(await world().now('/a.js:8'), true);
+  for (const location of ['base:/a.js:8', '/a.js', 'head:/a.js', 'somewhere in /a.js', '', undefined, null]) assert.equal(await world().now(location), false, String(location));
+  // A line the file does not have is not found at the earlier commit either.
+  assert.equal(await world().now('/a.js:12-13'), false);
+  // The earlier review has to have listed the file and every pass to have covered it, or the finding was not there to be
+  // found. For a finding that is there from before, that is not asked.
+  for (const [what, more] of [['a file only the later list has', { x: [] }], ['a file that a pass left out', { covered: path => path !== '/a.js' }]]) {
+    assert.equal(await world(more).now('/a.js:8'), false, what);
+    assert.equal(await world(more).now('/a.js:8', {}), true, what);
+  }
+  // Which file the path holds is in doubt: it was renamed onto it, in the lists or by the comparison of the two commits.
+  assert.equal(await world({ y: [entry('/a.js', { type: 'edit, rename', from: '/old.js', head: 'new' })] }).now('/a.js:8'), false);
+  assert.equal(await world({ between: [entry('/a.js', { type: 'rename', from: '/b.js' })] }).now('/a.js:8'), false);
+  assert.equal(await world({ between: [entry('/b.js', { type: 'rename', from: '/a.js' })] }).now('/a.js:8'), false);
+  // The same text at several places: the same one of as many is meant, and with one more or less nothing is.
+  const block = ['a', 'b', 'c', 'here', 'd', 'e', 'f'], twice = ['top', ...block, ...block, 'end'];
+  assert.equal(await compared({ before: twice, after: ['another top', ...block, ...block, 'end'] }).now('/a.js:12'), true);
+  assert.equal(await compared({ before: twice, after: ['top', ...block, ...block, ...block, 'end'] }).now('/a.js:12'), false);
+  assert.equal(await compared({ before: ['top', ...block, ...block, ...block, 'end'], after: twice }).now('/a.js:5'), false);
+  // A file with the same blob is the same file: nothing is read. Else a file that cannot be read, or compared, shows nothing.
+  const quiet = world({ y: [entry('/a.js')] });
+  assert.deepEqual([await quiet.now('/a.js:8'), quiet.reads], [true, []]);
+  const failure = new AzureError('Azure DevOps did not answer.', { kind: 'timeout' });
+  for (const [what, X, Y] of [['a read that fails at the later commit', file, failure], ['a read that fails at the earlier one', failure, later], ['no file at the earlier commit', undefined, later], ['a binary file', file, { binary: true }], ['a file that is too large', { tooLarge: true }, later]]) {
+    assert.equal(await compared({ at: { X: { '/a.js': X }, Y: { '/a.js': Y } } }).now('/a.js:8'), false, what);
+  }
+  // Where the run was stopped, a read that fails ends it as everywhere.
+  await assert.rejects(compared({ at: { X: { '/a.js': failure }, Y: { '/a.js': later } }, stopped: () => true }).now('/a.js:8'), error => error === failure);
+});
+
+test('a finding is marked where its own place and that of every report merged into it are as they were, and an earlier finding keeps its mark only as long as that is shown again', async () => {
+  const [old, now] = [commit('marked at'), commit('marked now')];
+  const place = (id, location, more = {}) => ({ id, status: 'REPORTED', finding: { location, severity: 'medium' }, ...more });
+  const merged = (id, into, location) => ({ id, status: 'MERGED', mergedInto: into, mergedFinding: { location } });
+  const carriedOver = (id, location, more = {}) => place(id, location, { carried: { review: 'aaaaaaaa', commit: old }, ...more });
+  // Every place on a file named "same" is as it was.
+  // Unless a test says otherwise, the program found every earlier finding again on the lines it is at.
+  const marksOf = async (rows, fresh, { marked = old, pushed = true, placed = new Map(rows.filter(row => row.carried).map(row => [row.id, row.finding.location])) } = {}) => {
+    const asked = [];
+    await markUnchangedCode(rows, fresh, { marked, head: now, placed, same: pushed ? async (location, { reviewed }) => { asked.push(`${reviewed ? 'reviewed ' : ''}${location}`); return String(location).startsWith('/same'); } : null });
+    return { marks: Object.fromEntries(rows.filter(row => Object.hasOwn(row, 'unchangedCode')).map(row => [row.id, row.unchangedCode === now ? 'now' : row.unchangedCode])), asked: asked.sort() };
+  };
+
+  // New findings: the place of the finding, and of each report of this run that it stands for, by any reviewer.
+  const fresh = [place('F-1', '/same.js:1'), place('F-2', '/other.js:1'), place('F-3', '/same.js:3'), merged('F-4', 'F-3', '/same.js:4'), place('F-5', '/same.js:5'), merged('F-6', 'F-5', '/same.js:6'), merged('F-7', 'F-5', '/other.js:7'),
+    { id: 'F-8', status: 'NEEDS_INFO', finding: { location: '/same.js:8' } }];
+  assert.deepEqual(await marksOf(fresh, fresh), { marks: { 'F-1': 'now', 'F-3': 'now' }, asked: ['/other.js:1', '/other.js:7', '/same.js:1', '/same.js:3', '/same.js:4', '/same.js:5', '/same.js:6'].map(location => `reviewed ${location}`) });
+
+  // Earlier findings: only one that the earlier review marked for its own commit is looked at, at its place now and at
+  // that of each report of this run that was merged into it. Whether a pass covered its file is not asked again.
+  const reports = [merged('F-21', 'F-13', '/same.js:21'), merged('F-22', 'F-14', '/other.js:22')];
+  const kept = () => [carriedOver('F-11', '/same.js:11', { unchangedCode: old }), carriedOver('F-12', '/other.js:12', { unchangedCode: old }), carriedOver('F-13', '/same.js:13', { unchangedCode: old }), carriedOver('F-14', '/same.js:14', { unchangedCode: old }),
+    carriedOver('F-15', '/same.js:15'), carriedOver('F-16', '/same.js:16', { unchangedCode: commit('another') }), carriedOver('F-17', '/same.js:17', { unchangedCode: true })];
+  assert.deepEqual(await marksOf([...kept(), ...reports], reports), { marks: { 'F-11': 'now', 'F-13': 'now' }, asked: ['/other.js:12', '/other.js:22', '/same.js:11', '/same.js:13', '/same.js:14', '/same.js:21'] });
+  // What counts is where the program found the finding's own lines again. One whose lines it did not find, and that its
+  // check or a reviewer placed on other lines, stands where nothing changed and has lost its own; one that was reported
+  // again elsewhere is looked at on its own lines and at that report.
+  assert.deepEqual(await marksOf([carriedOver('F-11', '/same.js:40', { unchangedCode: old }), carriedOver('F-13', '/same.js:21', { unchangedCode: old }), carriedOver('F-14', '/same.js:22', { unchangedCode: old }), merged('F-21', 'F-13', '/same.js:21'), merged('F-23', 'F-14', '/same.js:22')],
+    [merged('F-21', 'F-13', '/same.js:21'), merged('F-23', 'F-14', '/same.js:22')], { placed: new Map([['F-13', '/same.js:13'], ['F-14', '/other.js:14']]) }),
+  { marks: { 'F-13': 'now' }, asked: ['/other.js:14', '/same.js:13', '/same.js:21', '/same.js:22', 'undefined'] });
+  // An earlier review that made no marks of its own (0.8.0 copies what it does not know) has none to go by.
+  assert.deepEqual(await marksOf(kept(), [], { marked: null }), { marks: {}, asked: [] });
+
+  // With nothing pushed no new finding is marked: every line is as it was, and nothing tells the findings apart. An
+  // earlier one keeps its mark, unless a report of this run was merged into it.
+  const still = [carriedOver('F-11', '/same.js:11', { unchangedCode: old }), carriedOver('F-13', '/same.js:13', { unchangedCode: old }), place('F-31', '/same.js:31')];
+  assert.deepEqual(await marksOf([...still, reports[0]], [reports[0], still[2]], { pushed: false }), { marks: { 'F-11': 'now' }, asked: [] });
+});
+
+test('a comment can be closed where every finding it is about is fixed, whichever review of the chain found that and whatever it was merged into', () => {
+  const row = (marker, thread, ...findings) => ({ marker, thread, findings });
+  const left = (id, reason, into) => ({ id, reason, ...(into ? { into } : {}) });
+  const retired = [left('F-1', 'fixed'), left('F-2', 'merged', 'F-1'), left('F-3', 'merged', 'F-2'), left('F-4', 'merged', 'F-9'), left('F-5', 'needs-info'), left('F-6', 'merged', 'F-7'), left('F-7', 'merged', 'F-6'), left('F-8', 'fixed')];
+  const of = (...comments) => fixedComments(comments, retired).map(({ thread, markers, findings }) => [thread, markers.join(), findings.join()]);
+  assert.deepEqual(of(row('m1', 11, 'F-1'), row('m2', 12, 'F-1', 'F-8'), row('m3', 13, 'F-3')), [[11, 'm1', 'F-1'], [12, 'm2', 'F-1,F-8'], [13, 'm3', 'F-3']], 'Fixed, two of them fixed, and one that stands for a fixed one.');
+  // F-9 is still a finding, F-4 was merged into it, F-5 was never reported, F-6 and F-7 name each other, F-99 is unknown, and a comment without findings names none.
+  assert.deepEqual(of(row('m1', 11, 'F-9'), row('m2', 12, 'F-1', 'F-9'), row('m3', 13, 'F-4'), row('m4', 14, 'F-5'), row('m5', 15, 'F-6'), row('m6', 16, 'F-99'), row('m7', 17)), []);
+  // The rows of one thread are one comment: it is listed once, and one row that is not settled keeps it off the list.
+  assert.deepEqual(of(row('m1', 11, 'F-1'), row('m2', 11, 'F-8'), row('m1', 11, 'F-1')), [[11, 'm1,m2', 'F-1,F-8']]);
+  assert.deepEqual(of(row('m1', 11, 'F-1'), row('m1', 11, 'F-1', 'F-9')), []);
+  assert.deepEqual(of(row('m1', 11, 'F-9'), row('m2', 11, 'F-1')), []);
+  assert.deepEqual(of(row('m1', 11, 'F-1'), row('m1', 11)), []);
+  assert.deepEqual(fixedComments([], retired), []);
+});
+
+test('the round is one more than that of the earlier review after a push and the same without one; where a review of the chain said none, it is said to be that or a later one', async () => {
+  const W = commit('W'), pushed = [first, second()];
+  const at = { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } };
+  const since = (more = {}) => ({ version: 3, since: { review: '99999999', commit: W, lastId: 3, retired: [], models: ['p/a'], ...more } });
+  // An earlier review of each kind: its own round, by what it says or by its two commits.
+  for (const [what, method, number, atLeast] of [['an ordinary review', {}, 1, false], ['a later round', since({ round: 4 }), 4, false], ['one that says "or later"', since({ round: 4, roundAtLeast: true }), 4, true],
+    ['one of 0.8.0 or earlier after a push', since(), 2, true], ['one of 0.8.0 or earlier without a push', since({ commit: X }), 1, true], ['one of 0.7.2', { ...since(), version: 2 }, 2, true], ['a round that is none', since({ round: 0 }), 2, true], ['a round that is no number', since({ round: '3' }), 2, true]]) {
+    const earlier = () => reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2')], method, uncovered: { 2: ['/b.js'] } });
+    const after = await prepare(service(pushed, { at }), { snapshot: snapshotOf(pushed), earlier: earlier() }), again = await prepare(service([first]), { snapshot: snapshotOf([first]), earlier: earlier() });
+    assert.deepEqual([after.round, after.roundAtLeast, again.round, again.roundAtLeast], [number + 1, atLeast, number, atLeast], what);
+    // Marks count only from a review that says its round: from AZPR 0.9.0 on, each review tests them for its own commit.
+    const says = method.since?.round === 4;
+    assert.deepEqual([after.marked, again.marked], says ? [X, X] : [null, null], what);
+    assert.deepEqual([typeof after.same, again.same], ['function', null], `${what}: without a push no code is told from other code.`);
+  }
+});
+
+test('whether a new finding stands on code that did not change is asked of the two commits the run compares', async () => {
+  const iterations = [first, second()], text = numbered(20);
+  const at = { [X]: { '/c.js': lines(...text) }, [Y]: { '/c.js': lines(...numbered(20, { 3: 'line 3 changed' })) } };
+  const same = async (location, { uncovered, options = { reviewed: true } } = {}) => (await prepare(service(iterations, { at }), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { uncovered }) })).same(location, options);
+  assert.deepEqual([await same('/c.js:12'), await same('/c.js:5'), await same('/a.js:5'), await same('/elsewhere.js:5')], [true, false, true, false]);
+  // The second pass of the earlier review left the file out: nobody can say that the finding was there to be found.
+  assert.equal(await same('/c.js:12', { uncovered: { 2: ['/c.js'] } }), false);
+  assert.equal(await same('/c.js:12', { uncovered: { 2: ['/c.js'] }, options: {} }), true);
 });

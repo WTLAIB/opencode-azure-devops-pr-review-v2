@@ -13,8 +13,9 @@ other component's configuration.
    - **Pull Request Threads: Read & write** — reading discussions and posting
      comments.
 
-   Global PATs ("All accessible organizations") stop working on 2026-12-01; use
-   an organization-scoped token. `Code: Read & write` also works but allows
+   Global PATs ("All accessible organizations") stop working on
+   [2027-01-27](https://devblogs.microsoft.com/devops/reduce-pat-usage-in-azure-devops-2026-refresh/);
+   use an organization-scoped token. `Code: Read & write` also works but allows
    pushing code, which AZPR never needs.
 2. In OpenCode's terminal UI, run `/pr-setup` and paste the PAT into its
    dialog: AZPR asks Azure DevOps whether it works, then saves it alone in a
@@ -126,7 +127,7 @@ Paths are relative to
 | Only for a review made with `--since`: the changed files of the iteration the earlier review reviewed, as listed now | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
 | Only for a review made with `--since`, where the PR has a later iteration: what changed since the iteration the earlier review reviewed, and since each older one at which a finding that is still open was reported | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={m}` | Code (Read) |
 | Only for a review made with `--since`, where the source commit changed: whether the commit the earlier review reviewed is in the history of the source now | `GET diffs/commits?baseVersion={X}&baseVersionType=commit&targetVersion={Y}&targetVersionType=commit&$top=1` | Code (Read) |
-| Discussions, existing markers and read-back | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
+| Discussions, existing markers and read-back; for a review made with `--since` also which comments of fixed findings are still open, where there is such a comment | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
 | File content and folder listings at a commit | `GET items?path=…` / `GET items?scopePath=…&recursionLevel=…` with `versionDescriptor.versionType=commit` | Code (Read) |
 | The whole repository at a commit as a zip, for content search | `GET items?scopePath=/&recursionLevel=Full&$format=zip` with `versionDescriptor.versionType=commit` | Code (Read) |
@@ -238,7 +239,8 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   repository, like any other failed read, ends the run without a review. A
   list that Azure DevOps cut short and still ended plainly would be taken for
   whole: that cannot be seen from its answer. A review without `--since` reads
-  its pages as before.
+  its pages as before; where they do not show the list to be complete by this
+  rule, it does not say that the PR can be wrapped up.
 
 ## Reliability
 

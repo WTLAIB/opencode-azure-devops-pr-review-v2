@@ -1,17 +1,21 @@
 // What a person can do from AZPR's terminal panel. After a review or a comment preview: have the comments
-// previewed, post the preview, leave findings out or change a level, reset those adjustments. While a run is
-// under way: stop it. The panel lists these in one row at its foot; picking one asks what is needed in the
-// host's own dialogs and then sends the same command a person would type, /pr-comment or /pr-stop, to the
-// session on screen. Nothing else is ever sent from the terminal part, and nothing is decided here: the server
-// part takes the command as it takes a typed one, with its own checks, its notices and its receipt.
+// previewed, post the preview, leave findings out or change a level, reset those adjustments, and once the
+// comments are dealt with or a fix was pushed: have the new commits reviewed. While a run is under way: stop it.
+// The panel lists these in one row at its foot; picking one asks what is needed in the host's own dialogs and
+// then sends the same command a person would type, /pr-comment, /pr-stop or a review's own command with
+// `--since`, to the session on screen. Nothing else is ever sent from the terminal part, and nothing is decided
+// here: the server part takes the command as it takes a typed one, with its own checks, its notices and its
+// receipt.
 //
 // What is offered comes from the runtime, in the metadata of the notice that offers it (`previewActions` in
-// comments.mjs for a review or a preview; the run's ID with its STARTED notice), and is checked before it gets
-// here (`nextOf` and `stopOf` in tui-model.mjs): a command is made only of a review ID, finding IDs, level
-// names and the word for the review's comments, or of a run ID, all of the checked forms, never of a text.
+// comments.mjs for a review or a preview, `nextRound` in runtime.mjs for the next round; the run's ID with its
+// STARTED notice), and is checked before it gets here (`nextOf`, `againOf` and `stopOf` in tui-model.mjs): a
+// command is made only of a review ID, finding IDs, level names and the word for the review's comments, or of a
+// run ID, or it is the whole command of the next round, all of the checked forms, never of a text.
 // Every /pr-comment command hands that word back (`--seen`): a notice shows what its own conversation was
 // told, and the runtime refuses a command whose review was planned or adjusted since, from wherever. /pr-stop
-// names its run, and a run that has ended is not stopped.
+// names its run, and a run that has ended is not stopped. The next round names its PR and what becomes of the
+// comments, so that neither another review used meanwhile nor a setting changes what was asked about.
 //
 // Nothing here imports anything, so that the order of the dialogs is tested with scripted answers
 // (tests/tui-actions.test.mjs); src/tui-view.jsx supplies the dialogs and the sending.
@@ -82,6 +86,8 @@ export function actionRows(next) {
     ...(next.adjust && next.findings.length ? [{ id: 'adjust', key: 'a', label: 'Adjust findings…' }] : []),
     // Both lists are cleared at once, which is more than the last step undone.
     ...(next.adjust && adjusted ? [{ id: 'reset', key: 'u', label: 'Reset adjustments' }] : []),
+    // Last: before it come the fixes, which a person makes and pushes elsewhere.
+    ...(next.again ? [{ id: 'again', key: 'r', label: 'Review new commits…' }] : []),
   ];
 }
 
@@ -109,6 +115,13 @@ export const publishCommand = next => ({ name: 'pr-comment', text: `${next.revie
 export const resetCommand = next => ({ name: 'pr-comment', text: `${next.review} --reset ${seen(next)}` });
 /** The command that stops the run under way. It names the run, so it stops no other one. */
 export const stopCommand = next => ({ name: 'pr-stop', text: next.stop });
+/** The command of the next round, as the runtime wrote it (`againOf` in tui-model.mjs). */
+export const againCommand = ({ again }) => ({ name: again.name, text: again.text });
+// The answer that starts the next round, by the comment flag its command carries: what becomes of the comments, and
+// that they are POSTED in the row's title, which a narrow terminal cuts last. The host draws a row's title and its
+// description in one line of 52 cells and cuts what is longer, so the two together are no longer than that.
+const AFTERWARDS = { '--preview': { title: 'Yes, review it', description: 'Comments are previewed, not posted' }, '--no-comment': { title: 'Yes, review it', description: 'No comments are prepared or posted' },
+  '--publish': { title: 'Yes, review it and POST its comments', description: 'without asking' } };
 
 /**
  * The command that saves `adjustments` for a preview's review, or undefined when they are the saved ones.
@@ -179,6 +192,18 @@ export function createActions(host) {
     await dispatch(sessionID, publishCommand(next), still);
   }
 
+  /**
+   * The next round is asked about first, with "no" first: without a push there may be nothing to review, and its receipt
+   * then takes the place of the steps shown now; and which PR it is and what becomes of the comments is said before
+   * anything runs.
+   */
+  async function reviewAgain(next, sessionID, still) {
+    const answer = await dialog.select({ title: `Review what was pushed to PR #${next.again.pr}?`, search: byBeginning, options: [
+      { title: 'No, not now', value: 'keep', description: 'If your fixes are not pushed yet' },
+      { ...AFTERWARDS[next.again.comments], value: 'again' }] });
+    if (answer === 'again') await dispatch(sessionID, againCommand(next), still);
+  }
+
   /** Stopping is asked once more, with "no" first: the run goes on unless a person says otherwise. */
   async function stopRun(next, sessionID, still) {
     const answer = await dialog.select({ title: 'Stop this run?', search: byBeginning, options: [
@@ -241,7 +266,7 @@ export function createActions(host) {
 
   return {
     /**
-     * Run one action (`plan`, `publish`, `adjust`, `reset` or `stop`) for what a notice offers, in the session
+     * Run one action (`plan`, `publish`, `adjust`, `reset`, `again` or `stop`) for what a notice offers, in the session
      * on screen. `still` says whether the panel still offers it there; without one it is taken to.
      */
     async run(id, next, sessionID, still = () => true) {
@@ -252,6 +277,7 @@ export function createActions(host) {
         else if (id === 'publish') await publish(next, sessionID, still);
         else if (id === 'adjust') await adjust(next, sessionID, still);
         else if (id === 'reset') await dispatch(sessionID, resetCommand(next), still);
+        else if (id === 'again') await reviewAgain(next, sessionID, still);
         else if (id === 'stop') await stopRun(next, sessionID, still);
       } catch {
         // A dialog the host could not show: nothing was sent, and the commands can still be typed.

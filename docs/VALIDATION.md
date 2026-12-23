@@ -48,10 +48,10 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.8.0 candidate and gpt-6.1-terra, a review of the
-  test PR made for `--since`, and after each of two pushes a `--since` that
-  told half a correction from a whole one; nothing was posted
-  ([0.8.0 acceptance](#080-release-candidate-acceptance-2026-12-24)).
+  The latest: with the 0.9.0 candidate and gpt-6.1-terra, three rounds on the
+  test PR with a push before the second and the third, which showed what was
+  fixed, what was left and what was in the way each time; nothing was posted
+  ([0.9.0 acceptance](#090-release-candidate-acceptance-2026-12-24)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -141,6 +141,7 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | Bun 1.4.4, whose fetch takes per-request `proxy` and `tls` options and rejects a refused tunnel with the proxy's status | `host.mjs`; `azure.mjs` | the binary's own version; the smoke's proxy and CA steps (a 407 explained) |
 | The error of `session.get` and `session.remove` for a missing session: `Session.NotFoundError` from 2.2.4 through 2.5.1, `SessionNotFoundError` from 2.6.0 | `host.mjs`; `rules/persistence.md`; ARCHITECTURE; tests | the background-compaction fixture with `--cleanup`, also on 2.5.0; source: `packages/plugin/src/promise/adapter.ts` (`isMissingSession`, `SessionNotFoundError`) |
 | A conversation nobody named has no stored title (2.3.0 to the tested version) | `host.mjs`; tests | the smoke's naming step; source: `packages/core/src/session.ts` (`Session.create`) and `packages/util/src/session-title-fallback.ts` (`displayLabel`) |
+| A forked conversation holds copies of the messages before the fork, with their texts and metadata, and none of what still waits in the inbox; the ID of a copy is the fork's own and the message's number, which has no leading zeros (seen on 2.5.0 and 2.6.7, 2026-12-24) | `tui-model.mjs`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's fork step, also on 2.5.0; source: `packages/core/src/session/projector.ts` (`projectFork`, `forkedID`) |
 | An agent's default `external_directory` permission is `allow` (2.0.31 to the tested version) | `runtime.mjs`; tests | source: `packages/schema/src/agent.ts` (`default`) and `packages/core/src/agent.ts` (`Info.default`) |
 | 2.4.0 and later ask for every directory (`*`) for a shell command they cannot analyse | `runtime.mjs`; DEBUGGING | source: `packages/core/src/shell/permissions.ts` (`requests`) |
 | A managed `tool.use` deny refuses a permission request before a plugin's hook from 2.4.4 (a hook of its own through 2.4.3); from 2.4.4 a managed `experimental.tool.auto` deny turns a request the hooks did not refuse into a question | `runtime.mjs`; ARCHITECTURE; ENTERPRISE; VERIFICATION | source: `packages/core/src/managed-policy.ts` (`toolPolicy`) and `packages/core/src/permission.ts` (`evaluateInput`) |
@@ -161,6 +162,7 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | The terminal UI's command palette opens a session by its ID (2.4.4 and later) | REVIEWING | source: `packages/tui/src/component/command-palette.tsx` (`parseSessionID`, `sessionID`) |
 | A plugin can put a form to a person in a session (`session.form`, from 2.4.5) | ROADMAP | source: `packages/core/src/plugin/host.ts` (`form`, `sessionForms`) |
 | A list with a search of its own is shown as that search returns it, without category headings and with a row's category in place of its footer; the host's own search finds a letter anywhere in a title (2.3.0 to the tested version) | `rules/terminal-panel.md` (the host's own search); ARCHITECTURE; the terminal part | source: `packages/tui/src/ui/dialog-select.tsx` (`flatten`, `searchFooter`, `fuzzysort`) |
+| A row of a list is one line, its title and then its description, cut where the line ends: 52 cells of the dialog AZPR asks in (2.6.7, 2026-12-24) | `tui-actions.mjs`; `rules/terminal-panel.md`; tests | source: `packages/tui/src/ui/dialog-select.tsx` and `packages/tui/src/ui/dialog.tsx` (`dialogWidth`); the panel fixture, once with a row of 51 cells, which showed whole |
 | The scroll box handles and stops its bar's press, drag and release in its own handlers, which run first (2.3.0 to the tested version); OpenTUI 0.9 (2.4.0 and later) ends a drag whose release it never saw at the next press, with a release it makes up | `rules/terminal-panel.md`; ARCHITECTURE; the terminal part; tests | source of OpenTUI 0.9.18 (from 2.6.0), whose scroll box, bar and drag handling are those of 0.9.13; the panel fixture (drags of the bar's thumb onto a step, onto `close` and onto rows); `click` control |
 | Tables fitted by OpenTUI's code (read in 0.8.4 and 0.9.9); character references decoded as Markdown asks (2.4.0 and later) | ARCHITECTURE; the terminal part | source of OpenTUI 0.9.18, whose table fitters and native Markdown parser are the files of 0.9.13; the panel fixture |
 | A key press and a paste are different events of the terminal UI's input parser, which 2.4.0 replaced | tests | the setup fixture, which pastes one token and types another key by key, also with `--native`; source of OpenTUI 0.9.18, whose input parser is that of 0.9.13 |
@@ -180,6 +182,57 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.9.0 release candidate acceptance (2026-12-24)
+
+Commit `e90edb2` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents only. The
+change from `d1ccbdd` makes every completed review say whether the pull request
+can be wrapped up.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,074 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both the panel's new step was picked in the real terminal UI, declined once and then sent. |
+| What the models are asked | A test holds the prompts, the tools and every request of an ordinary, a `--since` and a comment run to digests taken from 0.8.0's own code: the same bytes. So the ten measured cases of 0.8.0's fix check were not run again. |
+| Random chains of reviews | 51,179 chains of up to five reviews on the unit tests' stand-ins, about 204,000 reviews with `--since` in all: the round, the mark on unchanged code, what is in the way, the comments that can be closed and the notices, held to rules written apart from the code. No violation; all thirteen broken versions tried were found. |
+| Unchanged code on real file histories | 25,000 line ranges in 1,000 pairs of versions of this repository's own files: none was called unchanged whose lines, with those around them, do not stand in the earlier version. Of 14,370 that git's diff left alone, 147 (1%) counted as changed, which is the careful side: 132 of them in files with more than 2,000 changed lines, which the comparison does not align. |
+| Deliberately broken copies | 186 single faults in the new rules, one at a time: each failed a unit test. |
+| 0.8.0's own code on what this version saves | It lists, previews, adjusts, posts and builds on such reviews. |
+| Three real reviews that 0.8.0 saved, of one test PR | What is in the way was worked out by hand first: the program says the same of a copy that holds the fact 0.8.0 did not save. As saved, they say nothing, which is the rule. |
+
+### Live, on Azure DevOps Services
+
+The tested commit, installed from GitHub on the maintainer's OpenCode 2.6.7
+service, on the private test PR of the 0.8.0 run (7 changed files), with
+`gpt-6.1-terra` twice, output language zh-TW, previews only. What rounds 2 and
+3 should say was written down before their pushes. A script that reads the saved
+record and the repository, and uses no code of AZPR, worked the closing line
+out again: the same words every time.
+
+| Step | Result |
+| --- | --- |
+| `/pr-check` | READY, every row `ok` |
+| `/pr-review <PR URL> --preview` | COMPLETE in 88 s: round 1, 11 findings, cannot be wrapped up yet: 5 high and 3 medium in the way, 3 low listed |
+| **Review new commits…** in the terminal panel, with nothing pushed | "No" sent nothing. "Yes" sent the command; it ended within seconds, before any model ran, and said that nothing changed since that review. |
+| A push that corrects five of the 11, then `--since` | COMPLETE in 39 s: round 2, the five fixed, the other six still there, nothing new; cannot be wrapped up yet: 2 high and 3 medium. All of it as written down. |
+| A push that corrects the other six, then the panel's step | COMPLETE in 52 s: round 3, all six fixed, as written down. The reviewers reported three new high findings, on lines this push had changed: it had put a file write between a check and the update that relies on it, without a lock. So it still cannot be wrapped up, which is the rule; no third push was made. |
+| `/pr-comment --exclude` with those three | Can be wrapped up, with the three named as left out by a person; no model ran. |
+| A terminal screen that was open while the candidate replaced 0.8.0 | It showed "Plugin failed: azpr" once, while both stood in the configuration, and then had the new panel: after the next review it offered the new step, without a restart. |
+| What was written to the pull request | Nothing: all 95 requests of these runs were GET. Its 16 threads were the same before and after; Azure DevOps added its own entry for each push. |
+
+### Not verified
+
+- Live, a review that says by itself that the pull request can be wrapped up: the
+  third round reported new findings, so the answer came once they were left out.
+- The links to comments that can be closed, on Azure DevOps Services: the live
+  run posted no comment, so which threads are named was tested on the stand-in
+  only. Azure DevOps documents no address of a comment thread, and where such
+  a link leads was not looked at.
+- That a pull request which can be wrapped up is free of defects. Nothing can
+  show that: the answer counts what the review found.
+- Other models, and a pull request with hundreds of files.
 
 ## 0.8.0 after publication (2026-12-24)
 

@@ -6,8 +6,9 @@ that apply everywhere and lists the other areas' files: read it first.
 Read with it: [Authorization](authorization.md) and
 [Persistence and privacy](persistence.md) for which review is a conversation's
 current one and when a run's record is retired; [Publication](publication.md)
-for what the steps of a preview do; [Setup](setup.md) for the setup dialogs,
-which run in the same terminal part.
+for what the steps of a preview do; [Reviews made with `--since`](since.md)
+for the review that the step of the next round starts; [Setup](setup.md) for
+the setup dialogs, which run in the same terminal part.
 
 A rule below that ends in "The conditions:" and one or more links is stated
 here in short. Each linked section holds conditions of the rule that this file
@@ -30,15 +31,18 @@ written, and write a new one there, not here.
   every other notice stays as it was.
 - The one thing the panel sends is the command of a step a person picked,
   with a click or with its key while the panel has the keyboard:
-  `/pr-comment` for what a review or a preview offers, and `/pr-stop` for
-  the run under way. Nothing is sent by itself: not on a notice, not on a
-  timer. The command is made in `tui-actions.mjs`, which imports nothing so
-  that its dialogs are tested with scripted answers, and is sent in one place
-  of the view, with the host's `client.session.command`, to the session on
-  screen. The server part takes it like a typed one: its checks, its notices
-  and its receipt are the same. Add a step only for one a receipt or a
-  STARTED notice names, and none that sends another command without changing
-  this rule and the test that holds it (`tests/release.test.mjs`).
+  `/pr-comment` for what a review or a preview offers, `/pr-stop` for the run
+  under way, and for the next round of a review its own command with
+  `--since`. Nothing is sent by itself: not on a notice, not on a timer, and
+  the panel looks for no new commit. The first two are made in
+  `tui-actions.mjs`, which imports nothing so that its dialogs are tested
+  with scripted answers; the third is the runtime's, handed on as it is
+  (below). A command is sent in one place of the view, with the host's
+  `client.session.command`, to the session on screen. The server part takes
+  it like a typed one: its checks, its notices and its receipt are the same.
+  Add a step only for one a receipt or a STARTED notice names, and none that
+  sends another command without changing this rule and the test that holds it
+  (`tests/release.test.mjs`).
 - What can be picked is the runtime's word, never worked out from a document:
   `previewActions` (`comments.mjs`) writes it into the metadata of the notice
   that offers it (a preview's receipt, the saved preview shown again, the
@@ -46,7 +50,37 @@ written, and write a new one there, not here.
   `nextOf` (`tui-model.mjs`) checks every value before a command is made of
   it: IDs by their form, levels by name, the review against the one shown.
   Anything unexpected offers nothing, and only the notice that happened last
-  offers.
+  offers. Which one that is the notices' IDs say (`byCreation`): they sort by
+  time, and the copies that the host makes for a forked conversation, which
+  share the fork's ID, by the number behind it, which has no leading zeros.
+- The step of the next round ("Review new commits…") sends a command that the
+  runtime wrote whole (`nextRound` in `runtime.mjs`, `azpr.next.again`), and
+  `againOf` holds it to one form from its first character to its last: one of
+  the three review commands, the page of a PR on `dev.azure.com`, `--since`
+  and one comment flag. It carries everything it depends on, since a person
+  confirms it by what it says: the PR, so that a review of another one used
+  meanwhile changes nothing, and always a comment flag, the one typed for the
+  review or else the one its setting stands for, so that what follows is what
+  the question said, whatever the settings are by then. The question names the
+  PR. Its first row reviews nothing, and its second says what becomes of the
+  comments, with `--publish` that they are POSTED without another question.
+  The host draws a row in one line, its title and then its description, and
+  cuts it: the two fit the 52 cells of it that show, which a test counts. A
+  person's typed form in a receipt or a preview stays short (`typed`). It is
+  offered with what is said last of a finished review: a COMPLETE receipt that
+  no comment step follows, a preview's receipt, the saved preview shown again,
+  and the receipt of a run that posted or had nothing to post; beside the
+  other steps or alone, also where the findings are too many to list. Not
+  where the command would be refused for what the process knows then: the
+  offer asks what the command asks, by the same functions (the organization of
+  the settings, and the review that `--since` would choose now, which can be a
+  later one than this, and whether it can be built on). Nor where the review
+  says itself that the whole PR has to be reviewed again, or in one of AZPR's
+  own sessions, where a review command is refused. What is under way is not
+  asked, as it is not for the other steps: a run can begin or end before a
+  step is picked, and a command that meets one is refused and says so. It
+  carries no `--seen`: it acts on the PR and not on what the panel shows of a
+  preview, and `--since` finds the PR's latest review itself.
 - A run that starts says with its STARTED notice that it can be stopped
   (`azpr.next.stop`, the run's ID, written where the notice is: `launch` in
   `runtime.mjs`), and `stopOf` holds that to its form and to the run the
@@ -79,8 +113,8 @@ written, and write a new one there, not here.
   other. `buildPanel` holds an offer to its kind of document as well.
   The conditions: [What can be done
   next](../ARCHITECTURE.md#what-can-be-done-next).
-- A step's command names its review and, with `--seen`, what that review's
-  comments were when the step was offered (`commentToken` in `comments.mjs`:
+- A comment step's command names its review and, with `--seen`, what that
+  review's comments were when the step was offered (`commentToken` in `comments.mjs`:
   the saved preview and the adjustments), so that what is on screen is what
   is acted on. A panel knows only what its own conversation was told; a
   command typed in a review's own session, or another client, changes the

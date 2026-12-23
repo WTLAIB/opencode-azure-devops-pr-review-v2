@@ -3,7 +3,10 @@
 The terminal panel on this page was recorded with the 0.5.8 release candidate
 on 2026-12-05; the Azure DevOps captures, the adjustment of findings and the
 setup dialogs with the 0.5.7 release candidate on 2026-12-02. Each section
-names its version.
+names its version. Since 0.9.0 a report opens with whether the PR
+[can be wrapped up](REVIEWING.md#round-by-round-what-is-left-and-when-to-stop),
+and the panel's foot has one more step, **Review new commits…**; the
+recordings do not show these.
 
 No credential, provider configuration, or private reasoning is included in the
 published media. Raw recordings and connection files remain private. See the

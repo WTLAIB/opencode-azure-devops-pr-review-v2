@@ -10,10 +10,11 @@
  */
 import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
 import { searchLimitation, stageName } from './attribution.mjs';
+import { listedWhole, openThreads } from './azure.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
 import { applyChecks, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
 import { splitsWork } from './session.mjs';
-import { prepareSince, undecided, LOCATION } from './since.mjs';
+import { prepareSince, undecided, fixedComments, markUnchangedCode, LOCATION } from './since.mjs';
 
 export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -185,6 +186,24 @@ async function describeMove(ctx, run, snapshot, freshness, reported) {
   return move;
 }
 
+/**
+ * The comments on the PR that a person can close: those all of whose findings the reviews of the chain found fixed
+ * (`fixedComments`) and whose thread AZPR opened with their marker and nobody closed (`openThreads`), each by its thread
+ * and its findings. The PR's threads are read once, and only where there is such a comment. Only on record, for a
+ * person: threads that cannot be read are said so (`error`), and nothing else depends on them.
+ */
+async function openComments(ctx, run, snapshot, { comments, retired }) {
+  const settled = fixedComments(comments, retired);
+  if (!settled.length) return undefined;
+  try {
+    const open = openThreads(await ctx.azure.threads(run, snapshot));
+    const rows = settled.filter(({ thread, markers }) => markers.some(marker => open.get(thread)?.has(marker))).map(({ thread, findings }) => ({ thread, findings }));
+    return rows.length ? { threads: rows } : undefined;
+  } catch (error) {
+    if (!run.active) throw error;
+    return { error: String(error?.message ?? error).slice(0, 300) };
+  }
+}
 
 // ------------------------------------------------------------------ findings and their checks
 
@@ -791,6 +810,7 @@ export async function runReview(ctx, run, request) {
   }
   const settled = settleChecks(carriedRows, { again, unsettled, placed: since?.placed, now: { review: run.id, commit: snapshot.head } });
   const dispositions = [...settled.rows, ...fresh], stays = settled.rows.filter(row => row.status === 'REPORTED');
+  if (building) await markUnchangedCode(dispositions, fresh, { marked: since.marked, head: snapshot.head, same: since.same, placed: since.placed });
   const reportOf = ({ session, label, text: body }) => {
     const value = renameReferences(body, named(session, survivorOf));
     // A heading that says which session wrote it, such as "Reviewer 1 of 2, part 3 of 7".
@@ -839,6 +859,8 @@ export async function runReview(ctx, run, request) {
   progress(run, `Review finished: ${reported} reported finding(s)${building ? `, ${stays.length} of them from the earlier review` : ''}, ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} by every reviewer` : ''}.`);
   if (since && !building) warnings.push(`This run was to review what changed since review ${since.review}; no session of it gave a usable review, so nothing of that review was carried and it stays as it is.`);
 
+  const retired = building ? [...since.retired, ...settled.retired] : [];
+  const fixedOnPr = building ? await openComments(ctx, run, snapshot, { comments: since.comments, retired }) : undefined;
   const { freshness, moved } = await finalRecheck(ctx, run, snapshot, warnings);
   // Only on record, for the report and a person: the review's warnings are input to comment planning, and what changed
   // after the reviewed commit was reviewed by nobody.
@@ -846,22 +868,22 @@ export async function runReview(ctx, run, request) {
   // A review made of what is carried alone is complete without a session: nothing was left to review.
   const status = usable || building ? 'COMPLETE' : 'PARTIAL';
   return {
-    status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), dispositions, newFindings: [], findings,
+    status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), listWhole: listedWhole(snapshot), ...(fixedOnPr ? { openComments: fixedOnPr } : {}), dispositions, newFindings: [], findings,
     report: reports.join('\n\n'),
     reviewWarnings: [...new Set(warnings)],
     coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], initialReports, verification: 'none',
     // How the findings were produced, for every later reader of the record: which models were asked for, what each
     // pass did, and whether the duplicate check and the rating ran.
-    // A review that builds on an earlier one says so (version 3, `since`): the earlier review and its commit, the
-    // counts, what its earlier findings became (`findings`) and how they were checked (`check`), the highest finding
+    // A review that builds on an earlier one says so (version 3, `since`): the earlier review and its commit, which
+    // round of its chain it is, the counts, what its earlier findings became (`findings`) and how they were checked (`check`), the highest finding
     // number of the chain, what left the findings along it, the models of the reviews it builds on and what it was
     // given of comments. After it is saved, nothing is read from the earlier review.
     method: { kind: 'reviewers', version: building ? 3 : 1, requested: [...settings.models[run.profile].reviewers], passes: passRecords, duplicateCheck, rating,
-      ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration,
+      ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration, round: since.round, ...(since.roundAtLeast ? { roundAtLeast: true } : {}),
         files: { reviewed: reviewedNow, carried: since.carried.length },
         findings: { ...became, new: fresh.filter(row => row.status === 'REPORTED').length },
         check: { findings: asked, sessions: checked.length, failed: unanswered.length, undecided: stays.filter(row => undecided(row.check)).length },
-        lastId: offset + collected.length, retired: [...since.retired, ...settled.retired], models: since.models, comments: since.comments } } : {}) },
+        lastId: offset + collected.length, retired, models: since.models, comments: since.comments } } : {}) },
     // A person's adjustments of the earlier review, for its findings that are still there: the runtime puts them on
     // the new review's record.
     ...(building && since.adjustments ? adjustmentsOf(since.adjustments, new Set(stays.map(row => row.id))) : {}),

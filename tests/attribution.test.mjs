@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   CONTEXT_LIMITS, renderReceipt, renderDiagnosticNotices, searchLimitation, describeReview, conversationTitle, renderCommentActions, renderFinalReport, renderCheckReport, renderPublication,
-  reviewProvenance, provenanceReport, methodText, renderIncompleteDraft, renderReviewSummary, commentAttribution, coverageNote, enclose, renderOtherPlaces, stagesInOrder, stageName, sinceRecord, madeSince } from '../src/attribution.mjs';
+  reviewProvenance, provenanceReport, methodText, renderIncompleteDraft, renderReviewSummary, commentAttribution, coverageNote, enclose, renderOtherPlaces, stagesInOrder, stageName, sinceRecord, sinceText, roundOf, madeSince } from '../src/attribution.mjs';
+import { parseReviewRequest } from '../src/output.mjs';
 import { buildPanel, disclose } from '../src/tui-model.mjs';
 
 function freeze(value) {
@@ -23,10 +24,12 @@ const settings = { returnReport: 'receipt', outputLanguage: 'zh-TW' };
 const finding = (id, severity = 'high') => ({ id, summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', location: 'head:/src/a.ts:3', severity, suggestion: 's' });
 
 test('comment actions give commands that need no review ID first, keep the ID form, and explain retention and safe re-runs', () => {
-  for (const language of ['en', 'zh-TW', 'zh-CN']) {
+  for (const [language, whole] of [['en', ' (each list replaces the saved one),'], ['zh-TW', '；新的清單會取代已存的），'], ['zh-CN', '；新的清单会取代已存的），']]) {
     const text = renderCommentActions('12345678', language);
     // The short commands, in the order a person uses them; the example IDs are IDs a review has (F-1, F-2, …).
     assert.match(text, /^## [^\n]+\n\n- [^\n]+: `\/pr-comment`\n- [^\n]+: `\/pr-comment --exclude F-1,F-2`, `\/pr-comment --severity F-3=low`\n- [^\n]+: `\/pr-comment --publish`\n\n/, language);
+    // A list is a whole one: a finding left out before, by a round before this one too, comes back where it is not named again.
+    assert.ok(text.split('\n').find(line => line.includes('--exclude')).includes(whole), text);
     // The ID form stays for acting on this review later, with where to find the IDs and the options.
     assert.match(text, /`\/pr-comment 12345678 --publish`/);
     assert.match(text, /`\/pr-comment --list`/);
@@ -351,6 +354,8 @@ test('a report states status, coverage and method separately and keeps items tha
     const movedOpening = renderFinalReport({ ...review, sourceMoved: moved }, language).split('\n\n').slice(0, 4);
     assert.deepEqual(movedOpening.slice(1), [banner[language], covered[language], '## PR Review Summary'], language);
     assert.match(movedOpening[0], /^\*\*.*`bbbbbbbbbbbb`.*`cccccccccccc`.*\*\*$/, language);
+    // Before whether the PR can be wrapped up, too, which the rest follows.
+    assert.deepEqual(renderFinalReport({ ...review, sourceMoved: moved }, language, 'OPENING').split('\n\n').slice(0, 4), [movedOpening[0], 'OPENING', ...movedOpening.slice(1, 3)], language);
     // A review without a usable answer has no checked findings to speak of: it says that and its coverage, and
     // nowhere that findings were checked by their reviewer.
     assert.deepEqual(opening('PARTIAL', language, 3), [partial, covered[language], overview], language);
@@ -447,9 +452,13 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
   for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`To have those files reviewed, run /pr-${mode} --since in this conversation: it reviews them and what changed since, and keeps the rest.`), mode);
   // The comment flag that was typed goes with it: without it the settings would decide what follows that review.
   for (const flag of ['--preview', '--publish', '--no-comment']) assert.ok(notice({ advice: { flag } }).endsWith(`To have those files reviewed, run /pr-review --since ${flag} in this conversation: it reviews them and what changed since, and keeps the rest.`), flag);
-  // A review that `--since` would refuse to build on: the command that was typed, for the whole PR, with that flag's own reason.
-  assert.equal(notice({ advice: { unfit: 'its list of the changed files was incomplete' } }), `${names} To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
-  assert.ok(notice({ advice: { unfit: 'x', follows: true } }).endsWith(' run the same command again once the automatic comment step that follows has ended, for the whole PR: --since cannot build on this review (x).'));
+  // A review that `--since` cannot go on from (`whole` in the answer of `wrapUp`, which the line on wrapping up goes by
+  // too): the command that was typed, for the whole PR, with that flag's own reason where the review's record bars it.
+  const wrapped = { line: 'cannot be wrapped up yet', way: 'look', whole: false, unfit: '', leave: [] };
+  assert.equal(notice({ wrapUp: wrapped }), `${names} ${since}`);
+  assert.equal(notice({ wrapUp: { ...wrapped, whole: true } }), `${names} To have those files reviewed, run the same command again, for the whole PR.`);
+  assert.equal(notice({ wrapUp: { ...wrapped, whole: true, unfit: 'its list of the changed files was incomplete' } }), `${names} To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
+  assert.ok(notice({ wrapUp: { ...wrapped, whole: true, unfit: 'x' }, advice: { follows: true } }).endsWith(' run the same command again once the automatic comment step that follows has ended, for the whole PR: --since cannot build on this review (x).'));
   // Where a command without a URL would take another PR, the command names this one's, and needs no conversation. A
   // comment step that runs first is waited for: until it has ended, the command is refused.
   const url = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7';
@@ -838,7 +847,7 @@ const CARRIED = { review: 'abcd1234', commit: 'c'.repeat(40) };
 const earlier = (id, severity = 'high', extra = {}) => reported(id, severity, { carried: CARRIED, origin: { ...CARRIED, location: 'head:/src/a.ts:3' }, check: { state: 'open', reason: `${id} still stands.` }, ...extra });
 
 test('what a review says it builds on is taken by its form: an ID, a commit and counts, or nothing', () => {
-  const record = { review: 'abcd1234', commit: 'c'.repeat(40), short: 'cccccccccccc', files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, retired: [], models: ['p/old'] };
+  const record = { review: 'abcd1234', commit: 'c'.repeat(40), short: 'cccccccccccc', round: null, files: { reviewed: 2, carried: 3 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 1, new: 2 }, check: { findings: 2, sessions: 1, failed: 0, undecided: 0 }, retired: [], models: ['p/old'] };
   assert.deepEqual(sinceRecord(sinceMethod()), record);
   // A review of 0.6.0 to 0.7.2 (version 2) builds on an earlier one as well; it knows no states and no check.
   const none2 = { open: 0, partly: 0, unclear: 0, fixed: 0 };
@@ -852,6 +861,15 @@ test('what a review says it builds on is taken by its form: an ID, a commit and 
     sinceMethod({ review: 12345678 }), sinceMethod({ review: ['abcd1234'] }), sinceMethod({ commit: ['c'.repeat(40)] }), method({ version: 3, since: {} }), method({ version: 3, since: null })]) {
     assert.equal(sinceRecord(none), null, JSON.stringify(none));
   }
+  // The round is a whole number above zero, with whether it is a lower bound; a record that says none has none.
+  assert.deepEqual([{ round: 2 }, { round: 3, roundAtLeast: true }, { round: 3, roundAtLeast: 'yes' }, { round: 0 }, { round: '2' }, { round: 1.5 }, { roundAtLeast: true }].map(more => sinceRecord(sinceMethod(more)).round),
+    [{ number: 2, atLeast: false }, { number: 3, atLeast: true }, { number: 3, atLeast: false }, null, null, null, null]);
+  // Which round a review is: the first where it was made without --since, the one its record names, and of a record of
+  // 0.6.0 to 0.8.0, which names none, what its two commits show: at least the second after a push, at least the first
+  // at the commit of the review it builds on.
+  const round = (value, head = 'e'.repeat(40)) => { const { number, atLeast } = roundOf({ method: value, snapshot: { head } }); return `${number}${atLeast ? '+' : ''}`; };
+  assert.deepEqual([method(), undefined, sinceMethod({ round: 2 }), sinceMethod({ round: 4, roundAtLeast: true }), sinceMethod(), sinceMethod({}, { version: 2 })].map(value => round(value)), ['1', '1', '2', '4+', '2+', '2+']);
+  assert.deepEqual([sinceMethod({ round: 2 }), sinceMethod(), sinceMethod({}, { version: 2 })].map(value => round(value, 'c'.repeat(40))), ['2', '1+', '1+']);
   // Counts are numbers or zero, a retired row has a finding's ID, and a model is a reference as settings take one.
   const odd = sinceRecord(sinceMethod({ files: { reviewed: -1, carried: '3' }, findings: null, retired: [{ id: 'F-2', reason: 'changed' }, { id: 'F 2' }, null, 'F-3', { id: 3 }, { id: ['F-9'], reason: 'changed' }], models: ['p/a', 'no slash', 7, 'p/b#high'] }));
   assert.deepEqual([odd.files, odd.findings, odd.retired, odd.models], [{ reviewed: 0, carried: 0 }, { ...none2, new: 0 }, [{ id: 'F-2', reason: 'changed' }], ['p/a', 'p/b#high']]);
@@ -1023,14 +1041,13 @@ test('the PR comments section of a --since review that carries a person\'s adjus
   assert.ok(renderReceipt({ ...run(), afterReview: publish }, '', 'COMPLETE', '', { ...settings, outputLanguage: 'en' }).includes(`\n${renderCommentActions('12345678', 'en', publish)}\n`));
 });
 
-test('the report of a --since review opens with what it builds on, marks each earlier finding, and lists what else it does not hold with the reason', () => {
+test('the report of a --since review has its opening first, marks each earlier finding, and lists what else it does not hold with the reason', () => {
   const retired = (id, reason, extra = {}) => ({ id, review: 'abcd1234', status: 'REPORTED', reason, severity: 'high', location: 'head:/src/old.ts:4-6', summary: `Old defect ${id}`, ...extra });
   const head = 'e'.repeat(40);
   const review = (since = {}, extra = {}) => final('COMPLETE', { method: sinceMethod(since), snapshot: { ...final().snapshot, head },
     dispositions: [earlier('F-1'), earlier('F-2', 'medium', { origin: { ...CARRIED, location: 'head:/src/a`b.ts:9' } }), reported('F-8')], findings: [finding('F-1'), finding('F-2', 'medium'), finding('F-8')], ...extra });
   const texts = {
-    en: { banner: '**This review builds on review abcd1234: that review describes `cccccccccccc`, this one `eeeeeeeeeeee`. Files: 2 reviewed now, 3 carried. Earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed. New findings: 2.**',
-      checked: '**Reported findings were checked by their reviewer against the source; no separate verification ran.**',
+    en: { checked: '**Reported findings were checked by their reviewer against the source; no separate verification ran.**',
       carried: '**Earlier finding:** still there, reported in review abcd1234 of `cccccccccccc`', was: ', at `` head:/src/a`b.ts:9 ``', end: '.',
       now: '- **F-8 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.',
       decision: '- **F-1, F-2 — REPORTED:** from review abcd1234: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.',
@@ -1040,8 +1057,7 @@ test('the report of a --since review opens with what it builds on, marks each ea
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
         gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which this review does not hold either', 'needs-info': 'it needed more information and was never reported' } },
-    'zh-TW': { banner: '**這份審查沿用審查 abcd1234：那份審查描述的是 `cccccccccccc`，這份是 `eeeeeeeeeeee`。檔案：這次審查 2 個，沿用 3 個。先前的發現：還在 1 則、部分修正 0 則、無法判斷 0 則、已修正 1 則。新發現：2 則。**',
-      checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
+    'zh-TW': { checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
       carried: '**先前的發現:** 還在，由 `cccccccccccc` 的審查 abcd1234 回報', was: '，當時在 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通過 runtime 的形式與來源檢查；沒有另外的驗證。',
       decision: '- **F-1, F-2 — REPORTED:** 來自審查 abcd1234：回報它的那次審查由審查者自行查證；現在的狀態見「先前的發現」。沒有另外的驗證。',
@@ -1051,8 +1067,7 @@ test('the report of a --since review opens with what it builds on, marks each ea
         range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
         gone: '它的檔案不在了', renamed: 'Azure DevOps 列出了牽涉到它路徑的重新命名，無法確認這個路徑上還是先前那份審查看到的那個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
         merged: '它被併入 F-3，而 F-3 也不在這份審查裡了', 'needs-info': '它需要更多資訊，從未回報' } },
-    'zh-CN': { banner: '**这份审查沿用审查 abcd1234：那份审查描述的是 `cccccccccccc`，这份是 `eeeeeeeeeeee`。文件：这次审查 2 个，沿用 3 个。先前的发现：还在 1 则、部分修复 0 则、无法判断 0 则、已修复 1 则。新发现：2 则。**',
-      checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
+    'zh-CN': { checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
       carried: '**先前的发现:** 还在，由 `cccccccccccc` 的审查 abcd1234 报告', was: '，当时在 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通过 runtime 的形式与来源检查；没有另外的验证。',
       decision: '- **F-1, F-2 — REPORTED:** 来自审查 abcd1234：报告它的那次审查由审查者自行查证；现在的状态见“先前的发现”。没有另外的验证。',
@@ -1068,9 +1083,10 @@ test('the report of a --since review opens with what it builds on, marks each ea
     // Every reason a finding can have left for, one row each, in the record's order: those of this version and, along
     // a chain, those of 0.6.0 to 0.7.2.
     const rows = reasons.map((reason, index) => retired(`F-${index + 20}`, reason, reason === 'merged' ? { into: 'F-3' } : {}));
-    const report = renderFinalReport(review({ retired: rows }), language);
-    // The opening: what the review builds on, then how its findings were checked, then the coverage.
-    assert.ok(report.startsWith(`${w.banner}\n\n${w.checked}\n\n**`), `${language}: ${report.slice(0, 400)}`);
+    const report = renderFinalReport(review({ retired: rows }), language, 'Whether the PR can be wrapped up.\n\nIn several parts.');
+    // It opens with what it is given to open with, then says how its findings were checked, then the coverage.
+    assert.ok(report.startsWith(`Whether the PR can be wrapped up.\n\nIn several parts.\n\n${w.checked}\n\n**`), `${language}: ${report.slice(0, 400)}`);
+    assert.equal(renderFinalReport(review({ retired: rows }), language), report.slice(report.indexOf(w.checked)), language);
     // An earlier finding says so under its location, with the place it was reported at where its lines moved; a
     // finding this run reported says nothing of it.
     assert.ok(report.includes(`\n\n**${language === 'en' ? 'Location' : '位置'}:** head:/src/a.ts:3\n\n${w.carried}${w.end}\n\n**`), `${language}: the mark`);
@@ -1152,12 +1168,11 @@ test('the report of a --since review opens with what it builds on, marks each ea
   // The section stands after the findings and before the scope.
   const whole = renderFinalReport(review({ retired: [retired('F-20', 'changed')] }), 'en');
   assert.match(whole, /\n\n## Reported findings\n\n[^]*\n\n## Other findings this review does not hold\n\n[^]*\n\n## Scope and versions\n\n/);
-  // What names no review by its form is not said, and the state alone stands; a head that is no commit is not
-  // printed; and a review made without --since has neither the opening, the marks nor the sections, whatever its rows hold.
+  // What names no review by its form is not said, and the state alone stands; and a review made without --since has
+  // neither the marks nor the sections, whatever its rows hold.
   const unnamed = renderFinalReport(review({}, { dispositions: [{ review: 'nope', commit: 'c'.repeat(40) }, { review: 'abcd1234', commit: 'short' }, 'abcd1234', { review: 12345678, commit: 'c'.repeat(40) }, { review: 'abcd1234', commit: ['c'.repeat(40)] }]
     .map((origin, index) => earlier(`F-${index + 1}`, 'high', { origin })) }), 'en');
   assert.deepEqual(unnamed.match(/\*\*Earlier finding:\*\*.*/g), Array(5).fill('**Earlier finding:** still there.'));
-  assert.match(renderFinalReport(review({}, { snapshot: { ...final().snapshot, head: 'not a commit' } }), 'en'), /^\*\*This review builds on review abcd1234: that review describes `cccccccccccc`, this one `—`\. /);
   const plain = renderFinalReport(final('COMPLETE', { dispositions: [earlier('F-1'), reported('F-8')], method: method({ since: { ...SINCE, retired: [retired('F-20', 'changed')] } }) }), 'en');
   assert.doesNotMatch(plain, /builds on review|does not hold|Earlier finding|from review/);
   assert.match(plain, /- \*\*F-1, F-8 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\.$/);
@@ -1251,7 +1266,6 @@ test('the report of a --since review says of each earlier finding whether it is 
   for (const only of [[rows[5]], [rows[9]], [rows[5], rows[9]]]) assert.doesNotMatch(sectionOf(only), /model's reading/);
   // Without an earlier finding there is no section; the opening says so.
   assert.equal(sectionOf([reported('F-9')]), '');
-  assert.match(renderFinalReport(final('COMPLETE', { method: sinceMethod({ findings: { new: 1 } }), dispositions: [reported('F-9')] }), 'en'), /Earlier findings: none\. New findings: 1\.\*\*/);
   // A state this version does not know counts as "cannot tell", and so does a row that has none; what is no text or
   // no list says nothing.
   const odd = sectionOf([earlier('F-1', 'high', { check: { state: 'solved', reason: 7, evidence: 'head:/src/a.ts:9' } }), earlier('F-2', 'high', { check: undefined }), earlier('F-3', 'high', { check: { state: 'partly', evidence: [7, null], remains: ['x'], again: true, review: 'nope' } })]);
@@ -1313,5 +1327,17 @@ test('a review\'s receipt says what it builds on, by the forms of an ID and two 
     ['no head', { ...built, since: { method: sinceMethod() } }, 'COMPLETE'], ['a record of another form', { ...built, since: { method: sinceMethod({ review: 'nope' }), head: 'e'.repeat(40) } }, 'COMPLETE'],
     ['version 1', { ...built, since: { method: method(), head: 'e'.repeat(40) } }, 'COMPLETE'], ['a comment run', { ...built, mode: 'comment' }, 'COMPLETE'], ['no such review', run(), 'COMPLETE']]) {
     assert.doesNotMatch(renderReceipt(other, '', status, '', english), /Since notice|made with --since/, name);
+  }
+});
+
+test('the command that reviews what was pushed since is written in one place: the mode, the PR where it is named, --since and the comment flag where there is one', () => {
+  const url = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7';
+  assert.deepEqual([sinceText({ mode: 'review' }), sinceText({ mode: 'deep', flag: '--publish' }), sinceText({ mode: 'quick', url }), sinceText({ mode: 'review', url, flag: '--no-comment' })],
+    ['/pr-review --since', '/pr-deep --since --publish', `/pr-quick ${url} --since`, `/pr-review ${url} --since --no-comment`]);
+  // Each of them is read back as the command it says.
+  for (const [text, read] of [[sinceText({ mode: 'review', flag: '--preview' }), { current: true, since: true, flag: '--preview' }], [sinceText({ mode: 'review', url, flag: '--publish' }), { prUrl: url, since: true, flag: '--publish' }]]) {
+    const parsed = parseReviewRequest(text.slice('/pr-review '.length));
+    for (const [key, value] of Object.entries(read)) assert.equal(parsed[key], value, `${text}: ${key}`);
+    assert.equal(parsed.userContext, '');
   }
 });

@@ -207,7 +207,7 @@ function citedFindings(reason, own, findingIds) {
  * `review.adjustments`: findings `excluded` from publication and a changed
  * `severity` per finding ID. A review saved without them has none.
  */
-function adjustmentsOf(review) {
+export function adjustmentsOf(review) {
   const saved = review?.adjustments;
   const excluded = Array.isArray(saved?.excluded) ? saved.excluded : [];
   const severity = isObject(saved?.severity) ? saved.severity : {};
@@ -276,13 +276,17 @@ export function describeAdjustments(review) {
   return `${from ? `Adjustments carried from review ${from}` : 'Adjusted by a person after the preview'} (not stated on the PR):\n${rows.join('\n')}`;
 }
 
+/** What the command of the next round does, where a comment run's texts name it. */
+export const NEXT_ROUND = 'after a push, in the conversation: check which findings are fixed and review what changed';
+
 /**
  * After a preview: the commands a person is likely to want next, written
  * without the review ID and with this review's own finding IDs. Each
  * adjustment list replaces the saved one, so an example keeps what is saved
  * and adds to it. `held` leaves out publication (the preview says why).
+ * `again` is the command of the next round, where `--since` can build on the review.
  */
-export function previewNextSteps(review, { held = false } = {}) {
+export function previewNextSteps(review, { held = false, again = '' } = {}) {
   const { excluded, severity, active } = adjustmentsOf(review);
   const remaining = commentFindings(review);
   const rows = [];
@@ -297,6 +301,7 @@ export function previewNextSteps(review, { held = false } = {}) {
   }
   if (active) rows.push(['/pr-comment --reset', 'undo your adjustments, then read the new preview']);
   rows.push(['/pr-comment --show', 'show this preview again (no model)']);
+  if (again) rows.push([again, NEXT_ROUND]);
   const width = Math.max(...rows.map(([command]) => command.length));
   return `Next (no review ID is needed while ${review.id} is this conversation's current review):\n${rows.map(([command, effect]) => `  ${command.padEnd(width)}  ${effect}`).join('\n')}\n` +
     `Each --exclude or --severity list replaces the saved one. For another review add its ID; /pr-comment --list shows them.`;

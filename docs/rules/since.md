@@ -8,7 +8,8 @@ IDs, duplicates, the rating and when a review is COMPLETE, to which this file
 adds what holds for an earlier review's findings;
 [Publication](publication.md) for publication itself;
 [Authorization](authorization.md) for the conversation's current review, whose
-PR a command without a URL takes.
+PR a command without a URL takes; [Terminal panel](terminal-panel.md) for the
+step that sends the next round's command.
 
 A rule below that ends in "The conditions:" and one or more links is stated
 here in short. Each linked section holds conditions of the rule that this file
@@ -25,10 +26,11 @@ does what it did.**
   not, and checks what became of that review's findings: the stages, prompts,
   tools and model snapshot of any review, on fewer files, and beside them one
   stage more, the fix check (`fix-check.mjs`). What decides
-  it is `since.mjs`. A command without the flag gives every model, the
-  conversation, Azure DevOps and the disk what it gave before; only its usage
-  errors name the flag, and the receipt of a review that left files out, for
-  having them reviewed. After the URL come at most `--since` and one comment
+  it is `since.mjs`. A command without the flag gives every model and Azure
+  DevOps what it gave before there was one. What it tells a person names the
+  flag where they go on with it: its usage errors, the receipt of a review
+  that left files out, and what every completed review says of wrapping the PR
+  up (below). After the URL come at most `--since` and one comment
   flag, in either order. Without a URL (`/pr-review --since`) the PR, and only
   the PR, is that of the conversation's current review; a URL after `--since`
   is refused, so that a URL a person typed never becomes context for another
@@ -219,8 +221,9 @@ does what it did.**
   versions apply, word for word, against a record this version saves. An
   earlier finding's state and origin in a report are its row's own word, given
   only for a record that reads as such a review; a field of such a name that a
-  model wrote in a finding is printed like any other field. The report opens
-  with the counts and then lists every earlier finding by its state, the fixed
+  model wrote in a finding is printed like any other field. The report's
+  opening names every earlier finding under its state (below), and after the
+  coverage the report lists each of them with what the check said, the fixed
   ones last, before the findings themselves (`renderEarlier`): the runtime's
   words and the check's stand apart in it. The section of other findings that
   N does not hold lists what R reported and left for another reason, and every
@@ -303,3 +306,94 @@ does what it did.**
   reads the model catalog and pins the agents also where it then only posts a
   saved preview. Never add state to settle whose comment a thread holds: that
   is a change to the publication of every review.
+
+**Every completed review says whether the PR can be wrapped up; the program
+counts it, and it is no approval.**
+- One function decides it (`wrapUp` in `wrap-up.mjs`), from the review's
+  record and a person's adjustments of it and from nothing else. The opening
+  of the report (`renderWrapUp`), the receipt's notice and the note of a
+  preview (`wrapUpLine`) word its answer and decide nothing: never let a text
+  come to a verdict of its own. The preview's is made anew with the
+  adjustments of that moment; the report keeps the review's. The line names
+  the commit it is about, since a preview can be read long after. The
+  program's words and a model's stay apart: what a check says is left of a
+  finding is quoted in the opening as literal text.
+- No model is asked, and none of AZPR's is told: neither the words nor the
+  facts of the record that they are made of reach a request
+  (`tests/unchanged-inputs.test.mjs` holds the requests of whole runs to the
+  bytes of the version before it). Nothing of it is ever posted to the PR. It
+  says that the PR can or cannot be wrapped up, never that it is approved, has
+  passed or is free of defects, and the receipt keeps "None of these approves
+  the PR".
+- In the way are, of the REPORTED findings that no person left out and at the
+  level in effect (a person's, else the review's): every high one, and every
+  medium one but those on unchanged code (next). A partly fixed one and a
+  "cannot tell" count like any that is not fixed. So are changed files that no
+  pass reviewed; a list of the changed files that is not shown to be whole
+  (`final.listWhole`: it is one iteration's, and its pages led to a plain
+  end); a source that moved during the review; and a last look at the PR that
+  failed, since nobody knows then whether it moved. Everything else is listed
+  beside it: medium ones on unchanged code, low ones, those a person left out,
+  how many need more information, and that a reviewer named work it had not
+  finished. A target branch that moved and a PR that was completed meanwhile
+  are not in the way. A record that does not hold these facts (0.8.0 and
+  earlier did not save them) gets no word of it, and so does a review that is
+  not COMPLETE.
+- A new finding on code that this round's commits did not change was there to
+  be found before; whether it belongs to this PR's work is a person's call, so
+  a medium one is listed and only a high one is in the way. It takes evidence
+  (`sameCode`, `markUnchangedCode`): something was pushed; the finding names
+  lines of a HEAD file that R listed and every pass of R reviewed; the lists
+  give no reason to doubt which file its path holds; and its lines stand at X
+  as they are, with the three lines on each side of them or as near to the
+  file's beginning or end, by publication's mapper. Of reports that were
+  merged into one finding each has to show it. Whatever does not, a read that
+  fails too, counts as changed. The mark is the commit it was shown for
+  (`unchangedCode`, on the row and never in the finding), and each later
+  review shows it anew for its own commit: for the finding's own lines, where
+  the program found them again at Y, and for those of every report merged into
+  it. A place that a check or a reviewer names instead shows nothing of them.
+  Once lost it does not come back. A mark for another commit than that
+  review's counts for nothing, and neither does one in a record without a
+  round: 0.8.0 copies rows whole. A marked medium finding is in the way all
+  the same where its check says "partly" or "cannot tell", or said anything
+  but "still there" of one that a reviewer then reported again.
+- The round is the record's own (`method.since.round`, `roundOf`): a review
+  made without the flag is the first of its chain, one made at a later commit
+  than R's is R's round and one more, and one at R's commit is R's round. R's
+  record alone says it; older reviews are not walked back to, since they are
+  evicted. A `--since` review of 0.8.0 or earlier says no round: it is at
+  least the second, or the first where its commit is that of the review it
+  builds on, and the "or later" stays along the chain (`roundAtLeast`).
+- A comment on the PR that can be closed is named, for a person to close: AZPR
+  closes, answers and changes none. It is one that N knows from R
+  (`since.comments`) and all of whose findings the chain found fixed
+  (`fixedComments`; a merged finding goes with the one it was merged into), on
+  a thread that is active or pending and whose opening comment is still there
+  with its marker (`openThreads`; a marker that the opening comments of two
+  threads hold is nobody's). The PR's threads are read for it once, and only
+  where there is such a comment; a read that fails is said and changes nothing
+  else. The report links each thread and says what "fixed" rests on, a model's
+  reading in this round or an earlier one; the receipt counts them. Stated
+  limits: Azure DevOps documents no address of a thread; a comment that quotes
+  the lines of another can be known under the other's finding, as above; and
+  where someone opened a thread with a copy of a comment, its hidden marker
+  included, and the comment itself no longer carries it (its thread deleted,
+  its text edited), AZPR can take the copy for its own.
+- How to go on is one command, written in one place (`sinceText`): the
+  review's own with `--since` and the comment flag that was typed, or, where
+  `--since` could not build on this review (`unfit`) or the list of files was
+  not whole, the same command for the whole PR. Where only something is in the
+  way that nobody looked at, it says that nothing has to be pushed first. The
+  report's short command is given with the PR it takes without a URL, that of
+  this conversation's current review; the opening does not say that this
+  review is the current one, since a report is written before its review has
+  ended and a person can use another one meanwhile. That a finding can be left
+  out is said without a command: the comment commands stand at the end of the
+  report and of the receipt, with what they act on, and a list written here
+  would go by adjustments that a person may have changed since.
+- Say its limits where it is described: it counts what this review found and
+  could settle. Nothing verified the findings, a review can miss a defect,
+  "fixed" is a model's reading, a change can break code it does not touch,
+  which is then reported on unchanged code, and what is pushed after the
+  review ended is not seen by it.

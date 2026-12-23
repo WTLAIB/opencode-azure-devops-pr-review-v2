@@ -1584,6 +1584,7 @@ test('a comment command without an ID acts on the review this conversation used 
     row(`/pr-comment --exclude ${first},${second}`, `leave ${first} and ${second} out, then read the new preview`),
     row(`/pr-comment --severity ${first}=low`, `publish ${first} as low, then read the new preview`),
     row('/pr-comment --show', 'show this preview again (no model)'),
+    row('/pr-review --since', 'after a push, in the conversation: check which findings are fixed and review what changed'),
     'Each --exclude or --severity list replaces the saved one. For another review add its ID; /pr-comment --list shows them.'].join('\n'));
   // A review named by its ID becomes the current one: the next commands need no ID.
   assert.match(await f.command('pr-comment', `${older} --show`), new RegExp(`Review ${older} has no saved preview`));

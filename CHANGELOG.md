@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0 — 2026-12-24
+
+Every completed review says whether the pull request can be wrapped up, and
+what is in the way. No setting, command or flag is new, and the models are
+asked what they were asked with 0.8.0.
+
+- In the way are high and medium findings that are neither fixed nor left out,
+  changed files that no pass reviewed, and commits the review did not see. The
+  report opens with it; the receipt and the preview have it in a line.
+- A `--since` review says which round it is, and tells new findings on code
+  that the last push did not change apart: a medium one there is only listed.
+- The report links comments that are still open although their findings were
+  judged fixed. AZPR closes none.
+- **Review new commits…** at the foot of the terminal panel starts the next
+  round, after a question.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.0) ·
+[Round by round](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.9.0/docs/REVIEWING.md#round-by-round-what-is-left-and-when-to-stop)
+
 ## 0.8.0 — 2026-12-24
 
 After a push, `/pr-review --since` says what became of each finding of the
