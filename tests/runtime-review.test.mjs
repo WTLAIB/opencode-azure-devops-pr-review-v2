@@ -9,6 +9,7 @@ import { rootCertificates } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
+import { CONTEXT_LIMITS } from '../src/attribution.mjs';
 import { ROLES } from '../src/config.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
@@ -929,6 +930,91 @@ test('a compaction the host attempts marks context overflow and the shard is spl
   assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.finding.location, row.shard, row.localId]),
     [['F-1', 'head:/a.ts:1', '1/1a pass 1', 'F-1'], ['F-2', 'head:/a.ts:1', '1/1 pass 2', 'F-1'], ['F-3', 'head:/b.ts:1', '1/1b pass 1', 'F-1']]);
   assert.deepEqual(saved.final.method.passes, [{ pass: 1, model: 'fixture/review-a', sessions: 2, failed: 0 }, { pass: 2, model: 'fixture/review-b', sessions: 1, failed: 0 }]);
+});
+
+test('a file that never fits is named in the report, and the command its receipt gives reviews just that file once the limit is raised', async t => {
+  const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'], both = ['azpr-review-reviewer', 'azpr-review-reviewerb'];
+  // A host on which a session that is given /d.ts fills its context, for the roles named, until the limit is raised.
+  const small = async (roles, paths = files) => {
+    let raised = false;
+    const f = await fixture(t, { files: paths, async during({ role, packet, compact }) {
+      if (!raised && roles.includes(role) && packet.assignment.files.includes('/d.ts')) await compact();
+    } });
+    return { f, raise() { raised = true; } };
+  };
+  const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
+  const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
+  const since = ' Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.';
+  const limit = models => `ven with a single file to review, a session filled the context of its model (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
+  for (const [roles, models, head, row] of [
+    [both, 'fixture/review-a, fixture/review-b', 'coverage incomplete, 3/4 file(s) reviewed, 3/4 in every pass', 'incomplete (1 changed file(s) not reviewed) — 3/4 changed file(s) reviewed, 3/4 in all 2 passes\n\n- Not reviewed (1): `/d.ts`'],
+    [both.slice(0, 1), 'fixture/review-a', 'coverage complete, 3/4 file(s) in every pass', 'complete — 4/4 changed file(s) reviewed, 3/4 in all 2 passes\n\n- Reviewed, but not in every pass (1): `/d.ts`'],
+  ]) {
+    const { f, raise } = await small(roles), receipt = await f.command();
+    assert.ok(receipt.startsWith(`[AZPR ${reviewId(receipt)}] COMPLETE; ${head}; verification none\n`), receipt);
+    assert.equal(noticeOf(receipt), `${names}E${limit(models)}${since}`);
+    // The failed session's own line says why; the file is named in the report alone, right under its coverage line.
+    assert.match(receipt, /failure=overflow; error=\[AZPR\] OpenCode tried to compact this session, as it does when the model's context is full, and AZPR does not allow that\. /);
+    assert.doesNotMatch(receipt, /\/d\.ts/);
+    const report = f.notices.find(notice => notice.text.startsWith(`# AZPR ${reviewId(receipt)} — COMPLETE\n`)).text;
+    assert.ok(report.includes(`\n\n**Coverage:** ${row}\n\n## PR Review Summary\n`), report);
+    // The command as the receipt writes it, once the limit is raised: that one file, in every pass, and nothing else.
+    raise();
+    const before = new Set(f.sessions.keys()), command = /Then run \/(pr-review) (--since) in this conversation/.exec(receipt);
+    const later = await f.command(command[1], command[2]);
+    assert.match(later, COMPLETE);
+    assert.equal(noticeOf(later), undefined);
+    assert.match(later, /\nSince notice: [^\n]*: 1 file\(s\) reviewed now, 3 carried; /);
+    const given = both.map(role => f.sessionsFor(role).filter(session => !before.has(session.id)).map(session => session.packet.assignment.files));
+    assert.deepEqual(given, [[['/d.ts']], [['/d.ts']]]);
+  }
+  // A PR of that one file: no session gives a review, so nothing is saved and `--since` has nothing to build on.
+  const { f: one, raise } = await small(both, ['/d.ts']), ended = await one.command();
+  assert.match(ended, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\nReason \(review\): Every review session failed: \[AZPR\] OpenCode tried to compact this session, /);
+  assert.equal(noticeOf(ended), `e${limit('fixture/review-a, fixture/review-b')} Then run the same command again.`);
+  raise();
+  assert.match(await one.command(), COMPLETE);
+});
+
+test('a receipt with files left out says of another failure only that it comes first, and names --since only where that can build on the review', async t => {
+  const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
+  const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
+  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest of this review.';
+  const refused = ({ role }) => role === 'azpr-review-reviewer' ? { $provider: 401, $providerType: 'provider.auth' } : undefined;
+  const f = await fixture(t, { files: ['/a.ts', '/b.ts'], answer: refused });
+  const receipt = await f.command();
+  assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/2 file\(s\) in every pass; verification none\n/);
+  assert.equal(noticeOf(receipt), `${names}A session failed for a reason that its line above gives: deal with that first. ${since}`);
+  assert.doesNotMatch(receipt, /opencode\.json|compact/);
+  // A reviewer that left a file out failed in nothing: the files and the command alone.
+  const g = await fixture(t, { files: ['/a.ts', '/b.ts'], answer(input) {
+    return input.role === 'azpr-review-reviewer' ? { ...defaultAnswer(input), coverage: { files: ['/a.ts'], gaps: [] } } : undefined;
+  } });
+  const left = await g.command();
+  assert.equal(noticeOf(left), `${names}${since}`);
+  assert.ok(g.notices.some(notice => notice.text.includes('\n\n- Reviewed, but not in every pass (1): `/b.ts`\n\n')), 'The report names it.');
+  // Azure DevOps gave no merge base: `--since` refuses to build on such a review, so its receipt gives the whole PR's command.
+  const h = await fixture(t, { files: ['/a.ts', '/b.ts'], answer: refused });
+  h.azure.state.base = undefined;
+  const whole = await h.command();
+  assert.match(whole, /^\[AZPR [a-f0-9]{8}\] COMPLETE; /);
+  assert.ok(noticeOf(whole).endsWith('Then review the whole PR again with /pr-review: --since cannot build on this review (Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch).'), whole);
+  assert.match(await h.command('pr-review', '--since'), /cannot be built on: Azure DevOps reported no merge base for it/, 'What that command answers.');
+  // A run that was stopped says nothing of the kind.
+  const entered = deferred(), release = deferred();
+  const s = await fixture(t, { files: ['/a.ts', '/b.ts'], async during({ role, packet, compact }) {
+    if (role !== 'azpr-review-reviewer') return;
+    if (packet.assignment.files.length > 1) return compact();
+    entered.resolve();
+    await release.promise;
+  }, interrupting() { release.resolve(); } });
+  t.after(() => release.resolve());
+  const running = s.command();
+  await entered.promise;
+  await s.command('pr-stop', '');
+  const stopped = await running;
+  assert.match(stopped, /\] CANCELLED/);
+  assert.equal(noticeOf(stopped), undefined);
 });
 
 test('a response that reaches the model\'s output limit fails its turn as output-limit, and the shard is split', async t => {

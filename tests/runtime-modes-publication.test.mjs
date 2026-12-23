@@ -594,6 +594,9 @@ test('a comment run that only posts a saved preview checks no model; one that pl
   const refused = await f.command('pr-comment', review);
   assert.match(refused, /\] INCOMPLETE; source review=[^\n]*\n[\s\S]*Reason: \[AZPR\] The selected review\.reviewers\[0\] model \(fixture\/review-a\) is unavailable in the host catalog\. No fallback was selected\./);
   assert.match(await f.command('pr-comment', `${review} --show`), /^\[AZPR\] Saved preview of review /);
+  // Its next step is the command that was typed, never the one that posts: that would be the earlier preview.
+  assert.ok(refused.includes(`\nThe review is kept. Fix the cause, then run /pr-comment ${review} again; comments that already exist are skipped.\n`), refused);
+  assert.doesNotMatch(refused, /--publish/);
   // After a restart, with a catalog that cannot be read at all: posting the saved preview again looks up neither the
   // catalog nor the private agents, since it starts no private session, and finds every comment on the PR.
   await f.cleanup();

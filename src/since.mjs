@@ -171,8 +171,8 @@ export class SinceRefusal extends Error {
   }
 }
 
-/** Why an earlier review cannot be built on (its own record); '' where it can. */
-function unfit(earlier) {
+/** Why an earlier review cannot be built on (its own record); '' where it can. A review's receipt asks it of that review too. */
+export function unfit(earlier) {
   const snapshot = earlier.snapshot, summary = earlier.final.coverageSummary;
   // What every review of this pipeline holds. The record chosen is the latest of its kind, whatever it holds: one
   // without these is refused here, and no older review is built on in its place.

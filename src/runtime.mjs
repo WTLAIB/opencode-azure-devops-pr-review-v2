@@ -27,7 +27,7 @@ import { createToolQueue } from './tool-queue.mjs';
 import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCertificates, proxyLabel, restBaseUrl, targetKey } from './azure.mjs';
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
-import { earlierReview, earlierCopy } from './since.mjs';
+import { earlierReview, earlierCopy, unfit } from './since.mjs';
 import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
@@ -1867,6 +1867,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         toolText: [...run.toolText.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), dataDirectory: undefined, plan: null, publication: new Map(), commentEvidence: [],
       };
       if (completedReview) {
+        // Whether a later `--since` can build on this review: the receipt names that command only where it can.
+        run.unfit = unfit(completedReview);
         const data = await dataFor(run);
         completedReview.dataDirectory = data.directory;
         completedReview.data = run.data;
@@ -2316,13 +2318,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     review.usedAt = stamp();
     noteChange(run, review, 'choice');
     const safe = enclose('comment', report);
-    // A held preview says itself what to do; an adjustment says whether it was saved.
+    // A held preview says itself what to do; an adjustment says whether it was saved. The command that posts is named
+    // only where this run was to post: one that was to plan a new preview can end beside an earlier one.
     const retry = failure && ['INCOMPLETE', 'FAILED', 'PARTIALLY_POSTED'].includes(status) && !hold
       ? adjust && !changed.length ? '\nNothing was changed. Fix the cause, then run the adjustment again.\n'
         // A review made with `--since` holds adjustments from the start (those it carries): they are saved only
         // where the review itself has a copy on disk, which the save notice says where it has none.
         : everAdjusted(review) && !review.plan && !unsavedOf(run).has('review') ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
-        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
+        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${publish && review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
     const moved = run.movedHold;
     const holds = moved ? `Automatic publication posted nothing: the PR's source is not the reviewed commit (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`

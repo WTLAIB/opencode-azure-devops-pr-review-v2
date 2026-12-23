@@ -322,6 +322,42 @@ test('a shard that overflows its context is split in half, and both halves stay 
   await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: compaction refused/);
 });
 
+test('a run remembers for its receipt whose context a single file filled, in the order of the passes, and whether a session failed otherwise', async t => {
+  const files = ['/a.ts', '/b.ts'];
+  const failure = (extra = {}, failureClass = 'overflow') => Object.assign(new Error('failed'), { failureClass, execution: { ...extra } });
+  // `fails(pass, files)` gives the error of a session or nothing; `delays` lets a later pass end first.
+  const outcome = async (reviewers, fails, { paths = files, delays = [], rejects = false } = {}) => {
+    const f = await context(t, { files: paths, models: { reviewers, rater: false }, behave: async ({ payload, pass, read }) => {
+      if (delays[pass]) await new Promise(resolve => setTimeout(resolve, delays[pass]));
+      const error = fails(pass, payload.assignment.files);
+      if (error) throw error;
+      for (const path of payload.assignment.files) read(path);
+      return answer(payload, []);
+    } });
+    if (rejects) await assert.rejects(runReview(f.ctx, f.run, f.request), /Every review session failed/);
+    else await runReview(f.ctx, f.run, f.request);
+    return f.run.reviewerFailures;
+  };
+  const full = failure({ compaction: 'failed' }), three = ['p/a#high', 'p/b', 'p/c'];
+  const holds = (paths, path) => paths.includes(path);
+  // The file fits neither the first nor the third pass. The third ends first; the models stand in the passes' order,
+  // as a person names them in opencode.json (without the variant), and the split session of two files is no such one.
+  assert.deepEqual(await outcome(three, (pass, paths) => (pass !== 1 && holds(paths, '/b.ts') ? full : null), { delays: [40, 0, 0] }), { full: ['p/a', 'p/c'], other: false });
+  // The same model in two passes is named once.
+  assert.deepEqual(await outcome(['p/a', 'p/a#high'], (_pass, paths) => (holds(paths, '/b.ts') ? full : null)), { full: ['p/a'], other: false });
+  // Every session of a one-file PR: the run ends without a review, and its receipt still says it.
+  assert.deepEqual(await outcome(['p/a', 'p/b'], () => full, { paths: ['/a.ts'], rejects: true }), { full: ['p/a', 'p/b'], other: false });
+  // Another failure beside it, or alone: a request that a provider refused for its size (no compaction), a response
+  // that reached the output limit, a provider that refused access.
+  assert.deepEqual(await outcome(['p/a', 'p/b'], (pass, paths) => (pass === 0 ? (holds(paths, '/b.ts') ? full : null) : failure({ provider: { status: 401 } }, 'permanent'))), { full: ['p/a'], other: true });
+  for (const [execution, failureClass] of [[{ provider: { status: 413 } }, 'overflow'], [{ outputLimit: true }, 'output-limit'], [{ provider: { status: 401 } }, 'permanent']]) {
+    assert.deepEqual(await outcome(['p/a', 'p/b'], (pass, paths) => (pass === 0 && holds(paths, '/b.ts') ? failure(execution, failureClass) : null)), { full: [], other: true }, JSON.stringify(execution));
+  }
+  // Nothing failed for good: no session at all, or only one whose two halves did the work.
+  assert.equal(await outcome(['p/a', 'p/b'], () => null), undefined);
+  assert.equal(await outcome(['p/a', 'p/b'], (_pass, paths) => (paths.length > 1 ? full : null)), undefined);
+});
+
 test('a shard whose answer reaches the model\'s output limit is split in half as well; one file is not split', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
   const limit = () => Object.assign(new Error('A response of this turn reached the model\'s output limit (finish=length).'), { failureClass: 'output-limit' });

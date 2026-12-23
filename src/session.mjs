@@ -416,6 +416,9 @@ export async function requestReview(context, { sessionID, text, role, model, met
   // that ended the turn.
   const cuts = assistants.filter(message => message?.finish === OUTPUT_LIMIT_FINISH).length;
   const limit = cuts ? 'A response of this turn reached the model\'s output limit (finish=length). ' : '';
+  // A compaction attempted in the turn is said too, after those two: a person is told why the session ended.
+  const compaction = compactionIn(turn);
+  const compacted = compaction ? 'OpenCode tried to compact this session, as it does when the model\'s context is full, and AZPR does not allow that. ' : '';
   // The turn's own end says how it ended: its marker, or the step the host interrupted. The session's outcome is the
   // one its latest marker recorded, which can be a later execution's, or an earlier one's where nothing ends the
   // turn yet.
@@ -427,7 +430,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
       terminalOutcome: terminal?.type === 'idle' ? outcome(terminal.outcome) : cut ? 'interrupted' : 'missing-idle',
       assistantResponses: assistants.length, lastFinish: finish,
       interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' || final?.error?.type === 'aborted' };
-    const compaction = compactionIn(turn);
     if (compaction) execution.compaction = compaction;
     const provider = !execution.interrupted && providerFailure(final, assistants);
     if (provider) execution.provider = provider;
@@ -440,14 +442,13 @@ export async function requestReview(context, { sessionID, text, role, model, met
     const detail = provider
       ? `Model provider request failed (${provider.status ? `HTTP ${provider.status}; ` : ''}${provider.toolCallsObserved} tool calls observed).${hint} `
       : '';
-    throw responseError(`[AZPR] ${detail}${limit}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
+    throw responseError(`[AZPR] ${detail}${limit}${compacted}Reviewer execution did not finish successfully (session=${execution.sessionOutcome}; terminal=${execution.terminalOutcome}; assistantResponses=${assistants.length}; finish=${finish}).`, answer, execution);
   }
   // A turn that reached the output limit fails for it, as one that did not succeed fails by its outcome: before the
   // turn before is looked at, and before anyone else's messages. A compaction attempted in the turn makes it overflow,
   // as it does where the turn failed (`classifyFailure`).
   if (cuts) {
-    const compaction = compactionIn(turn);
-    throw Object.assign(responseError(`[AZPR] ${limit}No output of the turn was accepted.`, answer), { outputLimit: true,
+    throw Object.assign(responseError(`[AZPR] ${limit}${compacted}No output of the turn was accepted.`, answer), { outputLimit: true,
       ...(compaction ? { execution: { compaction, outputLimit: true } } : {}) });
   }
   if (lost) throw changed('[AZPR] The turn before this one is no longer where the session\'s messages had it; no output was accepted.');

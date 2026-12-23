@@ -233,13 +233,17 @@ is in the [validation record](VALIDATION.md).
 
 ### How much context a session may use
 
-A shard whose session fills the model's context is split in half, and a shard
-of one file that still does not fit fails its pass. What counts is the limit
-OpenCode sets for the model: a session is full at about 85 % of it. OpenCode
-can set that limit far below the model's own. From 2.6.0 on Claude models get
-at most 432,000 tokens, and most GPT models 272,000 tokens of input, as those
-of a ChatGPT sign-in did before. A large pull request can take more sessions
-there than on OpenCode 2.5.x.
+A shard whose session fills the model's context is split in half, down to a
+single file. A file that still does not fit is not reviewed in that pass, and
+AZPR does not try it again by itself: the same file would meet the same limit.
+The rest of the review stays; the report names the file under its coverage
+line, and the receipt says how to have it reviewed.
+
+What counts is the limit OpenCode sets for the model: a session is full at
+about 85 % of it. OpenCode can set that limit far below the model's own. From
+2.6.0 on Claude models get at most 432,000 tokens, and most GPT models 272,000
+tokens of input, as those of a ChatGPT sign-in did before. A large pull
+request can take more sessions there than on OpenCode 2.5.x.
 
 To let a model use more, name its limits in `opencode.json`; for a GPT model
 name `input` as well:
@@ -252,6 +256,14 @@ name `input` as well:
   }
 }
 ```
+
+OpenCode takes the change without a restart. Then run `/pr-review --since` in
+the same conversation (`/pr-deep --since` or `/pr-quick --since` for those
+modes): it reviews the files that were left out and what changed since, and
+keeps the rest. Where no file could be reviewed there is no review to build on,
+so run the same command again. Another model with a larger context is the other
+way; `--since` builds only on a review by the same models, so that takes a
+review of the whole PR.
 
 Every step of a session sends its whole conversation again, and some providers
 charge more for each token of a large request, so a higher limit can cost more
