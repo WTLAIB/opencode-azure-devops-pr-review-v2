@@ -1947,7 +1947,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * made of its parts, and what becomes of the comments, by the flag typed for this review or else by the setting.
    */
   function nextRound(review) {
-    if (!reviewMethod(review) || !modeReady(settings, review.profile) || unfit(review) || !earlierReview([review], { snapshot: review.snapshot, profile: review.profile, settings })) return null;
+    if (!reviewMethod(review) || unfit(review) || !earlierReview([review], { snapshot: review.snapshot, profile: review.profile, settings })) return null;
     let flag;
     try { ({ flag } = parseReviewRequest(review.request)); } catch { /* A request this version does not read had no flag it knows. */ }
     return { typed: sinceText({ mode: review.profile, flag }), whole: sinceText({ mode: review.profile, url: pullRequestPage(review.target), flag: flag ?? reviewFlag(settings.afterReview[review.profile]) }) };

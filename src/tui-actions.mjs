@@ -197,8 +197,7 @@ export function createActions(host) {
     const answer = await dialog.select({ title: 'Review what was pushed since the last review?', search: byBeginning, options: [
       { title: 'No, not now', value: 'keep', description: 'Without a push, only what the last review left open is looked at' },
       { title: 'Yes, review it', value: 'again', description: AFTERWARDS[next.again.comments] }] });
-    if (answer !== 'again' || stopped) return;
-    await dispatch(sessionID, againCommand(next), still);
+    if (answer === 'again') await dispatch(sessionID, againCommand(next), still);
   }
 
   /** Stopping is asked once more, with "no" first: the run goes on unless a person says otherwise. */

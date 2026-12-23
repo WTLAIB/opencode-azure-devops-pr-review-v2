@@ -267,6 +267,11 @@ test('a review whose mode is off, or was set to other models since, is shown wit
   for (const models of [[], ['fixture/another'], ['fixture/quick', 'fixture/quick']]) assert.deepEqual(await shown(quick(models)), ['', undefined, 'cannot be wrapped up yet'], models.join());
   // Another output language than the review's: `--since` would not build on it.
   assert.deepEqual(await shown(s => { quick(['fixture/quick'])(s); s.outputLanguage = 'zh-TW'; }), ['', undefined, 'cannot be wrapped up yet']);
+  // A mode that this version does not have, in a review that another one saved.
+  const another = await leave(t, () => []), foreign = { ...await savedReview(f, R), id: 'abcd0001', profile: 'audit' };
+  await another.store.save(deserializeReview(foreign));
+  const h = await fixture(t, { directory: another.first.directory }), kept = await h.command('pr-comment', 'abcd0001 --show');
+  assert.deepEqual([kept.includes('The next round'), nextIn(h, kept)?.again, kept.includes('Wrap-up')], [false, undefined, false], kept);
 
   // Two reviews as 0.8.0 saved them, which said neither whether the list of the changed files was whole nor which round
   // it was: a preview of either has the next round and nothing on wrapping up.
