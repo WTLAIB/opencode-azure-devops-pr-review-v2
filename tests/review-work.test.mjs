@@ -9,7 +9,7 @@ import { runReviewTool } from '../src/review-tools.mjs';
 import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
-import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { movedLimitation } from '../src/attribution.mjs';
 import { earlierCopy, SinceRefusal } from '../src/since.mjs';
 
@@ -1378,7 +1378,7 @@ test('--since reviews the files that changed, checks every earlier finding, keep
   // Every pass reviews the changed file alone, as a full review would review a shard of it.
   assert.deepEqual(kind('review').map(call => [call.payload.assignment.files, call.payload.assignment.shard]), [[['/src/b.ts'], '1/1'], [['/src/b.ts'], '1/1']]);
   assert.equal(final.status, 'COMPLETE');
-  assert.ok(f.notices.includes(`Since review 1234abcd of ${X.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 3 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`), f.notices.join('\n'));
+  assert.ok(f.notices.includes(`Since review 1234abcd of ${X.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 3 earlier finding(s) are checked in 1 session(s), to say which are fixed.`), f.notices.join('\n'));
   // The notices say what the sessions are given and what the review is made of; a review that was built has no warning of one that was not.
   assert.ok(f.notices.includes('Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.'), f.notices.join('\n'));
   assert.ok(f.notices.includes('Earlier findings: 3 still there, 0 partly fixed, 0 cannot tell, 0 fixed.'), f.notices.join('\n'));
@@ -1575,6 +1575,88 @@ test('--since: a new record that repeats a carried finding letter for letter is 
   assert.deepEqual(f.of('rating').at(-1).payload.assignment.findingIds, ['F-6'], 'What was matched is not rated again.');
   assert.deepEqual(final.method.since.findings, became({ open: 3, new: 1 }));
   assert.equal(final.method.since.lastId, 6, 'A record that was matched used its number all the same.');
+});
+
+test('--since: such a repeat is known also where the finding\'s own lines are not: by the place it had in the earlier review, and by the one it was last reported at', async t => {
+  const file = lines(20), script = { find: () => [finding('F-1', '/src/a.ts:3', 'The guard is dropped')], say: () => ({}) };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: noDuplicates, check: checking(item => script.say(item)) });
+  const first = await runReview(f.ctx, f.run, f.request), fixed = line => ({ state: 'fixed', reason: 'It is corrected.', evidence: [`head:/src/a.ts:${line}`] });
+  const stateOf = final => { const { state, said, again } = final.dispositions[0].check; return [rows(final), state, said, again]; };
+  // The cited line is only indented. The check takes that for the correction; the reviewer files the same record again.
+  f.azure.push({ head: NEXT, sources: { '/src/a.ts': file.replace('line 3\n', '  line 3\n') } });
+  script.say = () => fixed(3);
+  let final = await sinceRun(f, savedAs(first, { models: ['p/a'], adjustments: { excluded: ['F-1'], severity: {} } }));
+  assert.deepEqual(stateOf(final), [['F-1:REPORTED', 'F-2:MERGED>F-1'], 'open', 'fixed', 'F-2']);
+  assert.deepEqual([final.carriedAdjustments.excluded, final.method.since.findings], [['F-1'], became({ open: 1 })], 'A person excluded it, and it stays excluded.');
+
+  // Two lines further down in the review that is built on, where it was found again on its own lines; then indented.
+  const moved = `one\ntwo\n${file}`, asWritten = script.find;
+  script.find = () => [];
+  script.say = () => ({});
+  f.azure.push({ head: '1'.repeat(40), sources: { '/src/a.ts': moved } });
+  const second = await sinceRun(f, savedAs(first, { models: ['p/a'] }));
+  assert.deepEqual([second.dispositions[0].finding.location, second.dispositions[0].origin.location], ['/src/a.ts:5', '/src/a.ts:3']);
+  f.azure.push({ head: '2'.repeat(40), sources: { '/src/a.ts': moved.replace('line 3\n', '  line 3\n') } });
+  script.find = () => [finding('F-1', '/src/a.ts:5', 'The guard is dropped')];
+  script.say = () => fixed(5);
+  final = await sinceRun(f, savedAs(second, { id: '5678abcd', models: ['p/a'] }));
+  assert.deepEqual(stateOf(final), [['F-1:REPORTED', 'F-2:MERGED>F-1'], 'open', 'fixed', 'F-2']);
+
+  // Without a place in the review that is built on, whose check could not tell: the one it was last reported at.
+  script.find = () => [];
+  script.say = () => ({ state: 'unclear', location: '' });
+  f.azure.push({ head: '3'.repeat(40), sources: { '/src/a.ts': file.replace('line 3\n', '  line 3\n') } });
+  const third = await sinceRun(f, savedAs(first, { models: ['p/a'] }));
+  assert.deepEqual([third.dispositions[0].finding.location, third.dispositions[0].origin.location], ['/src/a.ts', '/src/a.ts:3']);
+  f.azure.push({ head: '4'.repeat(40), sources: { '/src/a.ts': file.replace('line 3\n', '\tline 3\n') } });
+  script.find = asWritten;
+  script.say = () => fixed(3);
+  final = await sinceRun(f, savedAs(third, { id: '5678abcd', models: ['p/a'] }));
+  assert.deepEqual(stateOf(final), [['F-1:REPORTED', 'F-2:MERGED>F-1'], 'open', 'fixed', 'F-2']);
+  // With known lines the finding stands where they are: the same words elsewhere are another record, which the duplicate check compares.
+  f.azure.push({ head: '5'.repeat(40), sources: { '/src/a.ts': moved } });
+  script.say = () => ({});
+  final = await sinceRun(f, savedAs(first, { models: ['p/a'] }));
+  assert.deepEqual([rows(final), final.dispositions[0].finding.location], [['F-1:REPORTED', 'F-2:REPORTED'], '/src/a.ts:5']);
+});
+
+test('--since: what a comparison left open is not settled by a check of the finding alone: it stays "cannot tell" until something is pushed', async t => {
+  const file = lines(20), script = { find: () => [finding('F-1', '/src/a.ts:3', 'The guard is dropped')], check: checking(), dedupe: noDuplicates };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(payload, pass)), dedupe: input => script.dedupe(input), check: input => script.check(input) });
+  const first = await runReview(f.ctx, f.run, f.request), broken = async () => { throw new Error('The session failed.'); };
+  const fixed = checking(() => ({ state: 'fixed', reason: 'It is corrected.', evidence: ['head:/src/a.ts:15'] }));
+  const statesOf = final => [final.dispositions.map(row => [row.id, row.status, row.check?.state, row.check?.code]), final.method.since.retired.map(row => row.id)];
+  // A reviewer reports it in other words, and neither the check of the finding nor the comparison gives an answer.
+  f.azure.push({ head: NEXT, sources: { '/src/a.ts': file.replace('line 15\n', 'line 15 changed\n') } });
+  Object.assign(script, { find: () => [finding('F-1', '/src/a.ts:3', 'The guard is gone')], check: broken, dedupe: broken });
+  const second = await sinceRun(f, savedAs(first, { models: ['p/a'] }));
+  assert.deepEqual(statesOf(second), [[['F-1', 'REPORTED', 'unclear', 'failed'], ['F-2', 'REPORTED', undefined, undefined]], []]);
+  // The same command again, without a push: the check calls it fixed, and nobody compares it with that report.
+  Object.assign(script, { find: () => assert.fail('No reviewer runs.'), check: fixed, dedupe: () => assert.fail('No comparison runs.') });
+  const again = await sinceRun(f, savedAs(second, { id: '5678abcd', models: ['p/a'] }));
+  assert.deepEqual(statesOf(again), [[['F-1', 'REPORTED', 'unclear', 'compare'], ['F-2', 'REPORTED', 'open', 'same-commit']], []]);
+  // Once more: that is what is known of it as long as nothing is pushed.
+  await assert.rejects(sinceRun(f, savedAs(again, { id: '9abc1234', models: ['p/a'] })), /nothing changed since review 9abc1234/);
+  // After a push the reviewers and the comparison run again, and the check decides.
+  f.azure.push({ head: '1'.repeat(40), sources: { '/src/a.ts': file.replace('line 15\n', 'line 15 changed again\n') } });
+  Object.assign(script, { find: () => [], dedupe: noDuplicates });
+  assert.deepEqual(statesOf(await sinceRun(f, savedAs(again, { id: '9abc1234', models: ['p/a'] }))), [[], ['F-1', 'F-2']]);
+});
+
+test('--since: where a file was deleted and another renamed onto its path, the unchanged lines of that one correct nothing', async t => {
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': lines(20), '/src/from.ts': 'one\ntwo\nthree\n' }, behave: reviewer(() => [finding('F-1', '/src/a.ts:3')]),
+    check: checking(() => ({ state: 'fixed', reason: 'The file is another one.', evidence: ['head:/src/a.ts:1'] })) });
+  const earlier = savedAs(await runReview(f.ctx, f.run, f.request), { models: ['p/a'] });
+  f.azure.push({ head: NEXT, sources: { '/src/a.ts': 'one\ntwo\nTHREE\n' } });
+  // Azure DevOps lists the path twice: the file that was there, and the one that is.
+  f.azure.state.fail.changes = call => (call.query.$compareTo ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ changeEntries: [
+    { item: { path: '/src/a.ts' }, changeType: 'delete' }, { item: { path: '/src/a.ts' }, originalPath: '/src/from.ts', changeType: 'rename, edit' }] }) } : undefined);
+  const final = await sinceRun(f, earlier), [check] = f.of('fix-check');
+  assert.deepEqual(final.dispositions[0].check, { state: 'unclear', code: 'unverified', said: 'fixed', reason: 'The file is another one.' });
+  assert.match(check.repairs[0], /head:\/src\/a\.ts:1 holds no line that differs between base and head/);
+  // Its session is given both entries.
+  assert.deepEqual(check.payload.assignment.changedFiles, [{ path: '/src/a.ts', changeType: ['delete'] }, { path: '/src/a.ts', changeType: ['rename', 'edit'], originalPath: '/src/from.ts' }]);
+  assert.equal(check.payload.assignment.changedFilesComplete, true);
 });
 
 test('--since: a reviewer is sent what a full review sends for a shard of the same files', async t => {
@@ -1834,7 +1916,7 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
   const third = await sinceRun(f, savedAs(reloaded(second), { id: '2222abcd' }));
   const gone4 = gone('F-4', '2222abcd', 'New at ten', origin('2222abcd', NEXT, '/src/a.ts:10'));
   assert.deepEqual(rows(third), ['F-1:REPORTED', 'F-3:REPORTED']);
-  assert.ok(f.notices.includes(`Since review 2222abcd of ${NEXT.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 3 earlier finding(s) are checked in 2 session(s): fixed, partly fixed or still there.`), f.notices.join('\n'));
+  assert.ok(f.notices.includes(`Since review 2222abcd of ${NEXT.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 3 earlier finding(s) are checked in 2 session(s), to say which are fixed.`), f.notices.join('\n'));
   assert.ok(f.notices.includes('Earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 1 fixed.'), f.notices.join('\n'));
   assert.deepEqual(since(third), { review: '2222abcd', commit: NEXT, iteration: 2, files: { reviewed: 1, carried: 2 }, findings: became({ open: 2, fixed: 1 }), check: { findings: 3, sessions: 2, failed: 0 }, lastId: 4, retired: [gone2, gone4], models: ['p/a', 'p/b'], comments: [] });
   // The two older findings are compared from the first review's commit still, the newer one from the review that reported it.
@@ -1879,7 +1961,7 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
     assert.deepEqual([since(next).lastId, since(next).retired], [extra.length ? 4 : 3, retired]);
     // Only findings are checked and counted: not the record that stands for one, nor the one that needed information.
     assert.deepEqual([since(next).findings, since(next).check], [became({ open: 1, new: 1 }), { findings: 1, sessions: 1, failed: 0 }]);
-    assert.ok(g.notices.includes(`Since review 1234abcd of ${full.snapshot.head.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 1 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`), g.notices.join('\n'));
+    assert.ok(g.notices.includes(`Since review 1234abcd of ${full.snapshot.head.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 1 earlier finding(s) are checked in 1 session(s), to say which are fixed.`), g.notices.join('\n'));
   }
 });
 
@@ -1983,6 +2065,9 @@ test('--since: a finding called fixed leaves the findings only where the compari
   // A merge that is not applied leaves open whether the findings it names were reported again, and says so of no other.
   ({ states, counts } = await run([{ id: 'F-4', mergedInto: 'F-1', reason: 'Alike.' }], { insisting: true }));
   assert.deepEqual([states, counts], [{ 'F-1': 'unclear compare', 'F-2': 'open fixed F-6', 'F-3': 'gone', 'F-4': 'unclear compare' }, became({ open: 1, unclear: 2, fixed: 1, new: 3 })]);
+  // One that does not name two findings of the check leaves them all open: which it meant is not known.
+  ({ states } = await run([{ id: 'F-5', mergedInto: ['F-1'], reason: 'The same.' }], { insisting: true }));
+  assert.deepEqual(states, { 'F-1': 'unclear compare', 'F-2': 'open fixed F-6', 'F-3': 'unclear compare', 'F-4': 'unclear compare' });
   // A comparison that fails settles nothing: no finding it was about is called fixed.
   ({ states, counts, final } = await run([], { failing: true }));
   assert.deepEqual([states, counts, final.status], [{ 'F-1': 'unclear compare', 'F-2': 'open fixed F-6', 'F-3': 'unclear compare', 'F-4': 'unclear compare' }, became({ open: 1, unclear: 3, new: 3 }), 'COMPLETE']);

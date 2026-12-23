@@ -514,7 +514,7 @@ export async function runReview(ctx, run, request) {
   const checks = since ? checkTasks(since, roleFor(run.profile, 'fix-check')) : [], asked = checks.reduce((sum, task) => sum + task.rows.length, 0);
   if (since) {
     progress(run, `Since review ${since.review} of ${since.commit.slice(0, 10)}: ${since.reviewed.length} file(s) are reviewed now and ${since.carried.length} are carried. ` +
-      (asked ? `${asked} earlier finding(s) are checked in ${checks.length} session(s): fixed, partly fixed or still there.` : 'No earlier finding has to be checked.'));
+      (asked ? `${asked} earlier finding(s) are checked in ${checks.length} session(s), to say which are fixed.` : 'No earlier finding has to be checked.'));
   }
   // Without files to review now (a merge of the target that touched no file of the PR, say) no reviewer runs.
   const shards = since && !since.reviewed.length ? [] : shardFiles(since ? since.reviewed : snapshot.files, settings.workflow.shardFiles);
@@ -653,14 +653,18 @@ export async function runReview(ctx, run, request) {
   const standsFor = new Map([...carriedIds].map(id => [id, [carriedSource]]));
   // A new record that repeats a carried finding is that finding once more, and the carried one stays. The runtime
   // takes it for a repeat only where it is identical in every field as each is written (its level compared with the
-  // one the carried finding's reviewer gave), where its text holds no finding ID in a place a reference could
-  // stand (a saved text does not say which of its IDs were references, so texts that hold one are never matched
-  // by their letters) and where one carried finding matches. Every other repeat is the duplicate check's.
+  // one the carried finding's reviewer gave, its place with the one the finding has now; where its lines are not
+  // known, also with those it had in the earlier review and where it was last reported), where its text holds no
+  // finding ID in a place a reference could stand (a saved text does not say which of its IDs were references, so
+  // texts that hold one are never matched by their letters) and where one carried finding matches. Every other
+  // repeat is the duplicate check's.
   const carriedTexts = new Map();
   for (const row of carriedRows) {
     if (row.status !== 'REPORTED') continue;
-    const key = findingKey({ ...row.finding, severity: row.reviewerSeverity });
-    carriedTexts.set(key, [...(carriedTexts.get(key) ?? []), row]);
+    for (const location of new Set([row.finding.location, ...(since.placed.has(row.id) ? [] : [row.carried.location ?? row.finding.location, row.origin.location])])) {
+      const key = findingKey({ ...row.finding, location, severity: row.reviewerSeverity });
+      carriedTexts.set(key, [...(carriedTexts.get(key) ?? []), row]);
+    }
   }
   const namesNoFinding = finding => PROSE_FIELDS.every(key => renameReferences(finding[key], ANY_ID) === finding[key]);
   if (carriedTexts.size) collected.forEach((entry, index) => {

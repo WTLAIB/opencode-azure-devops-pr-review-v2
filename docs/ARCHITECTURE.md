@@ -583,7 +583,8 @@ section says how it runs.
    and lines), the models of the reviews it builds on, and the rows of posted
    comments it was given. Each earlier finding's row has `carried`, `origin`
    and `check` (its state and what the check said, or a `code` where the
-   runtime decided it); a row that was merged into one stays with it, as it
+   runtime decided it), and `unsettled` where the comparison left open whether
+   it was reported again; a row that was merged into one stays with it, as it
    was. `reviewMethod` (`comments.mjs`) takes version 3, and version 2 of
    0.6.0 to 0.7.2, only with such a record, and `sinceRecord`
    (`attribution.mjs`) reads it by the form of each value; both ask one rule

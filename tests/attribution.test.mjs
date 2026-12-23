@@ -109,6 +109,10 @@ test('receipts disclose repairs, retries, timeouts and failure classes', () => {
   assert.match(receipt, /Repair notice: [^\n]*downgraded per item \(NEEDS_INFO, a merge or rating left out, or skipped comments\) instead of discarding the review\.\n/);
   assert.match(receipt, /Retry notice/);
   assert.match(receipt, /Tool timeout notice: 1/);
+  // A run that checked earlier findings names what stays wrong of those as well.
+  const since = run();
+  since.stages.push({ ...since.stages[0], role: 'azpr-review-fix-check', repairs: [{ issues: ['x'] }] });
+  assert.match(renderReceipt(since, '', 'COMPLETE', '', settings), /downgraded per item \(NEEDS_INFO, a merge or rating left out, an earlier finding that is "cannot tell", or skipped comments\) instead/);
 });
 
 test('diagnostic notices no longer threaten to stop a run on blocked tools', () => {
@@ -860,7 +864,7 @@ test('the method of a --since review says what it builds on first, and of this r
     en: { join: ' ',
       lead: 'This review builds on review abcd1234 of commit cccccccccccc. 2 changed file(s) were reviewed now; 3 changed file(s) are carried from that review as it covered them.',
       none: 'This review builds on review abcd1234 of commit cccccccccccc. No file had to be reviewed now, so no reviewer ran: 3 changed file(s) are carried from that review as it covered them.',
-      checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which read the source at the commit each was reported at and at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
+      checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which were asked to compare the source at the commit each was reported at with the source at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
       lost: count => `${count} of those sessions failed or gave no usable answer; their findings count as not fixed.`,
       one: 'One reviewer session per shard reviewed the files reviewed now.', several: '2 independent reviewer passes reviewed the files reviewed now, each shard in a session of its own.',
       oneAsked: 'One reviewer session per shard was asked to review the files reviewed now.', severalAsked: '2 independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.',
@@ -876,7 +880,7 @@ test('the method of a --since review says what it builds on first, and of this r
     'zh-TW': { join: '',
       lead: '這份審查沿用 commit cccccccccccc 的審查 abcd1234。這次審查了 2 個變更檔；另有 3 個變更檔沿用那份審查的覆蓋結果。',
       none: '這份審查沿用 commit cccccccccccc 的審查 abcd1234。這次沒有需要審查的檔案，所以沒有審查者執行：3 個變更檔沿用那份審查的覆蓋結果。',
-      checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，讀的是當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
+      checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，要它們比對當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
       lost: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；那些發現當作還沒修好。`,
       one: '這次審查的檔案，每個分片由一個審查工作階段審查。', several: '這次審查的檔案由 2 次獨立的審查各審一遍，每個分片各用一個工作階段。',
       oneAsked: '這次審查的檔案，每個分片交給一個審查工作階段審查。', severalAsked: '這次審查的檔案安排了 2 次獨立的審查，每個分片各用一個工作階段。',
@@ -892,7 +896,7 @@ test('the method of a --since review says what it builds on first, and of this r
     'zh-CN': { join: '',
       lead: '这份审查沿用 commit cccccccccccc 的审查 abcd1234。这次审查了 2 个变更文件；另有 3 个变更文件沿用那份审查的覆盖结果。',
       none: '这份审查沿用 commit cccccccccccc 的审查 abcd1234。这次没有需要审查的文件，所以没有审查者运行：3 个变更文件沿用那份审查的覆盖结果。',
-      checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，读的是当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
+      checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，要它们比对当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
       lost: count => `其中 ${count} 个会话失败或没有可用的答案；那些发现当作还没修好。`,
       one: '这次审查的文件，每个分片由一个审查会话审查。', several: '这次审查的文件由 2 次独立的审查各审一遍，每个分片各用一个会话。',
       oneAsked: '这次审查的文件，每个分片交给一个审查会话审查。', severalAsked: '这次审查的文件安排了 2 次独立的审查，每个分片各用一个会话。',
@@ -1200,45 +1204,45 @@ test('the report of a --since review says of each earlier finding whether it is 
   assert.equal(sectionOf(rows, retired), [
     '## Earlier findings', '', 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.',
     '', '### Still there: 5', '',
-    `- **F-3** (low, ${place}) — Defect F-3`, '  - Read as open.',
-    `- **F-4** (high, ${place}) — Defect F-4`, '  - A reviewer of this run reported it again. The check\'s reason: Read as open.',
-    `- **F-5** (high, ${place}) — Defect F-5`, '  - A reviewer of this run reported it again, though the check called it fixed. The check\'s reason: Read as open.',
+    `- **F-3** (low, ${place}) — Defect F-3`, '  - The check\'s reason: Read as open.',
+    `- **F-4** (high, ${place}) — Defect F-4`, '  - A reviewer reported it again. The check\'s reason: Read as open.',
+    `- **F-5** (high, ${place}) — Defect F-5`, '  - A reviewer reported it again, though the check called it fixed. The check\'s reason: Read as open.',
     `- **F-12** (high, ${place}) — Defect F-12`, '  - The PR is still at the commit it was reported at',
-    `- **F-13** (high, ${place}) — Defect F-13`, '  - Read as open. (as review 0000aaaa found; nothing was pushed since)',
+    `- **F-13** (high, ${place}) — Defect F-13`, '  - The check\'s reason: Read as open. (as review 0000aaaa found; nothing was pushed since)',
     '', '### Partly fixed: 1', '',
-    `- **F-2** (medium, ${place}) — Defect F-2`, '  - What is left: One caller is left.', '  - A reviewer of this run reported it again. The check\'s reason: Read as partly.',
+    `- **F-2** (medium, ${place}) — Defect F-2`, '  - What is left: One caller is left.', '  - A reviewer reported it again. The check\'s reason: Read as partly.',
     '  - Corrected at: `head:/src/a.ts:9`, `/src/a.ts:2` (in `cccccccccccc`, gone now), `head:/src/b.ts:1`, 2 more',
     '', '### Cannot tell (counts as not fixed): 5', '',
-    `- **F-1** (high, ${place}) — Defect F-1`, '  - The check called it fixed, but whether a reviewer of this run reported it again could not be settled. The check\'s reason: Read as fixed.',
+    `- **F-1** (high, ${place}) — Defect F-1`, '  - The check called it fixed, but whether a reviewer reported it again could not be settled. The check\'s reason: Read as fixed.',
     `- **F-6** (high, ${place}) — Defect F-6`, '  - Its check did not finish; `--since` checks it again',
     `- **F-7** (high, ${place}) — Defect F-7`, '  - The check gave no usable answer for it',
-    `- **F-10** (high, ${place}) — Defect F-10`, '  - Read as unclear.',
+    `- **F-10** (high, ${place}) — Defect F-10`, '  - The check\'s reason: Read as unclear.',
     `- **F-11** (high, ${place}) — Defect F-11`, '  - The check called it partly fixed, but no line it names is shown to have changed. The check\'s reason: Read as unclear.',
     '', '### Fixed: 2', '',
-    '- **F-14** (low, `head:/src/old.ts:4-6`) — Old defect F-14', '  - F-14 is corrected.', '  - Corrected at: `` /src/`old`.ts:2-3 `` (in `aaaaaaaaaaaa`, gone now)',
-    '- **F-15**', '  - F-15 is corrected.', '  - Corrected at: `head:/src/new.ts:7`',
+    '- **F-14** (low, `head:/src/old.ts:4-6`) — Old defect F-14', '  - The check\'s reason: F-14 is corrected.', '  - Corrected at: `` /src/`old`.ts:2-3 `` (in `aaaaaaaaaaaa`, gone now)',
+    '- **F-15**', '  - The check\'s reason: F-15 is corrected.', '  - Corrected at: `head:/src/new.ts:7`',
   ].join('\n'));
   // In the other languages: the runtime's words are theirs, the check's stay as it wrote them.
   assert.equal(sectionOf(rows, retired, 'zh-TW'), [
     '## 先前的發現', '', '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
     '', '### 還在：5 則', '',
-    `- **F-3**（low, ${place}） — Defect F-3`, '  - Read as open.',
-    `- **F-4**（high, ${place}） — Defect F-4`, '  - 這次的審查者又回報了它。檢查的理由：Read as open.',
-    `- **F-5**（high, ${place}） — Defect F-5`, '  - 檢查說它已修正，但這次的審查者又回報了它。檢查的理由：Read as open.',
+    `- **F-3**（low, ${place}） — Defect F-3`, '  - 檢查的理由：Read as open.',
+    `- **F-4**（high, ${place}） — Defect F-4`, '  - 審查者又回報了它。檢查的理由：Read as open.',
+    `- **F-5**（high, ${place}） — Defect F-5`, '  - 檢查說它已修正，但審查者又回報了它。檢查的理由：Read as open.',
     `- **F-12**（high, ${place}） — Defect F-12`, '  - PR 還停在回報它的那個 commit',
-    `- **F-13**（high, ${place}） — Defect F-13`, '  - Read as open.（沿用審查 0000aaaa 的判斷，之後沒有新的推送）',
+    `- **F-13**（high, ${place}） — Defect F-13`, '  - 檢查的理由：Read as open.（沿用審查 0000aaaa 的判斷，之後沒有新的推送）',
     '', '### 部分修正：1 則', '',
-    `- **F-2**（medium, ${place}） — Defect F-2`, '  - 還差什麼：One caller is left.', '  - 這次的審查者又回報了它。檢查的理由：Read as partly.',
+    `- **F-2**（medium, ${place}） — Defect F-2`, '  - 還差什麼：One caller is left.', '  - 審查者又回報了它。檢查的理由：Read as partly.',
     '  - 修正的地方：`head:/src/a.ts:9`、`/src/a.ts:2`（在 `cccccccccccc` 裡，現在已不在）、`head:/src/b.ts:1`、另有 2 處',
     '', '### 無法判斷（當作還沒修好）：5 則', '',
-    `- **F-1**（high, ${place}） — Defect F-1`, '  - 檢查說它已修正，但這次的審查者是不是又回報了它，無法確定。檢查的理由：Read as fixed.',
+    `- **F-1**（high, ${place}） — Defect F-1`, '  - 檢查說它已修正，但審查者是不是又回報了它，無法確定。檢查的理由：Read as fixed.',
     `- **F-6**（high, ${place}） — Defect F-6`, '  - 它的檢查沒有完成；再執行一次 `--since` 會重新檢查',
     `- **F-7**（high, ${place}） — Defect F-7`, '  - 檢查沒有對它給出可用的答案',
-    `- **F-10**（high, ${place}） — Defect F-10`, '  - Read as unclear.',
+    `- **F-10**（high, ${place}） — Defect F-10`, '  - 檢查的理由：Read as unclear.',
     `- **F-11**（high, ${place}） — Defect F-11`, '  - 檢查說它部分修正，但指出的行沒有一行確認有變動。檢查的理由：Read as unclear.',
     '', '### 已修正：2 則', '',
-    '- **F-14**（low, `head:/src/old.ts:4-6`） — Old defect F-14', '  - F-14 is corrected.', '  - 修正的地方：`` /src/`old`.ts:2-3 ``（在 `aaaaaaaaaaaa` 裡，現在已不在）',
-    '- **F-15**', '  - F-15 is corrected.', '  - 修正的地方：`head:/src/new.ts:7`',
+    '- **F-14**（low, `head:/src/old.ts:4-6`） — Old defect F-14', '  - 檢查的理由：F-14 is corrected.', '  - 修正的地方：`` /src/`old`.ts:2-3 ``（在 `aaaaaaaaaaaa` 裡，現在已不在）',
+    '- **F-15**', '  - 檢查的理由：F-15 is corrected.', '  - 修正的地方：`head:/src/new.ts:7`',
   ].join('\n'));
   const simplified = sectionOf(rows, retired, 'zh-CN');
   assert.deepEqual(simplified.split('\n').filter(line => line.startsWith('#')), ['## 先前的发现', '### 还在：5 则', '### 部分修复：1 则', '### 无法判断（当作还没修好）：5 则', '### 已修复：2 则']);
@@ -1251,7 +1255,7 @@ test('the report of a --since review says of each earlier finding whether it is 
   // A state this version does not know counts as "cannot tell", and so does a row that has none; what is no text or
   // no list says nothing.
   const odd = sectionOf([earlier('F-1', 'high', { check: { state: 'solved', reason: 7, evidence: 'head:/src/a.ts:9' } }), earlier('F-2', 'high', { check: undefined }), earlier('F-3', 'high', { check: { state: 'partly', evidence: [7, null], remains: ['x'], again: true, review: 'nope' } })]);
-  assert.deepEqual(odd.split('\n').slice(2), ['### Partly fixed: 1', '', `- **F-3** (high, ${place}) — Defect F-3`, '  - A reviewer of this run reported it again', '', '### Cannot tell (counts as not fixed): 2', '', `- **F-1** (high, ${place}) — Defect F-1`, `- **F-2** (high, ${place}) — Defect F-2`]);
+  assert.deepEqual(odd.split('\n').slice(2), ['### Partly fixed: 1', '', `- **F-3** (high, ${place}) — Defect F-3`, '  - A reviewer reported it again', '', '### Cannot tell (counts as not fixed): 2', '', `- **F-1** (high, ${place}) — Defect F-1`, `- **F-2** (high, ${place}) — Defect F-2`]);
 
   // Under the finding itself: its state, where it was reported, and what is left of a partly fixed one.
   const report = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: rows, findings: [] }), 'en');
@@ -1259,6 +1263,12 @@ test('the report of a --since review says of each earlier finding whether it is 
   const from = 'reported in review abcd1234 of `cccccccccccc`';
   assert.deepEqual(['F-1', 'F-2', 'F-3', 'F-4', 'F-9'].map(line), [`**Earlier finding:** cannot tell, ${from}.`, `**Earlier finding:** partly fixed, ${from}. What is left: One caller is left.`, `**Earlier finding:** still there, ${from}.`,
     '**Earlier finding:** still there, reported again in this review.', undefined]);
+  // Of a state that was taken over it was the earlier review whose reviewer reported the finding again.
+  const taken = earlier('F-21', 'high', { ...check('open', { said: 'fixed', again: 'F-9', review: 'abcd1234' }), origin: at });
+  assert.ok(sectionOf([taken]).endsWith('  - A reviewer reported it again, though the check called it fixed. The check\'s reason: Read as open. (as review abcd1234 found; nothing was pushed since)'), sectionOf([taken]));
+  const later = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: [taken], findings: [] }), 'en');
+  assert.match(later, /\*\*Earlier finding:\*\* still there, reported in review abcd1234 of `cccccccccccc`\./);
+  assert.doesNotMatch(later, /in this review/);
 });
 
 test('a review\'s receipt says what it builds on, by the forms of an ID and two commits, and what COMPLETE means for it', () => {
@@ -1272,7 +1282,9 @@ test('a review\'s receipt says what it builds on, by the forms of an ID and two 
   const noticeOf = since => /\nSince notice: [^\n]*: 2 file\(s\) reviewed now, 3 carried; ([^\n]*)\n/.exec(renderReceipt({ ...built, since: { ...built.since, method: sinceMethod(since) } }, '', 'COMPLETE', '', settings))[1];
   assert.equal(noticeOf({ findings: { new: 4 }, check: { findings: 0, sessions: 0, failed: 0 } }), 'earlier findings: none; new findings: 4.');
   assert.equal(noticeOf({ findings: { open: 0, partly: 1, unclear: 20, fixed: 3, new: 0 }, check: { findings: 24, sessions: 2, failed: 1 } }),
-    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed: the same command checks those findings again, also without a push.');
+    'earlier findings: 0 still there, 1 partly fixed, 20 cannot tell, 3 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed: the same command checks again those of their findings that are "cannot tell", also without a push.');
+  // Where a reviewer reported every finding of a failed session again, no check of them is left to be made, and none is promised.
+  assert.equal(noticeOf({ findings: { open: 4, partly: 0, unclear: 0, fixed: 0, new: 0 }, check: { findings: 4, sessions: 1, failed: 1 } }), 'earlier findings: 4 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed.');
   // The notice stands among the run's notices, before the diagnostics, and the same words are written in every output language.
   assert.ok(receipt.indexOf('\nSince notice: ') < receipt.indexOf('\nStatus: COMPLETE means'));
   assert.ok(renderReceipt(built, '', 'COMPLETE', '', settings).includes('\nSince notice: this review builds on review abcd1234 (cccccccccccc → eeeeeeeeeeee): '));

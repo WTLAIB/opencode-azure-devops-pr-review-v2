@@ -47,15 +47,16 @@ function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
 
 /**
  * The lines that differ between two versions of a file, two line arrays: the numbers (one-based) of those that only
- * `before` has (`removed`) and of those that only `after` has (`added`), as a reviewer is shown them. Where the
- * diff stopped at its limit of edits, a line of its middle is one of them only where its text stands nowhere in the
- * other version: of the others it is not known.
+ * `before` has (`removed`) and of those that only `after` has (`added`), as a reviewer is shown them, but for a line
+ * that reads the same at the same number in both: where the lines around it changed places, a diff may show it as
+ * taken away and put in again. Where the diff stopped at its limit of edits, a line of its middle is one of them only
+ * where its text stands nowhere in the other version: of the others it is not known.
  */
 export function changedLines(before, after) {
   const { ops, capped } = diffScript(before, after);
   const [inBefore, inAfter] = capped ? [new Set(before), new Set(after)] : [new Set(), new Set()];
-  const of = (kind, number, known) => new Set(ops.filter(op => op.kind === kind && known(op)).map(number));
-  return { removed: of('-', op => op.a + 1, op => !inAfter.has(before[op.a])), added: of('+', op => op.b + 1, op => !inBefore.has(after[op.b])) };
+  const of = (kind, side, elsewhere) => new Set(ops.filter(op => op.kind === kind && before[op[side]] !== after[op[side]] && !elsewhere.has((side === 'a' ? before : after)[op[side]])).map(op => op[side] + 1));
+  return { removed: of('-', 'a', inAfter), added: of('+', 'b', inBefore) };
 }
 
 /**

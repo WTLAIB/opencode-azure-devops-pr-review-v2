@@ -141,6 +141,13 @@ test('diffs show both sides of every change and whole content for added or delet
   assert.match(deleted.text, /\(delete\): the whole file \(2 lines\) exists only in BASE\.[\s\S]*\n- 1   \| export const legacy = 1;\n- 2   \| export const more = 2;$/);
   assert.equal(deleted.observation, undefined);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/after.ts' }, context)).text, /\(rename, edit from \/src\/before\.ts\): 1 hunk/);
+  // Of a path that two entries give, a file deleted and another renamed onto it, the diff is of the file that is there now.
+  for (const order of [entries => entries, entries => entries.reverse()]) {
+    const twice = order([{ path: '/src/after.ts', changeType: ['delete'] }, { path: '/src/after.ts', changeType: ['rename', 'edit'], originalPath: '/src/before.ts' }]);
+    const { text, reads: read } = await runReviewTool('azpr_read_diff', { path: '/src/after.ts' }, { azure, run: {}, snapshot: { ...snapshot, changes: twice } });
+    assert.match(text, /\(rename, edit from \/src\/before\.ts\): 1 hunk\(s\)[^]*\n- 2   \| b\n\+   2 \| B/);
+    assert.deepEqual(read, [{ path: '/src/before.ts', version: snapshot.base }, { path: '/src/after.ts', version: snapshot.head }]);
+  }
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/same.ts' }, context)).text, /\(not in the PR's changed files\): no differences between BASE and HEAD\./);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/image.png' }, context)).text, /binary at BASE; no diff is shown\./);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/gone.ts' }, context)).text, /the file exists in neither version\./);

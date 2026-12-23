@@ -439,7 +439,9 @@ async function reviewTool(name, input, { azure, run, snapshot, signal }) {
     const path = pathArgument(args.path);
     if (args.context !== undefined && (!Number.isInteger(args.context) || args.context < 0 || args.context > 50)) throw new ToolInputError('context must be an integer from 0 to 50.');
     const fromHunk = lineArgument(args.fromHunk, 'fromHunk') ?? 1;
-    const change = (snapshot.changes ?? []).find(item => item.path === path);
+    // Of several entries of one path (only a fix check's list keeps them) the first that is a file at HEAD: a path
+    // whose file was deleted and that another was renamed onto holds the other one there.
+    const listed = (snapshot.changes ?? []).filter(item => item.path === path), change = listed.find(item => !item.changeType?.includes('delete')) ?? listed[0];
     const types = change?.changeType ?? [];
     // A missing version is part of the answer (an added or deleted file), not an error.
     const read = async (filePath, version, absent) => {

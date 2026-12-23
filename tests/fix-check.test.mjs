@@ -80,6 +80,11 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
   for (const [what, evidence, asked, repository = {}] of [
     ['an unchanged line', ['head:/a.js:1'], unchanged('head:/a.js:1')],
     ['new blank lines', ['head:/a.js:3-4'], unchanged('head:/a.js:3-4')],
+    ['a blank line of a new file', ['head:/new.js:2'], unchanged('head:/new.js:2'), { y: { ...y, '/new.js': lines('x', ' ') }, changes: [...renamed, { path: '/new.js', changeType: ['add'] }] }],
+    ['a line that stayed where it is while those around it changed places', ['head:/a.js:2', 'base:/a.js:2'], [unchanged('head:/a.js:2; base:/a.js:2')[0].replace('head:/a.js:2; ', 'head:/a.js:2 holds no line that differs between base and head; ')],
+      { o: { ...o, '/a.js': lines('one', 'guard', 'two') }, y: { ...y, '/a.js': lines('two', 'guard', 'one') } }],
+    // The tools show no line endings, and the comparison knows none: a stated limit.
+    ['other line endings alone', ['head:/a.js:1-3'], unchanged('head:/a.js:1-3'), { o: { ...o, '/a.js': 'a\r\nb\r\nc\r\n' }, y: { ...y, '/a.js': 'a\nb\nc\n' } }],
     ['a line that still stands, on the other side', ['base:/a.js:3'], unchanged('base:/a.js:3')],
     ['lines past the end', ['head:/a.js:2-6'], ['F-1: state fixed needs lines that changed; head:/a.js:2-6 is outside /a.js, which has 5 line(s) at head.']],
     ['a range written backwards', ['head:/a.js:3-2'], ['F-1: state fixed needs lines that changed; head:/a.js:3-2 is outside /a.js, which has 5 line(s) at head.']],
@@ -102,6 +107,8 @@ test('nothing else is a correction: an unchanged, blank or missing line, a file 
   // The path of a deleted file, onto which another was renamed: its lines now are compared with that one's, its lines then with nothing.
   const onto = { o: { '/a.js': lines('gone'), '/from.js': lines('one', 'two') }, y: { '/a.js': lines('one', 'TWO') }, changes: [{ path: '/a.js', changeType: ['delete'] }, { path: '/a.js', changeType: ['edit', 'rename'], originalPath: '/from.js' }] };
   assert.deepEqual((await verdict(['head:/a.js:1', 'head:/a.js:2', 'base:/from.js:1', 'base:/from.js:2'], onto)).evidence, ['head:/a.js:2', 'base:/from.js:2']);
+  const { handler: { snapshot: { files, changes } } } = await check({ rows: [row('F-1')], ...onto, answers: [answerOf(said('F-1', 'fixed'))] });
+  assert.deepEqual([files, changes], [['/a.js'], onto.changes], 'One file, and both entries of it.');
   // An added file whose path held another file before is compared with it: only what differs is new.
   assert.deepEqual((await verdict(['head:/a.js:1', 'head:/a.js:2'], { o, y, changes: [{ path: '/a.js', changeType: ['add'] }] })).evidence, ['head:/a.js:2']);
 });
@@ -146,6 +153,18 @@ test('an entry that breaks the form is no answer, one of a corrected answer repl
   // An entry whose lines did not change did not stand: a corrected answer that leaves its finding out leaves it without one, and is asked for it again.
   result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [answerOf(said('F-1', 'fixed', { evidence: ['head:/a.js:1'] }), said('F-2', 'open')), answerOf(said('F-2', 'open'))] });
   assert.deepEqual([result.checks.map(({ id, state, code }) => [id, state, code]), result.issues[1]], [[['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]], ['No usable check for F-1.']]);
+  // A correction that is no JSON takes nothing back: what the last answer that could be read said still stands.
+  const partial = answerOf(said('F-1', 'fixed'), said('F-2', 'solved'));
+  for (const slips of [['The findings are fixed.'], ['{"checks":[{"id":"F-1"', 'Sorry.']]) {
+    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, ...slips, answerOf(said('F-2', 'open'))] });
+    assert.deepEqual([result.checks.map(({ id, state, code }) => [id, state, code]), result.issues.at(-1)], [[['F-1', 'fixed', undefined], ['F-2', 'open', undefined]], []]);
+    // But it stands for no answer itself: with nothing after it, this turn says nothing of any finding.
+    result = await check({ rows: rows.slice(0, 2), ...REPO, answers: [partial, ...slips] });
+    assert.deepEqual([result.checks.map(({ state, code }) => [state, code]), result.turns.at(-1).usable], [[['unclear', 'missing'], ['unclear', 'missing']], false]);
+  }
+  // What one session said stands in that session alone: another one answers for every finding.
+  const anew = await result.handler.evaluate(answerOf(said('F-2', 'open')), undefined, { reads: new Set([`${O}\n/a.js`, `${Y}\n/a.js`]) });
+  assert.deepEqual(anew.result.checks.map(({ id, state, code }) => [id, state, code]), [['F-1', 'unclear', 'missing'], ['F-2', 'open', undefined]]);
   // The stage says whether every finding was settled.
   assert.deepEqual([result.outcome.result.status, (await check({ rows: rows.slice(0, 1), ...REPO, answers: [answerOf(said('F-1', 'unclear', { location: '' }))] })).outcome.result.status], ['PARTIAL', 'COMPLETE']);
   // Two entries of one finding say two things of it: neither is taken, in either order.
@@ -293,6 +312,15 @@ test('a finding called fixed is "cannot tell" where the comparison with the new 
   assert.deepEqual(kept.map(item => [item.id, item.check.state, item.check.code]), [['F-1', 'unclear', 'compare'], ['F-2', 'partly', undefined], ['F-3', 'open', undefined], ['F-4', 'unclear', undefined]]);
   assert.deepEqual(kept[0].check, { state: 'unclear', code: 'compare', said: 'fixed', reason: 'Why F-1 is fixed.', evidence: ['head:/a.js:2'] });
   assert.deepEqual(retired, []);
+  // It stays on every such row, whatever was said of it: a later check of it alone at this commit compares nothing.
+  assert.deepEqual(kept.map(item => item.unsettled), [true, true, true, true]);
+  const later = settle([checked('F-1', 'fixed', {}, { unsettled: true }), checked('F-2', 'fixed')]);
+  assert.deepEqual([later.rows.map(item => [item.id, item.check.state, item.check.code, item.unsettled]), later.retired.map(item => item.id)], [[['F-1', 'unclear', 'compare', true]], ['F-2']]);
+  // One that a reviewer reported again is settled.
+  for (const state of ['fixed', 'partly', 'open', 'unclear']) {
+    const [found] = settle([checked('F-1', state, {}, { unsettled: true })], { again: { 'F-1': repeat('F-9') }, unsettled: ['F-1'] }).rows;
+    assert.deepEqual([found.check.state, Object.hasOwn(found, 'unsettled')], [state === 'partly' ? 'partly' : 'open', false], state);
+  }
 });
 
 test('whatever is answered, reported again or left unsettled, every reported finding is kept or on record as fixed, with its ID and level', () => {

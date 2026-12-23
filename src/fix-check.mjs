@@ -56,7 +56,7 @@ export function checkTasks({ rows, origins }, role) {
 }
 
 /** The two commits as a check's tools name them: HEAD is Y and BASE is O, with what Azure DevOps lists as changed between them. */
-const checkSnapshot = (snapshot, origin) => ({ ...snapshot, base: origin.commit, baseKind: 'reported', files: origin.changes.map(file => file.path), changes: origin.changes, filesComplete: origin.complete });
+const checkSnapshot = (snapshot, origin) => ({ ...snapshot, base: origin.commit, baseKind: 'reported', files: [...new Set(origin.changes.map(file => file.path))], changes: origin.changes, filesComplete: origin.complete });
 
 /** What a check's session is given: the findings' own texts, the two commits and the changed files. Nothing of the PR's texts, the earlier review or this run. */
 async function checkPayload(task, { snapshot, store, outputLanguage }) {
@@ -91,8 +91,9 @@ async function comparedSide(side, path, { view, azure, run }) {
   const entries = view.changes.filter(entry => !entry.changeType?.includes(head ? 'delete' : 'add') && (head ? entry.path : entry.originalPath ?? entry.path) === path);
   if (entries.length > 1) return none;
   const [entry] = entries, other = await linesOf(!entry ? path : head ? entry.originalPath ?? path : entry.path, head ? view.base : view.head);
-  if (!other.lines && !(other.gone && entry?.changeType?.includes(head ? 'add' : 'delete'))) return none;
-  return { lines, changed: head ? changedLines(other.lines ?? [], lines).added : changedLines(lines, other.lines ?? []).removed };
+  // Without another version, by the list's word, every line is new, or gone.
+  if (!other.lines) return other.gone && entry?.changeType?.includes(head ? 'add' : 'delete') ? { lines, changed: { has: () => true } } : none;
+  return { lines, changed: head ? changedLines(other.lines, lines).added : changedLines(lines, other.lines).removed };
 }
 
 /**
@@ -123,6 +124,8 @@ async function citedChange(cited, { view, reads, compared }) {
  */
 function checkHandler(task, { snapshot, placed, azure, run, locate }) {
   const view = checkSnapshot(snapshot, task.origin), ids = task.rows.map(row => row.id), sides = new Map();
+  // What the session's last answer that could be read said, by ID: a correction that is no JSON takes none of it back.
+  let before = new Map();
   // Each file is compared once per side, however many ranges and turns name it.
   const compared = (side, path) => {
     const key = `${side}\n${path}`;
@@ -132,14 +135,14 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
   return {
     snapshot: view, splittable: ids.length > 1,
     async evaluate(answer, previous, session) {
-      const before = new Map((previous?.checks ?? []).filter(check => !check.code).map(({ inline, ...check }) => [check.id, check]));
+      if (!previous) before = new Map();
       const { result, issues } = evaluateFixChecks(answer, { ids, before }), checks = [];
       const byId = new Map(result.checks.map(check => [check.id, check]));
       for (const id of ids) {
         const { evidence = [], location, ...check } = byId.get(id) ?? { id, state: 'unclear', code: 'missing' };
         if (['fixed', 'partly'].includes(check.state)) {
           const looked = [];
-          for (const cited of evidence) looked.push(await citedChange(cited, { view, reads: session?.reads, compared }));
+          for (const cited of new Set(evidence)) looked.push(await citedChange(cited, { view, reads: session?.reads, compared }));
           const shown = [...new Set(looked.flatMap(found => found.place ?? []))];
           if (!shown.length) {
             const problems = [...new Set(looked.filter(found => found.repairable).map(found => found.problem))];
@@ -156,6 +159,7 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
         } else if (['partly', 'open'].includes(check.state) && !placed.has(id)) issues.push(`${id}: state ${check.state} needs "location": the lines at head where what is left stands.`);
         checks.push(check);
       }
+      if (result.structured) before = new Map(checks.filter(check => !check.code).map(({ inline, ...check }) => [check.id, check]));
       return { result: { status: checks.some(check => check.code) ? 'PARTIAL' : 'COMPLETE', ...result, checks }, issues, usable: checks.some(check => !check.code),
         repairPrompt: issues.length ? fixCheckRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
     },
@@ -213,7 +217,8 @@ export function applyChecks(rows, outcomes) {
  *    review (`now`): no change made before can later stand for its correction. It takes the new finding's text and
  *    place where the check called it fixed or its own lines are not shown unchanged (`placed`).
  * 2. A fixed one is "cannot tell" (`compare`) where the comparison with the new findings did not settle whether it was
- *    reported again (`unsettled`).
+ *    reported again (`unsettled`). That stays on the row of any finding (its own `unsettled`), whatever the check
+ *    said of it: a check of it alone, run again at this commit, settles no comparison (`carryFindings`).
  * 3. Only then do the fixed ones leave the findings, each with the rows that were merged into it.
  * A finding's ID, level, exclusion and posted comment stay with it throughout.
  * @returns {{rows: object[], retired: object[]}} the rows that stay, and what leaves
@@ -223,6 +228,8 @@ export function settleChecks(rows, { again, unsettled, placed, now }) {
   for (const row of rows) {
     if (row.status !== 'REPORTED') continue;
     const repeat = again.get(row.id), { state } = row.check;
+    if (repeat) delete row.unsettled;
+    else if (unsettled.has(row.id)) row.unsettled = true;
     if (repeat && state === 'partly') {
       row.check = { ...row.check, again: repeat.id };
       if (!hasLines(row.finding.location)) move(row, repeat.finding.location, repeat.inline);
@@ -234,7 +241,7 @@ export function settleChecks(rows, { again, unsettled, placed, now }) {
         row.finding = { ...repeat.finding, ...(row.finding.severity === undefined ? {} : { severity: row.finding.severity }) };
       }
       row.origin = { review: now.review, commit: now.commit, location: row.finding.location };
-    } else if (state === 'fixed' && unsettled.has(row.id)) row.check = { ...row.check, state: 'unclear', code: 'compare', said: 'fixed' };
+    } else if (state === 'fixed' && row.unsettled) row.check = { ...row.check, state: 'unclear', code: 'compare', said: 'fixed' };
     else if (state === 'fixed') fixed.set(row.id, row);
   }
   const leaves = row => fixed.has(row.id) || (row.status === 'MERGED' && fixed.has(row.mergedInto));

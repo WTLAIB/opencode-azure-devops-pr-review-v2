@@ -553,7 +553,15 @@ test('the list of an earlier iteration and the comparison of two iterations are 
   assert.deepEqual(compared.files, [{ path: '/src/a.ts', changeType: ['edit'] }, { path: '/src/c.ts', changeType: ['rename', 'edit'], originalPath: '/src/old-c.ts' }]);
   assert.deepEqual(compared.named, ['/src/a.ts', '/src/c.ts', '/src/old-c.ts']);
   assert.deepEqual(compared.renames, [['/src/c.ts', '/src/old-c.ts']]);
+  assert.deepEqual(compared.entries, compared.files, 'Every path has one entry here.');
   assert.deepEqual([azure.callsTo('changes').at(-1).path.split('/').slice(-2).join('/'), azure.callsTo('changes').at(-1).query.$compareTo], ['2/changes', '1']);
+  // A file deleted and another renamed onto its path: the file list keeps the first entry of a path, the entries keep
+  // both, in the order they were listed and without the folders.
+  azure.state.fail.changes = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ changeEntries: [
+    { item: { path: '/src', isFolder: true }, changeType: 'edit' }, { item: { path: '/src/a.ts' }, changeType: 'delete' }, { item: { path: '/src/b.ts' }, changeType: 'edit' }, { item: { path: '/src/a.ts' }, originalPath: '/src/from.ts', changeType: 'rename' }] }) });
+  const twice = await c.changesBetween(r, snapshot, 1, 2), gone = { path: '/src/a.ts', changeType: ['delete'] }, onto = { path: '/src/a.ts', changeType: ['rename'], originalPath: '/src/from.ts' }, b = { path: '/src/b.ts', changeType: ['edit'] };
+  assert.deepEqual([twice.files, twice.entries], [[gone, b], [gone, b, onto]]);
+  delete azure.state.fail.changes;
   for (const [from, to] of [[2, 2], [2, 1], [0, 1], ['1', 2], [1, 2.5]]) await assert.rejects(c.changesBetween(r, snapshot, from, to), /no two iterations to compare/);
   for (const iteration of [0, -1, 1.5, '1', undefined]) await assert.rejects(c.iterationList(r, snapshot, iteration), /no such iteration to list/);
 });

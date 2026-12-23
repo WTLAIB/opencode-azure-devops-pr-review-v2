@@ -613,6 +613,10 @@ test('without a push the state an earlier review holds stands, and a finding rep
   // A state is that of a review of version 3 alone.
   for (const version of [1, 2]) assert.deepEqual(await states([reported('F-1', '/a.js:1', { check: check('partly') }), reported('F-2', '/a.js:2', { carried: { review: '99999999', commit: W }, check: check('open') })], { method: madeWith(version) }),
     { 'F-1': { state: 'open', code: 'same-commit' }, 'F-2': version === 1 ? { state: 'open', code: 'same-commit' } : undefined }, `version ${version}`);
+  // That a comparison left open whether a finding was reported again stays on its row until something is pushed, whatever its state.
+  const marked = async (head, unsettled) => (await carry({ x: a, y: a, head, method: madeWith(3), rows: [reported('F-1', '/a.js:1', { origin, check: check('open'), unsettled }), reported('F-2', '/a.js:2', { origin, check: { state: 'unclear', code: 'failed' }, unsettled })] }))
+    .rows.map(row => (Object.hasOwn(row, 'unsettled') ? row.unsettled : 'none'));
+  assert.deepEqual([await marked(X, true), await marked(Y, true), await marked(X, 'yes')], [[true, true], ['none', 'none'], ['none', 'none']]);
 });
 
 // ------------------------------------------------------------------ one run
@@ -664,7 +668,7 @@ function service(iterations, { lists = {}, between, compared, at = {} } = {}) {
     async changesBetween(run, snapshot, from, to) {
       calls.push(`between ${from}..${to}`);
       const given = answer(between) ?? {}, entries = Array.isArray(given) ? given : given.entries ?? [];
-      return { files: [...changedFiles(entries).values()], complete: given.complete ?? true, named: namedPaths(entries), renames: renamedPaths(entries), plain: given.plain ?? true };
+      return { files: [...changedFiles(entries).values()], entries: entries.flatMap(item => [...changedFiles([item]).values()]), complete: given.complete ?? true, named: namedPaths(entries), renames: renamedPaths(entries), plain: given.plain ?? true };
     },
     async fileBytes(run, snapshot, path, version) {
       calls.push(`file ${path}`);
@@ -839,10 +843,15 @@ test('a finding reported before the earlier review is compared from there: with 
     world.azure.changesBetween = async (...input) => { const given = between?.(input[2], input[3]); if (given instanceof Error) { world.calls.push(`between ${input[2]}..${input[3]}`); throw given; } return answer(...input).then(result => ({ ...result, ...given })); };
     return { result: await prepare(world, { snapshot: snapshotOf(all), earlier: earlierOf(rows, all) }), calls: world.calls };
   };
-  const files = [{ path: '/a.js', changeType: ['edit'] }];
-  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { files, complete: false } : undefined) });
+  const changes = [{ path: '/a.js', changeType: ['delete'] }, { path: '/a.js', changeType: ['rename'], originalPath: '/from.js' }];
+  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { files: changes.slice(0, 1), entries: changes } : undefined) });
   assert.deepEqual(calls, ['commits', 'list 2', 'between 2..3', 'between 1..3'], 'Each commit is asked for once.');
-  assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes: files, complete: false }, { commit: X, base: B, changes: [], complete: true }]);
+  assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes, complete: true }, { commit: X, base: B, changes: [], complete: true }], 'With every entry of a path.');
+  // A list that was cut short, or whose pages did not end plainly, is not said to be complete.
+  for (const cut of [{ complete: false }, { plain: false }]) {
+    ({ result } = await run([row('F-1', V)], { between: from => (from === 1 ? { entries: changes, ...cut } : undefined) }));
+    assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes, complete: false }], JSON.stringify(cut));
+  }
   // A commit that no iteration names any more, a comparison that fails and iterations that disagree on the base cost the help, not the run.
   ({ result, calls } = await run([row('F-1', W)]));
   assert.deepEqual([[...result.origins.values()], calls.includes('between 1..3')], [[{ commit: W, base: null, changes: [], complete: false }], false]);
@@ -851,6 +860,12 @@ test('a finding reported before the earlier review is compared from there: with 
   const again = { id: 2, source: V, common: commit('B9'), entries: [A] };
   ({ result, calls } = await run([row('F-1', V)], { all: [zero, again, { ...first, id: 3 }, { ...second(), id: 4 }] }));
   assert.deepEqual([[...result.origins.values()].map(item => [item.commit, item.base]), calls.at(-1)], [[[V, null]], 'between 2..4'], 'The latest iteration of the commit, and no base where they name several.');
+  // The same for a finding of the earlier review itself: its commit had an iteration before the one it was reviewed in.
+  const before = { id: 1, source: X, common: commit('B9'), entries: [A] };
+  ({ result } = await run([reported('F-1', '/a.js:2')], { all: [before, { ...first, id: 2 }, { ...second(), id: 3 }] }));
+  assert.deepEqual([...result.origins.values()].map(item => [item.commit, item.base]), [[X, null]]);
+  ({ result } = await run([reported('F-1', '/a.js:2')], { all: [{ ...before, common: B }, { ...first, id: 2 }, { ...second(), id: 3 }] }));
+  assert.deepEqual([...result.origins.values()].map(item => [item.commit, item.base]), [[X, B]]);
   // A run that was stopped ends there.
   const stopped = new AzureError('Stopped.', { kind: 'aborted' }), all = [zero, one, two], world = service(all, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } } }), answer = world.azure.changesBetween;
   const active = { id: 'run', active: true };

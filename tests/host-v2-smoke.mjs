@@ -1339,7 +1339,7 @@ try {
   const sinceStarted = sinceNotices.find(text => text.startsWith(`[AZPR ${sinceID}] STARTED /pr-review (2 passes: fixture/first, fixture/second). `));
   assert.ok(sinceStarted?.includes(' It reviews what changed since the latest saved review of PR #123 (repository) and checks which of that review\'s findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. '), sinceStarted);
   for (const message of ['PR #123 at dddddddddd: 2 changed file(s).',
-    `Since review ${earlierID} of ${earlierHead.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried. 1 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`,
+    `Since review ${earlierID} of ${earlierHead.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried. 1 earlier finding(s) are checked in 1 session(s), to say which are fixed.`,
     'Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.',
     'Duplicate check: 1 group(s) of findings from more than one reviewer session, in 1 file(s).', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
     'Severity rating: 1 finding(s) in 1 session(s).', 'Earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 0 fixed.',
@@ -1431,7 +1431,7 @@ try {
   const later = await since();
   refusedCheck = null;
   assert.ok(later.receipt.startsWith(`[AZPR ${later.id}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), later.receipt.slice(0, 500));
-  assert.ok(later.receipt.includes(`\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; earlier findings: 1 still there, 0 partly fixed, 1 cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed: the same command checks those findings again, also without a push.\n`), later.receipt);
+  assert.ok(later.receipt.includes(`\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; earlier findings: 1 still there, 0 partly fixed, 1 cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed: the same command checks again those of their findings that are "cannot tell", also without a push.\n`), later.receipt);
   assert.match(later.receipt, /^- azpr-review-fix-check \[batch 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first\n- azpr-review-fix-check \[batch 2 of 2\]: FAILED; session=ses_\w+; model=fixture\/first[^\n]*\n\n/m, later.receipt);
   assert.deepEqual([later.created, [...new Set(later.asked.map(request => `${request.kind} ${request.model}`))], azure.callsTo('createThread').length], [2, ['check first'], quietWrites], 'Only the two checks run, and nothing is posted.');
   // Each session is told the commit its finding was reported at: the first review's for F-1, whatever it was carried through.

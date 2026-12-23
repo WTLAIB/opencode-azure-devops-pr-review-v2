@@ -118,15 +118,18 @@ does what it did.**
   fills its context or reaches the output limit is split in half while it
   holds several. It compares the origin's commit (its tools' `base`, labelled
   so) with N's (`head`), and is given the findings' texts and places there and
-  what Azure DevOps lists as changed between the two. Where the origin is
-  older than R and that list cannot be had, the check runs without it, and is
-  told so. Nothing else is given to it: not the PR's title, description,
-  commit messages or discussions, not a person's context, a level, R's ID or
-  states, or what this run reports. Its tools are the reviewers' without the
-  discussions, and never a shell, whatever the setting says (`roleShell`). No
-  other model is told that a review was made with `--since`, what R is, which
-  findings are R's or what the check said; of a partly fixed finding the
-  comment planner is given what is left as its text (below).
+  every entry that Azure DevOps lists as changed between the two. Where the
+  origin is older than R and that list cannot be had, was cut short or did not
+  end plainly, the check runs with what there is, and is told so. Nothing else
+  is given to it: not the PR's title, description, commit messages or
+  discussions, not a person's context, a level, R's ID or states, or what this
+  run reports. Its tools are the reviewers' without the discussions, and never
+  a shell, whatever the setting says (`roleShell`). No other model is told
+  that a review was made with `--since`, what R is, which findings are R's or
+  what the check said; of a partly fixed finding the comment planner is given
+  what is left as its text (below). A stated limit: what is not given is not
+  locked away. The session may read AZPR's private directory like every
+  private session, which reads there what a run hands it by reference.
 - "Fixed" and "partly fixed" are the model's judgment, and the program holds
   each to one thing it can show (`citedChange`): at least one range of lines
   the check names holds a line with text that is new at N's commit (`head:`)
@@ -134,18 +137,22 @@ does what it did.**
   versions, in a file that the same session's tools showed at that commit. The
   two versions are the ones Azure DevOps' list pairs, so a rename alone shows
   no change; a file with no other version counts as new or gone only where the
-  list calls it added or deleted; and past the limit of the comparison a line
+  list calls it added or deleted. A line that reads the same at the same
+  number in both did not change, and past the limit of the comparison one
   counts only where its text stands nowhere in the other version
-  (`changedLines`). An answer that fails this, leaves a finding out or, for a
-  partly fixed one, does not say what is left, is asked for again in the same
-  session within the usual budget; a finding that the corrected answer leaves
-  out keeps what the one before it said. What stays wrong is "cannot tell"
-  with its cause on record (`check.code`), and so is every finding of a
-  session that failed. A failed check costs its findings' states and nothing
-  else: neither the review's status nor its coverage changes, and the same
-  command checks those findings again, also without a push. A changed line is
-  a necessary condition, never a proof: every text that says "fixed" says that
-  a model read the code, that nothing was run and that nothing verified it.
+  (`changedLines`). Line endings and a byte order mark are not compared, as no
+  tool shows them: a correction of them alone is never shown (a stated limit).
+  An answer that fails this, leaves a finding out, gives a field twice or, for
+  a partly fixed one, does not say what is left, is asked for again in the
+  same session within the usual budget; a finding that a corrected answer
+  leaves out keeps what the last one that could be read said of it. What stays
+  wrong is "cannot tell" with its cause on record (`check.code`), and so is
+  every finding of a session that failed. A failed check costs its findings'
+  states and nothing else: neither the review's status nor its coverage
+  changes, and the same command checks again those of them that are still
+  "cannot tell", also without a push. A changed line is a necessary condition,
+  never a proof: every text that says "fixed" says that a model read the code,
+  that nothing was run and that nothing verified it.
 - No finding is fixed that a reviewer of the same run reported again
   (`settleChecks`): a new finding that the duplicate check merged into it, or
   that repeats it in every field, says so. Such a finding is still there
@@ -155,8 +162,10 @@ does what it did.**
   known. One that is partly fixed stays that, with its text and origin. And
   where the comparison did not settle whether it was reported again (it
   failed, or a merge that was not applied names the finding or one of its
-  group), a fixed one is "cannot tell". Only after that do the fixed ones
-  leave the findings, with the rows merged into them.
+  group, or does not name two findings at all), a fixed one is "cannot tell",
+  also where the same command checks it alone again, until something is pushed
+  (`unsettled`). Only after that do the fixed ones leave the findings, with
+  the rows merged into them.
 - An ID names one finding along a chain of reviews: new findings are numbered
   after the highest number the chain has used (`since.lastId`, passed on also
   by a review that adds none), and what left the findings stays on record
@@ -172,9 +181,10 @@ does what it did.**
   one, and where the check merges one of them with new ones the earlier one
   stays. A new record is an exact duplicate of an earlier finding only where
   it equals it in every field as written, its text holds no finding ID where a
-  reference could stand, and no other earlier finding equals it too; every
-  other repeat is the check's. The rating is given the new findings alone: an
-  earlier one keeps its level.
+  reference could stand, and no other earlier finding equals it too; where the
+  earlier one's lines are not known, its place in R and the one it was last
+  reported at count as its place as well. Every other repeat is the check's.
+  The rating is given the new findings alone: an earlier one keeps its level.
 - Coverage counts a carried file as R covered it, and N's own `fileCoverage`
   says so per pass, so that the next `--since` can build on N. A gap entry of
   R stays with the files of it that N carries. With no file to review N is

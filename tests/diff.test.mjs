@@ -109,13 +109,19 @@ test('the lines that differ between two versions are those the diff shows; past 
   assert.deepEqual([of(['a'], ['a']), of([], []), of([], ['a', 'b']), of(['a', 'b'], [])], [[[], []], [[], []], [[], [1, 2]], [[1, 2], []]]);
   // A line that only moved has its text in both versions, and the diff shows it as taken away and put in.
   assert.deepEqual(of(['x', 'a', 'b'], ['a', 'b', 'x']), [[1], [3]]);
-  // They are the lines the edit script marks, whatever the two versions hold.
+  // A line that reads the same at the same number stayed where it was, also where the diff of the lines around it
+  // shows it as taken away and put in.
+  const swapped = [['A', 'guard', 'B'], ['B', 'guard', 'A']];
+  assert.ok(diffLines(...swapped).some(op => op.kind === '-' && swapped[0][op.a] === 'guard'));
+  assert.deepEqual(of(...swapped), [[1], [3]]);
+  // Apart from such lines they are the ones the edit script marks, whatever the two versions hold.
   let seed = 41;
   const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let round = 0; round < 1000; round++) {
     const [a, b] = [0, 1].map(() => Array.from({ length: Math.floor(random() * 12) }, () => 'abcd'[Math.floor(random() * 4)]));
     const ops = diffLines(a, b);
-    assert.deepEqual(of(a, b), [ops.filter(op => op.kind === '-').map(op => op.a + 1), ops.filter(op => op.kind === '+').map(op => op.b + 1)], `${a.join('')} -> ${b.join('')}`);
+    const marked = (kind, side) => ops.filter(op => op.kind === kind && a[op[side]] !== b[op[side]]).map(op => op[side] + 1);
+    assert.deepEqual(of(a, b), [marked('-', 'a'), marked('+', 'b')], `${a.join('')} -> ${b.join('')}`);
   }
   // Two versions with nothing in common but one line in the middle: the diff stops at its limit and marks the whole
   // middle as replaced. The line both versions have is not known to have changed.

@@ -20,7 +20,7 @@ const vocabulary = {
       end: 'No separate verification ran, and nothing was decided by voting.',
       since: { lead: (review, commit, reviewed, carried) => `This review builds on review ${review} of commit ${commit}. ${reviewed} changed file(s) were reviewed now; ${carried} changed file(s) are carried from that review as it covered them.`,
         none: (review, commit, carried) => `This review builds on review ${review} of commit ${commit}. No file had to be reviewed now, so no reviewer ran: ${carried} changed file(s) are carried from that review as it covered them.`,
-        checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which read the source at the commit each was reported at and at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
+        checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which were asked to compare the source at the commit each was reported at with the source at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
         checkFailed: count => `${count} of those sessions failed or gave no usable answer; their findings count as not fixed.`,
         one: 'One reviewer session per shard reviewed the files reviewed now.', several: n => `${n} independent reviewer passes reviewed the files reviewed now, each shard in a session of its own.`,
         oneAsked: 'One reviewer session per shard was asked to review the files reviewed now.', severalAsked: n => `${n} independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.`,
@@ -46,7 +46,7 @@ const vocabulary = {
       end: '沒有另外的驗證，也不是多數決。',
       since: { lead: (review, commit, reviewed, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次審查了 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用那份審查的覆蓋結果。`,
         none: (review, commit, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次沒有需要審查的檔案，所以沒有審查者執行：${carried} 個變更檔沿用那份審查的覆蓋結果。`,
-        checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，讀的是當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
+        checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，要它們比對當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
         checkFailed: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；那些發現當作還沒修好。`,
         one: '這次審查的檔案，每個分片由一個審查工作階段審查。', several: n => `這次審查的檔案由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
         oneAsked: '這次審查的檔案，每個分片交給一個審查工作階段審查。', severalAsked: n => `這次審查的檔案安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
@@ -72,7 +72,7 @@ const vocabulary = {
       end: '没有另外的验证，也不是多数决。',
       since: { lead: (review, commit, reviewed, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次审查了 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用那份审查的覆盖结果。`,
         none: (review, commit, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次没有需要审查的文件，所以没有审查者运行：${carried} 个变更文件沿用那份审查的覆盖结果。`,
-        checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，读的是当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
+        checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，要它们比对当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
         checkFailed: count => `其中 ${count} 个会话失败或没有可用的答案；那些发现当作还没修好。`,
         one: '这次审查的文件，每个分片由一个审查会话审查。', several: n => `这次审查的文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
         oneAsked: '这次审查的文件，每个分片交给一个审查会话审查。', severalAsked: n => `这次审查的文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
@@ -346,8 +346,8 @@ const reportVocabulary = {
       judged: 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.',
       left: 'What is left', because: 'The check\'s reason', where: 'Corrected at', gone: (place, x) => `${place} (in \`${x}\`, gone now)`, more: n => `${n} more`, sentence: '. ', colon: ': ', about: about => ` (${about})`,
       notes: { 'same-commit': 'The PR is still at the commit it was reported at', failed: 'Its check did not finish; `--since` checks it again', missing: 'The check gave no usable answer for it',
-        unverified: state => `The check called it ${state}, but no line it names is shown to have changed`, compare: 'The check called it fixed, but whether a reviewer of this run reported it again could not be settled',
-        again: 'A reviewer of this run reported it again', overruled: 'A reviewer of this run reported it again, though the check called it fixed', stands: r => `as review ${r} found; nothing was pushed since` },
+        unverified: state => `The check called it ${state}, but no line it names is shown to have changed`, compare: 'The check called it fixed, but whether a reviewer reported it again could not be settled',
+        again: 'A reviewer reported it again', overruled: 'A reviewer reported it again, though the check called it fixed', stands: r => `as review ${r} found; nothing was pushed since` },
       label: 'Earlier finding', from: (r, x) => `reported in review ${r} of \`${x}\``, at: place => `, at ${place}`, now: 'reported again in this review',
       decision: r => `from review ${r}: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.`,
       retired: 'Other findings this review does not hold', retiredNote: r => `These are findings of review ${r}, or of a review before it, that are not among this review's findings; each line says why.`,
@@ -369,8 +369,8 @@ const reportVocabulary = {
       judged: '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
       left: '還差什麼', because: '檢查的理由', where: '修正的地方', gone: (place, x) => `${place}（在 \`${x}\` 裡，現在已不在）`, more: n => `另有 ${n} 處`, sentence: '。', colon: '：', about: about => `（${about}）`,
       notes: { 'same-commit': 'PR 還停在回報它的那個 commit', failed: '它的檢查沒有完成；再執行一次 `--since` 會重新檢查', missing: '檢查沒有對它給出可用的答案',
-        unverified: state => `檢查說它${state}，但指出的行沒有一行確認有變動`, compare: '檢查說它已修正，但這次的審查者是不是又回報了它，無法確定',
-        again: '這次的審查者又回報了它', overruled: '檢查說它已修正，但這次的審查者又回報了它', stands: r => `沿用審查 ${r} 的判斷，之後沒有新的推送` },
+        unverified: state => `檢查說它${state}，但指出的行沒有一行確認有變動`, compare: '檢查說它已修正，但審查者是不是又回報了它，無法確定',
+        again: '審查者又回報了它', overruled: '檢查說它已修正，但審查者又回報了它', stands: r => `沿用審查 ${r} 的判斷，之後沒有新的推送` },
       label: '先前的發現', from: (r, x) => `由 \`${x}\` 的審查 ${r} 回報`, at: place => `，當時在 ${place}`, now: '這次審查又回報了它',
       decision: r => `來自審查 ${r}：回報它的那次審查由審查者自行查證；現在的狀態見「先前的發現」。沒有另外的驗證。`,
       retired: '這份審查不再保留的其他發現', retiredNote: r => `這些是審查 ${r} 或它之前的審查裡的發現，不在這份審查的發現之中；每一行說明原因。`,
@@ -392,8 +392,8 @@ const reportVocabulary = {
       judged: '这些状态是模型读代码后的判断：这项检查没有运行代码，也没有另外的验证。对于修复，AZPR 只确认了它指出的行确实有变动。',
       left: '还差什么', because: '检查的理由', where: '修复的地方', gone: (place, x) => `${place}（在 \`${x}\` 里，现在已不在）`, more: n => `另有 ${n} 处`, sentence: '。', colon: '：', about: about => `（${about}）`,
       notes: { 'same-commit': 'PR 还停在报告它的那个 commit', failed: '它的检查没有完成；再运行一次 `--since` 会重新检查', missing: '检查没有对它给出可用的答案',
-        unverified: state => `检查说它${state}，但指出的行没有一行确认有变动`, compare: '检查说它已修复，但这次的审查者是不是又报告了它，无法确定',
-        again: '这次的审查者又报告了它', overruled: '检查说它已修复，但这次的审查者又报告了它', stands: r => `沿用审查 ${r} 的判断，之后没有新的推送` },
+        unverified: state => `检查说它${state}，但指出的行没有一行确认有变动`, compare: '检查说它已修复，但审查者是不是又报告了它，无法确定',
+        again: '审查者又报告了它', overruled: '检查说它已修复，但审查者又报告了它', stands: r => `沿用审查 ${r} 的判断，之后没有新的推送` },
       label: '先前的发现', from: (r, x) => `由 \`${x}\` 的审查 ${r} 报告`, at: place => `，当时在 ${place}`, now: '这次审查又报告了它',
       decision: r => `来自审查 ${r}：报告它的那次审查由审查者自行查证；现在的状态见“先前的发现”。没有另外的验证。`,
       retired: '这份审查不再保留的其他发现', retiredNote: r => `这些是审查 ${r} 或它之前的审查里的发现，不在这份审查的发现之中；每一行说明原因。`,
@@ -594,6 +594,8 @@ function extraOutput(value, known) {
 }
 /** What a row of a review made with `--since` says became of its finding (fix-check.mjs), as an object; its state is one of `EARLIER_STATES`, and what is none counts as "cannot tell". */
 const checkOf = row => (row.check !== null && typeof row.check === 'object' ? { ...row.check, state: EARLIER_STATES.includes(row.check.state) ? row.check.state : 'unclear' } : { state: 'unclear' });
+/** The review whose word a state is, where it was taken over from an earlier one with nothing pushed since (`knownState` in since.mjs); '' for this review's own. */
+const stateOf = check => (typeof check.review === 'string' && REVIEW_ID.test(check.review) ? check.review : '');
 /** A model's words as one line. */
 const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
@@ -611,7 +613,8 @@ function renderFinding(finding = {}, w, row = null) {
   let earlier = '';
   if (row) {
     const v = w.since, check = checkOf(row), origin = namesEarlier(row.origin) ? row.origin : null;
-    const from = check.again && check.state === 'open' ? v.now
+    // Of a state that was taken over it is not this review that reported it again: the origin names the one that did.
+    const from = check.again && check.state === 'open' && !stateOf(check) ? v.now
       : origin ? `${v.from(origin.review, origin.commit.slice(0, 12))}${typeof origin.location === 'string' && origin.location && origin.location !== finding.location ? v.at(literalPath(origin.location)) : ''}` : '';
     const left = check.state === 'partly' ? oneLine(check.remains) : '';
     earlier = `\n\n**${v.label}:** ${[v.states[check.state], from].filter(Boolean).join(v.join)}${v.sentence}${left ? `${v.left}${v.colon}${left}` : ''}`.trimEnd();
@@ -677,8 +680,8 @@ function renderEarlier(final, since, w) {
   const item = finding => {
     const { check } = finding, where = corrected(finding), note = lead(check), reason = oneLine(check.reason);
     const about = [['high', 'medium', 'low'].includes(finding.severity) ? finding.severity : '', finding.location ? literalPath(displayLocation(finding.location)) : ''].filter(Boolean).join(', ');
-    const stands = typeof check.review === 'string' && REVIEW_ID.test(check.review) ? v.about(v.notes.stands(check.review)) : '';
-    const left = check.state === 'partly' ? oneLine(check.remains) : '', why = note && reason ? `${note}${v.sentence}${v.because}${v.colon}${reason}` : note || reason;
+    const stands = stateOf(check) ? v.about(v.notes.stands(stateOf(check))) : '';
+    const left = check.state === 'partly' ? oneLine(check.remains) : '', why = [note, reason ? `${v.because}${v.colon}${reason}` : ''].filter(Boolean).join(v.sentence);
     const said = [...(left ? [`${v.left}${v.colon}${left}`] : []), ...(why || stands ? [`${why}${stands}`.trim()] : []), ...(where ? [`${v.where}${v.colon}${where}`] : [])];
     return [`- **${finding.id}**${about ? v.about(about) : ''}${oneLine(finding.summary) ? ` — ${oneLine(finding.summary)}` : ''}`, ...said.map(text => `  - ${text}`)].join('\n');
   };
@@ -969,7 +972,7 @@ export function renderReceipt(run, report, status, error, settings) {
   const every = counted && summary.passes > 1 ? `, ${summary.reviewedByAll}/${summary.files}${once ? '' : ' file(s)'} in every pass` : '';
   const method = reviewing ? `${summary ? `; coverage ${summary.complete ? 'complete' : 'incomplete'}${once}${every}` : ''}; verification none` : '';
   let body = `[AZPR ${run.id}] ${status}${method}\n${error ? `Reason (${run.phase ?? 'workflow'}): ${error}\n` : ''}${rows}${rows ? '\n' : ''}`;
-  if (run.stages.some(s => s.repairs?.length)) body += '\nRepair notice: some answers did not meet the output contract and the same session was asked to correct them. Remaining problems were downgraded per item (NEEDS_INFO, a merge or rating left out, or skipped comments) instead of discarding the review.\n';
+  if (run.stages.some(s => s.repairs?.length)) body += `\nRepair notice: some answers did not meet the output contract and the same session was asked to correct them. Remaining problems were downgraded per item (NEEDS_INFO, a merge or rating left out, ${run.stages.some(s => ROLES[s.role]?.format === 'fix-check') ? 'an earlier finding that is "cannot tell", ' : ''}or skipped comments) instead of discarding the review.\n`;
   if (run.stages.some(s => s.attempt > 1)) body += '\nRetry notice: a stage failed for a transient reason and ran again in a new session.\n';
   if (run.stages.some(s => s.followUp)) body += '\nFollow-up notice: a session answered PARTIAL and named unfinished work, so the same session was asked once to continue (follow-up=completed, still-partial, unusable or failed). A follow-up that failed or gave no usable answer kept the answer it followed.\n';
   if (run.draft) body += '\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments.\n';
@@ -979,7 +982,7 @@ export function renderReceipt(run, report, status, error, settings) {
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
   if (since && head) {
-    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed: the same command checks those findings again, also without a push.` : ''}\n`;
+    body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; earlier findings: ${earlierCounts(since, reportVocabulary.en.since)}; new findings: ${since.findings.new}.${since.check.failed ? ` ${since.check.failed} of the ${since.check.sessions} session(s) that checked the earlier findings failed${since.findings.unclear ? ': the same command checks again those of their findings that are "cannot tell", also without a push' : ''}.` : ''}\n`;
   }
   if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);

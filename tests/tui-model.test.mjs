@@ -804,7 +804,7 @@ test('the panel reads the receipt of a review made with --since as any review\'s
 
   // Its start and its progress are those of a run under way, whatever else the notice says.
   const begun = `${started(RUN, 'pr-review', ' (2 passes: fixture/a, fixture/b)')} It reviews what changed since the latest saved review of PR #4 (Repository) and checks which of that review's findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${RUN}.`;
-  const word = `Since review ${EARLIER} of cccccccccc: 1 file(s) are reviewed now and 1 are carried. 2 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`;
+  const word = `Since review ${EARLIER} of cccccccccc: 1 file(s) are reviewed now and 1 are carried. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`;
   assert.equal(opensPanel(begun), true);
   for (const [notices, said] of [[[begun], undefined], [[begun, progress(RUN, word)], word]]) {
     const under = read(notices);

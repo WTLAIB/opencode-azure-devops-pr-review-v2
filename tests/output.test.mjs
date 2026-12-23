@@ -251,10 +251,12 @@ test('evaluateDuplicates names the findings of the merges it did not apply, with
   // Every merge was applied, or none was proposed: nothing is left open, and the result says nothing of it.
   assert.equal(leftOut([['F-2', 'F-1'], ['F-3', 'F-2']]), undefined);
   assert.equal(leftOut([]), undefined);
-  // An invalid entry leaves its findings open where it names any of the file.
+  // An invalid entry leaves the two findings open that it names.
   assert.deepEqual(leftOut([['F-2', 'F-1', ''], ['F-4', 'F-3']]), ['F-1', 'F-2']);
-  assert.deepEqual(leftOut([['X-9', 'F-1']]), ['F-1']);
-  assert.deepEqual(leftOut([['F-3', 'F-3']]), ['F-3']);
+  // Where it does not name two of them, every finding of the check stays open: which it meant is not known.
+  for (const [id, mergedInto] of [['X-9', 'F-1'], ['F-1', 'X-9'], ['F-3', 'F-3'], ['F-2', ['F-1']], ['F-2', { id: 'F-1' }], ['F-2', 'F-1 (the earlier one)'], ['F-2', undefined], [undefined, undefined]]) {
+    assert.deepEqual(leftOut([['F-5', 'F-4'], [id, mergedInto]]), ids, JSON.stringify([id, mergedInto]));
+  }
   assert.deepEqual(leftOut([['F-2', 'F-1'], ['F-2', 'F-3']]), ['F-2', 'F-3'], 'The first merge of F-2 is applied; whether it repeats F-3 stays open.');
   assert.deepEqual(leftOut([['F-1', 'F-2'], ['F-2', 'F-1'], ['F-4', 'F-3']]), ['F-1', 'F-2']);
   // A refused merge leaves everything open that it would have brought together.
@@ -304,9 +306,21 @@ test('evaluateFixChecks reads the form of each check: a state of the four, a rea
   assert.deepEqual(next.result.checks.map(check => [check.id, check.reason]), [['F-1', 'Stood.'], ['F-3', 'Reason of F-3.']]);
   assert.equal(next.issues.at(-1), 'No usable check for F-2, F-4.');
 
-  // Nothing but a list of entries answers; an answer that is no JSON asks for a correction and decides nothing.
-  const word = evaluateFixChecks('{"checks":"all fixed"}', { ids });
-  assert.deepEqual([word.result.structured, word.result.checks, word.issues[0]], [true, [], '"checks" must be an array with one entry per assigned finding.']);
+  // Nothing but one list of entries answers: a list written as a string could give a key twice unseen, and of two
+  // lists it is not known which one counts.
+  const list = JSON.stringify([row('F-1', 'open')]), twofold = `[{"id":"F-1","state":"open","state":"fixed","reason":"r","evidence":["head:/a.js:3"]}]`;
+  for (const written of ['{"checks":"all fixed"}', JSON.stringify({ checks: list }), JSON.stringify({ checks: twofold }), `{"checks":${list},"Checks":${list}}`, '{"checks":{"id":"F-1"}}']) {
+    const word = evaluateFixChecks(written, { ids });
+    assert.deepEqual([word.result.structured, word.result.checks, word.issues[0]], [true, [], '"checks" must be an array with one entry per assigned finding.'], written);
+  }
+  // A key that stands twice is no JSON of one meaning, and a field in two spellings may say two things: neither is read.
+  assert.match(evaluateFixChecks(`{"checks":${twofold}}`, { ids }).issues[0], /could not be used/);
+  for (const fields of ['"State":"open","state":"fixed","reason":"r"', '"state":"fixed","STATE":"open","reason":"r"', '"state":"fixed","reason":"r","Reason":"other"']) {
+    const both = evaluateFixChecks(`{"checks":[{"id":"F-1",${fields},"evidence":["head:/a.js:3"]},${JSON.stringify(row('F-2', 'open'))}]}`, { ids });
+    assert.deepEqual([both.result.checks.map(check => check.id), both.issues[0]], [['F-2'], 'checks[0] (F-1): a field is given twice, in two spellings.'], fields);
+  }
+  // One field in another spelling is that field.
+  assert.deepEqual(evaluateFixChecks('{"Checks":[{"ID":"F-1","State":"Open","REASON":"r"}]}', { ids }).result.checks, [{ id: 'F-1', state: 'open', reason: 'r', evidence: [] }]);
   const prose = evaluateFixChecks('F-1 is fixed.', { ids });
   assert.deepEqual([prose.result, prose.issues.length], [{ structured: false, checks: [], warnings: [] }, 1]);
   assert.match(prose.issues[0], /could not be used/);

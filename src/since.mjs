@@ -267,7 +267,8 @@ function knownState(row, origin, { earlier, head }) {
  * Every row of the earlier review as the new one starts from it, before any session.
  * - A REPORTED finding is kept, whatever became of its lines. It says which review it was carried from (`carried`,
  *   with its place there where that is another than now), where it was last reported (`origin`), and what is known of
- *   it without a check (`check`, `knownState`).
+ *   it without a check (`check`, `knownState`). At the commit of the earlier review it also keeps that the comparison
+ *   with what the reviewers reported there did not settle whether it was one of those (`unsettled`, `settleChecks`).
  * - Its place at Y is known (`placed`) where its lines are shown to be the same lines there. A HEAD finding's are
  *   where the lists give no reason to doubt which file its path holds (`replacedFiles`, asked first: neither equal
  *   fingerprints nor the mapper undo it) and its file has the same fingerprint in L_X and L_Y, or its range, read as
@@ -305,10 +306,10 @@ export async function carryFindings({ earlier, head, base, listX, listY, renames
     };
     const lines = await linesNow(), location = lines ?? file, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
     if (lines) placed.add(row.id);
-    const { check, origin: said, ...kept } = row;
+    const { check, origin: said, unsettled, ...kept } = row;
     decided.set(row.id, { carried: { ...kept, finding: { ...row.finding, location },
       inline: Boolean(lines) && side === 'head' && changeOf.has(path) && !changeOf.get(path).changeType?.includes('delete'),
-      carried: { review: earlier.id, commit: earlier.snapshot.head, ...(location === was ? {} : { location: was }) }, origin, ...(known ? { check: known } : {}) } });
+      carried: { review: earlier.id, commit: earlier.snapshot.head, ...(location === was ? {} : { location: was }) }, origin, ...(known ? { check: known } : {}), ...(unsettled === true && head === earlier.snapshot.head ? { unsettled } : {}) } });
   }
   for (const row of rows) {
     if (row?.status === 'REPORTED') continue;
@@ -401,18 +402,18 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   // fails (a 404 for the repository or the commit among them) ends the run, and no place is given up for it.
   const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y, { missing: noSuchFile });
   const { rows, retired, placed } = await carryFindings({ earlier, head: Y, base: snapshot.base, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
-  // The commits the findings to check were reported at, each with the PR's merge base then (null where its
-  // iterations do not say one) and what changed since, as far as Azure DevOps says it.
+  // The commits the findings to check were reported at, each with the PR's merge base then (null where the
+  // iterations of that commit do not say one) and every entry of what changed since, as far as Azure DevOps says it.
   const origins = new Map();
   for (const { origin: { commit } } of rows.filter(row => row.status === 'REPORTED' && !row.check)) {
     if (origins.has(commit)) continue;
-    const records = commit === X ? [record] : listing.iterations.filter(item => item.source === commit && item.id < iY), bases = new Set(records.map(item => item.common));
+    const records = listing.iterations.filter(item => item.source === commit && item.id < iY), bases = new Set(records.map(item => item.common));
     const iteration = Math.max(0, ...records.map(item => item.id));
     const changed = commit === X ? compared : iteration ? await azure.changesBetween(run, snapshot, iteration, iY).catch(error => {
       if (run.active === false) throw error;
       return null;
     }) : null;
-    origins.set(commit, { commit, base: bases.size === 1 ? [...bases][0] : null, changes: changed?.files ?? [], complete: changed?.complete === true });
+    origins.set(commit, { commit, base: bases.size === 1 ? [...bases][0] : null, changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true });
   }
   // What the earlier review says of the chain before it: only a review made with `--since` itself says anything, and
   // each value is taken by its form, as every reader of that record takes it.

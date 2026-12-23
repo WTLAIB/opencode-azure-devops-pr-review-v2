@@ -33,7 +33,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
 
   // The start says what the run builds on and names the PR it took; the progress says what is reviewed and what is carried.
   assert.equal(told[0], `[AZPR ${N}] STARTED /pr-review (2 passes: fixture/review-a, fixture/review-b). Work continues in this OpenCode process; the result will return to this conversation. It reviews what changed since the latest saved review of PR #123 (repo) and checks which of that review's findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. Stop with /pr-stop ${N}.`);
-  const word = `Since review ${R} of ${X.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried. 2 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`;
+  const word = `Since review ${R} of ${X.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`;
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — ${word}`), told.join('\n'));
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.`), told.join('\n'));
   assert.ok(told.includes(`[AZPR ${N}] PROGRESS — Earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed.`), told.join('\n'));
@@ -65,7 +65,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   // The report opens with what it builds on, says what became of the earlier findings, and marks each of them.
   const report = f.notices.slice(from).find(n => n.sessionID === reportSession(receipt)).text;
   assert.ok(report.includes(`\n\n**This review builds on review ${R}: that review describes \`${X.slice(0, 12)}\`, this one \`${SINCE_HEAD.slice(0, 12)}\`. Files: 1 reviewed now, 1 carried. Earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed. New findings: 2.**\n`), report.slice(0, 600));
-  assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
+  assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - The check's reason: F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - The check's reason: F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
   assert.equal(report.split(`**Earlier finding:** still there, reported in review ${R} of \`${X.slice(0, 12)}\`.`).length - 1, 2);
 
   // The terminal panel shows the run as it shows any review. Under way: the one step that stops it, and the run's
@@ -204,7 +204,7 @@ test('--since after a push that changed no file of the PR runs only the check, w
   };
   const opening = (on, commit, earlier) => `**This review builds on review ${on}: that review describes \`${commit.slice(0, 12)}\`, this one \`${SINCE_HEAD.slice(0, 12)}\`. Files: 0 reviewed now, 2 carried. Earlier findings: ${earlier}. New findings: 0.**\n\n`;
   const progress = (N, on, commit, became) => [`[AZPR ${N}] PROGRESS — PR #123 at ${SINCE_HEAD.slice(0, 10)}: 2 changed file(s).`,
-    `[AZPR ${N}] PROGRESS — Since review ${on} of ${commit.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried. 2 earlier finding(s) are checked in 1 session(s): fixed, partly fixed or still there.`,
+    `[AZPR ${N}] PROGRESS — Since review ${on} of ${commit.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`,
     `[AZPR ${N}] PROGRESS — Review: no file is reviewed now, so no reviewer runs; the review is made of what is carried.`,
     `[AZPR ${N}] PROGRESS — Earlier findings: ${became}.`,
     `[AZPR ${N}] PROGRESS — Review finished: 2 reported finding(s), 2 of them from the earlier review, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.`];
@@ -218,11 +218,11 @@ test('--since after a push that changed no file of the PR runs only the check, w
   assert.deepEqual(told.slice(1, -1).filter(text => !text.includes('PROGRESS — Fix check')), progress(N, R, X, unsettled));
   // The receipt: the status of any review, the notice of what it builds on and of the check that failed, and the report.
   assert.ok(receipt.startsWith(`[AZPR ${N}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), receipt.slice(0, 400));
-  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed: the same command checks those findings again, also without a push.\n`), receipt.slice(0, 1200));
+  assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 0 file(s) reviewed now, 2 carried; earlier findings: ${unsettled}; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed: the same command checks again those of their findings that are "cannot tell", also without a push.\n`), receipt.slice(0, 1200));
   const report = /\nReport data:\n<azpr_report_data>\n([^]*)\n<\/azpr_report_data>\n/.exec(receipt)[1];
   assert.ok(report.startsWith(opening(R, X, unsettled)), report.slice(0, 300));
   // Its provenance says what was and what was not done, and names the models of the review it builds on.
-  assert.ok(report.includes(`\n\nThis review builds on review ${R} of commit ${X.slice(0, 12)}. No file had to be reviewed now, so no reviewer ran: 2 changed file(s) are carried from that review as it covered them. 2 finding(s) of that review were checked in 1 session(s) of their own, which read the source at the commit each was reported at and at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed. 1 of those sessions failed or gave no usable answer; their findings count as not fixed. An earlier finding keeps the level it had. No separate verification ran, and nothing was decided by voting.\n\n`), report);
+  assert.ok(report.includes(`\n\nThis review builds on review ${R} of commit ${X.slice(0, 12)}. No file had to be reviewed now, so no reviewer ran: 2 changed file(s) are carried from that review as it covered them. 2 finding(s) of that review were checked in 1 session(s) of their own, which were asked to compare the source at the commit each was reported at with the source at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed. 1 of those sessions failed or gave no usable answer; their findings count as not fixed. An earlier finding keeps the level it had. No separate verification ran, and nothing was decided by voting.\n\n`), report);
   assert.ok(report.includes(`\n\nModels of the stages of the reviews this one builds on (review ${R} and those before it): \`fixture/review-a\`, \`fixture/review-b\`\n`), report);
   assert.ok(report.includes(`\n- **F-1, F-2 — REPORTED:** from review ${R}: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.\n`), report);
   // It is a review of its own: saved, and the conversation's current one.
@@ -389,7 +389,7 @@ test('--since builds on the latest saved review of the PR, whichever conversatio
   assert.deepEqual(g.calls.filter(call => call.kind === 'update'), []);
   // The report lists what became of the earlier findings, the fixed one last, with the check's reason and its lines.
   const report = g.notices.slice(from).find(n => n.sessionID === reportSession(third)).text;
-  assert.ok(report.includes('\n### Fixed: 1\n\n- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1)\n  - The line was corrected.\n  - Corrected at: `head:/src/A.java:1`\n\n## PR Review Summary\n'), report);
+  assert.ok(report.includes('\n### Fixed: 1\n\n- **F-1** (high, `head:/src/A.java:1`) — Fixture defect (pass 1, shard 1/1)\n  - The check\'s reason: The line was corrected.\n  - Corrected at: `head:/src/A.java:1`\n\n## PR Review Summary\n'), report);
   assert.doesNotMatch(report, /Other findings this review does not hold/);
   assert.ok(report.includes(`\n- **F-2, F-3, F-4 — REPORTED:** from review ${N}: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.\n`), report);
   assert.ok(report.includes('\n- **F-5, F-6 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.\n'), report);
@@ -401,9 +401,10 @@ test('--since builds on the latest saved review of the PR, whichever conversatio
 });
 
 test('--since takes over a person\'s adjustments of the earlier review for the findings that are still there, and says where they are from', async t => {
-  const run = async (changed, checks) => {
-    const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer: laterReviewers({ checks }) });
+  const run = async (changed, checks, later = true) => {
+    const state = { checks }, f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer: laterReviewers(state) });
     const R = reviewId(await f.command());
+    state.later = later;
     // The person leaves one finding of the review out and lowers the other; both stand in A.java.
     assert.match(await f.command('pr-comment', '--exclude F-1 --severity F-2=low'), /\] PREVIEW; source review=/);
     const earlier = await savedReview(f, R);
@@ -432,6 +433,11 @@ test('--since takes over a person\'s adjustments of the earlier review for the f
   ({ f, R, N, receipt } = await run('/src/A.java', { 'F-1': CORRECTED }));
   saved = await savedReview(f, N);
   assert.deepEqual(saved.adjustments, { excluded: [], severity: { 'F-2': 'low' }, carried: R, changes: [] });
+  // Where the reviewers file the two records again, word for word, both findings are still there and stay as the person left them, whatever the check said.
+  ({ f, R, N } = await run('/src/A.java', { 'F-1': CORRECTED }, false));
+  saved = await savedReview(f, N);
+  assert.deepEqual(saved.adjustments, { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: R, changes: [] });
+  assert.deepEqual(saved.final.dispositions.map(row => [row.id, row.status, row.check?.state, row.check?.said]), [['F-1', 'REPORTED', 'open', 'fixed'], ['F-2', 'REPORTED', 'open', undefined], ['F-3', 'MERGED', undefined, undefined], ['F-4', 'MERGED', undefined, undefined]]);
   // It corrects both: no adjustment is left for a finding the review holds.
   ({ f, R, N, receipt } = await run('/src/A.java', { 'F-1': CORRECTED, 'F-2': CORRECTED }));
   saved = await savedReview(f, N);
