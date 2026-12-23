@@ -230,8 +230,9 @@ export async function fixture(t, opts = {}) {
               tools: Object.fromEntries(['shell', 'read', 'glob', 'grep', 'edit', 'execute', 'webfetch', ...registry.names()].map(name => [name, {}])) };
             await emit('session', 'context', frame);
             session.visibleTools = Object.keys(frame.tools);
-            // What happens between a request's preparation and its dispatch, as when a later hook of the host is slow.
-            await opts.prepared?.({ session, role, turn });
+            // What happens between a request's preparation and its dispatch, as when a later hook of the host is slow:
+            // `frame` is the request as the hooks left it.
+            await opts.prepared?.({ session, role, turn, frame });
             // `dispatching` returning false is a host that sends a request without running the hook for it.
             if (await opts.dispatching?.({ session, role, turn }) !== false) await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
             // Like OpenCode 2.1.4 through 2.3.0: a compaction it attempts in the turn opens its message first, and AZPR's refusal
@@ -744,11 +745,12 @@ export const stepHead = (run, status, review, source) => `[AZPR ${run}] ${status
  * A comment run's receipt in parts: what the runtime says before the document (without the line that names the debug
  * directory); the document it encloses, and apart from it the note it opens with, which says whether the PR can be
  * wrapped up (`note`, '' where it has none); and what follows the document, and apart from that the line that names
- * the next round (`round`, '' where there is none).
+ * the next round (`round`, '' where there is none), which says for which review it is, the one the receipt is about.
  */
 export const receiptParts = receipt => {
   const [, head, enclosed, after] = /^([^]*?)\n<azpr_comment_data>\n([^]*)\n<\/azpr_comment_data>\n([^]*)$/.exec(receipt);
-  const [, note = '', document] = NOTED.exec(enclosed), [, round = '', tail] = /^(?:The next round: ([^\n]+)\n)?([^]*)$/.exec(after);
+  const [, note = '', document] = NOTED.exec(enclosed), [, of, round = '', tail] = /^(?:The next round, while review ([a-f0-9]{8}) is this conversation's current one: ([^\n]+)\n)?([^]*)$/.exec(after);
+  if (of) assert.equal(of, /; source review=([a-f0-9]{8})/.exec(head)[1], receipt);
   return { head: head.replace(/\nPrivate debug directory: [^\n]+\n/, ''), note, document, round, tail };
 };
 const NOTED = /^(?:Wrap-up note: ([^\n]+)\n\n)?([^]*)$/;

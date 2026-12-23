@@ -117,8 +117,11 @@ export const resetCommand = next => ({ name: 'pr-comment', text: `${next.review}
 export const stopCommand = next => ({ name: 'pr-stop', text: next.stop });
 /** The command of the next round, as the runtime wrote it (`againOf` in tui-model.mjs). */
 export const againCommand = ({ again }) => ({ name: again.name, text: again.text });
-// What follows the review of the new commits, by the comment flag its command carries.
-const AFTERWARDS = { '--preview': 'Then its comments are previewed; nothing is posted', '--no-comment': 'No comments are prepared or posted', '--publish': 'Then its comments are POSTED as the PAT owner, without asking again' };
+// The answer that starts the next round, by the comment flag its command carries: what becomes of the comments, and
+// that they are POSTED in the row's title, which a narrow terminal cuts last. The host draws a row's title and its
+// description in one line of 52 cells and cuts what is longer, so the two together are no longer than that.
+const AFTERWARDS = { '--preview': { title: 'Yes, review it', description: 'Comments are previewed, not posted' }, '--no-comment': { title: 'Yes, review it', description: 'No comments are prepared or posted' },
+  '--publish': { title: 'Yes, review it and POST its comments', description: 'without asking' } };
 
 /**
  * The command that saves `adjustments` for a preview's review, or undefined when they are the saved ones.
@@ -191,12 +194,13 @@ export function createActions(host) {
 
   /**
    * The next round is asked about first, with "no" first: without a push there may be nothing to review, and its receipt
-   * then takes the place of the steps shown now; and what becomes of the comments is said before anything runs.
+   * then takes the place of the steps shown now; and which PR it is and what becomes of the comments is said before
+   * anything runs.
    */
   async function reviewAgain(next, sessionID, still) {
-    const answer = await dialog.select({ title: 'Review what was pushed since the last review?', search: byBeginning, options: [
-      { title: 'No, not now', value: 'keep', description: 'Without a push, only what the last review left open is looked at' },
-      { title: 'Yes, review it', value: 'again', description: AFTERWARDS[next.again.comments] }] });
+    const answer = await dialog.select({ title: `Review what was pushed to PR #${next.again.pr}?`, search: byBeginning, options: [
+      { title: 'No, not now', value: 'keep', description: 'If your fixes are not pushed yet' },
+      { ...AFTERWARDS[next.again.comments], value: 'again' }] });
     if (answer === 'again') await dispatch(sessionID, againCommand(next), still);
   }
 

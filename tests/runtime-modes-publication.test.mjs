@@ -1100,7 +1100,7 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   assert.match(posted, /\] (?:POSTED|PUBLISHED|COMPLETE)[;\n]/);
   assert.deepEqual(noticeOf(posted).metadata.azpr.next, { review, target: offered.target, again });
   assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['again']);
-  assert.ok(posted.includes('\nThe next round: /pr-review --since (after a push, in the conversation: check which findings are fixed and review what changed).\n'), posted);
+  assert.match(posted, /\nThe next round, while review [a-f0-9]{8} is this conversation's current one: \/pr-review --since \(after a push, in the conversation: check which findings are fixed and review what changed\)\.\n/);
   // Shown again after that, the preview can be posted again (what is there is skipped) but is adjusted no more.
   const after = noticeOf(await f.command('pr-comment', '--show')).metadata.azpr.next;
   assert.deepEqual([after.publish, after.adjust], [true, false]);

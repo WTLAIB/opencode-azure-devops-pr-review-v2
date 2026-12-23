@@ -71,7 +71,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     const first = await f.command('pr-review', url), R = reviewId(first), X = azure.state.head;
     assert.match(first, COMPLETE);
     assert.equal(noticeOf(first), 'cannot be wrapped up yet; round 1; commit bbbbbbbbbbbb. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 low (F-3). Fix what is in the way and push, then run /pr-review --since in this conversation. '
-      + 'A finding you will not fix can be left out, as long as the comments are not posted: /pr-comment --exclude <ID>, or Adjust findings… in the terminal panel.');
+      + 'A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment --exclude F-1 (the list replaces the saved one).');
     const report = reportOf(f, first), opening = report.slice(0, report.indexOf('\n\n**', report.indexOf(title) + title.length));
     assert.ok(report.indexOf(title) > 0 && report.indexOf(title) < 400, report.slice(0, 600));
     assert.match(opening, WORDS);
@@ -96,7 +96,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     assert.ok(noticeOf(second).startsWith(`${later} Fix what is in the way and push, then run /pr-review --since --publish in this conversation once the automatic comment step that follows has ended. `), noticeOf(second));
     // The comment about F-1 is still open on the PR: the report links it, the receipt counts it.
     const thread = azure.state.threads.find(item => item.comments[0].content.includes('F-1 loses state')).id;
-    assert.ok(noticeOf(second).endsWith(' 1 comment(s) on the PR are still open although every finding they are about is fixed: the report links them.'), noticeOf(second));
+    assert.ok(noticeOf(second).endsWith(' 1 comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.'), noticeOf(second));
     const again = reportOf(f, second);
     assert.ok(again.includes(`${{ en: '- F-1: ', 'zh-TW': '- F-1：', 'zh-CN': '- F-1：' }[language]}https://dev.azure.com/org/proj/_git/repo/pullrequest/123?discussionId=${thread}\n`), again.slice(0, 1800));
     assert.ok(!second.includes('discussionId') && !step.receipt.includes('discussionId'), 'A receipt holds no link.');
@@ -195,7 +195,7 @@ test('the next round is named as a person types it and offered as a whole comman
       else assert.match(tail, new RegExp(`\n  ${typed} +after a push, in the conversation: check which findings are fixed and review what changed\n`), name);
     }
     assert.equal(nextIn(f, last).again, sent, name);
-    assert.deepEqual(panelAt(f).next.again, { name: `pr-${mode}`, text: sent.slice(`/pr-${mode} `.length), comments: sent.split(' ').at(-1) }, name);
+    assert.deepEqual(panelAt(f).next.again, { name: `pr-${mode}`, text: sent.slice(`/pr-${mode} `.length), pr: '123', comments: sent.split(' ').at(-1) }, name);
   })));
 });
 
@@ -210,10 +210,10 @@ test('the panel\'s step runs that round: the command it sends reviews what was p
     // As the terminal part sends it: what the panel shows, the question answered with yes, and the command's receipt.
     let receipt;
     const asked = [], posts = azure.callsTo('createThread').length;
-    const actions = createActions({ toast: said => assert.fail(said.message), dialog: { select: async options => { asked.push(options.options[1].description); return options.options[1].value; } },
+    const actions = createActions({ toast: said => assert.fail(said.message), dialog: { select: async options => { const [, yes] = options.options; asked.push(options.title, `${yes.title} ${yes.description}`); return yes.value; } },
       send: async (sessionID, { name, text }) => { receipt = await f.command(name, text, sessionID); } });
     await actions.run('again', panelAt(f).next, 'ordinary');
-    assert.deepEqual(asked, [{ '--preview': 'Then its comments are previewed; nothing is posted', '--no-comment': 'No comments are prepared or posted', '--publish': 'Then its comments are POSTED as the PAT owner, without asking again' }[flag]]);
+    assert.deepEqual(asked, ['Review what was pushed to PR #123?', { '--preview': 'Yes, review it Comments are previewed, not posted', '--no-comment': 'Yes, review it No comments are prepared or posted', '--publish': 'Yes, review it and POST its comments without asking' }[flag]]);
     const saved = await savedReview(f, reviewId(receipt));
     assert.deepEqual([saved.method.since.review, saved.method.since.round, saved.snapshot.head, saved.request], [R, 2, SINCE_HEAD, `${url} --since ${flag}`]);
     assert.match(noticeOf(receipt), /^can be wrapped up; round 2; commit eeeeeeeeeeee\. In the way: nothing\. /);
@@ -251,6 +251,64 @@ test('where --since cannot build on a review no text names it and nothing offers
   assert.deepEqual([receiptParts(posted).round, offersNothing(f, posted), panelOf(f)[2]], ['', true, []]);
 });
 
+test('where the list of the changed files is not shown to be whole, every text names the review of the whole PR and nothing offers the next round', async t => {
+  // The list's page names a further one and not where it begins: the review has every entry it was given, and nothing shows that these are all.
+  const { f, state, azure, url } = await rounds(t);
+  azure.state.fail.changes = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ changeEntries: FILES.map((path, index) => ({ changeTrackingId: index + 1, item: { path }, changeType: 'edit' })), nextTop: 0 }) });
+  state.first = [at('/src/A.java', 5, 'high')];
+  const receipt = await f.command('pr-review', url), report = reportOf(f, receipt);
+  assert.match(receipt, /\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass/);
+  assert.match(noticeOf(receipt), / In the way: 1 high \(F-1\); Azure DevOps' list of the changed files is not shown to be complete\. .* then run the same command again, for the whole PR\. A finding /);
+  assert.ok(report.includes('\n\nFix what is in the way, push, then run the same command again for the whole PR. A finding '), report.slice(0, 900));
+  // Further down the report does not say the opposite.
+  assert.ok(report.includes('\n- changed files (not shown to be the whole list): '), /\n- changed files[^\n]*/.exec(report)?.[0]);
+  for (const answer of [receipt, await f.command('pr-comment', ''), await f.command('pr-comment', '--show'), await f.command('pr-comment', '--publish')]) {
+    assert.deepEqual([/--since/.test(answer), nextIn(f, answer)?.again], [false, undefined], answer.slice(0, 200));
+  }
+  assert.deepEqual(panelOf(f)[2], []);
+  assert.doesNotMatch(report, /--since/);
+});
+
+test('the next round is offered where its command would go on: by the review that --since builds on, by the organization of the settings, and not while the conversation has a run under way', async t => {
+  let hold, entered;
+  const { f, state, azure, url } = await rounds(t, { settings: s => { s.models.quick.reviewers = ['fixture/quick']; }, async during({ role }) { if (role === 'azpr-quick-reviewer' && hold) { entered(); await hold; } } });
+  state.first = [at('/src/A.java', 5, 'high')];
+  const R = reviewId(await f.command('pr-review', url)), offered = roundSent('--no-comment');
+  await f.command('pr-comment', '');
+  const shown = async (other = f, id = R) => { const answer = await other.command('pr-comment', `${id} --show`); assert.ok(answer.startsWith('[AZPR] Saved preview of review '), answer.slice(0, 200)); return [answer.includes('\nThe next round, while review '), nextIn(other, answer)?.again]; };
+  assert.deepEqual(await shown(), [true, offered]);
+
+  // Another conversation reviewed the PR later, when Azure DevOps gave no merge base for it: `--since` takes that review, and cannot build on it.
+  const iterations = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
+  azure.state.fail.iterations = () => iterations;
+  const barred = reviewId(await f.command('pr-review', url, 'elsewhere'));
+  delete azure.state.fail.iterations;
+  assert.deepEqual(await shown(), [false, undefined]);
+  assert.match(await f.command('pr-review', offered.slice('/pr-review '.length)), new RegExp(`\\] INCOMPLETE[^]*--since[^\\n]*${barred}`));
+  // One more there, and the command goes on from that one.
+  const last = reviewId(await f.command('pr-review', url, 'elsewhere'));
+  assert.deepEqual(await shown(), [true, offered]);
+
+  // While a run is under way here, a review would be refused, and the panel goes by that run's receipt once it ends.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  const under = new Promise(resolve => { entered = resolve; }), quick = f.command('pr-quick', url);
+  await under;
+  assert.deepEqual(await shown(), [false, undefined]);
+  release();
+  await quick;
+  hold = undefined;
+  assert.deepEqual(await shown(), [true, offered]);
+  const next = await f.command('pr-review', offered.slice('/pr-review '.length));
+  assert.ok(next.includes(`nothing changed since review ${last} `), next.slice(0, 600));
+
+  // With the settings for another organization, a command about this PR is refused.
+  await f.cleanup();
+  const g = await fixture(t, { directory: f.directory, azure, settings: s => { s.models.quick.reviewers = ['fixture/quick']; s.azure.organization = 'another'; } });
+  assert.deepEqual(await shown(g), [false, undefined]);
+  await assert.rejects(g.command('pr-review', offered.slice('/pr-review '.length)), /The PR belongs to /);
+});
+
 test('a review whose mode is off, or was set to other models since, is shown without a next round; a record of 0.8.0 or earlier has one and no word on wrapping up', async t => {
   const { f, state, azure, url } = await rounds(t, { settings: s => { s.models.quick.reviewers = ['fixture/quick']; } });
   state.first = [at('/src/A.java', 5, 'high')];
@@ -259,7 +317,7 @@ test('a review whose mode is off, or was set to other models since, is shown wit
   const shown = async (settings, id = R) => {
     const other = await fixture(t, { directory: f.directory, azure, settings });
     const answer = await other.command('pr-comment', `${id} --show`);
-    return [/\nThe next round: ([^\n]+)\n?/.exec(answer)?.[1] ?? '', nextIn(other, answer)?.again, /\nWrap-up note: ([^\n]+)\n/.exec(answer)?.[1]?.split(';')[0]];
+    return [/\nThe next round, while review [a-f0-9]{8} is this conversation's current one: ([^\n]+)\n?/.exec(answer)?.[1] ?? '', nextIn(other, answer)?.again, /\nWrap-up note: ([^\n]+)\n/.exec(answer)?.[1]?.split(';')[0]];
   };
   await f.cleanup();
   const quick = models => s => { s.models.quick.reviewers = models; };

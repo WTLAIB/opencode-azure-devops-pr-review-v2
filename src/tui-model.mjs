@@ -89,6 +89,17 @@ export const textOf = entry =>
 /** What the runtime stored with a notice for clients that read it; a message has it itself, an inbox item in its payload. */
 const metadataOf = entry => entry?.metadata ?? entry?.payload?.metadata;
 
+const COPIED = /^(.+_)(\d+)$/;
+/**
+ * The order of two notices by their IDs, the older one first: IDs sort by creation time, across sessions too. The
+ * messages that the host copies into a forked conversation have one ID for all of them, the fork's, and then their
+ * number, written without leading zeros: those sort by that number, so that what was said last stays last there.
+ */
+function byCreation(a, b) {
+  const [, from = a, number = -1] = COPIED.exec(a) ?? [], [, other = b, against = -1] = COPIED.exec(b) ?? [];
+  return from === other ? number - against : from < other ? -1 : 1;
+}
+
 /**
  * A session's synthetic entries, oldest first: delivered messages and what its
  * inbox still holds. AZPR queues its notices without waking the session, so
@@ -100,8 +111,7 @@ export function syntheticOf(messages, pending) {
   for (const entry of [...(messages ?? []), ...(pending ?? [])]) {
     if (entry?.type === 'synthetic' && typeof entry.id === 'string') entries.set(entry.id, { text: textOf(entry), ...(metadataOf(entry) === undefined ? {} : { metadata: metadataOf(entry) }) });
   }
-  // Message and inbox IDs sort by creation time.
-  return [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id, entry]) => ({ id, ...entry }));
+  return [...entries].sort(([a], [b]) => byCreation(a, b)).map(([id, entry]) => ({ id, ...entry }));
 }
 
 /** AZPR's notices among a session's synthetic entries. */
@@ -183,7 +193,7 @@ const LEVELS = ['high', 'medium', 'low'];
 // The command of the next round as the runtime writes it (`nextRound` in runtime.mjs): one of the three review
 // commands, the page of a PR, whose names hold no character but letters, digits, `-_.~` and percent signs, `--since`,
 // and the one comment flag that says what becomes of the comments.
-const NEXT_ROUND = /^\/(pr-(?:review|quick|deep)) (https:\/\/dev\.azure\.com\/[\w.~%-]+\/[\w.~%-]+\/_git\/[\w.~%-]+\/pullrequest\/[1-9]\d{0,15} --since (--preview|--publish|--no-comment))$/;
+const NEXT_ROUND = /^\/(pr-(?:review|quick|deep)) (https:\/\/dev\.azure\.com\/[\w.~%-]+\/[\w.~%-]+\/_git\/[\w.~%-]+\/pullrequest\/([1-9]\d{0,15}) --since (--preview|--publish|--no-comment))$/;
 // The receipts after which a review can have its next round: its own, and those of its comments' runs that ended.
 const ENDED = ['COMPLETE', 'PREVIEW', 'POSTED', 'PARTIALLY_POSTED', 'NOTHING_TO_POST'];
 /** Which review and PR a step is about, in the runtime's words: only ever shown. */
@@ -213,14 +223,14 @@ export function nextOf(metadata, review) {
 
 /**
  * The next round of a review, as the runtime stored it with a notice (`azpr.next.again`: the whole command), or
- * undefined: its command by name and text, and the flag that says what becomes of the comments. It is checked as the
- * rest is, by its form, and apart from the rest: a notice can offer it alone.
+ * undefined: its command by name and text, the number of its PR, and the flag that says what becomes of the comments.
+ * It is checked as the rest is, by its form, and apart from the rest: a notice can offer it alone.
  */
 export function againOf(metadata, review) {
   const next = metadata?.azpr?.next;
   if (next === null || typeof next !== 'object' || !REVIEW_ID.test(next.review ?? '') || next.review !== review || typeof next.again !== 'string') return undefined;
-  const [, name, text, comments] = NEXT_ROUND.exec(next.again) ?? [];
-  return name ? { name, text, comments } : undefined;
+  const [, name, text, pr, comments] = NEXT_ROUND.exec(next.again) ?? [];
+  return name ? { name, text, pr, comments } : undefined;
 }
 
 /**
@@ -555,7 +565,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // read from the server, once, whether or not the host knows the conversation itself.
   const notes = conversation !== sessionID && known[conversation] !== 'missing' && !read[`${conversation}:notices`] ? { sessionID: conversation, token: 'notices' } : undefined;
   const entries = conversation === sessionID ? entriesOf(conversation)
-    : mergeEntries(entriesOf(conversation), entriesOf(sessionID)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    : mergeEntries(entriesOf(conversation), entriesOf(sessionID)).sort((a, b) => byCreation(a.id, b.id));
   const notices = noticesOf(entries);
   // What the panel is about is what happened last: a run that started, progressed or ended, or a saved preview
   // shown again, which names its review. What a run says besides (a review's note that no preview follows can

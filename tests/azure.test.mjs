@@ -113,6 +113,12 @@ test('a thread that is still open is one that AZPR opened, whose opening comment
   assert.deepEqual(open([opened(1, 'a', { comments: [{ id: 1, parentCommentId: 0, content: 'A question.' }, reply] }), { id: 2, status: 'active' }, { id: 3, status: 'active', comments: [{ id: 1 }] }, null]), []);
   // One with a reply stays open, and is known by the markers of its opening comment alone.
   assert.deepEqual(open([opened(7, 'a', { comments: [{ id: 1, parentCommentId: 0, content: `${marker('a')} ${marker('b')}` }, { id: 2, parentCommentId: 1, content: marker('c') }] })]), [[7, [marker('a'), marker('b')]]]);
+  // A marker in the opening comments of two threads says of neither whose it is: someone copied AZPR's comment, hidden
+  // marker and all, into a thread of their own. Which came first, and that one of them was closed, does not settle it.
+  const both = opened(9, 'a', { comments: [{ id: 1, parentCommentId: 0, content: `${marker('a')} ${marker('b')}` }] });
+  for (const threads of [[opened(8, 'a'), both], [both, opened(8, 'a')], [opened(8, 'a', { status: 'fixed' }), both]]) assert.deepEqual(open(threads), [[9, [marker('b')]]]);
+  assert.deepEqual(open([opened(8, 'a', { isDeleted: true }), opened(9, 'a')]), [[9, [marker('a')]]], 'One that is deleted holds nothing.');
+  assert.deepEqual(open([opened(8, 'a', { comments: [{ id: 1, parentCommentId: 0, content: `${marker('a')} ${marker('a')}` }] })]), [[8, [marker('a')]]], 'Twice in one comment is once.');
 });
 
 test('the page of a PR is written of what its URL named and of nothing else that was typed, and reads back as the same PR', () => {

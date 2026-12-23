@@ -1084,6 +1084,10 @@ test('near the beginning or the end of a file, how near it is belongs to the lin
   assert.equal(await compared({ before: ['one', 'two'], after: ['one', 'two'] }).now('/a.js:1-2'), true);
   assert.equal(await compared({ before: 'one\ntwo', after: 'one\ntwo\n' }).now('/a.js:2'), true);
   assert.equal(await compared({ before: ['one', 'two'], after: ['one', 'two', ''] }).now('/a.js:2'), false);
+  // A carriage return is a part of a line break where a line feed follows it, and a character of its line where the file ends with it.
+  assert.equal(await compared({ before: 'one\r\ntwo\r\n', after: 'one\ntwo\n' }).now('/a.js:2'), true);
+  assert.deepEqual([await compared({ before: 'one\ntwo', after: 'one\ntwo\r' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'one\ntwo' }).now('/a.js:2'), await compared({ before: 'one\ntwo\r', after: 'another\nx\ny\nz\none\ntwo\r' }).now('/a.js:6')], [false, false, false]);
+  assert.equal(await compared({ before: ['z', 'y', 'x', 'w', 'one'].join('\n') + '\r', after: ['v', 'z', 'y', 'x', 'w', 'one'].join('\n') + '\r' }).now('/a.js:6'), true);
   assert.equal(await compared({ before: '', after: ['one'] }).now('/a.js:1'), false);
 });
 

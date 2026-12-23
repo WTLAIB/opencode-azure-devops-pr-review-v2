@@ -372,14 +372,20 @@ const OPEN_THREAD = new Set(['active', 'pending', 1, 6]);
 /**
  * The threads that are still open on the PR and that AZPR opened: neither deleted nor resolved or closed by anyone, and
  * the comment that opened each is still there with its marker. By ID, with the markers of that comment. A reply that
- * quotes a marker makes no thread AZPR's.
+ * quotes a marker makes no thread AZPR's, and a marker that the opening comments of several threads hold says of none
+ * of them whose it is: it is left out of all.
  */
 export function openThreads(threads) {
-  const open = new Map();
+  const open = new Map(), holders = new Map();
   for (const thread of threads) {
-    if (thread?.isDeleted === true || !OPEN_THREAD.has(typeof thread?.status === 'string' ? thread.status.toLowerCase() : thread?.status)) continue;
-    const markers = (commentsOf(thread).opener?.content ?? '').match(MARKER_PATTERN);
-    if (markers) open.set(thread.id, new Set(markers));
+    if (thread?.isDeleted === true) continue;
+    const markers = new Set((commentsOf(thread).opener?.content ?? '').match(MARKER_PATTERN));
+    for (const marker of markers) holders.set(marker, (holders.get(marker) ?? 0) + 1);
+    if (markers.size && OPEN_THREAD.has(typeof thread?.status === 'string' ? thread.status.toLowerCase() : thread?.status)) open.set(thread.id, markers);
+  }
+  for (const [id, markers] of open) {
+    for (const marker of markers) if (holders.get(marker) > 1) markers.delete(marker);
+    if (!markers.size) open.delete(id);
   }
   return open;
 }
@@ -619,8 +625,8 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
    * page limit. `plain` says more, for a review of what changed since an earlier one, which relies on its lists
    * being whole: every page but the last named the page that continues it (`nextSkip` the number of entries read so
    * far, `nextTop` a whole number above zero, as Azure DevOps answers), every page that another one named held an
-   * entry, and the last named no further page (`endsPlainly`). It asks for no other page than `complete` does; every
-   * other review goes by `complete` alone.
+   * entry, and the last named no further page (`endsPlainly`). It asks for no other page than `complete` does. What a
+   * review without the flag gives its models goes by `complete` alone; that the PR can be wrapped up takes both.
    */
   async function iterationChanges(run, snapshot, iteration, compareTo) {
     const changes = [];

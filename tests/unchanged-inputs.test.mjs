@@ -16,7 +16,7 @@ import { CORRECTED, FIRST_LINE, SINCE_HEAD, defaultAnswer, finding, fixture, lat
 const BASELINE = '0.8.0';
 const DIGESTS = {
   agents: '062cd9e9319178e0', tools: '8e569f8e13933b60', initial: '9ecdbd8ef2e48899', dedupe: '1acbe3652c92ff2c', rating: 'c3b5365d7a8c0369',
-  'comment-plan': 'b85846cdeb4a3c22', 'fix-check': '6291dd9ed14dffb6', answers: 'b7f66cfbe764ac9d', posted: 'e6683242886df221',
+  'comment-plan': 'b85846cdeb4a3c22', 'fix-check': '6291dd9ed14dffb6', requests: '1752d42c4ec2857c', answers: 'b7f66cfbe764ac9d', posted: 'e6683242886df221',
   'review 1': '23fb9d6420158c33', 'review 2': 'bc41c5c3bcb6a2ea', 'review 3': '44e9cd1471e0558d', 'review 4': 'd9f7a85083e5bf8f',
 };
 
@@ -31,11 +31,11 @@ function without(review) {
 }
 
 /**
- * Text of a run without what differs from run to run: the IDs of its runs, sessions and messages, its directories and
- * the times. Runs get their numbers in the order of the commands.
+ * Text of a run without what differs from run to run: the IDs of its runs, sessions, messages and grants, its
+ * directories and the times. Runs get their numbers in the order of the commands.
  */
 const plain = (text, f, runs) => runs.reduce((said, id, index) => said.replaceAll(id, `<run ${index + 1}>`), text.replaceAll(f.directory, '<directory>'))
-  .replace(/\b(?:ses|msg|call|answer|step|notice)_\d+\b/g, '<id>').replace(/\bdata-[A-Za-z0-9]{6}\b/g, '<data>').replace(/\b20\d\d-\d\d-\d\dT[\d:.]+Z\b/g, '<time>');
+  .replace(/\b(?:ses|msg|call|answer|step|notice)_\d+\b/g, '<id>').replace(/"azprGrant":"[0-9a-f-]{36}"/g, '"azprGrant":"<grant>"').replace(/\bdata-[A-Za-z0-9]{6}\b/g, '<data>').replace(/\b20\d\d-\d\d-\d\dT[\d:.]+Z\b/g, '<time>');
 
 // A file long enough for a finding far from the line that the pushes change.
 const LAST = '/src/B.java:9', FAR = Array.from({ length: 11 }, (_, index) => `line ${index + 2} of B, which no push changes`);
@@ -50,10 +50,12 @@ const sourceOfB = first => [first, ...FAR, ''].join('\n');
  * after a second push, with its preview and publication, which takes over a person's adjustments.
  */
 async function chain(t) {
-  const state = {}, shown = [], later = laterReviewers(state);
+  const state = {}, shown = [], requests = [], later = laterReviewers(state);
   const first = { '/src/A.java': 'a changed first line', '/src/B.java': 'another first line' };
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java', '/src/C.java'],
     settings: settings => { settings.workflow.shardFiles = 2; },
+    // Every request of a private session as it leaves AZPR's hook: what the host is given to send, and which tools it lists.
+    prepared({ role, turn, frame: { system, messages, tools, model } }) { requests.push(JSON.stringify({ role, turn, model, system, messages, tools: Object.keys(tools) })); },
     // Each session asks every tool it is offered once, the same way: what the tools answer is part of what a model reads.
     async during({ session, role, turn, invoke }) {
       if (turn) return;
@@ -107,7 +109,7 @@ async function chain(t) {
   const tools = (await f.registry.list()).filter(tool => tool.name.startsWith('azpr_')).map(({ name, description, input, options }) => ({ name, description, input, options }));
   return { reviews, given: { agents: agents.map(text).sort(), tools: tools.map(text).sort(),
     ...Object.fromEntries(Object.entries(inputs).map(([format, calls]) => [format, calls.map(call => text(`${call.role}\n${call.text}`)).sort()])),
-    answers: shown.map(text).sort(), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
+    requests: requests.map(text).sort(), answers: shown.map(text).sort(), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
     ...Object.fromEntries(reviews.map((review, index) => [`review ${index + 1}`, [text(without(review))]])) } };
 }
 
@@ -124,7 +126,7 @@ test(`what the models are given, what is posted and what a review saves is what 
   // adjustments went along, and comments were posted three times.
   assert.deepEqual(reviews.map(review => review.method.since?.findings), [undefined, { open: 0, partly: 1, unclear: 1, fixed: 1, new: 3 }, { open: 3, partly: 1, unclear: 1, fixed: 0, new: 0 }, { open: 3, partly: 0, unclear: 1, fixed: 1, new: 0 }]);
   const { agents, tools, ...rows } = Object.fromEntries(Object.entries(given).map(([name, texts]) => [name, texts.length]));
-  assert.deepEqual(rows, { initial: 8, dedupe: 2, rating: 2, 'comment-plan': 2, 'fix-check': 4, answers: 92, posted: 9, 'review 1': 1, 'review 2': 1, 'review 3': 1, 'review 4': 1 });
+  assert.deepEqual(rows, { initial: 8, dedupe: 2, rating: 2, 'comment-plan': 2, 'fix-check': 4, requests: 18, answers: 92, posted: 9, 'review 1': 1, 'review 2': 1, 'review 3': 1, 'review 4': 1 });
   assert.deepEqual(digests, DIGESTS);
   // And it holds what this release adds to a record, so that none of it can reach a model or the PR unseen.
   const facts = ({ method, final, snapshot }) => ({ round: method.since?.round, whole: final.listWhole, open: final.openComments?.threads?.map(({ findings }) => findings.join(' ')) ?? typeof final.openComments?.error,

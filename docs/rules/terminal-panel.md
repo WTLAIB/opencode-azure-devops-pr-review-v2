@@ -50,7 +50,9 @@ written, and write a new one there, not here.
   `nextOf` (`tui-model.mjs`) checks every value before a command is made of
   it: IDs by their form, levels by name, the review against the one shown.
   Anything unexpected offers nothing, and only the notice that happened last
-  offers.
+  offers. Which one that is the notices' IDs say (`byCreation`): they sort by
+  time, and the copies that the host makes for a forked conversation, which
+  share the fork's ID, by the number behind it, which has no leading zeros.
 - The step of the next round ("Review new commits…") sends a command that the
   runtime wrote whole (`nextRound` in `runtime.mjs`, `azpr.next.again`), and
   `againOf` holds it to one form from its first character to its last: one of
@@ -59,18 +61,25 @@ written, and write a new one there, not here.
   confirms it by what it says: the PR, so that a review of another one used
   meanwhile changes nothing, and always a comment flag, the one typed for the
   review or else the one its setting stands for, so that what follows is what
-  the question said, whatever the settings are by then. The question's first
-  row reviews nothing, and its second says what becomes of the comments, with
-  `--publish` that they are POSTED without another question. A person's typed
-  form in a receipt or a preview stays short (`typed`). It is offered with
-  what is said last of a finished review: a COMPLETE receipt that no comment
-  step follows, a preview's receipt, the saved preview shown again, and the
-  receipt of a run that posted or had nothing to post; beside the other steps
-  or alone, also where the findings are too many to list. Not where `--since`
-  would be refused on the review with the settings as they are, and not in
-  one of AZPR's own sessions, where a review command is refused. It carries
-  no `--seen`: it acts on the PR and not on what the panel shows of a
-  preview, and `--since` finds the PR's latest review itself.
+  the question said, whatever the settings are by then. The question names the
+  PR. Its first row reviews nothing, and its second says what becomes of the
+  comments, with `--publish` that they are POSTED without another question.
+  The host draws a row in one line, its title and then its description, and
+  cuts it: the two fit the 52 cells of it that show, which a test counts. A
+  person's typed form in a receipt or a preview stays short (`typed`). It is
+  offered with what is said last of a finished review: a COMPLETE receipt that
+  no comment step follows, a preview's receipt, the saved preview shown again,
+  and the receipt of a run that posted or had nothing to post; beside the
+  other steps or alone, also where the findings are too many to list. Not
+  where the command would be refused for what the process knows then: the
+  offer asks what the command asks, by the same functions (the organization of
+  the settings, and the review that `--since` would choose now, which can be a
+  later one than this, and whether it can be built on). Nor where the review
+  says itself that the whole PR has to be reviewed again, with a saved preview
+  shown while the conversation has a run under way, or in one of AZPR's own
+  sessions, where a review command is refused. It carries no `--seen`: it acts
+  on the PR and not on what the panel shows of a preview, and `--since` finds
+  the PR's latest review itself.
 - A run that starts says with its STARTED notice that it can be stopped
   (`azpr.next.stop`, the run's ID, written where the notice is: `launch` in
   `runtime.mjs`), and `stopOf` holds that to its form and to the run the

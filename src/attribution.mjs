@@ -417,7 +417,7 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 // are matched against every listed path) and of those a review left out; the rest is counted.
 export const PATHS_SHOWN = 20;
 
-/** A path as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
+/** A path, or another text of one line that is not the program's, as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
   const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
   const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
@@ -638,7 +638,7 @@ function renderSnapshot(final) {
   return `${s.organization}/${s.project}/${s.repository} · PR #${s.prId} · ${s.title ? `"${s.title}" · ` : ''}${s.status}\n\n` +
     `- head (source): \`${s.head}\`\n- base (target): \`${s.base}\`\n` +
     `- final recheck: ${fresh.error ? `failed (${fresh.error})` : `head \`${fresh.head ?? '—'}\`, base \`${fresh.base ?? '—'}\`, status ${fresh.status ?? '—'}`}\n` +
-    `- changed files (${s.filesComplete ? 'complete list' : 'partial list from Azure'}): ${files || '—'}` +
+    `- changed files (${!s.filesComplete ? 'partial list from Azure' : final.listWhole === false ? 'not shown to be the whole list' : 'complete list'}): ${files || '—'}` +
     (final.discoveredFiles?.length ? `\n- paths reported by reviewers outside Azure's list: ${final.discoveredFiles.join(', ')}` : '');
 }
 
@@ -959,12 +959,12 @@ function renderCoverageNotice(run, status) {
  */
 function renderWrapUpNotice(run) {
   if (!run.wrapUp) return '';
-  const { line, way, whole, unfit, asks, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run);
+  const { line, way, whole, unfit, asks, leave, comments } = run.wrapUp, { command, here, wait } = sinceCommand(run);
   const target = whole ? `the same command again${wait}, for the whole PR${unfit ? `: --since cannot build on this review (${unfit})` : ''}` : `${command}${here}${wait}`;
-  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: /pr-comment --exclude <ID>, or Adjust findings… in the terminal panel.`
+  const go = way === 'fix' ? `Fix what is in the way and push, then run ${target}. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or /pr-comment${here ? '' : ` ${run.id}`} --exclude ${leave.join(',')} (the list replaces the saved one).`
     : way === 'look' ? `Run ${target}; nothing has to be pushed first.${asks ? ' It says so when there is nothing newer.' : ''}` : `After another push, run ${target}.`;
   const open = !comments ? '' : comments.unread ? ' Whether comments about fixed findings are still open on the PR could not be read.'
-    : ` ${comments.threads.length} comment(s) on the PR are still open although every finding they are about is fixed: the report links them.`;
+    : ` ${comments.threads.length} comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.`;
   return `\nWrap-up notice: ${line} ${go}${open}\n`;
 }
 

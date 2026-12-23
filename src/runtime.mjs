@@ -1812,7 +1812,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!target) throw new Error(`[AZPR] --since without a PR URL reviews the PR of this conversation's current review, and this conversation has none. ${usage}`);
       request = { ...typed, prUrl: current.prUrl, target };
     }
-    if (request.target.organization.toLowerCase() !== settings.azure.organization.toLowerCase()) {
+    if (!ownOrganization(request.target)) {
       throw new Error(`[AZPR] The PR belongs to organization "${request.target.organization}", but azure.organization is "${settings.azure.organization}". Use a PAT and settings for that organization.`);
     }
     if (mode !== 'check' && !modeReady(settings, mode)) throw new Error(`[AZPR] /pr-${mode} is off: models.${mode}.reviewers names no model. Name at least one with /pr-setup or in the settings file${mode === 'deep' ? ' (stronger than those of models.review, or more passes)' : ''}, then restart the OpenCode service (opencode service restart). No fallback to the models of another mode.`);
@@ -1839,7 +1839,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // The earlier review of a `--since` run: chosen among the reviews this process holds, of any conversation,
       // and copied in the same step, with what it knows of comments, so that the run works from that copy.
       const earlier = snapshot => {
-        const review = earlierReview(completed.values(), { snapshot, profile: run.profile, settings });
+        const review = earlierOf(snapshot, run.profile);
         return review ? earlierCopy(review, postedRows(review)) : null;
       };
       const final = await runReview({ azure, runStage, progress, settings, dataFor, earlier }, run, request);
@@ -1939,15 +1939,24 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (status === 'COMPLETE' && review && !follows && !review.plan && !adjustedByCommand(review)) output.extra = offerOf(review, previewActions(review), nextRound(review));
   }
 
+  /** Whether a PR is of the organization that the settings give access to; a command about another one is refused. */
+  const ownOrganization = target => target.organization.toLowerCase() === settings.azure.organization.toLowerCase();
+  /** The earlier review a `--since` run builds on: chosen among the reviews this process holds, of any conversation. */
+  const earlierOf = (snapshot, profile) => earlierReview(completed.values(), { snapshot, profile, settings });
+
   /**
    * The next round of a completed review: the command that reviews what was pushed since, as a person types it in the
-   * review's conversation (`typed`) and as the terminal panel sends it (`whole`); null where `--since` could not build
-   * on this review with the settings as they are, so that no text names and no row offers a command that is refused.
+   * review's conversation (`typed`) and as the terminal panel sends it (`whole`). null where the command would be
+   * refused for what this process knows now, by the questions the command itself asks (the PR's organization, the
+   * review it builds on, which can be a later one than this, and whether it can: `unfit`), and where this review says
+   * that the whole PR has to be reviewed again (`wrapUp`).
    * The panel's command says everything it depends on, since a person confirms it by what it says: the PR's address,
    * made of its parts, and what becomes of the comments, by the flag typed for this review or else by the setting.
    */
   function nextRound(review) {
-    if (!reviewMethod(review) || unfit(review) || !earlierReview([review], { snapshot: review.snapshot, profile: review.profile, settings })) return null;
+    if (!reviewMethod(review) || !ownOrganization(review.target) || wrapUp(review)?.whole) return null;
+    const earlier = earlierOf(review.snapshot, review.profile);
+    if (!earlier || unfit(earlier)) return null;
     let flag;
     try { ({ flag } = parseReviewRequest(review.request)); } catch { /* A request this version does not read had no flag it knows. */ }
     return { typed: sinceText({ mode: review.profile, flag }), whole: sinceText({ mode: review.profile, url: pullRequestPage(review.target), flag: flag ?? reviewFlag(settings.afterReview[review.profile]) }) };
@@ -1959,7 +1968,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   const offerOf = (review, steps, round) => (steps || round ? { next: { review: review.id, target: describeReview(review), ...steps, ...(round ? { again: round.whole } : {}) } } : undefined);
 
   /** The next round where a text names no other step: a saved preview shown again, and the receipt of a publication. */
-  const roundNote = round => `The next round: ${round.typed} (${NEXT_ROUND}).`;
+  const roundNote = (review, round) => `The next round, while review ${review.id} is this conversation's current one: ${round.typed} (${NEXT_ROUND}).`;
 
   /**
    * What a preview's receipt depends on: the plan, a person's adjustments and what publication has recorded.
@@ -2104,8 +2113,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // before anything is awaited, so that what is offered is what the text shows.
       const saved = renderSavedPreview(review);
       const steps = review.plan && reviewMethod(review) ? previewActions(review, { held: Boolean(holdNote(review)), plannable: modeReady(settings, review.profile) }) : undefined;
-      const round = review.plan ? nextRound(review) : null, offered = offerOf(review, steps, round);
-      output.text = `${saved}${round ? `\n${roundNote(round)}` : ''}${await kept ? '' : UNSAVED_CHOICE}`;
+      // Not while the conversation has a run under way: another review is refused there until that run has ended, and
+      // its receipt is then what the panel goes by.
+      const round = review.plan && !sourceRuns.has(owner) ? nextRound(review) : null, offered = offerOf(review, steps, round);
+      output.text = `${saved}${round ? `\n${roundNote(review, round)}` : ''}${await kept ? '' : UNSAVED_CHOICE}`;
       if (offered) output.extra = offered;
       return;
     }
@@ -2389,7 +2400,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // After a preview nothing is posted yet: say what a person can type next, without the review ID. Where a run
     // ended with nothing left to do for its comments, what is next is the next round.
     const round = ['PREVIEW', 'POSTED', 'PARTIALLY_POSTED', 'NOTHING_TO_POST'].includes(status) ? nextRound(review) : null;
-    const next = status === 'PREVIEW' ? `${previewNextSteps(review, { held: Boolean(hold), again: round?.typed })}\n` : round ? `${roundNote(round)}\n` : '';
+    const next = status === 'PREVIEW' ? `${previewNextSteps(review, { held: Boolean(hold), again: round?.typed })}\n` : round ? `${roundNote(review, round)}\n` : '';
     // The same steps as data, for the terminal panel's rows.
     const offered = offerOf(review, status === 'PREVIEW' ? previewActions(review, { held: Boolean(hold) }) : undefined, round);
     if (offered) output.extra = offered;

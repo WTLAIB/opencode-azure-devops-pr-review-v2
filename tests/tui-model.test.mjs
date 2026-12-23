@@ -56,6 +56,23 @@ test('synthetic entries of the messages and the inbox are one list, oldest first
   assert.deepEqual(syntheticOf(undefined, undefined), []);
 });
 
+test('what was said last stays last in a forked conversation, whose copied messages end in a number without leading zeros', () => {
+  // The host gives the messages it copies into a fork one ID, the fork's, and then their number; what is said there
+  // later has an ID of its own.
+  const copied = (number, text, metadata) => ({ id: `msg_e1f000000ffeForkOfAConversation_${number}`, type: 'synthetic', text, metadata });
+  const later = { id: 'msg_e1f000001ffeSaidAfterTheFork00', type: 'synthetic', payload: { text: 'after the fork' } };
+  const order = [copied(9, 'first'), copied(10, 'second'), copied(99, 'third'), copied(112, 'fourth')];
+  for (const messages of [order, order.toReversed(), [order[3], order[1], order[0], order[2]]]) assert.deepEqual(syntheticOf(messages, [later]).map(entry => entry.text), ['first', 'second', 'third', 'fourth', 'after the fork']);
+  // Two reviews of two PRs: the panel is about the one that ended last, and its step is of that PR.
+  const said = (run, pr) => [reviewReceipt({ run, stages: [] }), { azpr: { next: { review: run, target: `review ${run} (/pr-review) of PR #${pr} in Project/Repository`, again: `/pr-review https://dev.azure.com/organization/Project/_git/Repository/pullrequest/${pr} --since --preview` } } }];
+  const fork = { ...host(), messages: id => (id === CONVERSATION ? [copied(99, ...said(RUN, 4)), copied(112, ...said(COMMENT_RUN, 5))] : []) };
+  const shown = buildPanel(fork, CONVERSATION);
+  assert.deepEqual([shown.run, shown.next.review, shown.next.again.pr], [COMMENT_RUN, COMMENT_RUN, '5']);
+  // So it is seen from a session of AZPR's, whose panel reads the conversation's notices beside its own.
+  const from = { ...host({ sessions: [privateSession(V, 'Severity rating', 'azpr-review-rating', COMMENT_RUN)] }), messages: fork.messages };
+  assert.equal(buildPanel(from, V).run, COMMENT_RUN);
+});
+
 test('AZPR\'s notices are told apart by kind; other synthetic text is not a notice', () => {
   const notices = noticesOf([
     { id: 'a', text: started(RUN, 'pr-review') },
@@ -326,7 +343,7 @@ const round = (again = `/pr-review ${PAGE} --since --preview`, extra = {}) => ({
 test('the next round is one command of a fixed form: a review command, a page of a PR, --since and what becomes of the comments; anything else offers nothing', () => {
   for (const [name, comments] of [['pr-review', '--preview'], ['pr-deep', '--publish'], ['pr-quick', '--no-comment']]) {
     const text = `${PAGE} --since ${comments}`;
-    assert.deepEqual(againOf(round(`/${name} ${text}`), RUN), { name, text, comments });
+    assert.deepEqual(againOf(round(`/${name} ${text}`), RUN), { name, text, pr: '4', comments });
   }
   // One of each thing that is not the form: another command, more or less than it, another order, another address.
   const wrong = [undefined, null, 12, '', [`/pr-review ${PAGE} --since --preview`], 'pr-review', `pr-review ${PAGE} --since --preview`, `/pr-comment ${PAGE} --since --preview`, `/pr-stop ${PAGE} --since --preview`,
@@ -344,7 +361,7 @@ test('the next round is one command of a fixed form: a review command, a page of
 
 test('the next round is offered by what is said last of a finished review, beside the other steps or alone, in its conversation', () => {
   const sessions = [privateSession(V, 'Verification', 'azpr-review-verifier')];
-  const AGAIN = { name: 'pr-review', text: `${PAGE} --since --preview`, comments: '--preview' };
+  const AGAIN = { name: 'pr-review', text: `${PAGE} --since --preview`, pr: '4', comments: '--preview' };
   const panelOf = (notices, sessionID = CONVERSATION, inboxes = {}) => buildPanel(host({ notices, sessions, inboxes }), sessionID);
   const nextIn = (...given) => panelOf(...given).next;
   const both = { azpr: { next: { ...offer().azpr.next, again: `/pr-review ${PAGE} --since --preview` } } };

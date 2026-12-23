@@ -387,15 +387,20 @@ test('a run that ended while the question was open is not stopped, and a stop th
   assert.deepEqual([waiting.sent, waiting.toasts], [[], []]);
 });
 
-test('the next round is asked about first, with "no" first and what becomes of the comments said, and is sent as the runtime wrote it', async () => {
-  const AFTER = { '--preview': 'Then its comments are previewed; nothing is posted', '--no-comment': 'No comments are prepared or posted', '--publish': 'Then its comments are POSTED as the PAT owner, without asking again' };
+test('the next round is asked about first, with its PR, "no" first and what becomes of the comments said, and is sent as the runtime wrote it', async () => {
+  // The title, and what a row says beside it, in grey: that the comments are POSTED stands in the title.
+  const AFTER = { '--preview': ['Yes, review it', 'Comments are previewed, not posted'], '--no-comment': ['Yes, review it', 'No comments are prepared or posted'], '--publish': ['Yes, review it and POST its comments', 'without asking'] };
+  // The host draws a row in one line and cuts what does not fit: 52 cells of its dialog show, less only in a terminal
+  // narrower than the dialog.
+  const ROW = 52, cells = option => `${option.title} ${option.description}`.length;
   for (const name of ['pr-review', 'pr-deep', 'pr-quick']) for (const [comments, said] of Object.entries(AFTER)) {
     const next = afterPosting(comments, name);
     const yes = host([options => value(options, 'Yes')]);
     await yes.actions.run('again', next, SESSION);
-    assert.deepEqual(yes.titles(), ['Review what was pushed since the last review?']);
-    assert.deepEqual(yes.shown[0].options.map(option => [option.title, option.value, option.description]),
-      [['No, not now', 'keep', 'Without a push, only what the last review left open is looked at'], ['Yes, review it', 'again', said]], 'A key pressed twice chooses the first row.');
+    assert.deepEqual(yes.titles(), ['Review what was pushed to PR #4?']);
+    assert.deepEqual(yes.shown[0].options.map(option => [option.value, option.title, option.description]),
+      [['keep', 'No, not now', 'If your fixes are not pushed yet'], ['again', ...said]], 'A key pressed twice chooses the first row.');
+    assert.deepEqual(yes.shown[0].options.filter(option => cells(option) > ROW), [], 'A row is cut.');
     assert.deepEqual(yes.sent, [{ sessionID: SESSION, name, text: `${PAGE} --since ${comments}` }]);
     assert.deepEqual([againCommand(next), yes.toasts], [{ name, text: `${PAGE} --since ${comments}` }, []]);
     // What the server part reads in it: this PR, only what changed, and that comment mode, whatever the setting is.

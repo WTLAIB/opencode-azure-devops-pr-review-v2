@@ -813,7 +813,7 @@ test('the next round of a review is one more step in the row, with a key of its 
   ui.command('azpr.panel.again').run();
   await settle();
   assert.deepEqual([ui.log.shown.map(dialog => [dialog.title, dialog.options.map(option => option.title), dialog.options[1].description]), ui.log.sent],
-    [[['Review what was pushed since the last review?', ['No, not now', 'Yes, review it'], 'Then its comments are POSTED as the PAT owner, without asking again']], []], 'Declined: nothing is sent.');
+    [[['Review what was pushed to PR #4?', ['No, not now', 'Yes, review it and POST its comments'], 'without asking']], []], 'Declined: nothing is sent.');
   ui.command('azpr.panel.again').run();
   await settle();
   const step = ui.rows.at(-1).element;

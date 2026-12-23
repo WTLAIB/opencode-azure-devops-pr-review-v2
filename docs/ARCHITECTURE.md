@@ -636,10 +636,11 @@ record; the conditions are the [rules of these reviews](rules/since.md).
 - **The verdict** (`wrapUp`) is worked out when the record of a completed
   review is made (`run.wrapUp`), and anew for each rendering of a preview,
   with the adjustments of that moment (`renderPlan`). It lists what is in the
-  way and what is beside it by finding ID, and says how to go on: fix and
-  push (`fix`), run the next round without a push, where only something is in
-  the way that nobody looked at (`look`), or nothing until there is another
-  push (`push`); and whether that has to be a review of the whole PR.
+  way and what is beside it by finding ID, and says how to go on: fix and push
+  (`fix`), run the next round without a push, where only something is in the
+  way that nobody looked at (`look`), or nothing until there is another push
+  (`push`); whether that has to be a review of the whole PR; and the list that
+  would leave one more finding out (`leave`).
 - **Where it stands.** The report of a COMPLETE review opens with it, after
   the note on a source that moved: the round and the commits; for a `--since`
   review each earlier finding under its state and the new ones on changed and
@@ -2143,19 +2144,26 @@ the one its `afterReview` setting stands for. So the panel depends neither on
 which review is the conversation's current one by then nor on the settings,
 and what the question says about the comments is what happens. The model
 (`againOf`) takes it only in exactly that form, apart from the other steps: a
-notice can offer the one without the other. It is not offered where `--since`
-could not build on the review now (`unfit`; its mode without models, or other
-models, another rating or another output language in the settings than the
-review was made with), nor in one of AZPR's own sessions, where a review
-command is refused. In a conversation forked from this one the notice is there
-as well, and the command works, since it names the PR. The step, **Review new
-commits…**, asks first, in a list whose first row reviews nothing and says
-that without a push only what the last review left open is looked at. The
-second row says what follows: the comments are previewed, none are made, or
-they are POSTED without another question. AZPR does not look for new commits
-by itself: with nothing pushed and nothing left open, the run ends without a
-model and says so, and its receipt offers nothing, so the panel's steps are
-gone until a preview is shown again (`/pr-comment --show`).
+notice can offer the one without the other. It is not offered where the
+command would be refused for what this process knows then: `nextRound` asks
+what `executeReview` asks, by the same functions (`ownOrganization`;
+`earlierOf`, the review that `--since` would choose now, which can be a later
+one of the PR than this; and whether that one can be built on, `unfit`). That
+leaves out a mode without models, and other models, another rating or another
+output language in the settings than the review was made with. Nor is it
+offered where the review says itself that the whole PR has to be reviewed
+again, with a saved preview shown while the conversation has a run under way,
+or in one of AZPR's own sessions, where a review command is refused. A
+conversation forked from this one holds copies of the notices that had been
+delivered by then, and none of those that still waited in its inbox; where one
+of them offers the step, the command works there too, since it names the PR.
+The step, **Review new commits…**, asks first, in a list whose question names
+the PR and whose first row reviews nothing. The second row says what follows:
+the comments are previewed, none are made, or they are POSTED without another
+question. AZPR does not look for new commits by itself: with nothing pushed,
+no file to review and no finding to check again, the run ends without a model
+and says so, and its receipt offers nothing, so the panel's steps are gone
+until a preview is shown again (`/pr-comment --show`).
 
 **A run under way offers to be stopped.** A STARTED notice ends with the
 command that stops its run, in the conversation and with an ID to copy. The

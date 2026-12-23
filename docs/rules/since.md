@@ -315,7 +315,9 @@ counts it, and it is no approval.**
   preview (`wrapUpLine`) word its answer and decide nothing: never let a text
   come to a verdict of its own. The preview's is made anew with the
   adjustments of that moment; the report keeps the review's. The line names
-  the commit it is about, since a preview can be read long after.
+  the commit it is about, since a preview can be read long after. The
+  program's words and a model's stay apart: what a check says is left of a
+  finding is quoted in the opening as literal text.
 - No model is asked, and none of AZPR's is told: neither the words nor the
   facts of the record that they are made of reach a request
   (`tests/unchanged-inputs.test.mjs` holds the requests of whole runs to the
@@ -365,19 +367,25 @@ counts it, and it is no approval.**
 - A comment on the PR that can be closed is named, for a person to close: AZPR
   closes, answers and changes none. It is one that N knows from R
   (`since.comments`) and all of whose findings the chain found fixed
-  (`fixedComments`; a merged finding goes with the one it was merged into),
-  on a thread that is active or pending and whose opening comment is still
-  there with its marker (`openThreads`). The PR's threads are read for it once,
-  and only where there is such a comment; a read that fails is said and
-  changes nothing else. The report links each thread, the receipt counts them.
-  Stated limits: Azure DevOps documents no address of a thread, and a comment
-  that quotes the lines of another can be known under the other's finding, as
+  (`fixedComments`; a merged finding goes with the one it was merged into), on
+  a thread that is active or pending and whose opening comment is still there
+  with its marker (`openThreads`; a marker that the opening comments of two
+  threads hold is nobody's). The PR's threads are read for it once, and only
+  where there is such a comment; a read that fails is said and changes nothing
+  else. The report links each thread and says what "fixed" rests on, a model's
+  reading in this round or an earlier one; the receipt counts them. Stated
+  limits: Azure DevOps documents no address of a thread, and a comment that
+  quotes the lines of another can be known under the other's finding, as
   above.
 - How to go on is one command, written in one place (`sinceText`): the
   review's own with `--since` and the comment flag that was typed, or, where
   `--since` could not build on this review (`unfit`) or the list of files was
   not whole, the same command for the whole PR. Where only something is in the
-  way that nobody looked at, it says that nothing has to be pushed first.
+  way that nobody looked at, it says that nothing has to be pushed first. A
+  command that names neither the PR nor the review is given with what it goes
+  by, this conversation's current review, or else names it. An example that
+  leaves a finding out names those left out already too: such a list replaces
+  the saved one.
 - Say its limits where it is described: it counts what this review found and
   could settle. Nothing verified the findings, a review can miss a defect,
   "fixed" is a model's reading, a change can break code it does not touch,

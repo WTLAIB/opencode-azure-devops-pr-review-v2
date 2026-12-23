@@ -142,6 +142,9 @@ marker of an execution it ended because its answers kept reaching the limit,
 and the words with which it asks again after an answer with nothing to see;
 the background-compaction fixture with `--cleanup` holds its error for a
 session that does not exist;
+the panel fixture holds what a forked conversation has of the notices (copies
+with their texts and metadata, and IDs that end in a number, by which the
+panel knows the last one);
 the restart fixture holds what the managed service (`opencode serve
 --service`) does at boot in a session whose execution a killed process left
 under way (its restart message, and the failed marker of the request AZPR
