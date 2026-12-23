@@ -1155,6 +1155,8 @@ try {
   await click('Sessions (click one to open it)');
   key('End');
   await steadyShot(shot => headed(shot, review) && shot.dump.includes(posting) && scrolled(shot).join('\n') !== scrolled(againShot).join('\n') && passedOver(tooEarly).test(screen()), 'The line about the last run did not stay in place while the text scrolled.');
+  key('Home');
+  await see(/Sessions \(click one to open it\)/, 'The text did not scroll back to its beginning.');
   // A step that is back does what it did: posting asks, with "no" first.
   key('p');
   await see(/Post these comments on the pull request\?/, 'A step that came back did not ask before posting.');
