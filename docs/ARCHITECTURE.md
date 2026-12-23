@@ -296,9 +296,9 @@ never whether a defect is real.
    other stage, fail then.
 
    A shard of one file that overflows has failed, and that pass leaves its file
-   out. The error says that OpenCode attempted a compaction, and the run keeps
-   which models' sessions those were for its receipt (`reviewerFailures`; see
-   "What a receipt says of files left out" below).
+   out. Where OpenCode attempted a compaction, the error says so, and the run
+   keeps which models' sessions those were for its receipt (`reviewerFailures`;
+   see "What a receipt says of files left out" below).
 
    A split releases its slot. Both halves join the end of the same queue
    as the original shards, so they can start together within the existing

@@ -75,7 +75,7 @@ command, models and output language, and builds the new review on it:
   [commenting](COMMENTING.md#comments-of-a-review-made-with---since).
 
 It is also how to have files reviewed that the earlier review left out: it
-reviews those as well, and only those where nothing was pushed.
+reviews those as well.
 
 Where it cannot build on the earlier review, AZPR reviews nothing and names
 the command that reviews the whole PR. That happens above all when this

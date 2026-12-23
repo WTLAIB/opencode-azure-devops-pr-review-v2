@@ -257,9 +257,10 @@ name `input` as well:
 }
 ```
 
-OpenCode takes the change by itself within seconds, without a restart; only
-where its file watcher is switched off (`OPENCODE_DISABLE_FILEWATCHER`) does
-its service have to be restarted. Then run the command that the receipt's
+With its defaults, OpenCode takes a change of an ordinary `opencode.json` in its
+configuration directory within seconds. In any other case, as where that file or
+directory is a symbolic link, restart its service (`opencode service restart`)
+once no review is running. Then run the command that the receipt's
 `Coverage notice` gives, as it stands there: it reviews the files that were
 left out and what changed since, and keeps the rest, or it reviews the whole PR
 where there is no review to build on. It carries the comment flag you typed;
