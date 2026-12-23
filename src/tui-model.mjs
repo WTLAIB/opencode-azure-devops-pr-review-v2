@@ -40,6 +40,8 @@ const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
 // whose process ended before it had one (a later process delivers it): the run has ended, but that is not what
 // happened last.
 const REPLACED = 'REPLACED', INTERRUPTED = 'INTERRUPTED';
+// What the receipt of a run says that did not finish and knows that nothing came of it.
+const UNFINISHED = ['INCOMPLETE', 'CANCELLED', 'TIMED_OUT'];
 const REPORT_HEAD = '# AZPR ';
 // `/pr-comment [review] --show` answers at once with a review's saved preview, and names the review.
 const SAVED_PREVIEW = /^\[AZPR\] Saved preview of review ([a-f0-9]{8})\b/;
@@ -577,13 +579,13 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     const receipts = notesOf(run).filter(notice => notice.kind === 'RECEIPT');
     return receipts.findLast(notice => notice.status !== INTERRUPTED) ?? receipts.at(-1);
   };
-  // A review or a check whose receipt brings no document (refused by `--since`, failed before it had anything, or
-  // stopped) has nothing to show, and it changed nothing of what was there before it. Not so a comment run, which
-  // may have saved adjustments before it failed, nor a run that OpenCode ended, whose review may be saved: its
+  // A review or a check that did not finish (refused by `--since`, failed, stopped or timed out) and whose receipt
+  // brings no document has nothing to show, and it changed nothing of what was there before it. Not so a comment run,
+  // which may have saved adjustments before it failed, nor a run that OpenCode ended, whose review may be saved: its
   // receipt says so.
   const nothingToShow = run => {
     const receipt = receiptOf(run), command = STARTED_COMMAND.exec(notesOf(run).find(notice => notice.kind === 'STARTED')?.text ?? '')?.[1];
-    return Boolean(receipt && command) && command !== 'pr-comment' && receipt.status !== INTERRUPTED && !bringsDocument(receipt.text);
+    return UNFINISHED.includes(receipt?.status) && Boolean(command) && command !== 'pr-comment' && !bringsDocument(receipt.text);
   };
   // What the panel is about is what happened last: a run that started, progressed or ended, or a saved preview
   // shown again, which names its review. What a run says besides (a review's note that no preview follows can
@@ -597,8 +599,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const last = notices.findLast(counts);
   // A run with nothing to show is passed over, from its start to its receipt: the panel goes back to what was there
   // before it, that notice's document with that notice's offer. Where nothing else was there, the run is shown.
-  const subject = notices.findLast(notice => counts(notice) && !(notice.run && nothingToShow(notice.run))) ?? last
-    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED);
+  const subject = notices.findLast(notice => counts(notice) && !(notice.run && nothingToShow(notice.run)))
+    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED) ?? last;
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
   // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run

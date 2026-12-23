@@ -779,6 +779,7 @@ test('a review or a check that ends with nothing to show leaves the panel as it 
     'the table of a check': [...planned, stoppable(OTHER, 'pr-check'), `[AZPR ${OTHER}] READY\n${data('report', '| Check | Result |\n| --- | --- |\n| PR | ok |')}`],
     'the draft of a review that did not complete': [...planned, stoppable(OTHER, 'pr-review'), `[AZPR ${OTHER}] INCOMPLETE; verification none\nReason (review): The provider refused the request.\n${data('report', '## Incomplete draft')}`],
     'a review that OpenCode ended': [...planned, stoppable(OTHER, 'pr-review'), `[AZPR ${OTHER}] INTERRUPTED\nReason: OpenCode ended.`],
+    'a run that OpenCode ended before it said that it started': [`[AZPR ${OTHER}] INTERRUPTED\nReason: OpenCode ended.`],
     'a run that never got a receipt': [...planned, stoppable(OTHER, 'pr-deep'), progress(OTHER, 'Review: 2 session(s).')],
   };
   // The receipts of such runs, as the runtime writes them: refused by --since, failed before it had anything, stopped
@@ -797,7 +798,7 @@ test('a review or a check that ends with nothing to show leaves the panel as it 
     assert.deepEqual(show([...start, end], screen), { ...show(notices, screen), passedOver: { run: NEXT, status } }, what);
     cases++;
   }
-  assert.equal(cases, 360);
+  assert.equal(cases, 400);
   // What that means where it matters: a preview is on screen with what it offered, by the notice that brought it.
   const refused = [stoppable(NEXT, 'pr-review'), ends('review')[0][1]], back = show([...planned, ...refused]);
   assert.deepEqual([back.run, back.status, back.markdown, back.next.publish, back.next.adjust, back.next.again.text, back.next.offer], [COMMENT_RUN, 'PREVIEW', '## PR Review Summary', true, true, `${PAGE} --since --preview`, 'msg_000004']);
@@ -840,6 +841,8 @@ test('a run is passed over only where it changed nothing and has nothing to show
   stays('pr-review', `INCOMPLETE; verification none\nReason (review): The provider refused the request.\n${block('report', '## Incomplete draft')}`, ['INCOMPLETE', '## Incomplete draft']);
   stays('pr-review', `PARTIAL; verification none\n${block('report', '## The report')}`, ['PARTIAL', '## The report']);
   stays('pr-check', `NOT_READY\n${block('report', '| Check | Result |')}`, ['NOT_READY', '| Check | Result |']);
+  // Nor is a run that finished, or ended in a way this version does not know, whatever its receipt lacks.
+  for (const status of ['COMPLETE; coverage complete; verification none', 'READY', 'ENDED_SOMEHOW']) stays('pr-review', status, [status.split(';')[0], '']);
   // A report that is in its session is a document, also while the panel cannot read it.
   const elsewhere = show([...planned, stoppable(NEXT, 'pr-review'), `[AZPR ${NEXT}] COMPLETE; verification none\n\nReport delivery: report queued to session=${R1}.\n`]);
   assert.deepEqual([elsewhere.run, elsewhere.status, elsewhere.markdown, elsewhere.passedOver], [NEXT, 'COMPLETE', '', undefined]);

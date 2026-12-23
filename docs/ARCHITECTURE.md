@@ -1890,9 +1890,10 @@ encloses nothing, as a comment run's does when it failed before it had a
 preview, is no document: the report of the review it acted on stays in view.
 
 **A run with nothing to show is passed over.** That is a run of `/pr-review`,
-`/pr-deep`, `/pr-quick` or `/pr-check`, by its STARTED notice, whose receipt
-neither encloses a report nor names the session that holds one: `--since`
-refused it, it failed before it had anything, or it was stopped or timed out.
+`/pr-deep`, `/pr-quick` or `/pr-check`, by its STARTED notice, that did not
+finish (`INCOMPLETE`, `CANCELLED` or `TIMED_OUT`) and whose receipt neither
+encloses a report nor names the session that holds one: `--since` refused it, it
+failed before it had anything, or it was stopped or timed out.
 It acted on no review and changed nothing of what was there. So none of its
 notices counts as what happened last, and the panel is what it was before that
 run started: the same run, status, sessions and document, and the same steps,
