@@ -183,6 +183,32 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.9.0 after publication (2026-12-24)
+
+The annotated [`v0.9.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.0)
+points to `0c52b56`, whose tree is that of `69bf40d`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51445008893),
+and from its archive the installer, `npm run check` and 1,074 tests. CI passed
+on main and on the tag. The
+[publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51445656214)
+published through trusted publishing with npm 11.21.3. The registry's integrity
+is that of the downloaded tarball and of a local pack of the tag, its 37 files
+are the tag's, and the provenance names the tag, the workflow, the commit and
+the package's digest. The release's archive matched `SHA256SUMS` and GitHub's
+archive of the tag, and installed.
+
+Registry integrity: `sha512-hMvo5FpKVujEy40DblzSh9j66MkD9lIWoUlalOYKqF5DTFlwjYTARtcyGQ92CNQAhaWuRmVgNiQHfhbyE804JQ==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version about three minutes after the upload. The
+maintainer's machine, which had run the tested commit since the live run, then
+moved to npm 0.9.0 without a restart: its 37 files are the tag's, its settings
+unchanged, and `/pr-check` was READY with every row `ok`. A terminal screen that
+was open meanwhile closed its panel and opened it again with that check.
+
 ## 0.9.0 release candidate acceptance (2026-12-24)
 
 Commit `e90edb2` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -221,6 +247,19 @@ out again: the same words every time.
 | `/pr-comment --exclude` with those three | Can be wrapped up, with the three named as left out by a person; no model ran. |
 | A terminal screen that was open while the candidate replaced 0.8.0 | It showed "Plugin failed: azpr" once, while both stood in the configuration, and then had the new panel: after the next review it offered the new step, without a restart. |
 | What was written to the pull request | Nothing: all 95 requests of these runs were GET. Its 16 threads were the same before and after; Azure DevOps added its own entry for each push. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code, and then [#118](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/118)
+in four rounds. Two separate sessions on `f4c832b` found 16 points; 8 were
+corrected as necessary, among them a question whose row was cut off before it
+said that comments would be posted without asking. A round on the corrections
+led to 2 more. The full review of `6962cb0` found that a finding could keep its
+mark for unchanged code after its lines had changed, and that the report's
+opening gave a level a person had set without saying so; both were corrected.
+The last round, on those corrections, found texts only, which `e90edb2`
+corrected without another round.
 
 ### Not verified
 
