@@ -186,7 +186,7 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.9.1 release candidate acceptance (2026-12-24)
 
-Commit `a3aa0bb` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `7c8df91` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
 on 2.5.0. The change from `e176131` makes the terminal panel pass over a review
 or a check that ended without a report and keep up with a conversation that is
@@ -196,7 +196,7 @@ Nothing else of the runtime changed, so no live review was run for it.
 | Check | Result |
 | --- | --- |
 | `npm ci`, `npm run check` and `npm test` | Passed, 1,079 tests |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both, **Review new commits…** was picked in the real terminal UI with nothing pushed, once from a preview and once from a report: the run ended without a model, and the same document was back with its steps, under the line that names the run. **Post** then asked its question. In the report's own session, without tabs, the panel followed a check that ran in the conversation; with that fix undone it fell back to the preview before it, on both versions. |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both, **Review new commits…** was picked in the real terminal UI with nothing pushed, once from a preview and once from a report: the run ended without a model, and the same document was back with its steps, under the line that names the run. **Post** then asked its question and, confirmed, was refused by the runtime, since the review had been adjusted from another session meanwhile. In the report's own session, without tabs, the panel followed a check that ran in the conversation; with that fix undone it fell back to the preview before it, on both versions. |
 | Random conversations | 240,000 random orders of the notices of runs of all five commands, previews shown again and late receipts. Without a run that has nothing to show, the panel is that of 0.9.0's own code, field for field; with one, it is 0.9.0's panel of the same notices without it, plus the line. No difference. |
 | What the models are sent | With `outputLanguage: zh-TW` set in every runtime test, the prompts of all roles are the same with 0.9.0's Chinese texts and with these: 2,717 prompts. |
 | Deliberately broken copies | 40 single faults in the new rule and its line, one at a time: each failed a unit test. |
