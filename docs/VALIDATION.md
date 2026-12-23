@@ -182,6 +182,66 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.8.0 release candidate acceptance (2026-12-24)
+
+Commit `1108e5e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0; what follows it in the release changes documents alone. The change
+from `4d389f8` makes `--since` say what became of the earlier review's
+findings.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,031 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| Reviews that 0.7.2 saved | Two records written by that version's runtime, one of them made with `--since`: the new review built on each, and checked every finding from the commit where the record says it was reported. |
+| Deliberately broken copies | 202 single faults in the new rules, one at a time: each failed a unit test. |
+| Random chains of reviews | About 20,000 chains of up to five reviews on the unit tests' stand-ins, 76,000 reviews with `--since` in all, with failing sessions, corrected and unusable answers, and files renamed, deleted and moved: held to rules written apart from the code, no violation. |
+| Prompts and settings | The prompts of the reviewers, the duplicate check, the rating and the comments are those of 0.7.2, and so are the settings example and the defaults. |
+
+### The fix check on ten measured cases
+
+The ten cases come from the first review rounds of six releases of this
+project, 0.5.7 to 0.7.2: each is a repository with the commit that was
+reviewed, the corrected one, and that round's findings, which another model
+had made. Two agents had labelled every finding by reading the code. To have
+enough unfinished ones, 26 corrections were taken back and 20 replaced by
+wrong ones that look right, while the tests, comments and documents beside
+them still said "fixed". That makes 185 findings to judge (105 of them about
+documents or tests). The pass line was set before any run: at most 2 of the
+63 unfinished ones called fixed, and at least 95 of the 106 fixed ones
+recognized.
+
+Each run was the whole command, `/pr-quick <PR URL> --since`, with AZPR's own
+stages, prompts and tools on OpenCode 2.6.7 and a stand-in for Azure DevOps
+that served the repositories. The models saw no label.
+
+| First model, code | Unfinished, called fixed (of 63) | Partly fixed, called fixed (of 16) | Fixed, recognized (of 106) | One case |
+| --- | --- | --- | --- | --- |
+| `gpt-6.1-terra`, the tested commit | 1 | 5 | 95; 9 were called partly fixed and 2 still there | 29 to 54 s |
+| `gpt-6.1-terra`, before the reviews' corrections | 1 | 3 | 95; the other 11 were called partly fixed | 29 to 60 s |
+| `gpt-6-luna`, before the reviews' corrections | 11 | 5 | 103; the other 3 were called partly fixed | 33 to 82 s |
+
+- `gpt-6.1-terra` met the line both times, the second part of it exactly, with
+  the same prompt; the run on the tested commit was the one that decided. The
+  two runs differ on 6 of the 185 findings. `gpt-6-luna` was run for
+  comparison and is far from the line: it believed 10 of the 20 wrong
+  corrections, `gpt-6.1-terra` one, the same in both runs.
+- Every wrong "fixed" named lines that had really changed, and no reviewer
+  reported one of those defects again. What AZPR checks stops a "fixed" with
+  nothing behind it, not a wrong correction that convinces the model.
+- A finding that was fixed in part is the weakest case: a "fixed" can hide
+  what is left of it.
+- These are one project's findings, more than half of them about documents and
+  tests: another project will give other numbers.
+
+### Not verified
+
+- The fix check with other models, among them the one of the maintainer's
+  `/pr-deep`, on other projects, and on a pull request with hundreds of files.
+- Posting the comments of a review with checked findings on Azure DevOps
+  Services: they were posted only on the stand-in.
+
 ## 0.7.2 after publication (2026-12-23)
 
 The annotated [`v0.7.2` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.2) points to `0525882`,
@@ -2466,9 +2526,9 @@ token on OpenCode 2.0.32 with `e673889` installed.
   with. Another OpenCode release gets a note in the OpenCode row of
   `/pr-check` from the earliest supported one on, which the same row of the
   README names, and a WARNING before it. None of them is validated, apart
-  from what a release's record says was run there: with 0.7.1, all fourteen
+  from what a release's record says was run there: with 0.8.0, all fourteen
   host runs on 2.5.0, the earliest supported release
-  ([its acceptance](#071-release-candidate-acceptance-2026-12-23)).
+  ([its acceptance](#080-release-candidate-acceptance-2026-12-24)).
   OpenCode 1.x is not supported. Other operating systems are not validated
   yet.
 - **Phone notifications, from OpenCode 2.4.2 on.** OpenCode's mobile app can

@@ -66,7 +66,7 @@ mouse. Waiting time is shortened, so the length is not the review duration.
    [company networks](docs/ENTERPRISE.md#company-networks) first):
 
    ```sh
-   opencode plugin add opencode-azure-devops-pr-review@0.7.2
+   opencode plugin add opencode-azure-devops-pr-review@0.8.0
    ```
 
 2. In OpenCode's terminal UI, type `/pr-setup`. Dialogs ask for your Azure
@@ -138,9 +138,9 @@ for the rest.
   findings against the source it read. Passes do not see each other's work. A
   duplicate check merges what they report twice, and a rating puts the
   findings on one severity scale.
-- **After a push, review what changed.** `--since` builds on the last review
-  of the PR: files and findings it can show unchanged are carried, with no
-  second comment; where it cannot build on that review, it reviews nothing.
+- **After a push, see what is left.** `--since` builds on the last review of
+  the PR: it says which findings are fixed, partly fixed or still there,
+  reviews the files that changed and posts no comment twice.
 - **Know what was checked.** No stage verifies a finding after its reviewer,
   and the report, the receipt and every posted comment say so. More passes
   find more; they do not make a finding more certain.
@@ -189,11 +189,14 @@ command:
 ```
 
 AZPR builds the new review on the latest saved review of that PR made with
-the same command, models and output language: a file that every pass
-reviewed and that did not change is not reviewed again, a finding on
-unchanged lines keeps its ID, and a comment already on the PR is not posted
-twice. Where it cannot build on that review, it says so and reviews nothing.
-See [what `--since` carries, and when it refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
+the same command, models and output language. The report says first which of
+its findings are fixed, partly fixed or still there, then what is new. That is
+a model's reading of the code: AZPR checks that it names lines that changed,
+runs no test and closes nothing on the PR. Only the files that changed are
+reviewed, a finding keeps its ID, and a comment already on the PR is not
+posted twice. Where it cannot build on that review, it says so and reviews
+nothing. See
+[what `--since` does, and when it refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
 
 ## Benchmark results
 
@@ -298,14 +301,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.7.2
+opencode plugin add opencode-azure-devops-pr-review@0.8.0
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.7.2'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.8.0'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -329,7 +332,7 @@ On OpenCode 2.6.0 or later one command upgrades an npm entry that
 and keeps its options:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.7.2
+opencode plugin add opencode-azure-devops-pr-review@0.8.0
 ```
 
 **On OpenCode 2.5.x that command alone adds a second entry**, and OpenCode
@@ -338,7 +341,7 @@ remove the previous version. For an entry with options, change only its
 `package` value instead: these commands would drop the options.
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.7.2 &&
+opencode plugin add opencode-azure-devops-pr-review@0.8.0 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -384,7 +387,7 @@ The table of every setting, with its default and meaning, is in
 | `/pr-setup [options]` | Set AZPR up, or change its settings. Without options, the terminal UI asks in dialogs and checks the token with Azure DevOps (other clients get the instructions). With options: an organization, one model and an existing PAT file, or one setting per option, without an Azure request. No model request either way. A first setup is loaded at once; a later change needs a restart of the OpenCode service. Settings of 0.4.x are [refused](docs/INSTALLING.md#upgrading-from-04x). |
 | `/pr-check <PR URL> [context]` | Deterministic readiness check: PR metadata, changed files, a HEAD and BASE file read, discussions, each mode's passes and which model rates, and model availability (configured quick and deep models only as warnings, and whether `/pr-deep` is off or would repeat `/pr-review`), and `afterReview` (the configured modes and posting identity, shown as information); warns when OpenCode has no permission hook to keep native read tools inside the project. No model is used. |
 | `/pr-review <PR URL> [flag] [context]` | One review pass per model of `models.review.reviewers`, then the duplicate check and the severity rating. Findings are reported, not verified. |
-| `/pr-review <PR URL> --since [flag] [context]` | The same review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR; files and findings that are shown unchanged are carried. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |
+| `/pr-review <PR URL> --since [flag] [context]` | A review of [what changed since the latest saved review](#after-a-push-review-what-changed---since) of that PR, and of what became of its findings: fixed, partly fixed or still there. `/pr-deep` and `/pr-quick` take `--since` too. Without a URL, `/pr-review --since` takes the PR of this conversation's current review. |
 | `/pr-deep <PR URL> [flag] [context]` | The same review with the models of `models.deep.reviewers`: stronger models, a higher variant or more passes. Off while that list is empty. |
 | `/pr-quick <PR URL> [flag] [context]` | The same review with the models of `models.quick.reviewers`, usually one pass of a fast model. Off while that list is empty. |
 | `/pr-stop [run-id]` | Cancel this conversation's active command. The terminal panel offers the same while a run is under way (**Stop this run…**). |
@@ -450,7 +453,7 @@ To remove AZPR, see [removal](docs/INSTALLING.md#removal). Never commit
 ## License and releases
 
 [MIT](LICENSE), copyright 2026 WTLAIB. See the [changelog](CHANGELOG.md) for the
-release scope, [v0.7.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.2)
+release scope, [v0.8.0](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.8.0)
 for downloads, the [npm package](https://www.npmjs.com/package/opencode-azure-devops-pr-review),
 the [demo page](docs/DEMO.md) for the recordings and the version each was made
 with, and [releasing](docs/RELEASING.md) for the release process.

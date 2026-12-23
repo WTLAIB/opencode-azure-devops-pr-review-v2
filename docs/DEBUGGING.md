@@ -54,7 +54,7 @@ conversations and verifies that `/pr-stop` cancels from that same TUI.
 | --- | --- |
 | Receipt in the invoking conversation | Status, coverage and `verification none` in its first line, per-stage rows (role, reviewer and part, session, model, attempts, repair turns, tool errors/timeouts, failure class) and notices. |
 | `PROGRESS` notices | Phases of the run: snapshot, session counts, the duplicate check, the severity rating, retries, planning pages, posting. |
-| The last review session (a severity rating when one ran, otherwise a duplicate check or a reviewer; the receipt names it) | The rendered report (`# AZPR <id> — <status>`). |
+| The last review session (a severity rating when one ran, otherwise a duplicate check, a reviewer or, where `--since` found no file to review, a fix check; the receipt names it) | The rendered report (`# AZPR <id> — <status>`). |
 | `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/reviews/` | Persisted completed reviews (plans and publication ledgers included). |
 | `…/azpr-v2/receipts/` | Receipts that could not be queued to the conversation after three attempts. |
 | `…/azpr-v2/data/` | Private source excerpts and large comment inputs for persisted reviews. |
@@ -210,14 +210,14 @@ reviewer sessions of all
 passes and shards run in parallel, and so do the duplicate checks and the
 rating sessions. `ROLE` is the private agent: `azpr-<mode>-reviewer` for the
 first pass, `-reviewerb`, `-reviewerc` and `-reviewerd` for the next ones,
-`-dedupe`, `-rating` and `-comment-plan`.
+`-fix-check`, `-dedupe`, `-rating` and `-comment-plan`.
 
 ### Where a run spent time and repeated reads
 
 With `performanceMetrics` on, the compact summary and, when debugging,
 `result.json` group sessions in `phaseTimings` by
-`reviewers` (all passes and split attempts), `dedupe`, `rating` or
-`comment-plan` as applicable. The comment command has its own run.
+`reviewers` (all passes and split attempts), `fix-check`, `dedupe`, `rating`
+or `comment-plan` as applicable. The comment command has its own run.
 `spanMs` runs from the earliest session start to the last end, including
 gaps. `sessionSumMs`, `toolSumMs` and `outsideToolSumMs` add work across
 sessions and can exceed that span. `lastEnding` describes a session that
@@ -389,6 +389,7 @@ Common receipts:
 | Review warning: `The review session (reviewer 2 of 2, part 1 of 3) failed (…); its 25 file(s) were not reviewed in this pass` | One reviewer session failed, after a retry where the failure was transient. The other sessions' work is kept: the files count as reviewed when another pass reviewed them, and the second coverage number (files reviewed in every pass) is lower. |
 | Review warning: `The duplicate check of /path failed (…); its N findings stay reported and may include duplicates` | The session that compares what different reviewer sessions reported in that file failed. No finding was lost; read those findings for repeats before publishing, or exclude a repeat with `/pr-comment --exclude`. |
 | Review warning: `The severity rating failed (…); its N finding(s) keep their reviewer's severity` | A rating session failed, after a retry where the failure was transient. The findings are complete; their levels are the reviewers' own, which other models may have set on another scale. `/pr-comment --severity` changes a level for publication. |
+| `N of the M session(s) that checked the earlier findings failed` in the `Since notice` of a receipt | A session that checks what became of the earlier review's findings failed or gave no usable answer; its line in the receipt says why. Its findings are listed as "cannot tell" and count as not fixed, unless a reviewer reported them again; the review itself is not affected. Where the line goes on with `the same command checks N finding(s) again`, run it again; nothing has to be pushed first. |
 | Review warning: `Removed N exact duplicate finding(s)` | Sessions reported records that are identical in every field; the runtime kept one of each. Nothing needs doing. |
 | `[AZPR <run>] INCOMPLETE` with `Every review session failed: …` | No reviewer session produced an answer; the reason names the first failures (a provider error, a model that is not available, a file that fills the model's context). Fix the cause and run the review again. |
 | `Host configuration changed private agent …` | Another config or plugin changed an `azpr-*` agent; resolve it and reload. |

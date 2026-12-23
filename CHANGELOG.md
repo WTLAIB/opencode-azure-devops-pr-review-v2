@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0 — 2026-12-24
+
+After a push, `/pr-review --since` says what became of each finding of the
+review it builds on. No setting is new, and a review without `--since` runs as
+with 0.7.2.
+
+- The report says first which findings are still there, which are partly fixed
+  and what is left of them, which are fixed and by which lines, and which it
+  could not tell. New findings follow, and the receipt gives the counts.
+- Only a fixed finding leaves the review. Until now one left when its lines
+  changed and stayed when they did not, fixed or not.
+- "Fixed" is a model's reading of the code. AZPR accepts it only where a line
+  the model names changed and no reviewer reported the defect again. It runs no
+  test and closes nothing on the pull request.
+- A comment on a partly fixed finding says what is left; a fixed one is never
+  posted.
+- Earlier versions show a review that this one made with `--since`, and cannot
+  post it or build on it.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.8.0) ·
+[After a push](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.8.0/docs/REVIEWING.md#after-a-push-review-what-changed---since)
+
 ## 0.7.2 — 2026-12-23
 
 Corrects what AZPR tells you after something went wrong. Reviews run as with

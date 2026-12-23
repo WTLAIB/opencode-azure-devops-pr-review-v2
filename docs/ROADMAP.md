@@ -16,9 +16,14 @@ still to validate.
 
 ## Planned
 
-Nothing is scheduled at the moment. A change to what reviewers file or how
-findings are checked is listed here once a measurement on more than one
-benchmark supports it.
+- **When a round of fixes is the last one.** Which round a review made with
+  `--since` is, what is left in it by severity, and whether that is little
+  enough to stop; a step in the terminal panel for the next round; and which
+  comments on the pull request belong to findings that are fixed.
+
+Nothing else is scheduled. A change to what reviewers file or how findings
+are checked is listed here once a measurement on more than one benchmark
+supports it.
 
 A run of Martian's Code Review Bench, in which every expected issue that no
 run matched and a sample of the unmatched findings were checked against the
@@ -46,10 +51,9 @@ its own.
 - **Choosing the earlier review by ID, or trying older ones.** The latest
   review made with the current models is the one built on; a choice adds an
   ID to type and a way to build on a review that no longer fits.
-- **Deciding that a finding was fixed.** A finding whose lines are not found
-  unchanged is listed as retired with the reason, and nothing says that it
-  was fixed:
-  that is a judgment about code, which no stage makes for a carried finding.
+- **Answering or resolving the comment of a fixed finding.** "Fixed" is a
+  model's reading of the code. A wrong one would take an open problem off the
+  pull request, in the name of the person whose PAT is used.
 - **A publication record that knows a comment's finding.** The record knows
   a posted comment by its marker, which is made of the place and not of the
   finding. Recording the finding with each comment would close the narrow

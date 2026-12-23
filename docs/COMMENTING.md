@@ -721,11 +721,19 @@ machine's AZPR recorded it can be posted again.
 
 ## Comments of a review made with `--since`
 
-A review made with `/pr-review <PR URL> --since` holds the findings it carried
-from the review it builds on beside the ones reported new (see
+A review made with `/pr-review <PR URL> --since` holds the findings of the
+review it builds on that are not fixed beside the ones reported new (see
 [reviews](REVIEWING.md#after-a-push-review-what-changed---since)). Its comments
 are planned, numbered and published like any review's, with these
 differences.
+
+**What became of a finding stays in OpenCode.** A fixed finding is not
+planned, posted or listed in the summary. No comment that is on the PR is
+answered, edited or closed: that is a person's to do. Where a partly fixed
+finding has no comment on the PR yet, its comment and its row in the summary
+say what is left of it; its original text stays in the report. A finding whose
+lines cannot be placed in the new code gets no inline comment and stays in the
+summary.
 
 **A posted comment is not posted again.** When the review is made, it is
 given what the earlier review's publication record says of the inline
@@ -753,8 +761,8 @@ it has in any plan.
 **Adjustments carry over.** `--exclude` and `--severity` made on the earlier
 review apply to the findings the new one carries; the preview says where they
 are from, and `/pr-comment --reset` lifts them. An adjustment of a finding
-that the new review retires is not taken over. A review that took adjustments
-over, or that a person adjusted itself, is never posted by itself: with
+that is fixed is not taken over. A review that took adjustments over, or that
+a person adjusted itself, is never posted by itself: with
 `afterReview: publish`, or `--publish` after the URL, its step plans the
 preview, posts nothing and says that the preview waits for a person.
 `/pr-comment --publish` posts it.
@@ -784,14 +792,14 @@ names the models of this run's stages that did not fail, as every review's
 line does, and those the reviews it builds on named, and a comment model only
 where a planner session ran.
 
-**The name of a finding the review no longer holds** (retired in this review
+**The name of a finding the review no longer holds** (fixed, in this review
 or earlier along the chain) is treated like the name of an excluded finding: a
 comment text that names one is sent back to the planner, and text the runtime
 renders that names one holds the preview. Excluding every finding whose text
 names it lifts the hold; `--reset` does not. A name that stands in text no
 finding wrote (a model's name in the disclosure line, say) holds the preview
 too, and there may be no finding whose exclusion lifts that; a review of the
-whole PR holds no retired finding.
+whole PR has no such finding.
 
 Limits:
 

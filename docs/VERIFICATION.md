@@ -16,8 +16,10 @@ finding after its reviewer, with or without shell (see
 | `ask` | Shell is offered; every command needs your approval in OpenCode. A background review waits while an approval is pending, up to `workflow.stageIdleSeconds` (the stage is then stopped as inactive, `failure=idle`, and retried). |
 | `inherit` | Host permission rules decide, as for any agent. |
 
-The severity-rating role is the exception: it reads only the finding text in
-its input and has no tools at all, shell included, whatever this setting is.
+Two roles have no shell whatever this setting is. The severity rating reads
+only the finding text in its input and has no tools at all. The check of
+earlier findings (`--since`) reads the PR's source with AZPR's tools and runs
+nothing.
 
 The default protects you from prompt injection: reviewers read untrusted PR
 content, and an injected instruction must not be able to run commands on your
