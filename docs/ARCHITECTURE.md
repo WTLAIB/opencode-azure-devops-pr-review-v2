@@ -1892,21 +1892,23 @@ preview, is no document: the report of the review it acted on stays in view.
 **A run with nothing to show is passed over.** That is a run of `/pr-review`,
 `/pr-deep`, `/pr-quick` or `/pr-check`, by its STARTED notice, that did not
 finish (`INCOMPLETE`, `CANCELLED` or `TIMED_OUT`) and whose receipt neither
-encloses a report nor names the session that holds one: `--since` refused it,
-it failed before it had anything, or it was stopped or timed out. It changed no
+encloses a report nor names the session that holds one (no receipt of it does,
+where another message reads like a second one): `--since` refused it, it
+failed before it had anything, or it was stopped or timed out. It changed no
 review and no preview that was there. So none of its notices counts as what
 happened last, and the panel is what it would be without them, as a rule what
 it showed before that run started: the same run, status, sessions and document,
 and the same steps, offered by the same notice, whose word (`--seen`) is of the
-document on screen. One line under the header says so ("The last run (…) ended
-without a report (INCOMPLETE): …"), with the ID of the run that ended and its
-status word; why it ended is in its receipt, in the conversation. The line
-stays while the text scrolls and until something else happens in the
+document on screen. One line under the header says so ("Run … ended without a
+report (INCOMPLETE): see its receipt. …"), with the ID of the run that ended
+and its status word; why it ended is in its receipt, in the conversation. The
+line stays while the text scrolls and until something else happens in the
 conversation, and it is not there over a run that started after the one it
-would name. The sessions of the run that ended, where some are left, are named
-by its receipt and not listed. While such a run is under way it is shown alone,
-like any other, and where nothing else is there, as after the first review of a
-conversation, it is shown with its status and no document.
+would name. The sessions of the run that ended are not listed, also where some
+are left: its receipt names those of its stages, and one that OpenCode created
+only after the run was stopped is of none. While such a run is under way it is
+shown alone, like any other, and where nothing else is there, as after the
+first review of a conversation, it is shown with its status and no document.
 
 Three kinds of run are never passed over: a comment run, which may have saved
 adjustments or dropped the saved preview before it failed, so that what was
@@ -2069,7 +2071,9 @@ decided several things in it:
 - **Other sessions' data.** The host keeps the messages and the inbox of the
   session on screen and of open tabs, and drops those of other sessions again.
   The panel therefore reads the inbox of the report session from the server
-  itself (`client.session.inbox.list`) and keeps what it read. A session the
+  itself (`client.session.inbox.list`) and keeps what it read, with each notice
+  that the host's events tell of since (an event names the notice beside the
+  item, as `inboxID`). A session the
   server no longer has is counted as deleted, not listed, whatever the host
   still holds of it and whatever a lookup under way answers later. Only the
   server's answer establishes that: a not-found error, a lookup that
@@ -2221,14 +2225,17 @@ a second. A run whose STARTED notice an earlier version wrote, and a run that
 the panel shows as running after the OpenCode process that ran it was
 restarted, cannot be told from here: the first offers nothing, and a stop of
 the second is answered with "No active review in this conversation matches
-that request". The step stands where the first step of a receipt stands. A
-click that was aimed at it in the moment its run ends is therefore a click on
-that first step, pressed and let go on one offer like any other: after a
-preview that is **Post N comments…**, which asks first; after a review that no
-preview follows (`afterReview: none`) it is **Preview comments**, which is
-sent at once, so a preview is planned that was not asked for. The same goes for
-a run that is passed over: the earlier steps take the place of its Stop. Nothing
-is posted by it.
+that request". It stands in the panel's last row, where the steps of a
+receipt stand, or the lower row of them where they do not fit in one. A click
+that was aimed at it in the moment its run ends is therefore a click on the
+first step of that row, pressed and let go on one offer like any other. That is
+**Post N comments…** after a preview, which asks first, and **Preview
+comments** after a review that no preview follows (`afterReview: none`), which
+is sent at once, so a preview is planned that was not asked for. Where a person
+adjusted the findings and the panel is narrower than about 70 columns it can be
+**Reset adjustments**, which is sent at once too and lifts them. The same goes
+for a run that is passed over: the earlier steps take the place of its Stop.
+Nothing is posted by it.
 
 `src/tui-actions.mjs` turns an offer into the steps and into the commands
 they send. It imports nothing, so the order of its dialogs is tested with

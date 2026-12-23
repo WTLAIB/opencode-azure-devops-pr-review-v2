@@ -328,16 +328,21 @@ const startedNotice = { text: `[AZPR ${STARTED_RUN}] STARTED /pr-comment. Work c
  * A terminal UI as the panel part sees it: one conversation on screen whose inbox holds a run's notices.
  * `arrive` adds a notice afterwards, `screen.panel` is the panel the host shows (none once it was closed),
  * `focused` says whether the panel has the keyboard, and `presentation` whether the host shows it beside the
- * conversation ("panel") or full screen.
+ * conversation ("panel") or full screen. With `on` that session is on screen instead: the host then holds nothing of
+ * the conversation, and `tell` reports a notice of it as the host does, by an event.
  */
-function panelTui(notices, answers = [], { without, focused = true, theme, sessions = [], statuses = {}, presentation = 'panel' } = {}) {
+function panelTui(notices, answers = [], { without, focused = true, theme, sessions = [], statuses = {}, presentation = 'panel', on = CONVERSATION } = {}) {
   const log = { sent: [], shown: [], toasts: [], opened: [], closed: 0 };
   const queue = [...answers], layers = [], slots = {};
   const entry = (notice, index) => ({ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', delivery: 'steer',
     payload: { text: notice.text, description: notice.text, ...(notice.metadata ? { metadata: notice.metadata } : {}) } });
   const entries = notices.map(entry);
   const arrive = notice => { entries.push(entry(notice, entries.length)); };
-  const screen = { panel: { name: 'azpr.panel', sessionID: CONVERSATION } };
+  // The event's form in OpenCode: the notice's ID stands beside the item (`SessionEvent.InboxEnqueued`).
+  const listening = [];
+  const tell = notice => { arrive(notice); const { id: inboxID, ...item } = entries.at(-1); for (const handler of listening) handler({ details: { type: 'session.inbox.enqueued', data: { sessionID: CONVERSATION, inboxID, item } } }); };
+  const held = id => (id === CONVERSATION && on === CONVERSATION ? entries : []);
+  const screen = { panel: { name: 'azpr.panel', sessionID: on } };
   const context = {
     // Colours that say which token they are.
     theme: theme ?? { text: { base: 'base', muted: 'muted' }, markdown: { link: 'link', text: 'text' }, border: { base: 'rule' } },
@@ -345,7 +350,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     ui: {
       slot(claim) { slots[claim.append] = claim.render; return () => {}; },
       panel: { open: () => true, close() {}, current: () => screen.panel },
-      router: { navigate(route) { log.opened.push(route.sessionID); }, current: () => ({ type: 'session', sessionID: CONVERSATION }) },
+      router: { navigate(route) { log.opened.push(route.sessionID); }, current: () => ({ type: 'session', sessionID: on }) },
       toast: { show: options => log.toasts.push(options) },
       dialog: { select: async options => {
         log.shown.push(options);
@@ -355,19 +360,19 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
       } },
     },
     keymap: { layer(factory) { layers.push(factory); }, dispatch() {}, mode: { current: () => 'base' } },
-    client: { session: { inbox: { list: async () => [] }, list: async () => ({ data: [] }), command: async input => { log.sent.push(input); } } },
+    client: { session: { inbox: { list: async ({ sessionID }) => (sessionID === CONVERSATION ? [...entries] : []) }, list: async () => ({ data: [] }), command: async input => { log.sent.push(input); } } },
     data: {
-      listen: () => () => {},
+      listen: handler => { listening.push(handler); return () => {}; },
       // The conversation, and the sessions a test adds with what the host says of their state.
       session: { get: id => (id === CONVERSATION ? { id, title: 'A conversation' } : sessions.find(session => session.id === id)), list: () => [{ id: CONVERSATION, title: 'A conversation' }, ...sessions],
         status: id => statuses[id] ?? 'idle', sync: async () => {},
-        message: { list: () => [] }, pending: { list: id => (id === CONVERSATION ? entries : []) } },
+        message: { list: () => [] }, pending: { list: held } },
     },
   };
   for (const path of without ?? []) { const parts = path.split('.'); const last = parts.pop(); delete parts.reduce((object, part) => object[part], context)[last]; }
   const stop = plugin.setup(context);
   // The panel as the host would draw it in the conversation: its keys, and the rows of what can be done next.
-  const input = { name: 'azpr.panel', sessionID: CONVERSATION, width: 96, presentation, focused, focus() {}, close() { log.closed++; } };
+  const input = { name: 'azpr.panel', sessionID: on, width: 96, presentation, focused, focus() {}, close() { log.closed++; } };
   globalThis.azprMounted = [];
   globalThis.azprCleanups = [];
   const shown = slots['session.panel'](input).props.children;
@@ -396,7 +401,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     const drawn = hidden.filter(node => typeof node.props?.children === 'function' && Array.isArray(node.props.each)).map(node => node.props.children(id)).find(created => created?.props && 'row' in created.props);
     return drawn?.component(drawn.props);
   };
-  return { context, log, stop, command, rows, sessionRow, arrive, screen, root, all: [...all, ...sections], undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  return { context, log, stop, command, rows, sessionRow, arrive, tell, screen, root, all: [...all, ...sections], undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
 }
 
 test('what a preview offers is one row at the panel\'s foot: each sends /pr-comment for the review shown, to the session on screen, after asking', async t => {
@@ -860,10 +865,10 @@ test('a review that ended with nothing to show gives the panel back to what it s
   const startedReview = run => ({ text: `[AZPR ${run}] STARTED /pr-review (2 passes: fixture/a, fixture/b). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${run}.`, metadata: { azpr: { next: { stop: run } } } });
   const refused = { text: `[AZPR ${NEXT}] INCOMPLETE; verification none\nReason (review): --since reviewed nothing: nothing changed since review ${REVIEW}.` };
   // The line is a paragraph of its own under the header, drawn only while there is something to say.
-  const line = ui => ui.all.find(node => node.component && String(node.props.when).startsWith('The last run'))?.props;
+  const line = ui => ui.all.find(node => node.component && String(node.props.when).startsWith('Run '))?.props;
   const ui = panelTui([previewNotice, startedReview(NEXT), refused], [options => options.options[1].value]);
   t.after(ui.stop);
-  const said = `The last run (${NEXT}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before.`;
+  const said = `Run ${NEXT} ended without a report (INCOMPLETE): see its receipt. Below is what was here before.`;
   assert.equal(line(ui)?.when, said);
   const paragraph = line(ui).children;
   assert.deepEqual([paragraph.tag, paragraph.children.map(child => child.shows()), paragraph.props.fg, paragraph.props.flexShrink, paragraph.props.paddingRight], ['text', [said], 'base', 0, 2]);
@@ -878,6 +883,21 @@ test('a review that ended with nothing to show gives the panel back to what it s
     t.after(other.stop);
     assert.equal(line(other), undefined, name);
   }
+});
+
+test('in one of AZPR\'s own sessions the panel follows the conversation, whose notices only events tell of', async t => {
+  const RATING = 'ses_rating0000000000000000001';
+  const ui = panelTui([previewNotice], [], { on: RATING, sessions: [{ id: RATING, title: `[AZPR ${REVIEW}] Severity rating`, metadata: { azpr: { run: REVIEW, role: 'azpr-review-rating', conversation: CONVERSATION } } }] });
+  t.after(ui.stop);
+  // What the panel offers at the moment, by the keys that work.
+  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
+  await settle();
+  assert.deepEqual(works(), ['publish', 'adjust', 'reset'], 'What the server holds of the conversation is read: its preview.');
+  // The comments are posted from the conversation. The events are all that tells this panel, which offers them no more.
+  ui.tell(startedNotice);
+  assert.deepEqual(works(), ['stop']);
+  ui.tell({ text: `[AZPR ${STARTED_RUN}] POSTED; source review=${REVIEW}\nActed on review ${REVIEW} (/pr-review) of PR #4 in Project/Repository.` });
+  assert.deepEqual(works(), []);
 });
 
 test('nothing is offered for a run or a preview whose notice does not say it, or on a host that cannot send a command', async t => {

@@ -193,9 +193,8 @@ export function createActions(host) {
   }
 
   /**
-   * The next round is asked about first, with "no" first: without a push there may be nothing to review, and its receipt
-   * then takes the place of the steps shown now; and which PR it is and what becomes of the comments is said before
-   * anything runs.
+   * The next round is asked about first, with "no" first: without a push there may be nothing to review; and which PR it
+   * is and what becomes of the comments is said before anything runs.
    */
   async function reviewAgain(next, sessionID, still) {
     const answer = await dialog.select({ title: `Review what was pushed to PR #${next.again.pr}?`, search: byBeginning, options: [

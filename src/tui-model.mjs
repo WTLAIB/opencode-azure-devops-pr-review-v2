@@ -23,7 +23,8 @@ const HEAD = /^\[AZPR(?: ([a-f0-9]{8}))?\] ?(?:([A-Z_]+)\b)?/;
 const STAGE = new RegExp(`^- (azpr-[a-z-]+)(?: \\[([^\\]]+)\\])?: ([A-Z_]+); session=(${SESSION})`, 'gm');
 // The block of a notice that encloses a document: its name (report or comment) and its text.
 const DATA = /<azpr_(report|comment)_data>\n([\s\S]*?)\n<\/azpr_\1_data>/;
-const REPORT_SESSION = new RegExp(`Report delivery: report queued to session=(${SESSION})\\.`);
+// A line of its own in a receipt: what a failure's reason quotes within its line names no session.
+const REPORT_SESSION = new RegExp(`^Report delivery: report queued to session=(${SESSION})\\.$`, 'm');
 // A comment run names the review it acts on: in its STARTED notice and in the head of its receipt. In the STARTED
 // notice the words are read only where the runtime writes them: in a comment run's notice, right after the fixed
 // sentence that every STARTED notice holds. A review's STARTED notice can hold the repository's name (a review made
@@ -586,14 +587,16 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     const receipts = notesOf(run).filter(notice => notice.kind === 'RECEIPT');
     return receipts.findLast(notice => notice.status !== INTERRUPTED) ?? receipts.at(-1);
   };
-  // A review or a check that did not finish (refused by `--since`, failed, stopped or timed out) and whose receipt
-  // brings no document has nothing to show, and it changed nothing of what was there before it. Not so a comment run,
-  // which may have saved adjustments before it failed, nor a run that OpenCode ended, whose review may be saved: its
-  // receipt says so.
-  const nothingToShow = run => {
-    const receipt = receiptOf(run), command = STARTED_COMMAND.exec(notesOf(run).find(notice => notice.kind === 'STARTED')?.text ?? '')?.[1];
-    return UNFINISHED.includes(receipt?.status) && Boolean(command) && command !== 'pr-comment' && !bringsDocument(receipt.text);
-  };
+  // The runs with nothing to show: a review or a check that did not finish (refused by `--since`, failed, stopped or
+  // timed out), no receipt of which brings a document. It changed nothing of what was there before it. Not so a comment
+  // run, which may have saved adjustments before it failed, nor a run that OpenCode ended, whose review may be saved:
+  // its receipt says so.
+  const nothingToShow = new Set();
+  for (const [run, notes] of told) {
+    const command = STARTED_COMMAND.exec(notes.find(notice => notice.kind === 'STARTED')?.text ?? '')?.[1];
+    const receipts = notes.filter(notice => notice.kind === 'RECEIPT' && notice.status !== INTERRUPTED);
+    if (command && command !== 'pr-comment' && receipts.length && receipts.every(notice => UNFINISHED.includes(notice.status) && !bringsDocument(notice.text))) nothingToShow.add(run);
+  }
   // What the panel is about is what happened last: a run that started, progressed or ended, or a saved preview
   // shown again, which names its review. What a run says besides (a review's note that no preview follows can
   // arrive after the next run started) changes nothing, and neither does an answer without a document.
@@ -606,7 +609,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const last = notices.findLast(counts);
   // A run with nothing to show is passed over, from its start to its receipt: the panel is about the last of the other
   // notices, that notice's document with that notice's offer. Where there is nothing else, the run is shown.
-  const remains = notice => !(notice.run && nothingToShow(notice.run));
+  const remains = notice => !nothingToShow.has(notice.run);
   const subject = notices.findLast(notice => counts(notice) && remains(notice))
     ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED && remains(notice)) ?? last;
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
@@ -732,7 +735,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     // the notice that encloses it.
     documentHead: own || document?.session ? '' : document?.head ?? '',
     // What can be done next: the steps a review or a preview offers, for the review shown, or stopping the run
-    // under way. Absent once another notice has followed the one that offers, or the run has its receipt.
+    // under way. Absent once the run has its receipt, or another notice has followed the one that offers, unless what
+    // followed is passed over.
     ...(offered ? { next: offered } : halting ? { next: halting } : {}),
     inbox,
     notices: notes,

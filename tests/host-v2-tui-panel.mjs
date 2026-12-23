@@ -933,22 +933,38 @@ try {
   assert.deepEqual(await inbox(), [], 'The notices were delivered: none waits in the conversation\'s inbox.');
   const told = (await api(`/api/session/${origin}/context`)).data.filter(message => message.type === 'synthetic').length;
   assert.ok(told >= 10, 'They are among the conversation\'s messages.');
+  // The host keeps what it holds of a session in a tab, and the conversation was left in one: no tabs here.
+  const uiSettings = join(dirs.config, 'cli.json');
+  await writeFile(uiSettings, JSON.stringify({ tabs: { enabled: false } }));
   await openTerminal(170, 46, kept[0].id);
   await command('pr-panel', 'The sessions of the review in this conversation');
   // The last thing the conversation was told is the saved preview shown again in step 8, which is about the review.
   await see(new RegExp(`AZPR ${review} · COMPLETE`), 'In the report session the panel does not show what the conversation was told last.');
   await see(new RegExp(`\\[AZPR\\] Saved preview of review ${review}`), 'It does not show the document read from the conversation\'s notices.');
   await see(/● complete +Severity rating \(report\) ses_/, 'The session on screen is not listed as the one holding the report.');
+  // More happens in the conversation, by another client of the server: a check, whose notices only the host's events
+  // tell of here. The panel follows it, also once the host has dropped what it held of that conversation, as it does
+  // when a session is created. Then the saved preview again.
+  const elsewhere = (name, text) => api(`/api/session/${origin}/command`, { name, text, delivery: 'steer' });
+  await elsewhere('pr-check', PR_URL);
+  const checkRun = (await see(/AZPR ([a-f0-9]{8}) · READY/, 'In the report session the panel does not follow what happens in the conversation.'))[1];
+  await api('/api/session', { title: 'Another conversation', location: { directory: dirs.work } });
+  await sleep(2000);
+  assert.match(screen(), new RegExp(`AZPR ${checkRun} · READY`), 'The panel went back to what the conversation was told before.');
+  await elsewhere('pr-comment', `${review} --show`);
+  await see(new RegExp(`AZPR ${review} · COMPLETE`), 'The panel does not follow the preview shown again in the conversation.');
+  const toldElsewhere = await inbox();
+  assert.deepEqual(toldElsewhere.map(text => /^\[AZPR(?: [a-f0-9]{8})?\] ?(Saved preview|[A-Z_]+)/.exec(text)?.[1]), ['STARTED', 'READY', 'Saved preview']);
   const own = async () => (await api(`/api/session/${kept[0].id}/inbox`)).data.map(item => item.payload?.text ?? '');
   // A comment run typed here: its notices arrive in this session, and the panel follows them.
   await command('pr-comment', 'Preview, adjust or publish review comments', '');
   const typedHere = (await see(/AZPR ([a-f0-9]{8}) · PREVIEW/, 'The panel does not show the comment run typed in the review\'s own session.', 120000))[1];
   await see(new RegExp(`\\[AZPR ${typedHere}\\] PREVIEW; source review=${review}`), 'The panel does not name the preview planned from this session.');
   assert.ok((await own()).some(text => text.startsWith(`[AZPR ${typedHere}] PREVIEW; source review=${review}`)), 'The runtime answered in the session the command was typed in.');
-  assert.deepEqual(await inbox(), [], 'Nothing more was told to the conversation.');
+  assert.deepEqual(await inbox(), toldElsewhere, 'Nothing more was told to the conversation.');
   assert.equal((await api(`/api/session/${origin}/context`)).data.filter(message => message.type === 'synthetic').length, told);
   assert.equal(azure.state.threads.length, 0, 'A preview posts nothing.');
-  result.ownSession = 'started in the report session: the conversation\'s run is read from the server; a command typed there is shown';
+  result.ownSession = 'started in the report session, without tabs: the conversation\'s run is read from the server, and what happens there afterwards is followed; a command typed there is shown';
 
   // 10. What the preview offers is picked instead of typed. The panel is read to its end first, and the prompt
   // has the keyboard, as it has for a person who reads with the mouse: a key of the panel is a letter there.
@@ -1106,6 +1122,7 @@ try {
   // adjust, the reset of what was adjusted and the next round, and nothing to post. A terminal of its own: the one
   // above ended with a press that was never let go.
   await closeTerminal();
+  await rm(uiSettings);
   const reviewedHead = azure.state.head, pushedHead = 'd'.repeat(40);
   // (Another plugin tells the conversation so much first that the numbers of its messages gain a digit before AZPR's
   // next notices, for step 12.)
@@ -1137,7 +1154,7 @@ try {
     assert.ok(ended?.includes(`--since reviewed nothing: nothing changed since review ${against} (the PR is still at ${head.slice(0, 12)})`), `The step did not end with the receipt of a run that reviewed nothing: ${ended?.slice(0, 600)}`);
     return /^\[AZPR ([a-f0-9]{8})\] INCOMPLETE; verification none\n/.exec(ended)[1];
   };
-  const passedOver = run => wrapped(`The last run (${run}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before.`);
+  const passedOver = run => wrapped(`Run ${run} ended without a report (INCOMPLETE): see its receipt. Below is what was here before.`);
   const headed = (shot, run) => new RegExp(`AZPR ${run} · COMPLETE +close`).test(shot.dump);
   const previewShot = await steadyShot(shot => headed(shot, review) && /\[p\] Post \d+ comments…/.test(shot.dump), 'The panel does not show the saved preview with its steps.');
   const posting = /\[p\] Post \d+ comments…/.exec(previewShot.dump)[0], threadsThen = azure.state.threads.length, requestsThen = requests.length;
@@ -1147,7 +1164,7 @@ try {
   await sleep(400);
   key('Enter');
   const tooEarly = await nothingToReview(toldInOrigin, review, reviewedHead);
-  await see(passedOver(tooEarly), 'The panel does not say that the last run ended without a report.');
+  await see(passedOver(tooEarly), 'The panel does not say that the run ended without a report.');
   const againShot = await steadyShot(shot => headed(shot, review) && ['[a] Adjust findings…', '[r] Review new commits…', posting].every(step => shot.dump.includes(step)), 'The preview did not come back under its own run and status, with its steps.');
   // The line takes rows from the text, which begins as it began before.
   const text = shot => scrolled(shot).filter(Boolean);
@@ -1157,12 +1174,15 @@ try {
   await steadyShot(shot => headed(shot, review) && shot.dump.includes(posting) && scrolled(shot).join('\n') !== scrolled(againShot).join('\n') && passedOver(tooEarly).test(screen()), 'The line about the last run did not stay in place while the text scrolled.');
   key('Home');
   await see(/Sessions \(click one to open it\)/, 'The text did not scroll back to its beginning.');
-  // A step that is back does what it did: posting asks, with "no" first.
+  // A step that is back does what it did: posting asks, with "no" first. (Step 10 adjusted this review from its own
+  // session, so that a confirmed posting would be refused here, by a notice: none arrives.)
+  const toldBeforePosting = (await inbox()).length;
   key('p');
   await see(/Post these comments on the pull request\?/, 'A step that came back did not ask before posting.');
   key('Enter');
   await see(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
   await sleep(1500);
+  assert.equal((await inbox()).length, toldBeforePosting, 'Enter alone sent the command that posts.');
   assert.deepEqual([azure.state.threads.length, requests.length, (await api('/api/session')).data.map(session => session.id).sort()], [threadsThen, requestsThen, sessionsBeforeSince], 'A review with nothing pushed posted something, asked a model or created a session.');
 
   // Now something is pushed.

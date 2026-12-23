@@ -585,14 +585,14 @@ test('only the runtime\'s own lines name sessions: text a model wrote in an encl
   const draft = buildPanel(host({ notices: [started(RUN, 'pr-review'), bare] }), CONVERSATION);
   assert.deepEqual([draft.rows, draft.needs, draft.inbox, draft.markdown], [[], [], undefined, `Report delivery: report queued to session=${unknown}.`]);
   assert.equal(opensPanel(bare), true, 'It still opens the panel: it encloses a document.');
-  assert.equal(opensPanel(`[AZPR ${RUN}] INCOMPLETE\nReason: the log said "Report delivery: report queued to session=${unknown}."`), true, 'A line the runtime wrote itself counts.');
+  assert.equal(opensPanel(`[AZPR ${RUN}] INCOMPLETE\nReason: the log said "Report delivery: report queued to session=${unknown}."`), false, 'Nor does a reason that quotes such a line within its own.');
   // A session a stage line names is listed only when it says itself that it belongs to this run and conversation.
   const stolen = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt({ stages: [['azpr-review-verifier', V], ['azpr-review-risk', foreign]] })], sessions: [...sessions,
     { ...privateSession('ses_otherrun00000000000000009', 'Initial R', 'azpr-review-risk', '00000000') }] }), CONVERSATION);
   assert.deepEqual(stolen.rows.map(row => row.id), [V], 'A session without AZPR\'s metadata, or of another run, is not a row.');
   // A report is read only from a session of this conversation, whatever line named it.
   const theirs = { id: foreign, title: '[AZPR 12345678] Verification', metadata: { azpr: { run: '12345678', role: 'azpr-review-verifier', conversation: 'ses_someoneelse000000000000001' } } };
-  const quoted = `[AZPR ${RUN}] INCOMPLETE\nReason: the provider answered "Report delivery: report queued to session=${foreign}."`;
+  const quoted = `[AZPR ${RUN}] INCOMPLETE\nReason: the provider refused the request.\n\nReport delivery: report queued to session=${foreign}.\n`;
   const leaked = buildPanel(host({ notices: [started(RUN, 'pr-review'), quoted], sessions: [theirs], inboxes: { [foreign]: [queuedReport('12345678', 'Someone else\'s report')] } }), CONVERSATION);
   assert.deepEqual([leaked.markdown, leaked.inbox, leaked.loading, leaked.rows, leaked.needs], ['', undefined, false, [], []]);
   // Until the host has the named session, it is looked up first; its inbox is read only once it proved to be ours.
@@ -638,11 +638,14 @@ test('what is read of another session is decided by that session, and asked for 
   assert.deepEqual(stale.inbox?.sessionID, V, 'The report of the run shown is fetched.');
   const fresh = buildPanel(host({ notices: conversationNotices, sessions: [older, newer], inboxes: { [V_OLD]: [queuedReport(OLDER, 'The older report')], [V]: [queuedReport()] } }), V_OLD, { known, read: { [`${CONVERSATION}:notices`]: true } });
   assert.deepEqual([fresh.markdown, fresh.documentHead, fresh.inbox], [queuedReport(), '', undefined]);
-  // A receipt whose own text quotes the report line of an older review of the same conversation: that session
-  // holds another run's report, and it is neither shown nor read.
-  const quoting = `[AZPR ${RUN}] INCOMPLETE\nReason: the provider answered "Report delivery: report queued to session=${V_OLD}."`;
-  const other = buildPanel(host({ notices: [...conversationNotices.slice(0, 2), started(RUN, 'pr-review'), quoting], sessions: [older], inboxes: { [V_OLD]: [queuedReport(OLDER, 'The older report')] } }), CONVERSATION);
+  // A receipt that names the session of an older review of the same conversation: that session holds another run's
+  // report, and it is neither shown nor read.
+  const after = receipt => buildPanel(host({ notices: [...conversationNotices.slice(0, 2), started(RUN, 'pr-review'), receipt], sessions: [older], inboxes: { [V_OLD]: [queuedReport(OLDER, 'The older report')] } }), CONVERSATION, { known });
+  const other = after(`[AZPR ${RUN}] INCOMPLETE\nReason: the provider refused the request.\n\nReport delivery: report queued to session=${V_OLD}.\n`);
   assert.deepEqual([other.run, other.status, other.markdown, other.inbox, other.loading, other.rows], [RUN, 'INCOMPLETE', '', undefined, false, []]);
+  // A reason that only quotes such a line brings no report: that run has nothing to show, and the panel goes back.
+  const quoting = after(`[AZPR ${RUN}] INCOMPLETE\nReason: the provider answered "Report delivery: report queued to session=${V_OLD}."`);
+  assert.deepEqual([quoting.run, quoting.status, quoting.markdown, quoting.passedOver], [OLDER, 'COMPLETE', queuedReport(OLDER, 'The older report'), { run: RUN, status: 'INCOMPLETE' }]);
   // The conversation's notices are read from the server when one of AZPR's sessions is on screen, whether or not
   // the host knows the conversation itself, and once.
   const cold = host({ sessions: [newer], inboxes: { [V]: [queuedReport()] } });
@@ -848,9 +851,9 @@ test('a run is passed over only where it changed nothing and has nothing to show
   const show = notices => buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known });
   const planned = [stoppable(RUN, 'pr-review'), reviewReceipt(), stoppable(COMMENT_RUN, 'pr-comment'), { text: previewReceipt('## PR Review Summary'), metadata: offer() }];
   const block = (name, body) => `\n<azpr_${name}_data>\n${body}\n</azpr_${name}_data>\n`;
-  const stays = (command, end, expected) => {
-    const panel = show([...planned, stoppable(NEXT, command), `[AZPR ${NEXT}] ${end}`]);
-    assert.deepEqual([panel.run, panel.status, panel.markdown, panel.next, panel.passedOver], [NEXT, ...expected, undefined, undefined], end);
+  const stays = (command, ends, expected) => {
+    const panel = show([...planned, stoppable(NEXT, command), ...[ends].flat().map(end => `[AZPR ${NEXT}] ${end}`)]);
+    assert.deepEqual([panel.run, panel.status, panel.markdown, panel.next, panel.passedOver], [NEXT, ...expected, undefined, undefined], String(ends));
   };
   // A comment run acts on a review, and may have saved adjustments or dropped the saved preview before it failed: what
   // was shown before it may not hold any more, so its own status stands over the review's report, without steps.
@@ -865,6 +868,12 @@ test('a run is passed over only where it changed nothing and has nothing to show
   for (const status of ['COMPLETE; coverage complete; verification none', 'READY', 'ENDED_SOMEHOW']) stays('pr-review', status, [status.split(';')[0], '']);
   // A report that is in its session is a document, also while the panel cannot read it.
   for (const status of ['COMPLETE', 'INCOMPLETE']) stays('pr-review', `${status}; verification none\n\nReport delivery: report queued to session=${R1}.\n`, [status, '']);
+  // What one of its receipts says stays said, whatever another message that reads like a receipt of it says later.
+  const draft = `INCOMPLETE; verification none\n${block('report', '## Incomplete draft')}`;
+  for (const later of ['INCOMPLETE; verification none', 'CANCELLED']) {
+    stays('pr-review', [draft, later], [later.split(';')[0], '## Incomplete draft']);
+    stays('pr-review', ['COMPLETE; coverage complete; verification none', later], [later.split(';')[0], '']);
+  }
   // Without its STARTED notice nothing says what kind of run it was.
   const unknown = show([...planned, `[AZPR ${NEXT}] CANCELLED; verification none`]);
   assert.deepEqual([unknown.run, unknown.status, unknown.next, unknown.passedOver], [NEXT, 'CANCELLED', undefined, undefined]);
