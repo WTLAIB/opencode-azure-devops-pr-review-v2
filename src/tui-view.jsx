@@ -420,7 +420,7 @@ function Panel(props) {
   // so that nobody takes it for the result of the run they just started.
   const passedOver = () => {
     const last = model().passedOver
-    return last && `The last run (${last.run}) ended without a report (${last.status}): its receipt in the conversation says why. Below is what was here before it.`
+    return last && `The last run (${last.run}) ended without a report (${last.status}): its receipt in the conversation says why. Below is what was here before.`
   }
   // A run with a receipt has ended: one that was stopped, or failed before it had anything to show, is not
   // waited for, so the panel does not say "yet" of it.

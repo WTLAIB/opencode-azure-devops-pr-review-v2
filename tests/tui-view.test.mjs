@@ -863,7 +863,7 @@ test('a review that ended with nothing to show gives the panel back to what it s
   const line = ui => ui.all.find(node => node.component && String(node.props.when).startsWith('The last run'))?.props;
   const ui = panelTui([previewNotice, startedReview(NEXT), refused], [options => options.options[1].value]);
   t.after(ui.stop);
-  const said = `The last run (${NEXT}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before it.`;
+  const said = `The last run (${NEXT}) ended without a report (INCOMPLETE): its receipt in the conversation says why. Below is what was here before.`;
   assert.equal(line(ui)?.when, said);
   const paragraph = line(ui).children;
   assert.deepEqual([paragraph.tag, paragraph.children.map(child => child.shows()), paragraph.props.fg, paragraph.props.flexShrink, paragraph.props.paddingRight], ['text', [said], 'base', 0, 2]);

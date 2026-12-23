@@ -599,8 +599,9 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const last = notices.findLast(counts);
   // A run with nothing to show is passed over, from its start to its receipt: the panel goes back to what was there
   // before it, that notice's document with that notice's offer. Where nothing else was there, the run is shown.
-  const subject = notices.findLast(notice => counts(notice) && !(notice.run && nothingToShow(notice.run)))
-    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED) ?? last;
+  const remains = notice => !(notice.run && nothingToShow(notice.run));
+  const subject = notices.findLast(notice => counts(notice) && remains(notice))
+    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED && remains(notice)) ?? last;
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
   // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run
