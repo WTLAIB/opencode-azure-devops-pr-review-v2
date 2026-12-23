@@ -4,6 +4,7 @@ import { ROLES, MAX_ARCHIVE_MEGABYTES, REPOSITORY, isModelReference } from './co
 // and `quick` the method they named for a quick review of 0.4.x: nothing writes them any more, but comments on a
 // PR carry them, so they stay as they were for the reader of such a comment (`commentAttributionLine`).
 // `reviewers` names the method of every review of this pipeline.
+// The Chinese texts, here and in wrap-up.mjs, are the written language of a work document, not spoken phrases.
 const vocabulary = {
   en: { title: 'AI review provenance', disclaimer: 'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.',
     roles: { 'fix-check': 'Fix check', review: 'Review', dedupe: 'Duplicate check', rating: 'Severity rating' }, pass: n => ` (pass ${n})`, stage: 'Stage', model: 'Selected provider/model ID', sessions: 'Sessions', count: 'Findings reported', dispositions: 'Finding dispositions', finding: 'Finding', result: 'Result', merged: 'Merged into',
@@ -31,55 +32,55 @@ const vocabulary = {
     lead: 'AI-generated review; not human review or approval. ', quick: 'Review method: quick review, not independently verified', reviewers: 'Review method: findings checked by their reviewer against the source, no separate verification',
     sinceReviewers: 'Review method: findings checked by their reviewer against the source, in this review or in an earlier review of this PR that it builds on; no separate verification',
     coverage: 'coverage incomplete', models: 'Models:', separator: '; ', end: '. ' },
-  tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發佈，不表示該使用者已驗證這些結論。',
+  tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發布，不表示該使用者已驗證這些結論。',
     roles: { 'fix-check': '修正檢查', review: '審查', dedupe: '重複檢查', rating: '嚴重度評定' }, pass: n => `（第 ${n} 次）`, stage: '階段', model: '實際選用的 provider/model ID', sessions: '工作階段數', count: '回報問題數', dispositions: '問題處置', finding: '問題', result: '結果', merged: '合併至',
     note: '此處記錄 OpenCode 實際選用的模型 ID，不是對供應商後端模型身分的獨立驗證；不包含主對話及宿主的輔助模型。', comment: 'AI 審查，非人工審查或核准。模型：',
-    method: { one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
-      oneAsked: '每個分片的變更檔交給一個審查工作階段審查。', severalAsked: n => `變更檔安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
-      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此沒審到的部分見覆蓋範圍。`,
-      checks: '審查者依自己讀到的原始碼查證自己的發現，runtime 檢查每則回報的發現的形式與來源。',
-      unchecked: '沒有任何審查工作階段給出可用的審查，紀錄中的發現只是未經查證的觀察。',
-      checksSome: '給出可用審查的工作階段依自己讀到的原始碼查證自己的發現，runtime 檢查每則回報的發現的形式與來源。',
-      dedupe: '重複檢查合併了同一個缺陷的重複回報。', dedupeNone: '重複檢查比對了不同工作階段在同一個檔案回報的發現，沒有合併任何一則。',
+    method: { one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+      oneAsked: '每個分片的變更檔交由一個審查工作階段審查。', severalAsked: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
+      checks: '審查者依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
+      unchecked: '沒有任何審查工作階段提供可用的審查結果，紀錄中的發現僅為未經查證的觀察。',
+      checksSome: '提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
+      dedupe: '重複檢查合併了同一個缺陷的重複回報。', dedupeNone: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       dedupeFailed: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
-      rated: '嚴重度由一個沒有工具的評定工作階段只依發現的文字評定。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者給的等級。`, unrated: '嚴重度是審查者自己給的。',
+      rated: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`, unrated: '嚴重度由審查者自行評定。',
       end: '沒有另外的驗證，也不是多數決。',
-      since: { lead: (review, commit, reviewed, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次審查了 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用那份審查的覆蓋結果。`,
-        none: (review, commit, carried) => `這份審查沿用 commit ${commit} 的審查 ${review}。這次沒有需要審查的檔案，所以沒有審查者執行：${carried} 個變更檔沿用那份審查的覆蓋結果。`,
-        checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，要它們比對當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
-        checkFailed: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；那些發現當作還沒修好。`,
-        one: '這次審查的檔案，每個分片由一個審查工作階段審查。', several: n => `這次審查的檔案由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
-        oneAsked: '這次審查的檔案，每個分片交給一個審查工作階段審查。', severalAsked: n => `這次審查的檔案安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
-        checks: '這次的審查者依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
-        checksSome: '這次給出可用審查的工作階段依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
-        rated: '這次回報的發現，嚴重度由一個沒有工具的評定工作階段只依發現的文字評定；先前的發現維持原來的等級。',
-        unrated: '這次回報的發現，嚴重度是審查者自己給的；先前的發現維持原來的等級。', level: '先前的發現維持原來的等級。' } },
+      since: { lead: (review, commit, reviewed, carried) => `本審查沿用 commit ${commit} 的審查 ${review}。本次審查 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用該審查的覆蓋結果。`,
+        none: (review, commit, carried) => `本審查沿用 commit ${commit} 的審查 ${review}。本次沒有需要審查的檔案，因此未啟動審查者：${carried} 個變更檔沿用該審查的覆蓋結果。`,
+        checked: (findings, sessions) => `該審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，並要求其比對回報當時與目前這兩個 commit 的原始碼。此項檢查未執行程式，也沒有另外的驗證：對於修正，runtime 僅確認其指出的行確實有變動。`,
+        checkFailed: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；相關發現視為未修正。`,
+        one: '本次審查的檔案，每個分片由一個審查工作階段審查。', several: n => `本次審查的檔案經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+        oneAsked: '本次審查的檔案，每個分片交由一個審查工作階段審查。', severalAsked: n => `本次審查的檔案已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+        checks: '本次的審查者依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
+        checksSome: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
+        rated: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
+        unrated: '本次回報的發現，嚴重度由審查者自行評定；先前的發現維持原等級。', level: '先前的發現維持原等級。' } },
     lead: 'AI 審查，非人工審查或核准。', quick: '審查方式：快速審查，未經獨立驗證', reviewers: '審查方式：發現由審查者依原始碼自行查證，沒有另外的驗證',
     sinceReviewers: '審查方式：發現由審查者依原始碼自行查證（這次審查，或它沿用的同一個 PR 先前的審查），沒有另外的驗證',
     coverage: '覆蓋不完整', models: '模型：', separator: '；', end: '。' },
   cn: { title: 'AI 审查来源', disclaimer: '本报告由 AI 产生，不代表人工批准。使用个人账号发布，不表示该用户已验证这些结论。',
     roles: { 'fix-check': '修正检查', review: '审查', dedupe: '重复检查', rating: '严重度评定' }, pass: n => `（第 ${n} 次）`, stage: '阶段', model: '实际选用的 provider/model ID', sessions: '会话数', count: '报告问题数', dispositions: '问题处置', finding: '问题', result: '结果', merged: '合并至',
     note: '此处记录 OpenCode 实际选用的模型 ID，不是对供应商后端模型身份的独立验证；不包含主对话及宿主的辅助模型。', comment: 'AI 审查，非人工审查或批准。模型：',
-    method: { one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
-      oneAsked: '每个分片的变更文件交给一个审查会话审查。', severalAsked: n => `变更文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
-      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此没审到的部分见覆盖范围。`,
-      checks: '审查者依自己读到的源码查证自己的发现，runtime 检查每则报告的发现的形式与来源。',
-      unchecked: '没有任何审查会话给出可用的审查，记录中的发现只是未经查证的观察。',
-      checksSome: '给出可用审查的会话依自己读到的源码查证自己的发现，runtime 检查每则报告的发现的形式与来源。',
-      dedupe: '重复检查合并了同一个缺陷的重复报告。', dedupeNone: '重复检查比对了不同会话在同一个文件报告的发现，没有合并任何一则。',
+    method: { one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
+      oneAsked: '每个分片的变更文件交由一个审查会话审查。', severalAsked: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
+      checks: '审查者依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
+      unchecked: '没有任何审查会话提供可用的审查结果，记录中的发现仅为未经查证的观察。',
+      checksSome: '提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
+      dedupe: '重复检查合并了同一个缺陷的重复报告。', dedupeNone: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       dedupeFailed: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
-      rated: '严重度由一个没有工具的评定会话只依发现的文字评定。', kept: count => `${count} 则发现没有可用的评定，沿用审查者给的等级。`, unrated: '严重度是审查者自己给的。',
+      rated: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`, unrated: '严重度由审查者自行评定。',
       end: '没有另外的验证，也不是多数决。',
-      since: { lead: (review, commit, reviewed, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次审查了 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用那份审查的覆盖结果。`,
-        none: (review, commit, carried) => `这份审查沿用 commit ${commit} 的审查 ${review}。这次没有需要审查的文件，所以没有审查者运行：${carried} 个变更文件沿用那份审查的覆盖结果。`,
-        checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，要它们比对当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
-        checkFailed: count => `其中 ${count} 个会话失败或没有可用的答案；那些发现当作还没修好。`,
-        one: '这次审查的文件，每个分片由一个审查会话审查。', several: n => `这次审查的文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
-        oneAsked: '这次审查的文件，每个分片交给一个审查会话审查。', severalAsked: n => `这次审查的文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
-        checks: '这次的审查者依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
-        checksSome: '这次给出可用审查的会话依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
-        rated: '这次报告的发现，严重度由一个没有工具的评定会话只依发现的文字评定；先前的发现维持原来的等级。',
-        unrated: '这次报告的发现，严重度是审查者自己给的；先前的发现维持原来的等级。', level: '先前的发现维持原来的等级。' } },
+      since: { lead: (review, commit, reviewed, carried) => `本审查沿用 commit ${commit} 的审查 ${review}。本次审查 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用该审查的覆盖结果。`,
+        none: (review, commit, carried) => `本审查沿用 commit ${commit} 的审查 ${review}。本次没有需要审查的文件，因此未启动审查者：${carried} 个变更文件沿用该审查的覆盖结果。`,
+        checked: (findings, sessions) => `该审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，并要求其比对报告当时与目前这两个 commit 的源码。此项检查未运行代码，也没有另外的验证：对于修复，runtime 仅确认其指出的行确实有变动。`,
+        checkFailed: count => `其中 ${count} 个会话失败或没有可用的答案；相关发现视为未修复。`,
+        one: '本次审查的文件，每个分片由一个审查会话审查。', several: n => `本次审查的文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
+        oneAsked: '本次审查的文件，每个分片交由一个审查会话审查。', severalAsked: n => `本次审查的文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+        checks: '本次的审查者依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
+        checksSome: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
+        rated: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
+        unrated: '本次报告的发现，严重度由审查者自行评定；先前的发现维持原等级。', level: '先前的发现维持原等级。' } },
     lead: 'AI 审查，非人工审查或批准。', quick: '审查方式：快速审查，未经独立验证', reviewers: '审查方式：发现由审查者依源码自行查证，没有另外的验证',
     sinceReviewers: '审查方式：发现由审查者依源码自行查证（这次审查，或它沿用的同一个 PR 先前的审查），没有另外的验证',
     coverage: '覆盖不完整', models: '模型：', separator: '；', end: '。' },
@@ -158,39 +159,39 @@ export function renderCommentActions(id, language, after, { unsaved = false, car
   const from = REVIEW_ID.test(carried) ? carried : '';
   const automatic = from && after?.mode === 'publish' ? pick(language,
     `**Automatic publication** (${source}): this review carries a person's adjustments from review ${from}, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person's.`,
-    `**自動發布**（${source}）：這份審查帶著從審查 ${from} 帶入、由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。`,
-    `**自动发布**（${source}）：这份审查带着从审查 ${from} 带入、由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。`)
+    `**自動發布**（${source}）：本審查含有自審查 ${from} 帶入的人工調整，因此不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；是否發布該預覽由人工決定。`,
+    `**自动发布**（${source}）：本审查含有自审查 ${from} 带入的人工调整，因此不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；是否发布该预览由人工决定。`)
     : after?.mode === 'preview' ? pick(language,
     `**Automatic preview** (${source}): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.`,
     `**自動預覽**（${source}）：AZPR 接著以另一道指令規劃留言預覽，並另送收據；不會發布。沒有可留言的發現時不會預覽。`,
     `**自动预览**（${source}）：AZPR 接着以另一条命令规划留言预览，并另送回执；不会发布。没有可留言的发现时不会预览。`)
     : after?.mode === 'publish' ? pick(language,
       `**Automatic publication** (${source}): AZPR now plans the comments and posts them as the PAT owner, as a separate command with its own receipt. A comment with an @mention, an image, embedded content, hidden text or a script link waits in the preview for a person while the others are posted, and nothing new is posted when every finding is already discussed on the PR. Nothing is posted if the source commit it reads is not the reviewed one: the preview then waits for a person. A review without findings to comment on gets no comments.`,
-      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會留在預覽等人確認，其他照常發布；每個發現在 PR 上都已有討論時，不會再發布。它讀到的原始碼 commit 不是審查的那個時，什麼都不發布，預覽留給人決定。沒有可留言的發現時不會留言。`,
-      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会留在预览等人确认，其他照常发布；每个发现在 PR 上都已有讨论时，不会再发布。它读到的源码 commit 不是审查的那个时，什么都不发布，预览留给人决定。没有可留言的发现时不会留言。`)
-      : after ? pick(language, `Automatic comments are off for this review (${source}).`, `這份審查不自動留言（${source}）。`, `这份审查不自动留言（${source}）。`) : '';
+      `**自動發布**（${source}）：AZPR 接著以另一道指令規劃留言，並以 PAT 擁有者的身分發布，另送收據。含 @提及、圖片、嵌入內容、隱藏文字或指令碼連結的留言會保留在預覽中等待人工確認，其餘照常發布；所有發現在 PR 上均已有討論時，不再發布。讀取到的原始碼 commit 與審查的 commit 不同時，不發布任何內容，預覽保留供人工決定。沒有可留言的發現時不會留言。`,
+      `**自动发布**（${source}）：AZPR 接着以另一条命令规划留言，并以 PAT 拥有者的身份发布，另送回执。含 @提及、图片、嵌入内容、隐藏文字或脚本链接的留言会保留在预览中等待人工确认，其余照常发布；所有发现在 PR 上均已有讨论时，不再发布。读取到的源码 commit 与审查的 commit 不同时，不发布任何内容，预览保留供人工决定。没有可留言的发现时不会留言。`)
+      : after ? pick(language, `Automatic comments are off for this review (${source}).`, `本審查不會自動留言（${source}）。`, `本审查不会自动留言（${source}）。`) : '';
   // The short commands come first: a person should not have to find or type the review ID. The
   // ID form stays, since a short command copied from an old receipt acts on the current review.
   const [heading, preview, adjust, publish, current, retention] = pick(language,
     ['PR comments', 'Preview the comments (a model runs; nothing is posted)', 'Leave findings out or change a level, with the IDs of the report (each list replaces the saved one), then read the new preview', 'Post the saved preview as the PAT owner',
       `These commands need no review ID: they act on this conversation's current review, which is this one until another review completes or is used here. To act on this review later, add its ID, for example \`/pr-comment ${id} --publish\`; \`/pr-comment --list\` shows the saved reviews and \`/pr-comment --help\` every option.`,
       'Reviews and previews are saved privately (latest 20) and survive an OpenCode restart, unless the receipt says that a save failed. Publishing skips comments that already exist on the PR, so it is safe to run again.'],
-    ['PR 留言', '預覽留言（會用到模型，不會發布）', '排除發現或改嚴重度（用報告裡的 ID；新的清單會取代已存的），再看新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
-      `這些指令不需要 review ID：會作用在這個對話目前的 review，也就是這一份，直到這裡有另一份 review 完成或被使用。之後要指定這一份時加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
-      'Review 與預覽私下保存（最近 20 份），重啟 OpenCode 後仍可使用，除非收據說存檔失敗。發布時會跳過 PR 上已存在的留言，可以安全地重跑。'],
-    ['PR 留言', '预览留言（会用到模型，不会发布）', '排除发现或改严重度（用报告里的 ID；新的清单会取代已存的），再看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
-      `这些命令不需要 review ID：会作用在这个对话当前的 review，也就是这一份，直到这里有另一份 review 完成或被使用。之后要指定这一份时加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
-      'Review 与预览私下保存（最近 20 份），重启 OpenCode 后仍可使用，除非回执说存档失败。发布时会跳过 PR 上已存在的留言，可以安全地重跑。']);
+    ['PR 留言', '預覽留言（會使用模型，不會發布）', '排除發現或調整嚴重度（使用報告中的 ID；新的清單會取代已保存的清單），再檢視新的預覽', '以 PAT 擁有者的身分發布已保存的預覽',
+      `這些指令不需要 review ID：會作用於本對話目前的 review，即本份，直到本對話有另一份 review 完成或被使用。之後要指定本份時，請加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有選項。`,
+      'Review 與預覽保存於私有目錄（最近 20 份），重新啟動 OpenCode 後仍可使用，除非收據註明保存失敗。發布時會略過 PR 上已存在的留言，可安全地重新執行。'],
+    ['PR 留言', '预览留言（会使用模型，不会发布）', '排除发现或调整严重度（使用报告中的 ID；新的清单会取代已保存的清单），再查看新的预览', '以 PAT 拥有者的身份发布已保存的预览',
+      `这些命令不需要 review ID：会作用于本对话当前的 review，即本份，直到本对话有另一份 review 完成或被使用。之后要指定本份时，请加上 ID，例如 \`/pr-comment ${id} --publish\`；\`/pr-comment --list\` 列出保存的 review，\`/pr-comment --help\` 列出所有选项。`,
+      'Review 与预览保存于私有目录（最近 20 份），重新启动 OpenCode 后仍可使用，除非回执注明保存失败。发布时会略过 PR 上已存在的留言，可安全地重新运行。']);
   // A review that could not be saved does not survive a restart, whatever the rest says of reviews.
   const kept = !unsaved ? retention : pick(language,
     'This review could not be saved, so it is kept in this OpenCode process only: after a restart, `/pr-comment` does not find it. Publishing skips comments that already exist on the PR, so it is safe to run again.',
-    '這份 review 沒能保存，只留在這個 OpenCode 程序裡：重啟後 `/pr-comment` 找不到它。發布時會跳過 PR 上已存在的留言，可以安全地重跑。',
-    '这份 review 没能保存，只留在这个 OpenCode 进程里：重启后 `/pr-comment` 找不到它。发布时会跳过 PR 上已存在的留言，可以安全地重跑。');
+    '本份 review 未能保存，僅存在於目前的 OpenCode 程序中：重新啟動後，`/pr-comment` 將無法找到本份 review。發布時會略過 PR 上已存在的留言，可安全地重新執行。',
+    '本份 review 未能保存，仅存在于当前的 OpenCode 进程中：重新启动后，`/pr-comment` 将无法找到本份 review。发布时会略过 PR 上已存在的留言，可安全地重新运行。');
   // Said where the commands are listed: the comments of such a review are previewed first and posted from that preview.
   const adjusted = !from ? '' : pick(language,
     `This review carries a person's adjustments from review ${from} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n\n`,
-    `這份審查帶著從審查 ${from} 帶入、由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 \`/pr-comment --publish\` 會被拒絕。\`/pr-comment --reset\` 取消這些調整。\n\n`,
-    `这份审查带着从审查 ${from} 带入、由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 \`/pr-comment --publish\` 会被拒绝。\`/pr-comment --reset\` 取消这些调整。\n\n`);
+    `本審查含有自審查 ${from} 帶入的人工調整（預覽會列出）：請先預覽留言，再從該預覽發布；沒有預覽時，\`/pr-comment --publish\` 會被拒絕。\`/pr-comment --reset\` 可取消這些調整。\n\n`,
+    `本审查含有自审查 ${from} 带入的人工调整（预览会列出）：请先预览留言，再从该预览发布；没有预览时，\`/pr-comment --publish\` 会被拒绝。\`/pr-comment --reset\` 可取消这些调整。\n\n`);
   return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${adjusted}${current}\n\n${kept}`;
 }
 
@@ -308,7 +309,7 @@ export function provenanceReport(provenance, final, language) {
   // A review that builds on an earlier one names the models of the reviews it builds on beside its own stages: a
   // carried finding is theirs. Its own table can be empty (no file had to be reviewed), which a row says.
   const since = sinceRecord(final.method);
-  const earlier = since?.models.length ? `\n\n${pick(language, `Models of the stages of the reviews this one builds on (review ${since.review} and those before it):`, `這份審查所沿用的審查（審查 ${since.review} 與更早的）各階段的模型：`, `这份审查所沿用的审查（审查 ${since.review} 与更早的）各阶段的模型：`)} ${since.models.map(model => `\`${model}\``).join(', ')}` : '';
+  const earlier = since?.models.length ? `\n\n${pick(language, `Models of the stages of the reviews this one builds on (review ${since.review} and those before it):`, `本審查所沿用的審查（審查 ${since.review} 與更早的審查）各階段的模型：`, `本审查所沿用的审查（审查 ${since.review} 与更早的审查）各阶段的模型：`)} ${since.models.map(model => `\`${model}\``).join(', ')}` : '';
   return `## ${w.title} (${provenance.mode})\n\n${w.disclaimer}\n\n${methodText(final.method, language)}\n\n| ${w.stage} | ${w.model} | ${w.sessions} | ${w.count} |\n| --- | --- | --- | --- |\n${rows || (since ? '| — | — | — | — |' : '')}${earlier}\n\n${w.note}\n\n### ${w.dispositions}\n\n| ${w.finding} | ${w.result} | ${w.merged} |\n| --- | --- | --- |\n${dispositions || '| — | — | — |'}`;
 }
 
@@ -369,47 +370,47 @@ const reportVocabulary = {
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
     banner: '回報的發現由審查者依原始碼自行查證；沒有另外的驗證。', complete: '完整', incomplete: '不完整',
-    once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查都審過`, findings: '回報的問題',
-    left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `有審查，但不是每次都審過（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
+    once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查中皆已審查`, findings: '回報的問題',
+    left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `已審查，但並非每次審查皆涵蓋（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
     reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者',
-    since: { states: { open: '還在', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, join: '，', list: '、',
-      heading: '先前的發現', groups: { open: '還在', partly: '部分修正', unclear: '無法判斷（當作還沒修好）', fixed: '已修正' }, group: (name, n) => `${name}：${n} 則`,
-      judged: '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
-      left: '還差什麼', because: '檢查的理由', where: '修正的地方', gone: (place, x) => `${place}（在 \`${x}\` 裡，現在已不在）`, more: n => `另有 ${n} 處`, sentence: '。', colon: '：', about: about => `（${about}）`,
-      notes: { 'same-commit': 'PR 還停在回報它的那個 commit', failed: '它的檢查沒有完成；再執行一次 `--since` 會重新檢查', missing: '檢查沒有對它給出可用的答案',
-        unverified: state => `檢查說它${state}，但指出的行沒有一行確認有變動`, compare: '檢查說它已修正，但審查者是不是又回報了它，無法確定',
-        again: '審查者又回報了它', overruled: '檢查說它已修正，但審查者又回報了它', stands: r => `沿用審查 ${r} 的判斷，之後沒有新的推送` },
-      label: '先前的發現', from: (r, x) => `由 \`${x}\` 的審查 ${r} 回報`, at: place => `，當時在 ${place}`, now: '這次審查又回報了它',
-      decision: r => `來自審查 ${r}：回報它的那次審查由審查者自行查證；現在的狀態見「先前的發現」。沒有另外的驗證。`,
-      retired: '這份審查不再保留的其他發現', retiredNote: r => `這些是審查 ${r} 或它之前的審查裡的發現，不在這份審查的發現之中；每一行說明原因。`,
-      earlier: '（在這份審查之前就已移出；這份審查的文字仍提到它）',
-      reasons: { fixed: '檢查認為它已修正', changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
-        range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: 'Azure DevOps 列出了牽涉到它路徑的重新命名，無法確認這個路徑上還是先前那份審查看到的那個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
-        merged: into => `它被併入 ${into}，而 ${into} 也不在這份審查裡了`, 'needs-info': '它需要更多資訊，從未回報' } } },
+    since: { states: { open: '未修正', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, join: '，', list: '、',
+      heading: '先前的發現', groups: { open: '未修正', partly: '部分修正', unclear: '無法判斷（視為未修正）', fixed: '已修正' }, group: (name, n) => `${name}：${n} 則`,
+      judged: '這些狀態為模型閱讀程式碼後的判斷：此項檢查未執行程式，也沒有另外的驗證。對於修正，AZPR 僅確認其指出的行確實有變動。',
+      left: '尚待修正', because: '判斷理由', where: '修正位置', gone: (place, x) => `${place}（位於 \`${x}\`，目前已不存在）`, more: n => `另有 ${n} 處`, sentence: '。', colon: '：', about: about => `（${about}）`,
+      notes: { 'same-commit': 'PR 仍停留在回報此發現的 commit', failed: '檢查未完成；再次執行 `--since` 會重新檢查', missing: '檢查未提供可用的結果',
+        unverified: state => `檢查判定為${state}，但其指出的行均無法確認有變動`, compare: '檢查判定為已修正，但無法確定審查者是否再次回報',
+        again: '審查者再次回報', overruled: '檢查判定為已修正，但審查者再次回報', stands: r => `沿用審查 ${r} 的判斷，其後沒有新的推送` },
+      label: '先前的發現', from: (r, x) => `由 \`${x}\` 的審查 ${r} 回報`, at: place => `，當時位於 ${place}`, now: '本次審查再次回報',
+      decision: r => `來自審查 ${r}：於回報此發現的審查中由審查者自行查證；目前狀態見「先前的發現」。沒有另外的驗證。`,
+      retired: '本審查不再保留的其他發現', retiredNote: r => `以下為審查 ${r} 或更早審查中的發現，不列入本審查的發現；各行說明原因。`,
+      earlier: '（於本審查之前已移出；本審查的文字仍提及）',
+      reasons: { fixed: '檢查判定為已修正', changed: '比對檔案的前後兩個版本後，無法確認其所在行維持不變且仍相連', repeated: '其所在行的文字在檔案中出現超過一次（先前或目前的版本），無法確認仍為同一處', limit: '檔案變動過大，無法對應其所在行',
+        range: '其行號不在先前審查所讀取的檔案範圍內', binary: '檔案為二進位檔，無法比對', 'too-large': '檔案過大，無法比對', unreadable: '無法讀取其檔案在先前 commit 的內容',
+        gone: '其檔案已不存在', renamed: 'Azure DevOps 列出涉及其路徑的重新命名，無法確認此路徑上仍為先前審查所見的檔案', base: '位於目標分支側，而此檔案在 PR 變更清單中的項目，無法確認與先前審查所見的相同；該側的行不進行逐行對照', location: '未指出行號',
+        merged: into => `已併入 ${into}，而 ${into} 也已不在本審查中`, 'needs-info': '需要更多資訊，未曾回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
     banner: '报告的发现由审查者依源码自行查证；没有另外的验证。', complete: '完整', incomplete: '不完整',
-    once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查都审过`, findings: '报告的问题',
-    left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `有审查，但不是每次都审过（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
+    once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查中均已审查`, findings: '报告的问题',
+    left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `已审查，但并非每次审查均涵盖（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者',
-    since: { states: { open: '还在', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, join: '，', list: '、',
-      heading: '先前的发现', groups: { open: '还在', partly: '部分修复', unclear: '无法判断（当作还没修好）', fixed: '已修复' }, group: (name, n) => `${name}：${n} 则`,
-      judged: '这些状态是模型读代码后的判断：这项检查没有运行代码，也没有另外的验证。对于修复，AZPR 只确认了它指出的行确实有变动。',
-      left: '还差什么', because: '检查的理由', where: '修复的地方', gone: (place, x) => `${place}（在 \`${x}\` 里，现在已不在）`, more: n => `另有 ${n} 处`, sentence: '。', colon: '：', about: about => `（${about}）`,
-      notes: { 'same-commit': 'PR 还停在报告它的那个 commit', failed: '它的检查没有完成；再运行一次 `--since` 会重新检查', missing: '检查没有对它给出可用的答案',
-        unverified: state => `检查说它${state}，但指出的行没有一行确认有变动`, compare: '检查说它已修复，但审查者是不是又报告了它，无法确定',
-        again: '审查者又报告了它', overruled: '检查说它已修复，但审查者又报告了它', stands: r => `沿用审查 ${r} 的判断，之后没有新的推送` },
-      label: '先前的发现', from: (r, x) => `由 \`${x}\` 的审查 ${r} 报告`, at: place => `，当时在 ${place}`, now: '这次审查又报告了它',
-      decision: r => `来自审查 ${r}：报告它的那次审查由审查者自行查证；现在的状态见“先前的发现”。没有另外的验证。`,
-      retired: '这份审查不再保留的其他发现', retiredNote: r => `这些是审查 ${r} 或它之前的审查里的发现，不在这份审查的发现之中；每一行说明原因。`,
-      earlier: '（在这份审查之前就已移出；这份审查的文字仍提到它）',
-      reasons: { fixed: '检查认为它已修复', changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
-        range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: 'Azure DevOps 列出了牵涉到它路径的重命名，无法确认这个路径上还是先前那份审查看到的那个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
-        merged: into => `它被并入 ${into}，而 ${into} 也不在这份审查里了`, 'needs-info': '它需要更多信息，从未报告' } } },
+    since: { states: { open: '未修复', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, join: '，', list: '、',
+      heading: '先前的发现', groups: { open: '未修复', partly: '部分修复', unclear: '无法判断（视为未修复）', fixed: '已修复' }, group: (name, n) => `${name}：${n} 则`,
+      judged: '这些状态为模型阅读代码后的判断：此项检查未运行代码，也没有另外的验证。对于修复，AZPR 仅确认其指出的行确实有变动。',
+      left: '尚待修复', because: '判断理由', where: '修复位置', gone: (place, x) => `${place}（位于 \`${x}\`，目前已不存在）`, more: n => `另有 ${n} 处`, sentence: '。', colon: '：', about: about => `（${about}）`,
+      notes: { 'same-commit': 'PR 仍停留在报告此发现的 commit', failed: '检查未完成；再次运行 `--since` 会重新检查', missing: '检查未提供可用的结果',
+        unverified: state => `检查判定为${state}，但其指出的行均无法确认有变动`, compare: '检查判定为已修复，但无法确定审查者是否再次报告',
+        again: '审查者再次报告', overruled: '检查判定为已修复，但审查者再次报告', stands: r => `沿用审查 ${r} 的判断，其后没有新的推送` },
+      label: '先前的发现', from: (r, x) => `由 \`${x}\` 的审查 ${r} 报告`, at: place => `，当时位于 ${place}`, now: '本次审查再次报告',
+      decision: r => `来自审查 ${r}：于报告此发现的审查中由审查者自行查证；目前状态见“先前的发现”。没有另外的验证。`,
+      retired: '本审查不再保留的其他发现', retiredNote: r => `以下为审查 ${r} 或更早审查中的发现，不列入本审查的发现；各行说明原因。`,
+      earlier: '（于本审查之前已移出；本审查的文字仍提及）',
+      reasons: { fixed: '检查判定为已修复', changed: '比对文件的前后两个版本后，无法确认其所在行维持不变且仍相连', repeated: '其所在行的文字在文件中出现超过一次（先前或目前的版本），无法确认仍为同一处', limit: '文件变动过大，无法对应其所在行',
+        range: '其行号不在先前审查所读取的文件范围内', binary: '文件为二进制文件，无法比对', 'too-large': '文件过大，无法比对', unreadable: '无法读取其文件在先前 commit 的内容',
+        gone: '其文件已不存在', renamed: 'Azure DevOps 列出涉及其路径的重命名，无法确认此路径上仍为先前审查所见的文件', base: '位于目标分支侧，而此文件在 PR 变更清单中的条目，无法确认与先前审查所见的相同；该侧的行不进行逐行对照', location: '未指出行号',
+        merged: into => `已并入 ${into}，而 ${into} 也已不在本审查中`, 'needs-info': '需要更多信息，未曾报告' } } },
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
 
@@ -447,15 +448,15 @@ export function movedBanner(move, language) {
   const [h0, h1] = [move.reviewed, move.current].map(sha => `\`${String(sha).slice(0, 12)}\``);
   const count = move.files ? (move.complete ? String(move.files.length) : pick(language, `at least ${move.files.length}`, `至少 ${move.files.length}`, `至少 ${move.files.length}`)) : '';
   const findings = move.findings?.length ? move.findings.join(', ') : pick(language, 'none', '無', '无');
-  const listed = move.listError ? pick(language, ' What changed after it could not be listed.', '審查之後改了哪些檔案無法列出。', '审查之后改了哪些文件无法列出。')
-    : !move.files.length && move.complete ? pick(language, ' Azure DevOps lists no changed file between the two.', 'Azure DevOps 列出兩者之間沒有改過的檔案。', 'Azure DevOps 列出两者之间没有改过的文件。')
+  const listed = move.listError ? pick(language, ' What changed after it could not be listed.', '無法列出審查後變更的檔案。', '无法列出审查后变更的文件。')
+    : !move.files.length && move.complete ? pick(language, ' Azure DevOps lists no changed file between the two.', 'Azure DevOps 未列出兩者之間有任何變更的檔案。', 'Azure DevOps 未列出两者之间有任何变更的文件。')
       : pick(language, ` Azure DevOps lists ${count} changed path(s) between the two (see Checks and limitations); reported findings in them: ${findings}.`,
-        `Azure DevOps 列出兩者之間改過 ${count} 個路徑（見「查證與限制」）；其中的回報發現：${findings}。`,
-        `Azure DevOps 列出两者之间改过 ${count} 个路径（见「查证与限制」）；其中的报告发现：${findings}。`);
+        `Azure DevOps 列出兩者之間有 ${count} 個路徑變更（見「查證與限制」）；位於其中的已回報發現：${findings}。`,
+        `Azure DevOps 列出两者之间有 ${count} 个路径变更（见「查证与限制」）；位于其中的已报告发现：${findings}。`);
   return pick(language,
     `The PR source moved during the review: this report describes ${h0}; when the review ended the PR was at ${h1}. Changes after ${h0} were not reviewed, and publication posts an inline comment only where the lines it quotes did not change.${listed}`,
-    `審查期間 PR 原始碼有新的 commit：本報告描述的是 ${h0}；審查結束時 PR 已是 ${h1}。${h0} 之後的變更沒有審查；發布時只貼所引用的行沒有改變的行內留言。${listed}`,
-    `审查期间 PR 源码有新的 commit：本报告描述的是 ${h0}；审查结束时 PR 已是 ${h1}。${h0} 之后的变更没有审查；发布时只贴所引用的行没有改变的行内留言。${listed}`);
+    `審查期間 PR 原始碼有新的 commit：本報告描述的是 ${h0}；審查結束時 PR 已更新至 ${h1}。${h0} 之後的變更未經審查；發布時僅張貼所引用的行未變更的行內留言。${listed}`,
+    `审查期间 PR 源码有新的 commit：本报告描述的是 ${h0}；审查结束时 PR 已更新至 ${h1}。${h0} 之后的变更未经审查；发布时仅张贴所引用的行未变更的行内留言。${listed}`);
 }
 
 function displayLocation(value) {

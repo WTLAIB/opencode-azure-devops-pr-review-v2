@@ -801,7 +801,7 @@ try {
   // effect next to the reviewer's own, and what the duplicate check merged. (Its sentences about the method are
   // written from the record's `method`, which is compared above; the unit tests hold their wording.)
   const report = await reportOf(receipt);
-  assert.ok(report.includes('\n\n**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**\n\n**覆蓋範圍:** 完整 — 已審查 2/2 個變更檔, 2/2 個在全部 2 次審查都審過\n\n## PR Review Summary\n\n'), report);
+  assert.ok(report.includes('\n\n**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**\n\n**覆蓋範圍:** 完整 — 已審查 2/2 個變更檔, 2/2 個在全部 2 次審查中皆已審查\n\n## PR Review Summary\n\n'), report);
   assert.ok(report.includes('\n\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n'), report);
   assert.ok(report.includes('\n- **F-2 — MERGED → F-1:** 相同根因與修正。 [Runtime: merged by the duplicate check of independent reviewer sessions.]'), report);
   const reviewStages = await stageRecords(receipt);
@@ -1356,11 +1356,11 @@ try {
   // way of wrapping the PR up. It lists the earlier finding under the ID it had, marked, and the new one under the next
   // number the two reviews have not used (F-2 was merged into F-1 by the earlier review).
   const sinceReport = await reportOf(sinceReceipt);
-  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**第 2 輪** · 審查到 \`${short(sinceHead)}\`（上一輪 \`${short(earlierHead)}\`，審查 ${earlierID}） · 這次審查 1 個檔案，沿用 1 個\n\n**先前的發現 1 則**\n\n- 還在 1：F-1（高）\n\n**新發現 1 則**\n\n- 在這次改過，或無法確認沒改過的程式上 1：F-3（高）\n\n**還不能收尾**：高 2（F-1、F-3）。\n\n把擋住的修好、推送，再執行 \`/pr-review --since --publish\`。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。\n\n指令沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，\`/pr-comment --list\` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。\n\n`), sinceReport.slice(0, 700));
+  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**第 2 輪** · 審查至 \`${short(sinceHead)}\`（上一輪 \`${short(earlierHead)}\`，審查 ${earlierID}） · 本次審查 1 個檔案，沿用 1 個\n\n**先前的發現 1 則**\n\n- 未修正 1：F-1（高）\n\n**新發現 1 則**\n\n- 位於本次已變更，或無法確認是否變更的程式碼 1：F-3（高）\n\n**未達結案條件**：高 2（F-1、F-3）。\n\n請修正阻擋項目並推送，再執行 \`/pr-review --since --publish\`。決定不修正的發現，可在留言發布前排除：使用終端面板的「Adjust findings…」，或下方「PR 留言」中的指令。\n\n指令未指定 PR 網址時，審查的是本對話目前 review 所屬的 PR；\`/pr-comment --list\` 會標示是哪一份。此結果依審查紀錄計算得出，不代表核准。\n\n`), sinceReport.slice(0, 700));
   assert.ok(sinceReceipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${short(sinceHead)}. In the way: 2 high (F-1, F-3). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since --publish in this conversation once the automatic comment step that follows has ended. `), sinceReceipt);
-  assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。\n\n### 還在：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。\n\n'), sinceReport);
+  assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態為模型閱讀程式碼後的判斷：此項檢查未執行程式，也沒有另外的驗證。對於修正，AZPR 僅確認其指出的行確實有變動。\n\n### 未修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 判斷理由：那一行沒有變。\n\n'), sinceReport);
   assert.ok(sinceReport.includes('\n| 🔴 high | F-1 — 缺少防護會遺失狀態 | head:/src/fixture.js:1 |\n| 🔴 high | F-3 — 缺少防護會遺失狀態 | head:/src/other.js:1 |\n'), sinceReport);
-  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 還在，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
+  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 未修正，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
   assert.equal(sinceReport.split('**先前的發現:**').length - 1, 1, 'Only the earlier finding is marked.');
   // The comment step the flag asked for: the runtime skips the earlier finding, whose comment the earlier review
   // posted (its publication record names the thread, and the PR has that comment's marker there), and the planner is
@@ -1444,19 +1444,19 @@ try {
   // Each session is told the commit its finding was reported at: the first review's for F-1, whatever it was carried through.
   assert.deepEqual([...new Set(later.checks.map(request => JSON.stringify([packetOf(request).snapshot.base, packetOf(request).assignment.findingIds])))].sort(), [JSON.stringify([earlierHead, ['F-1']]), JSON.stringify([sinceHead, ['F-3']])].sort());
   assert.deepEqual([later.saved.method.since.round, later.saved.final.listWhole, later.saved.final.openComments], [3, true, undefined]);
-  assert.ok(later.report.includes('\n**還不能收尾**：高 2（F-1、F-3）。\n') && later.report.includes('F-3 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。'), later.report.slice(0, 900));
+  assert.ok(later.report.includes('\n**未達結案條件**：高 2（F-1、F-3）。\n') && later.report.includes('F-3 的檢查沒有結論：執行同一指令會再次檢查，無須先推送。'), later.report.slice(0, 900));
   assert.deepEqual([statesOf(later), later.saved.method.version, later.saved.method.since.review, later.saved.method.since.files, later.saved.method.since.lastId, later.saved.method.passes.map(pass => pass.sessions)],
     [[['F-1', 'open'], ['F-3', 'unclear', 'failed']], 3, sinceID, { reviewed: 0, carried: 2 }, 4, [0, 0]]);
-  assert.ok(later.report.includes('\n### 無法判斷（當作還沒修好）：1 則\n\n- **F-3**（high, `head:/src/other.js:1`） — 缺少防護會遺失狀態\n  - 它的檢查沒有完成；再執行一次 `--since` 會重新檢查\n\n'), later.report);
-  assert.ok(later.report.includes(`這份審查沿用 commit ${short(sinceHead)} 的審查 ${sinceID}。這次沒有需要審查的檔案，所以沒有審查者執行：2 個變更檔沿用那份審查的覆蓋結果。那份審查的 2 則發現由 2 個獨立的工作階段檢查，`), later.report);
+  assert.ok(later.report.includes('\n### 無法判斷（視為未修正）：1 則\n\n- **F-3**（high, `head:/src/other.js:1`） — 缺少防護會遺失狀態\n  - 檢查未完成；再次執行 `--since` 會重新檢查\n\n'), later.report);
+  assert.ok(later.report.includes(`本審查沿用 commit ${short(sinceHead)} 的審查 ${sinceID}。本次沒有需要審查的檔案，因此未啟動審查者：2 個變更檔沿用該審查的覆蓋結果。該審查的 2 則發現由 2 個獨立的工作階段檢查，`), later.report);
   const newMarker = /<!-- azpr-comment:[a-f0-9]{32} -->$/.exec(allThreads.find(thread => thread.id === newThread).comments[0].content)[0];
   assert.deepEqual(later.saved.method.since.comments, [{ marker: earlierMarker, thread: earlierThread, findings: ['F-1'] }, { marker: newMarker, thread: newThread, findings: ['F-3'] }]);
 
   // The same command without a push checks that finding alone, and what was found of the other one stands.
   const settled = await since();
   assert.deepEqual([settled.created, settled.checks.length, packetOf(settled.checks[0]).assignment.findingIds, statesOf(settled)], [1, 3, ['F-3'], [['F-1', 'open'], ['F-3', 'open']]]);
-  assert.ok(settled.report.startsWith(`# AZPR ${settled.id} — COMPLETE\n\n**第 3 輪** · 審查到 \`${short(laterHead)}\`，和審查 ${later.id} 一樣：之後沒有新的推送 · 這次審查 0 個檔案，沿用 2 個\n\n`), settled.report.slice(0, 400));
-  assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。（沿用審查 ${later.id} 的判斷，之後沒有新的推送）\n`), settled.report);
+  assert.ok(settled.report.startsWith(`# AZPR ${settled.id} — COMPLETE\n\n**第 3 輪** · 審查至 \`${short(laterHead)}\`，與審查 ${later.id} 相同：其後沒有新的推送 · 本次審查 0 個檔案，沿用 2 個\n\n`), settled.report.slice(0, 400));
+  assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 判斷理由：那一行沒有變。（沿用審查 ${later.id} 的判斷，其後沒有新的推送）\n`), settled.report);
 
   // A push that corrects F-1's line: its file is reviewed again and nothing is reported there, the check names the
   // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left. The
@@ -1469,9 +1469,9 @@ try {
   assert.ok(corrected.receipt.includes(`\nSince notice: this review builds on review ${settled.id} (${short(laterHead)} → ${short(fixedHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), corrected.receipt);
   assert.deepEqual([corrected.saved.method.since.round, corrected.saved.final.openComments], [4, { threads: [{ thread: earlierThread, findings: ['F-1'] }] }]);
   assert.ok(corrected.receipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 4; commit ${short(fixedHead)}. In the way: 1 high (F-3). Not in the way: nothing. `) && corrected.receipt.includes(' 1 comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.\n'), corrected.receipt);
-  assert.ok(corrected.report.includes(`PR 上還有 1 則留言開著，但它們提到的發現都已判定修正（這一輪或更早）。這是模型讀程式碼的判斷，沒有執行過程式；AZPR 不會自己關閉，關之前先看一眼：\n\n- F-1：${prUrl}?discussionId=${earlierThread}\n\n`), corrected.report.slice(0, 1200));
+  assert.ok(corrected.report.includes(`PR 上仍有 1 則留言未關閉，但其涉及的發現均已判定為已修正（本輪或更早）。此為模型閱讀程式碼後的判斷，並未執行程式；AZPR 不會自行關閉留言，關閉前請先確認：\n\n- F-1：${prUrl}?discussionId=${earlierThread}\n\n`), corrected.report.slice(0, 1200));
   assert.deepEqual([statesOf(corrected), corrected.saved.method.since.retired.map(row => [row.id, row.reason, row.check?.evidence ?? row.into])], [[['F-3', 'open']], [['F-1', 'fixed', ['head:/src/fixture.js:1']], ['F-2', 'merged', 'F-1']]]);
-  assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：第一行恢復了防護。\n  - 修正的地方：`head:/src/fixture.js:1`\n\n'), corrected.report);
+  assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 判斷理由：第一行恢復了防護。\n  - 修正位置：`head:/src/fixture.js:1`\n\n'), corrected.report);
   assert.doesNotMatch(corrected.report, /\n### F-1 — /, 'A fixed finding is none of the findings of the report.');
   const correctedPreview = await commentStep(sinceOrigin, corrected.receipt);
   assert.match(correctedPreview.receipt, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${corrected.id}\\n`), correctedPreview.receipt);

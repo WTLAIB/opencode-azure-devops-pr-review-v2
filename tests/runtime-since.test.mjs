@@ -150,14 +150,15 @@ test('--since that cannot build on a review reviews nothing: the run ends INCOMP
   const url = f.azure.prUrl();
   const reviews = async () => (await readdir(join(f.stateDirectory, 'reviews')).catch(() => [])).sort();
   const quiet = async (text, origin = 'ordinary') => {
-    const creates = f.calls.filter(call => call.kind === 'create').length, writes = f.azure.callsTo('createThread').length;
+    const creates = f.calls.filter(call => call.kind === 'create').length, writes = f.azure.callsTo('createThread').length, before = panelAt(f);
     const receipt = await f.command('pr-review', text, origin);
     assert.equal(f.calls.filter(call => call.kind === 'create').length, creates, 'No session is created for a review that is not made.');
     assert.equal(f.azure.callsTo('createThread').length, writes);
-    // The terminal panel shows the run that ended so, and nothing under it: no step, no session, and no report of
-    // another review (the earlier one stays what the next command acts on, which the receipt says).
+    // The terminal panel shows what it showed before, with the same steps by the same notice, and names the run that
+    // ended so. Where nothing was there before, it shows that run: no step, no session and no report.
     const panel = panelAt(f);
-    assert.deepEqual([...stepsOf(panel), panel.rows, panel.markdown], [reviewId(receipt), 'INCOMPLETE', [], [], '']);
+    if (before.run) assert.deepEqual(panel, { ...before, passedOver: { run: reviewId(receipt), status: 'INCOMPLETE' } });
+    else assert.deepEqual([...stepsOf(panel), panel.rows, panel.markdown, panel.passedOver], [reviewId(receipt), 'INCOMPLETE', [], [], '', undefined]);
     return receipt;
   };
   // No saved review of the PR.
@@ -173,6 +174,7 @@ test('--since that cannot build on a review reviews nothing: the run ends INCOMP
   const same = await quiet(`${url} --since --preview please look at retries`);
   assert.match(same, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/);
   assert.ok(same.includes(`\nReason (review): --since reviewed nothing: nothing changed since review ${R} (the PR is still at ${f.azure.state.head.slice(0, 12)}), and that review reviewed every file in every pass. Review ${R} stays as it is. To review the whole PR: /pr-review ${url} --preview\n`), same);
+  assert.deepEqual(stepsOf(panelAt(f)), [R, 'COMPLETE', ['Preview comments', 'Adjust findings…', 'Review new commits…']], 'The steps of the review that is still the current one.');
   assert.deepEqual(await reviews(), [`${R}.json`]);
   assert.equal(await reviewFile(f, R), earlier);
   assert.match(await f.command('pr-comment', '--list'), new RegExp(`\\n- review ${R} \\(/pr-review\\) of PR #123 in proj/repo; completed [^;]+; no preview yet; current\\n`));

@@ -459,7 +459,11 @@ and the conversation side by side.
 - **Report or preview.** Below the sessions: the report of the review, then
   the comment preview once one is planned, and the saved preview again after
   `/pr-comment --show`. A check (`/pr-check`) shows its table there too. A
-  preview that is planned again is shown from its beginning.
+  preview that is planned again is shown from its beginning. A review or a
+  check that ends without a report (nothing was pushed for `--since`, you
+  stopped it, or it failed before it had anything) leaves the panel as it was:
+  what was there before is back, with its steps, under a line that names the
+  run that ended. Its receipt in the conversation says why it ended.
 - **What you can do next** is one row at the foot of the panel, where reading
   ends. It stays in place while the text scrolls and is level with OpenCode's
   status bar:
@@ -497,9 +501,7 @@ and the conversation side by side.
   [`afterReview`](COMMENTING.md#automatic-comments-after-a-review). Then it
   sends that review's command with the PR's URL, `--since` and that flag. With
   nothing pushed and nothing left to look at again, it says so and asks no
-  model. The row stays empty after such a run: `/pr-comment --show` brings the
-  preview and its steps back, and `/pr-review --since` is what to type once
-  you pushed.
+  model, and the step is there again for when you pushed.
 
   While a run is under way (a review, a preview that is being planned, a
   publication), the row offers one thing instead:

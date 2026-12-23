@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.1 — 2026-12-24
+
+A review or a check that ends without a report no longer empties the terminal
+panel. That is one that was stopped, that failed before it had anything, or a
+`--since` with nothing pushed, for instance after **Review new commits…**.
+
+- The panel goes back to the report or preview it showed, with the same steps
+  at its foot. Until now they came back only with `/pr-comment --show`.
+- A line under the header names the run that ended and its status. Its receipt
+  in the conversation says why, as before.
+- In one of a review's own sessions the panel could fall back to what an
+  earlier notice said, where the conversation was in no tab. It keeps up now.
+- Chinese reports use the wording of a work document, such as 已達結案條件 for
+  "can be wrapped up". What they say is unchanged.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.1) ·
+[Terminal panel](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.9.1/docs/REVIEWING.md#terminal-panel)
+
 ## 0.9.0 — 2026-12-24
 
 Every completed review says whether the pull request can be wrapped up, and

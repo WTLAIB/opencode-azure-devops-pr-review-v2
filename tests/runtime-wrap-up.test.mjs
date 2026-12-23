@@ -60,10 +60,10 @@ async function rounds(t, { files = FILES, target, ...options } = {}) {
 const reportOf = (f, receipt) => f.notices.findLast(notice => notice.sessionID === reportSession(receipt) && notice.text.startsWith(`# AZPR ${reviewId(receipt)} — `)).text;
 const noticeOf = receipt => /\nWrap-up notice: ([^\n]+)\n/.exec(receipt)?.[1];
 // Every form in which one of these texts could reach a place it does not belong: the PR, or a model.
-const WORDS = /wrap(?:ped|ping)?[- ]up|in the way|\bround (?:\d|before)|unchanged code|next round|收尾|第 \d+ [輪轮]|不[擋挡]|这次没改|這次沒改/i;
+const WORDS = /wrap(?:ped|ping)?[- ]up|in the way|\bround (?:\d|before)|unchanged code|next round|結案|结案|第 \d+ [輪轮]|阻擋|阻塞|本次[已未][變变]更/i;
 
 test('the report opens with what is in the way, the receipt and the preview say it in one line, and nothing of it reaches a model or the PR, in any language', async t => {
-  for (const [language, title, ready] of [['en', '**Cannot be wrapped up yet**: ', '**Can be wrapped up**: '], ['zh-TW', '**還不能收尾**：', '**可以收尾**：'], ['zh-CN', '**还不能收尾**：', '**可以收尾**：']]) {
+  for (const [language, title, ready] of [['en', '**Cannot be wrapped up yet**: ', '**Can be wrapped up**: '], ['zh-TW', '**未達結案條件**：', '**已達結案條件**：'], ['zh-CN', '**未达结案条件**：', '**已达结案条件**：']]) {
     const { f, state, azure, push, url } = await rounds(t, { settings: s => { s.outputLanguage = language; } });
     const written = () => azure.state.calls.filter(call => call.method !== 'GET').map(call => (typeof call.body === 'string' ? call.body : JSON.stringify(call.body)));
     state.first = [at('/src/A.java', 5, 'high'), at('/src/A.java', 30, 'medium')];
@@ -120,7 +120,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
       const { plan } = await savedReview(f, id);
       for (const content of [plan.summary.content, ...plan.comments.map(comment => comment.content)]) assert.doesNotMatch(content, WORDS);
     }
-    for (const call of f.prompts()) for (const word of ['listWhole', 'openComments', 'unchangedCode', '"round', 'wrap', '收尾', 'discussionId']) assert.ok(!call.text.includes(word), `${call.role} is not sent ${word}`);
+    for (const call of f.prompts()) for (const word of ['listWhole', 'openComments', 'unchangedCode', '"round', 'wrap', '結案', '结案', 'discussionId']) assert.ok(!call.text.includes(word), `${call.role} is not sent ${word}`);
     assert.equal(X, 'b'.repeat(40));
   }
 });

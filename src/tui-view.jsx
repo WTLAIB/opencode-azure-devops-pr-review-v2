@@ -416,6 +416,12 @@ function Panel(props) {
     ],
   }))
 
+  // The run that ended last without a report, where the panel went back to what was there before it: said over that,
+  // so that nobody takes it for the result of the run they just started.
+  const passedOver = () => {
+    const last = model().passedOver
+    return last && `Run ${last.run} ended without a report (${last.status}): see its receipt. Below is what was here before.`
+  }
   // A run with a receipt has ended: one that was stopped, or failed before it had anything to show, is not
   // waited for, so the panel does not say "yet" of it.
   const ended = () => Boolean(model().status) && model().status !== "RUNNING"
@@ -463,6 +469,11 @@ function Panel(props) {
         <Show when={model().progress}>
           <text fg={palette().muted} flexShrink={0} paddingRight={2}>
             {model().progress}
+          </text>
+        </Show>
+        <Show when={passedOver()}>
+          <text fg={palette().base} flexShrink={0} paddingRight={2}>
+            {passedOver()}
           </text>
         </Show>
         {/* One empty row stays under the header: the text that scrolls below never touches it. */}
@@ -681,8 +692,9 @@ function panelPart(context) {
     }
     if (details?.type !== "session.inbox.enqueued") return
     const item = details.data?.item
-    // What was read of a session from the server is kept current: the host tells of each new notice.
-    reader.arrived(details.data?.sessionID, item)
+    // What was read of a session from the server is kept current: the host tells of each new notice, and names it
+    // beside the item, not in it.
+    reader.arrived(details.data?.sessionID, { ...item, id: details.data?.inboxID })
     // A run that starts, and a report or preview that arrives, opens the panel in the session on screen,
     // unless the notice says that the settings leave the panel to /pr-panel.
     if (item?.type !== "synthetic" || !opensPanel(item.payload?.text, item.payload?.metadata)) return

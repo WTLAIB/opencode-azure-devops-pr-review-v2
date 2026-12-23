@@ -1423,7 +1423,7 @@ function summaryComment(review, note, details, inlineMarkers) {
   const left = earlier && !fresh.length && newSince(review, publishableFindings(review)).length > 0;
   const sinceNote = !earlier ? '' : fresh.length
     ? `${chinese ? traditional ? `自 \`${earlier}\` 的審查之後新回報：` : `自 \`${earlier}\` 的审查之后新报告：` : `Reported new since the review of \`${earlier}\`: `}${fresh.join(chinese ? '、' : ', ')}`
-    : left ? chinese ? traditional ? `這裡列出的發現沒有一個是自 \`${earlier}\` 的審查之後新回報的。` : `这里列出的发现没有一个是自 \`${earlier}\` 的审查之后新报告的。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
+    : left ? chinese ? traditional ? `此處列出的發現均非自 \`${earlier}\` 的審查之後新回報。` : `此处列出的发现均非自 \`${earlier}\` 的审查之后新报告。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
     : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
   const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes);
   // The summary's disclosure may add that coverage was incomplete.

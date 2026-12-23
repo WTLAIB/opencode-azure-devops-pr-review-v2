@@ -24,7 +24,7 @@ const settings = { returnReport: 'receipt', outputLanguage: 'zh-TW' };
 const finding = (id, severity = 'high') => ({ id, summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', location: 'head:/src/a.ts:3', severity, suggestion: 's' });
 
 test('comment actions give commands that need no review ID first, keep the ID form, and explain retention and safe re-runs', () => {
-  for (const [language, whole] of [['en', ' (each list replaces the saved one),'], ['zh-TW', '；新的清單會取代已存的），'], ['zh-CN', '；新的清单会取代已存的），']]) {
+  for (const [language, whole] of [['en', ' (each list replaces the saved one),'], ['zh-TW', '；新的清單會取代已保存的清單），'], ['zh-CN', '；新的清单会取代已保存的清单），']]) {
     const text = renderCommentActions('12345678', language);
     // The short commands, in the order a person uses them; the example IDs are IDs a review has (F-1, F-2, …).
     assert.match(text, /^## [^\n]+\n\n- [^\n]+: `\/pr-comment`\n- [^\n]+: `\/pr-comment --exclude F-1,F-2`, `\/pr-comment --severity F-3=low`\n- [^\n]+: `\/pr-comment --publish`\n\n/, language);
@@ -38,7 +38,7 @@ test('comment actions give commands that need no review ID first, keep the ID fo
   }
   assert.match(renderCommentActions('12345678', 'en'), /These commands need no review ID: they act on this conversation's current review, which is this one until another review completes or is used here\./);
   assert.match(renderCommentActions('12345678', 'zh-TW'), /這些指令不需要 review ID/);
-  assert.match(renderCommentActions('12345678', 'zh-TW'), /重啟 OpenCode 後仍可使用/);
+  assert.match(renderCommentActions('12345678', 'zh-TW'), /重新啟動 OpenCode 後仍可使用/);
   assert.match(renderCommentActions('12345678', 'en'), /safe to run again/);
 });
 
@@ -256,7 +256,7 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   const movedUnusable = renderFinalReport({ ...unusable, sourceMoved: move, method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
   assert.ok(movedUnusable.startsWith(`${movedOpening}\n\n**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**\n\n**Coverage:**`), movedUnusable);
   assert.doesNotMatch(movedUnusable, /findings were checked by their reviewer/i);
-  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-TW'), /^\*\*審查期間 PR 原始碼有新的 commit：本報告描述的是 `bbbbbbbbbbbb`；審查結束時 PR 已是 `cccccccccccc`。`bbbbbbbbbbbb` 之後的變更沒有審查；發布時只貼所引用的行沒有改變的行內留言。Azure DevOps 列出兩者之間改過 2 個路徑（見「查證與限制」）；其中的回報發現：F-1。\*\*\n\n/);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-TW'), /^\*\*審查期間 PR 原始碼有新的 commit：本報告描述的是 `bbbbbbbbbbbb`；審查結束時 PR 已更新至 `cccccccccccc`。`bbbbbbbbbbbb` 之後的變更未經審查；發布時僅張貼所引用的行未變更的行內留言。Azure DevOps 列出兩者之間有 2 個路徑變更（見「查證與限制」）；位於其中的已回報發現：F-1。\*\*\n\n/);
   assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-CN'), /^\*\*审查期间 PR 源码有新的 commit：本报告描述的是 `bbbbbbbbbbbb`；/);
   // What Azure DevOps listed: a list that is cut says "at least", one that names no file says so, one that could not
   // be read says that, and none of them names a finding that is not in a listed path.
@@ -264,7 +264,7 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: { ...move, files: [], findings: [] } }), 'en'), /did not change\. Azure DevOps lists no changed file between the two\.\*\*/);
   const unlisted = { reviewed: move.reviewed, current: move.current, reviewedIteration: 1, currentIteration: 2, listError: 'Azure DevOps failed PR changes since iteration 1 (HTTP 503).' };
   assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: unlisted }), 'en'), /did not change\. What changed after it could not be listed\.\*\*/);
-  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: unlisted }), 'zh-TW'), /留言。審查之後改了哪些檔案無法列出。\*\*/);
+  assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: unlisted }), 'zh-TW'), /留言。無法列出審查後變更的檔案。\*\*/);
   // A review whose source did not move says nothing of it.
   assert.doesNotMatch(renderFinalReport(final('COMPLETE'), 'en'), /PR source moved/);
 });
@@ -376,13 +376,13 @@ test('the coverage line gives two numbers for several passes: the files reviewed
   // Every file was reviewed, so the coverage is complete; one file was reviewed by one pass only.
   const partly = coverage({ files: 3, passes: 2, reviewedOnce: 3, reviewedByAll: 2, failedSessions: 1 });
   assert.equal(line(partly), '**Coverage:** complete — 3/3 changed file(s) reviewed, 2/3 in all 2 passes');
-  assert.equal(line(partly, 'zh-TW'), '**覆蓋範圍:** 完整 — 已審查 3/3 個變更檔, 2/3 個在全部 2 次審查都審過');
-  assert.equal(line(partly, 'zh-CN'), '**覆盖范围:** 完整 — 已审查 3/3 个变更文件, 2/3 个在全部 2 次审查都审过');
+  assert.equal(line(partly, 'zh-TW'), '**覆蓋範圍:** 完整 — 已審查 3/3 個變更檔, 2/3 個在全部 2 次審查中皆已審查');
+  assert.equal(line(partly, 'zh-CN'), '**覆盖范围:** 完整 — 已审查 3/3 个变更文件, 2/3 个在全部 2 次审查中均已审查');
   assert.equal(line(coverage({ files: 3, passes: 4, reviewedOnce: 3, reviewedByAll: 3 })), '**Coverage:** complete — 3/3 changed file(s) reviewed, 3/3 in all 4 passes');
   // A file no pass reviewed makes it incomplete, with the fixed reason before the numbers.
   const missed = coverage({ complete: false, unreviewedFiles: 1, reasons: ['shard-failed'], files: 3, passes: 2, reviewedOnce: 2, reviewedByAll: 1, failedSessions: 2 });
   assert.equal(line(missed), '**Coverage:** incomplete (1 changed file(s) not reviewed) — 2/3 changed file(s) reviewed, 1/3 in all 2 passes');
-  assert.equal(line(missed, 'zh-TW'), '**覆蓋範圍:** 不完整 (1 個變更檔未審查) — 已審查 2/3 個變更檔, 1/3 個在全部 2 次審查都審過');
+  assert.equal(line(missed, 'zh-TW'), '**覆蓋範圍:** 不完整 (1 個變更檔未審查) — 已審查 2/3 個變更檔, 1/3 個在全部 2 次審查中皆已審查');
   // One pass: one number. Unfinished checks leave it incomplete although every file was reviewed.
   assert.equal(line(coverage({ files: 3, reviewedOnce: 3, reviewedByAll: 3 })), '**Coverage:** complete — 3/3 changed file(s) reviewed');
   assert.equal(line(coverage({ complete: false, reasons: ['reviewer-gaps'], files: 3, reviewedOnce: 3, reviewedByAll: 3 })), '**Coverage:** incomplete (the reviewer reported unfinished checks) — 3/3 changed file(s) reviewed');
@@ -407,8 +407,8 @@ test('under its coverage line a report names the changed files that the numbers 
   // Two passes: one file no pass reviewed, one that a single pass reviewed. The numbers say 3/4 and 2/4.
   const partly = review(files, [['/a.ts', '/c.ts'], ['/a.ts', '/b.ts', '/c.ts']]);
   assert.match(renderFinalReport(partly, 'en'), /\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 3\/4 changed file\(s\) reviewed, 2\/4 in all 2 passes\n\n- Not reviewed \(1\): `\/d\.ts`\n- Reviewed, but not in every pass \(1\): `\/b\.ts`\n\n## PR Review Summary\n/);
-  assert.equal(rows(partly, 'zh-TW'), '\n- 未審查（1 個）：`/d.ts`\n- 有審查，但不是每次都審過（1 個）：`/b.ts`');
-  assert.equal(rows(partly, 'zh-CN'), '\n- 未审查（1 个）：`/d.ts`\n- 有审查，但不是每次都审过（1 个）：`/b.ts`');
+  assert.equal(rows(partly, 'zh-TW'), '\n- 未審查（1 個）：`/d.ts`\n- 已審查，但並非每次審查皆涵蓋（1 個）：`/b.ts`');
+  assert.equal(rows(partly, 'zh-CN'), '\n- 未审查（1 个）：`/d.ts`\n- 已审查，但并非每次审查均涵盖（1 个）：`/b.ts`');
   // Whichever pass missed a file, in the order of the changed files and not of the passes' lists.
   assert.equal(rows(review(files, [[...files].reverse(), ['/d.ts', '/b.ts', '/a.ts'], ['/d.ts', '/c.ts', '/a.ts']])), '\n- Reviewed, but not in every pass (2): `/b.ts`, `/c.ts`');
   assert.equal(rows(review(files, [['/d.ts'], ['/d.ts']]), 'zh-TW'), '\n- 未審查（3 個）：`/a.ts`、`/b.ts`、`/c.ts`');
@@ -524,26 +524,26 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       unchecked: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
       rated: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
       own: 'The severities are the reviewers\' own.', end: 'No separate verification ran, and nothing was decided by voting.' },
-    'zh-TW': { join: '', one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔由 ${n} 次獨立的審查各審一遍，每個分片各用一個工作階段。`,
-      oneAsked: '每個分片的變更檔交給一個審查工作階段審查。', severalAsked: n => `變更檔安排了 ${n} 次獨立的審查，每個分片各用一個工作階段。`,
-      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此沒審到的部分見覆蓋範圍。`,
-      checks: '審查者依自己讀到的原始碼查證自己的發現，runtime 檢查每則回報的發現的形式與來源。',
-      none: '沒有任何審查工作階段給出可用的審查，紀錄中的發現只是未經查證的觀察。',
-      some: '給出可用審查的工作階段依自己讀到的原始碼查證自己的發現，runtime 檢查每則回報的發現的形式與來源。',
-      merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一個檔案回報的發現，沒有合併任何一則。',
+    'zh-TW': { join: '', one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+      oneAsked: '每個分片的變更檔交由一個審查工作階段審查。', severalAsked: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
+      checks: '審查者依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
+      none: '沒有任何審查工作階段提供可用的審查結果，紀錄中的發現僅為未經查證的觀察。',
+      some: '提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
+      merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       unchecked: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
-      rated: '嚴重度由一個沒有工具的評定工作階段只依發現的文字評定。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者給的等級。`,
-      own: '嚴重度是審查者自己給的。', end: '沒有另外的驗證，也不是多數決。' },
-    'zh-CN': { join: '', one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件由 ${n} 次独立的审查各审一遍，每个分片各用一个会话。`,
-      oneAsked: '每个分片的变更文件交给一个审查会话审查。', severalAsked: n => `变更文件安排了 ${n} 次独立的审查，每个分片各用一个会话。`,
-      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此没审到的部分见覆盖范围。`,
-      checks: '审查者依自己读到的源码查证自己的发现，runtime 检查每则报告的发现的形式与来源。',
-      none: '没有任何审查会话给出可用的审查，记录中的发现只是未经查证的观察。',
-      some: '给出可用审查的会话依自己读到的源码查证自己的发现，runtime 检查每则报告的发现的形式与来源。',
-      merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一个文件报告的发现，没有合并任何一则。',
+      rated: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
+      own: '嚴重度由審查者自行評定。', end: '沒有另外的驗證，也不是多數決。' },
+    'zh-CN': { join: '', one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
+      oneAsked: '每个分片的变更文件交由一个审查会话审查。', severalAsked: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
+      checks: '审查者依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
+      none: '没有任何审查会话提供可用的审查结果，记录中的发现仅为未经查证的观察。',
+      some: '提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
+      merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       unchecked: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
-      rated: '严重度由一个没有工具的评定会话只依发现的文字评定。', kept: count => `${count} 则发现没有可用的评定，沿用审查者给的等级。`,
-      own: '严重度是审查者自己给的。', end: '没有另外的验证，也不是多数决。' },
+      rated: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`,
+      own: '严重度由审查者自行评定。', end: '没有另外的验证，也不是多数决。' },
   };
   const passes = (...counts) => ({ passes: counts.map(([sessions, failed], index) => ({ pass: index + 1, model: index ? 'p/b' : 'p/a', sessions, failed })) });
   const check = (groups, failed, merged) => ({ duplicateCheck: { groups, failed, merged, refused: 0 } });
@@ -896,36 +896,36 @@ test('the method of a --since review says what it builds on first, and of this r
       own: 'The findings this run reported have their reviewers\' own severities; an earlier finding keeps the level it had.', level: 'An earlier finding keeps the level it had.',
       end: 'No separate verification ran, and nothing was decided by voting.' },
     'zh-TW': { join: '',
-      lead: '這份審查沿用 commit cccccccccccc 的審查 abcd1234。這次審查了 2 個變更檔；另有 3 個變更檔沿用那份審查的覆蓋結果。',
-      none: '這份審查沿用 commit cccccccccccc 的審查 abcd1234。這次沒有需要審查的檔案，所以沒有審查者執行：3 個變更檔沿用那份審查的覆蓋結果。',
-      checked: (findings, sessions) => `那份審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，要它們比對當初回報時與現在這兩個 commit 的原始碼。這項檢查沒有執行程式，也沒有另外的驗證：對於修正，runtime 只確認了它指出的行確實有變動。`,
-      lost: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；那些發現當作還沒修好。`,
-      one: '這次審查的檔案，每個分片由一個審查工作階段審查。', several: '這次審查的檔案由 2 次獨立的審查各審一遍，每個分片各用一個工作階段。',
-      oneAsked: '這次審查的檔案，每個分片交給一個審查工作階段審查。', severalAsked: '這次審查的檔案安排了 2 次獨立的審查，每個分片各用一個工作階段。',
-      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此沒審到的部分見覆蓋範圍。`,
-      checks: '這次的審查者依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
-      some: '這次給出可用審查的工作階段依自己讀到的原始碼查證自己的發現，runtime 檢查這次回報的每則發現的形式與來源。',
-      merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一個檔案回報的發現，沒有合併任何一則。',
+      lead: '本審查沿用 commit cccccccccccc 的審查 abcd1234。本次審查 2 個變更檔；另有 3 個變更檔沿用該審查的覆蓋結果。',
+      none: '本審查沿用 commit cccccccccccc 的審查 abcd1234。本次沒有需要審查的檔案，因此未啟動審查者：3 個變更檔沿用該審查的覆蓋結果。',
+      checked: (findings, sessions) => `該審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，並要求其比對回報當時與目前這兩個 commit 的原始碼。此項檢查未執行程式，也沒有另外的驗證：對於修正，runtime 僅確認其指出的行確實有變動。`,
+      lost: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；相關發現視為未修正。`,
+      one: '本次審查的檔案，每個分片由一個審查工作階段審查。', several: '本次審查的檔案經 2 次獨立審查，每個分片各使用一個工作階段。',
+      oneAsked: '本次審查的檔案，每個分片交由一個審查工作階段審查。', severalAsked: '本次審查的檔案已安排 2 次獨立審查，每個分片各使用一個工作階段。',
+      failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
+      checks: '本次的審查者依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
+      some: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
+      merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       unchecked: '1 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。',
-      rated: '這次回報的發現，嚴重度由一個沒有工具的評定工作階段只依發現的文字評定；先前的發現維持原來的等級。',
-      kept: '2 則發現沒有可用的評定，沿用審查者給的等級。',
-      own: '這次回報的發現，嚴重度是審查者自己給的；先前的發現維持原來的等級。', level: '先前的發現維持原來的等級。',
+      rated: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
+      kept: '2 則發現沒有可用的評定，沿用審查者評定的等級。',
+      own: '本次回報的發現，嚴重度由審查者自行評定；先前的發現維持原等級。', level: '先前的發現維持原等級。',
       end: '沒有另外的驗證，也不是多數決。' },
     'zh-CN': { join: '',
-      lead: '这份审查沿用 commit cccccccccccc 的审查 abcd1234。这次审查了 2 个变更文件；另有 3 个变更文件沿用那份审查的覆盖结果。',
-      none: '这份审查沿用 commit cccccccccccc 的审查 abcd1234。这次没有需要审查的文件，所以没有审查者运行：3 个变更文件沿用那份审查的覆盖结果。',
-      checked: (findings, sessions) => `那份审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，要它们比对当初报告时与现在这两个 commit 的源码。这项检查没有运行代码，也没有另外的验证：对于修复，runtime 只确认了它指出的行确实有变动。`,
-      lost: count => `其中 ${count} 个会话失败或没有可用的答案；那些发现当作还没修好。`,
-      one: '这次审查的文件，每个分片由一个审查会话审查。', several: '这次审查的文件由 2 次独立的审查各审一遍，每个分片各用一个会话。',
-      oneAsked: '这次审查的文件，每个分片交给一个审查会话审查。', severalAsked: '这次审查的文件安排了 2 次独立的审查，每个分片各用一个会话。',
-      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此没审到的部分见覆盖范围。`,
-      checks: '这次的审查者依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
-      some: '这次给出可用审查的会话依自己读到的源码查证自己的发现，runtime 检查这次报告的每则发现的形式与来源。',
-      merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一个文件报告的发现，没有合并任何一则。',
+      lead: '本审查沿用 commit cccccccccccc 的审查 abcd1234。本次审查 2 个变更文件；另有 3 个变更文件沿用该审查的覆盖结果。',
+      none: '本审查沿用 commit cccccccccccc 的审查 abcd1234。本次没有需要审查的文件，因此未启动审查者：3 个变更文件沿用该审查的覆盖结果。',
+      checked: (findings, sessions) => `该审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，并要求其比对报告当时与目前这两个 commit 的源码。此项检查未运行代码，也没有另外的验证：对于修复，runtime 仅确认其指出的行确实有变动。`,
+      lost: count => `其中 ${count} 个会话失败或没有可用的答案；相关发现视为未修复。`,
+      one: '本次审查的文件，每个分片由一个审查会话审查。', several: '本次审查的文件经 2 次独立审查，每个分片各使用一个会话。',
+      oneAsked: '本次审查的文件，每个分片交由一个审查会话审查。', severalAsked: '本次审查的文件已安排 2 次独立审查，每个分片各使用一个会话。',
+      failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
+      checks: '本次的审查者依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
+      some: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
+      merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       unchecked: '1 个文件的重复检查失败，这些文件的发现可能彼此重复。',
-      rated: '这次报告的发现，严重度由一个没有工具的评定会话只依发现的文字评定；先前的发现维持原来的等级。',
-      kept: '2 则发现没有可用的评定，沿用审查者给的等级。',
-      own: '这次报告的发现，严重度是审查者自己给的；先前的发现维持原来的等级。', level: '先前的发现维持原来的等级。',
+      rated: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
+      kept: '2 则发现没有可用的评定，沿用审查者评定的等级。',
+      own: '本次报告的发现，严重度由审查者自行评定；先前的发现维持原等级。', level: '先前的发现维持原等级。',
       end: '没有另外的验证，也不是多数决。' },
   };
   const passes = (...counts) => ({ passes: counts.map(([sessions, failed], index) => ({ pass: index + 1, model: index ? 'p/b' : 'p/a', sessions, failed })) });
@@ -966,8 +966,8 @@ test('the provenance of a --since review names the models of the reviews it buil
   const text = provenanceReport(provenance, review, 'en');
   assert.ok(text.includes(`\n\n${methodText(review.method, 'en')}\n\n${table}| Review | \`p/a\` | 1 | 1 |\n| Severity rating | \`p/a\` | 1 | — |\n\n` +
     'Models of the stages of the reviews this one builds on (review abcd1234 and those before it): `p/old`, `p/older#high`\n\nIDs identify the models selected in OpenCode'), text);
-  assert.match(provenanceReport(provenance, review, 'zh-TW'), /\n\n這份審查所沿用的審查（審查 abcd1234 與更早的）各階段的模型： `p\/old`, `p\/older#high`\n\n/);
-  assert.match(provenanceReport(provenance, review, 'zh-CN'), /\n\n这份审查所沿用的审查（审查 abcd1234 与更早的）各阶段的模型： `p\/old`, `p\/older#high`\n\n/);
+  assert.match(provenanceReport(provenance, review, 'zh-TW'), /\n\n本審查所沿用的審查（審查 abcd1234 與更早的審查）各階段的模型： `p\/old`, `p\/older#high`\n\n/);
+  assert.match(provenanceReport(provenance, review, 'zh-CN'), /\n\n本审查所沿用的审查（审查 abcd1234 与更早的审查）各阶段的模型： `p\/old`, `p\/older#high`\n\n/);
   // No file had to be reviewed: the table of this run's stages has one row that says so, and the earlier models follow.
   const carriedOnly = final('COMPLETE', { method: sinceMethod({ files: { reviewed: 0, carried: 5 } }, { passes: [] }), dispositions: [earlier('F-1')] });
   assert.ok(provenanceReport({ mode: 'review', stages: [] }, carriedOnly, 'en').includes(`${table}| — | — | — | — |\n\nModels of the stages of the reviews this one builds on (review abcd1234 and those before it): \`p/old\`\n\n`));
@@ -1009,10 +1009,10 @@ test('the PR comments section of a --since review that carries a person\'s adjus
   const notes = {
     en: ['This review carries a person\'s adjustments from review abcd1234 (the preview states them): preview its comments first, then post from that preview; `/pr-comment --publish` without a preview is refused. `/pr-comment --reset` lifts the adjustments.',
       '**Automatic publication** (`--publish`): this review carries a person\'s adjustments from review abcd1234, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person\'s.'],
-    'zh-TW': ['這份審查帶著從審查 abcd1234 帶入、由人做的調整（預覽會列出）：先預覽留言，再從那份預覽發布；沒有預覽就下 `/pr-comment --publish` 會被拒絕。`/pr-comment --reset` 取消這些調整。',
-      '**自動發布**（`--publish`）：這份審查帶著從審查 abcd1234 帶入、由人做的調整，所以不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；要不要發布這份預覽由人決定。'],
-    'zh-CN': ['这份审查带着从审查 abcd1234 带入、由人做的调整（预览会列出）：先预览留言，再从那份预览发布；没有预览就下 `/pr-comment --publish` 会被拒绝。`/pr-comment --reset` 取消这些调整。',
-      '**自动发布**（`--publish`）：这份审查带着从审查 abcd1234 带入、由人做的调整，所以不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；要不要发布这份预览由人决定。'],
+    'zh-TW': ['本審查含有自審查 abcd1234 帶入的人工調整（預覽會列出）：請先預覽留言，再從該預覽發布；沒有預覽時，`/pr-comment --publish` 會被拒絕。`/pr-comment --reset` 可取消這些調整。',
+      '**自動發布**（`--publish`）：本審查含有自審查 abcd1234 帶入的人工調整，因此不會自動發布。AZPR 接著以另一道指令依這些調整規劃留言預覽，並另送收據；是否發布該預覽由人工決定。'],
+    'zh-CN': ['本审查含有自审查 abcd1234 带入的人工调整（预览会列出）：请先预览留言，再从该预览发布；没有预览时，`/pr-comment --publish` 会被拒绝。`/pr-comment --reset` 可取消这些调整。',
+      '**自动发布**（`--publish`）：本审查含有自审查 abcd1234 带入的人工调整，因此不会自动发布。AZPR 接着以另一条命令依这些调整规划留言预览，并另送回执；是否发布该预览由人工决定。'],
   };
   for (const [language, [note, automatic]] of Object.entries(notes)) {
     const plain = renderCommentActions('12345678', language), carried = renderCommentActions('12345678', language, undefined, { carried: 'abcd1234' });
@@ -1058,25 +1058,25 @@ test('the report of a --since review has its opening first, marks each earlier f
         gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which this review does not hold either', 'needs-info': 'it needed more information and was never reported' } },
     'zh-TW': { checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
-      carried: '**先前的發現:** 還在，由 `cccccccccccc` 的審查 abcd1234 回報', was: '，當時在 `` head:/src/a`b.ts:9 ``', end: '。',
+      carried: '**先前的發現:** 未修正，由 `cccccccccccc` 的審查 abcd1234 回報', was: '，當時位於 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通過 runtime 的形式與來源檢查；沒有另外的驗證。',
-      decision: '- **F-1, F-2 — REPORTED:** 來自審查 abcd1234：回報它的那次審查由審查者自行查證；現在的狀態見「先前的發現」。沒有另外的驗證。',
-      retired: '## 這份審查不再保留的其他發現\n\n這些是審查 abcd1234 或它之前的審查裡的發現，不在這份審查的發現之中；每一行說明原因。',
-      earlier: '（在這份審查之前就已移出；這份審查的文字仍提到它）',
-      reasons: { changed: '檔案前後兩個版本的比對，沒有顯示它那幾行原樣不變而且仍然相連', repeated: '它那幾行的文字在檔案裡出現不只一次（先前或現在的版本），無法確認它還是其中的同一處', limit: '檔案改動太大，無法對出它的行',
-        range: '它的行不是先前審查讀到的檔案裡的行', binary: '檔案是二進位，無法比對', 'too-large': '檔案太大，無法比對', unreadable: '先前的 commit 讀不到它的檔案',
-        gone: '它的檔案不在了', renamed: 'Azure DevOps 列出了牽涉到它路徑的重新命名，無法確認這個路徑上還是先前那份審查看到的那個檔案', base: '它在目標分支那一側，而這個檔案在 PR 變更清單裡的項目，無法確認就是先前那份審查看到的那一個；那一側的行不會逐行對照', location: '它沒有指出行號',
-        merged: '它被併入 F-3，而 F-3 也不在這份審查裡了', 'needs-info': '它需要更多資訊，從未回報' } },
+      decision: '- **F-1, F-2 — REPORTED:** 來自審查 abcd1234：於回報此發現的審查中由審查者自行查證；目前狀態見「先前的發現」。沒有另外的驗證。',
+      retired: '## 本審查不再保留的其他發現\n\n以下為審查 abcd1234 或更早審查中的發現，不列入本審查的發現；各行說明原因。',
+      earlier: '（於本審查之前已移出；本審查的文字仍提及）',
+      reasons: { changed: '比對檔案的前後兩個版本後，無法確認其所在行維持不變且仍相連', repeated: '其所在行的文字在檔案中出現超過一次（先前或目前的版本），無法確認仍為同一處', limit: '檔案變動過大，無法對應其所在行',
+        range: '其行號不在先前審查所讀取的檔案範圍內', binary: '檔案為二進位檔，無法比對', 'too-large': '檔案過大，無法比對', unreadable: '無法讀取其檔案在先前 commit 的內容',
+        gone: '其檔案已不存在', renamed: 'Azure DevOps 列出涉及其路徑的重新命名，無法確認此路徑上仍為先前審查所見的檔案', base: '位於目標分支側，而此檔案在 PR 變更清單中的項目，無法確認與先前審查所見的相同；該側的行不進行逐行對照', location: '未指出行號',
+        merged: '已併入 F-3，而 F-3 也已不在本審查中', 'needs-info': '需要更多資訊，未曾回報' } },
     'zh-CN': { checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
-      carried: '**先前的发现:** 还在，由 `cccccccccccc` 的审查 abcd1234 报告', was: '，当时在 `` head:/src/a`b.ts:9 ``', end: '。',
+      carried: '**先前的发现:** 未修复，由 `cccccccccccc` 的审查 abcd1234 报告', was: '，当时位于 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通过 runtime 的形式与来源检查；没有另外的验证。',
-      decision: '- **F-1, F-2 — REPORTED:** 来自审查 abcd1234：报告它的那次审查由审查者自行查证；现在的状态见“先前的发现”。没有另外的验证。',
-      retired: '## 这份审查不再保留的其他发现\n\n这些是审查 abcd1234 或它之前的审查里的发现，不在这份审查的发现之中；每一行说明原因。',
-      earlier: '（在这份审查之前就已移出；这份审查的文字仍提到它）',
-      reasons: { changed: '文件前后两个版本的比对，没有显示它那几行原样不变而且仍然相连', repeated: '它那几行的文字在文件里出现不止一次（先前或现在的版本），无法确认它还是其中的同一处', limit: '文件改动太大，无法对出它的行',
-        range: '它的行不是先前审查读到的文件里的行', binary: '文件是二进制，无法比对', 'too-large': '文件太大，无法比对', unreadable: '先前的 commit 读不到它的文件',
-        gone: '它的文件不在了', renamed: 'Azure DevOps 列出了牵涉到它路径的重命名，无法确认这个路径上还是先前那份审查看到的那个文件', base: '它在目标分支那一侧，而这个文件在 PR 变更清单里的条目，无法确认就是先前那份审查看到的那一个；那一侧的行不会逐行对照', location: '它没有指出行号',
-        merged: '它被并入 F-3，而 F-3 也不在这份审查里了', 'needs-info': '它需要更多信息，从未报告' } },
+      decision: '- **F-1, F-2 — REPORTED:** 来自审查 abcd1234：于报告此发现的审查中由审查者自行查证；目前状态见“先前的发现”。没有另外的验证。',
+      retired: '## 本审查不再保留的其他发现\n\n以下为审查 abcd1234 或更早审查中的发现，不列入本审查的发现；各行说明原因。',
+      earlier: '（于本审查之前已移出；本审查的文字仍提及）',
+      reasons: { changed: '比对文件的前后两个版本后，无法确认其所在行维持不变且仍相连', repeated: '其所在行的文字在文件中出现超过一次（先前或目前的版本），无法确认仍为同一处', limit: '文件变动过大，无法对应其所在行',
+        range: '其行号不在先前审查所读取的文件范围内', binary: '文件为二进制文件，无法比对', 'too-large': '文件过大，无法比对', unreadable: '无法读取其文件在先前 commit 的内容',
+        gone: '其文件已不存在', renamed: 'Azure DevOps 列出涉及其路径的重命名，无法确认此路径上仍为先前审查所见的文件', base: '位于目标分支侧，而此文件在 PR 变更清单中的条目，无法确认与先前审查所见的相同；该侧的行不进行逐行对照', location: '未指出行号',
+        merged: '已并入 F-3，而 F-3 也已不在本审查中', 'needs-info': '需要更多信息，未曾报告' } },
   };
   const reasons = Object.keys(texts.en.reasons);
   for (const [language, w] of Object.entries(texts)) {
@@ -1239,29 +1239,29 @@ test('the report of a --since review says of each earlier finding whether it is 
   ].join('\n'));
   // In the other languages: the runtime's words are theirs, the check's stay as it wrote them.
   assert.equal(sectionOf(rows, retired, 'zh-TW'), [
-    '## 先前的發現', '', '這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。',
-    '', '### 還在：5 則', '',
-    `- **F-3**（low, ${place}） — Defect F-3`, '  - 檢查的理由：Read as open.',
-    `- **F-4**（high, ${place}） — Defect F-4`, '  - 審查者又回報了它。檢查的理由：Read as open.',
-    `- **F-5**（high, ${place}） — Defect F-5`, '  - 檢查說它已修正，但審查者又回報了它。檢查的理由：Read as open.',
-    `- **F-12**（high, ${place}） — Defect F-12`, '  - PR 還停在回報它的那個 commit',
-    `- **F-13**（high, ${place}） — Defect F-13`, '  - 檢查的理由：Read as open.（沿用審查 0000aaaa 的判斷，之後沒有新的推送）',
+    '## 先前的發現', '', '這些狀態為模型閱讀程式碼後的判斷：此項檢查未執行程式，也沒有另外的驗證。對於修正，AZPR 僅確認其指出的行確實有變動。',
+    '', '### 未修正：5 則', '',
+    `- **F-3**（low, ${place}） — Defect F-3`, '  - 判斷理由：Read as open.',
+    `- **F-4**（high, ${place}） — Defect F-4`, '  - 審查者再次回報。判斷理由：Read as open.',
+    `- **F-5**（high, ${place}） — Defect F-5`, '  - 檢查判定為已修正，但審查者再次回報。判斷理由：Read as open.',
+    `- **F-12**（high, ${place}） — Defect F-12`, '  - PR 仍停留在回報此發現的 commit',
+    `- **F-13**（high, ${place}） — Defect F-13`, '  - 判斷理由：Read as open.（沿用審查 0000aaaa 的判斷，其後沒有新的推送）',
     '', '### 部分修正：1 則', '',
-    `- **F-2**（medium, ${place}） — Defect F-2`, '  - 還差什麼：One caller is left.', '  - 審查者又回報了它。檢查的理由：Read as partly.',
-    '  - 修正的地方：`head:/src/a.ts:9`、`/src/a.ts:2`（在 `cccccccccccc` 裡，現在已不在）、`head:/src/b.ts:1`、另有 2 處',
-    '', '### 無法判斷（當作還沒修好）：5 則', '',
-    `- **F-1**（high, ${place}） — Defect F-1`, '  - 檢查說它已修正，但審查者是不是又回報了它，無法確定。檢查的理由：Read as fixed.',
-    `- **F-6**（high, ${place}） — Defect F-6`, '  - 它的檢查沒有完成；再執行一次 `--since` 會重新檢查',
-    `- **F-7**（high, ${place}） — Defect F-7`, '  - 檢查沒有對它給出可用的答案',
-    `- **F-10**（high, ${place}） — Defect F-10`, '  - 檢查的理由：Read as unclear.',
-    `- **F-11**（high, ${place}） — Defect F-11`, '  - 檢查說它部分修正，但指出的行沒有一行確認有變動。檢查的理由：Read as unclear.',
+    `- **F-2**（medium, ${place}） — Defect F-2`, '  - 尚待修正：One caller is left.', '  - 審查者再次回報。判斷理由：Read as partly.',
+    '  - 修正位置：`head:/src/a.ts:9`、`/src/a.ts:2`（位於 `cccccccccccc`，目前已不存在）、`head:/src/b.ts:1`、另有 2 處',
+    '', '### 無法判斷（視為未修正）：5 則', '',
+    `- **F-1**（high, ${place}） — Defect F-1`, '  - 檢查判定為已修正，但無法確定審查者是否再次回報。判斷理由：Read as fixed.',
+    `- **F-6**（high, ${place}） — Defect F-6`, '  - 檢查未完成；再次執行 `--since` 會重新檢查',
+    `- **F-7**（high, ${place}） — Defect F-7`, '  - 檢查未提供可用的結果',
+    `- **F-10**（high, ${place}） — Defect F-10`, '  - 判斷理由：Read as unclear.',
+    `- **F-11**（high, ${place}） — Defect F-11`, '  - 檢查判定為部分修正，但其指出的行均無法確認有變動。判斷理由：Read as unclear.',
     '', '### 已修正：2 則', '',
-    '- **F-14**（low, `head:/src/old.ts:4-6`） — Old defect F-14', '  - 檢查的理由：F-14 is corrected.', '  - 修正的地方：`` /src/`old`.ts:2-3 ``（在 `aaaaaaaaaaaa` 裡，現在已不在）',
-    '- **F-15**', '  - 檢查的理由：F-15 is corrected.', '  - 修正的地方：`head:/src/new.ts:7`',
+    '- **F-14**（low, `head:/src/old.ts:4-6`） — Old defect F-14', '  - 判斷理由：F-14 is corrected.', '  - 修正位置：`` /src/`old`.ts:2-3 ``（位於 `aaaaaaaaaaaa`，目前已不存在）',
+    '- **F-15**', '  - 判斷理由：F-15 is corrected.', '  - 修正位置：`head:/src/new.ts:7`',
   ].join('\n'));
   const simplified = sectionOf(rows, retired, 'zh-CN');
-  assert.deepEqual(simplified.split('\n').filter(line => line.startsWith('#')), ['## 先前的发现', '### 还在：5 则', '### 部分修复：1 则', '### 无法判断（当作还没修好）：5 则', '### 已修复：2 则']);
-  assert.ok(simplified.includes('\n  - 修复的地方：`head:/src/a.ts:9`、`/src/a.ts:2`（在 `cccccccccccc` 里，现在已不在）、`head:/src/b.ts:1`、另有 2 处\n'), simplified);
+  assert.deepEqual(simplified.split('\n').filter(line => line.startsWith('#')), ['## 先前的发现', '### 未修复：5 则', '### 部分修复：1 则', '### 无法判断（视为未修复）：5 则', '### 已修复：2 则']);
+  assert.ok(simplified.includes('\n  - 修复位置：`head:/src/a.ts:9`、`/src/a.ts:2`（位于 `cccccccccccc`，目前已不存在）、`head:/src/b.ts:1`、另有 2 处\n'), simplified);
   // Only a reason of the check makes the states a model's: where every session failed, or nothing was pushed since, none is one.
   for (const only of [[rows[5]], [rows[9]], [rows[5], rows[9]]]) assert.doesNotMatch(sectionOf(only), /model's reading/);
   // Without an earlier finding there is no section; the opening says so.

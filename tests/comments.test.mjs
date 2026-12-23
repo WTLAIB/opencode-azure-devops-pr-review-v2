@@ -1394,9 +1394,9 @@ test('the summary of a --since review names the commit of the earlier review and
   // An exclusion of carried findings alone changes nothing in a review that reported none.
   assert.match(summary({ ...none, adjustments: { excluded: ['F-1'], severity: {} } }).content, /\n\nNothing was reported new since the review of `cccccccccccc`\.\n\n/);
   // In the review's language.
-  for (const [language, some, nothing, listed] of [['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
-    ['zh-Hant-HK', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '這裡列出的發現沒有一個是自 `cccccccccccc` 的審查之後新回報的。'],
-    ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2、F-4', '自 `cccccccccccc` 的审查之后没有新报告的发现。', '这里列出的发现没有一个是自 `cccccccccccc` 的审查之后新报告的。']]) {
+  for (const [language, some, nothing, listed] of [['zh-TW', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '此處列出的發現均非自 `cccccccccccc` 的審查之後新回報。'],
+    ['zh-Hant-HK', '自 `cccccccccccc` 的審查之後新回報：F-2、F-4', '自 `cccccccccccc` 的審查之後沒有新回報的發現。', '此處列出的發現均非自 `cccccccccccc` 的審查之後新回報。'],
+    ['zh-CN', '自 `cccccccccccc` 的审查之后新报告：F-2、F-4', '自 `cccccccccccc` 的审查之后没有新报告的发现。', '此处列出的发现均非自 `cccccccccccc` 的审查之后新报告。']]) {
     assert.ok(summary({ ...r, outputLanguage: language }).content.includes(`\n\n${some}\n\n`), language);
     assert.ok(summary({ ...none, outputLanguage: language }).content.includes(`\n\n${nothing}\n\n`), language);
     assert.ok(summary({ ...left, outputLanguage: language }).content.includes(`\n\n${listed}\n\n`), language);

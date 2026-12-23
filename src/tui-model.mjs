@@ -23,7 +23,8 @@ const HEAD = /^\[AZPR(?: ([a-f0-9]{8}))?\] ?(?:([A-Z_]+)\b)?/;
 const STAGE = new RegExp(`^- (azpr-[a-z-]+)(?: \\[([^\\]]+)\\])?: ([A-Z_]+); session=(${SESSION})`, 'gm');
 // The block of a notice that encloses a document: its name (report or comment) and its text.
 const DATA = /<azpr_(report|comment)_data>\n([\s\S]*?)\n<\/azpr_\1_data>/;
-const REPORT_SESSION = new RegExp(`Report delivery: report queued to session=(${SESSION})\\.`);
+// A line of its own in a receipt: what a failure's reason quotes within its line names no session.
+const REPORT_SESSION = new RegExp(`^Report delivery: report queued to session=(${SESSION})\\.$`, 'm');
 // A comment run names the review it acts on: in its STARTED notice and in the head of its receipt. In the STARTED
 // notice the words are read only where the runtime writes them: in a comment run's notice, right after the fixed
 // sentence that every STARTED notice holds. A review's STARTED notice can hold the repository's name (a review made
@@ -40,6 +41,8 @@ const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
 // whose process ended before it had one (a later process delivers it): the run has ended, but that is not what
 // happened last.
 const REPLACED = 'REPLACED', INTERRUPTED = 'INTERRUPTED';
+// The status of a run that did not finish, where the run itself says so (INTERRUPTED is a later process's word).
+const UNFINISHED = ['INCOMPLETE', 'CANCELLED', 'TIMED_OUT'];
 const REPORT_HEAD = '# AZPR ';
 // `/pr-comment [review] --show` answers at once with a review's saved preview, and names the review.
 const SAVED_PREVIEW = /^\[AZPR\] Saved preview of review ([a-f0-9]{8})\b/;
@@ -82,6 +85,9 @@ const enclosedIn = text => {
   const found = blockIn(text);
   return found && disclose(found[1], found[2]);
 };
+
+/** Whether a receipt brings a report or preview: it encloses one, or names the session that holds the report. */
+const bringsDocument = text => encloses(text) || REPORT_SESSION.test(ledgerOf(text));
 
 /** The text of a delivered message, or of a notice that still waits in a session's inbox. */
 export const textOf = entry =>
@@ -138,7 +144,7 @@ export const reportIn = entries => entries.map(entry => entry.text).findLast(tex
  */
 export const opensPanel = (text, metadata) =>
   typeof text === 'string' && metadata?.azpr?.panel !== 'manual' &&
-  (RUN_STARTED.test(text) || (HEAD.test(text) && (encloses(text) || REPORT_SESSION.test(ledgerOf(text)))));
+  (RUN_STARTED.test(text) || (HEAD.test(text) && bringsDocument(text)));
 
 /**
  * The same Markdown, made readable in a terminal. AZPR writes the cells of its
@@ -567,6 +573,30 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const entries = conversation === sessionID ? entriesOf(conversation)
     : mergeEntries(entriesOf(conversation), entriesOf(sessionID)).sort((a, b) => byCreation(a.id, b.id));
   const notices = noticesOf(entries);
+  // Each run's start, progress and receipts, sorted out once: a conversation may hold hundreds of runs.
+  const told = new Map();
+  for (const notice of notices) {
+    if (!notice.run || notice.kind === 'NOTE') continue;
+    if (!told.has(notice.run)) told.set(notice.run, []);
+    told.get(notice.run).push(notice);
+  }
+  const notesOf = run => told.get(run) ?? [];
+  // A run's status is its last receipt, INTERRUPTED only where it has no other: one that arrives after its run's
+  // own receipt (whose record could not be removed) changes neither the status nor what that receipt offers.
+  const receiptOf = run => {
+    const receipts = notesOf(run).filter(notice => notice.kind === 'RECEIPT');
+    return receipts.findLast(notice => notice.status !== INTERRUPTED) ?? receipts.at(-1);
+  };
+  // The runs with nothing to show: a review or a check that did not finish (refused by `--since`, failed, stopped or
+  // timed out), no receipt of which brings a document. It changed nothing of what was there before it. Not so a comment
+  // run, which may have saved adjustments before it failed, nor a run that OpenCode ended, whose review may be saved:
+  // its receipt says so.
+  const nothingToShow = new Set();
+  for (const [run, notes] of told) {
+    const command = STARTED_COMMAND.exec(notes.find(notice => notice.kind === 'STARTED')?.text ?? '')?.[1];
+    const receipts = notes.filter(notice => notice.kind === 'RECEIPT' && notice.status !== INTERRUPTED);
+    if (command && command !== 'pr-comment' && receipts.length && receipts.every(notice => UNFINISHED.includes(notice.status) && !bringsDocument(notice.text))) nothingToShow.add(run);
+  }
   // What the panel is about is what happened last: a run that started, progressed or ended, or a saved preview
   // shown again, which names its review. What a run says besides (a review's note that no preview follows can
   // arrive after the next run started) changes nothing, and neither does an answer without a document.
@@ -575,27 +605,33 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // is with INTERRUPTED, which a later process delivers for a run whose process ended first: a command typed
   // after the restart may have started before it arrived.
   // An INTERRUPTED that is all there is (its run ended before it said that it started) is the subject all the same.
-  const subject = notices.findLast(notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text)))
-    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED);
+  const counts = notice => (notice.run && notice.kind !== 'NOTE' && notice.status !== REPLACED && notice.status !== INTERRUPTED) || (notice.kind === 'ANSWER' && SAVED_PREVIEW.test(notice.text) && encloses(notice.text));
+  const last = notices.findLast(counts);
+  // A run with nothing to show is passed over, from its start to its receipt: the panel is about the last of the other
+  // notices, that notice's document with that notice's offer. Where there is nothing else, the run is shown.
+  const remains = notice => !nothingToShow.has(notice.run);
+  const subject = notices.findLast(notice => counts(notice) && remains(notice))
+    ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED && remains(notice)) ?? last;
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
   // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run
-  // that starts, another receipt) it is offered no more.
+  // that starts, another receipt) it is offered no more, unless what followed is passed over.
   const offering = subject?.kind === 'ANSWER' || (subject?.kind === 'RECEIPT' && ['PREVIEW', 'COMPLETE'].includes(subject.status)) ? subject : undefined;
   // A saved preview shown again is about its review: that review's status, sessions and report session.
   const run = answered ?? subject?.run;
-  const ofRun = notices.filter(notice => notice.run === run && notice.kind !== 'NOTE');
-  // A run's status is its last receipt, INTERRUPTED only where it has no other: one that arrives after its run's
-  // own receipt (whose record could not be removed) changes neither the status nor what that receipt offers.
-  const receiptOf = notes => notes.findLast(notice => notice.kind === 'RECEIPT' && notice.status !== INTERRUPTED) ?? notes.findLast(notice => notice.kind === 'RECEIPT');
-  const receipt = receiptOf(ofRun);
+  const ofRun = notesOf(run);
+  const receipt = receiptOf(run);
   const progress = ofRun.findLast(notice => notice.kind === 'PROGRESS');
   const started = ofRun.find(notice => notice.kind === 'STARTED');
   const status = receipt ? receipt.status : run && !answered ? 'RUNNING' : '';
+  // Where a run was passed over and nothing happened since, the view says so: what it shows is from before that run
+  // and must not be taken for its result. Not where it shows a run that started after that one.
+  const startOf = run => notices.findIndex(notice => notice.run === run && notice.kind === 'STARTED');
+  const passedOver = last?.run && last.run !== run && startOf(run) < startOf(last.run) ? { run: last.run, status: receiptOf(last.run).status } : undefined;
   // A comment run belongs with the review it acts on: that review's sessions and report stay in view.
   // Any other run stands alone, so a review under way never shows the report of the review before it.
   const reviewRun = SOURCE_REVIEW.exec(receipt?.text.split('\n')[0] ?? '')?.[1] ?? ACTS_ON.exec(started?.text ?? '')?.[1] ?? run;
-  const review = reviewRun === run ? receipt : receiptOf(notices.filter(notice => notice.run === reviewRun));
+  const review = reviewRun === run ? receipt : receiptOf(reviewRun);
   const reportSession = REPORT_SESSION.exec(ledgerOf(review?.text ?? ''))?.[1];
 
   // The document: the saved preview shown again, or the newest report or preview of the run and of the review it
@@ -690,6 +726,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     run,
     status,
     progress: status === 'RUNNING' ? progress?.text.replace(/^\[AZPR [a-f0-9]{8}\] PROGRESS — /, '') : undefined,
+    // The run that ended last, with nothing to show: what stands below is from before it.
+    ...(passedOver ? { passedOver } : {}),
     rows,
     deleted,
     markdown,
@@ -697,7 +735,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     // the notice that encloses it.
     documentHead: own || document?.session ? '' : document?.head ?? '',
     // What can be done next: the steps a review or a preview offers, for the review shown, or stopping the run
-    // under way. Absent once another notice has followed the one that offers, or the run has its receipt.
+    // under way. Absent once the run has its receipt, or another notice has followed the one that offers, unless what
+    // followed is passed over.
     ...(offered ? { next: offered } : halting ? { next: halting } : {}),
     inbox,
     notices: notes,

@@ -28,7 +28,7 @@ function record({ dispositions = [], final = {}, summary = {}, since, ...rest } 
 const builds = (more = {}) => ({ review: 'abcd1234', commit: X, iteration: 1, round: 2, files: { reviewed: 3, carried: 4 }, findings: { open: 0, partly: 0, unclear: 0, fixed: 0, new: 0 },
   check: { findings: 0, sessions: 0, failed: 0, undecided: 0 }, lastId: 9, retired: [], models: ['p/m'], comments: [], ...more });
 const fixed = (id, review = 'abcd1234') => ({ id, review, status: 'REPORTED', reason: 'fixed', severity: 'high', location: 'head:/src/a.ts:3', summary: `Defect ${id}` });
-const verdicts = { en: ['Can be wrapped up', 'Cannot be wrapped up yet'], 'zh-TW': ['可以收尾', '還不能收尾'], 'zh-CN': ['可以收尾', '还不能收尾'] };
+const verdicts = { en: ['Can be wrapped up', 'Cannot be wrapped up yet'], 'zh-TW': ['已達結案條件', '未達結案條件'], 'zh-CN': ['已达结案条件', '未达结案条件'] };
 const report = (review, language = 'en') => renderWrapUp(wrapUp(review), language, { command: '/pr-review --since', link: thread => threadPage(target, thread) });
 
 test('each fact that is in the way is in the way by itself, and what is only listed never is', () => {
@@ -159,29 +159,29 @@ const approved = () => record({
 
 test('the report opens with the round, the earlier findings by state, the new ones by the code they stand on, the verdict, what is not in the way, how to go on and the comments that can be closed', () => {
   assert.equal(report(approved(), 'zh-TW'), [
-    '**第 2 輪** · 審查到 `eeeeeeeeeeee`（上一輪 `cccccccccccc`，審查 abcd1234） · 這次審查 3 個檔案，沿用 4 個',
+    '**第 2 輪** · 審查至 `eeeeeeeeeeee`（上一輪 `cccccccccccc`，審查 abcd1234） · 本次審查 3 個檔案，沿用 4 個',
     '**先前的發現 6 則**',
-    '- 已修正 3：F-1、F-4、F-5\n- 部分修正 1：F-2（中），還差：`the timeout path does not release the lock yet`\n- 還在 1：F-3（低）\n- 無法判斷 1（當作還沒修好）：F-6（中）',
+    '- 已修正 3：F-1、F-4、F-5\n- 部分修正 1：F-2（中），尚待修正：`the timeout path does not release the lock yet`\n- 未修正 1：F-3（低）\n- 無法判斷 1（視為未修正）：F-6（中）',
     '**新發現 2 則**',
-    '- 在這次改過，或無法確認沒改過的程式上 1：F-7（中）\n- 在這次沒改的程式上 1：F-8（中）',
-    '**還不能收尾**：中 3（F-2、F-6、F-7）。',
-    '不擋收尾，要不要處理由你決定：在這次沒改的程式上的「中」 1（F-8）；低 1（F-3）。',
-    '把擋住的修好、推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。',
-    '指令沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。',
-    'PR 上還有 2 則留言開著，但它們提到的發現都已判定修正（這一輪或更早）。這是模型讀程式碼的判斷，沒有執行過程式；AZPR 不會自己關閉，關之前先看一眼：',
+    '- 位於本次已變更，或無法確認是否變更的程式碼 1：F-7（中）\n- 位於本次未變更的程式碼 1：F-8（中）',
+    '**未達結案條件**：中 3（F-2、F-6、F-7）。',
+    '非阻擋項目，由你決定是否處理：位於本次未變更程式碼的「中」 1（F-8）；低 1（F-3）。',
+    '請修正阻擋項目並推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：執行同一指令會再次檢查，無須先推送。決定不修正的發現，可在留言發布前排除：使用終端面板的「Adjust findings…」，或下方「PR 留言」中的指令。',
+    '指令未指定 PR 網址時，審查的是本對話目前 review 所屬的 PR；`/pr-comment --list` 會標示是哪一份。此結果依審查紀錄計算得出，不代表核准。',
+    'PR 上仍有 2 則留言未關閉，但其涉及的發現均已判定為已修正（本輪或更早）。此為模型閱讀程式碼後的判斷，並未執行程式；AZPR 不會自行關閉留言，關閉前請先確認：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
   assert.equal(report(approved(), 'zh-CN'), [
-    '**第 2 轮** · 审查到 `eeeeeeeeeeee`（上一轮 `cccccccccccc`，审查 abcd1234） · 这次审查 3 个文件，沿用 4 个',
+    '**第 2 轮** · 审查至 `eeeeeeeeeeee`（上一轮 `cccccccccccc`，审查 abcd1234） · 本次审查 3 个文件，沿用 4 个',
     '**先前的发现 6 则**',
-    '- 已修复 3：F-1、F-4、F-5\n- 部分修复 1：F-2（中），还差：`the timeout path does not release the lock yet`\n- 还在 1：F-3（低）\n- 无法判断 1（当作还没修好）：F-6（中）',
+    '- 已修复 3：F-1、F-4、F-5\n- 部分修复 1：F-2（中），尚待修复：`the timeout path does not release the lock yet`\n- 未修复 1：F-3（低）\n- 无法判断 1（视为未修复）：F-6（中）',
     '**新发现 2 则**',
-    '- 在这次改过，或无法确认没改过的代码上 1：F-7（中）\n- 在这次没改的代码上 1：F-8（中）',
-    '**还不能收尾**：中 3（F-2、F-6、F-7）。',
-    '不挡收尾，要不要处理由你决定：在这次没改的代码上的「中」 1（F-8）；低 1（F-3）。',
-    '把挡住的修好、推送，再运行 `/pr-review --since`。F-6 的检查没有结论：同一条命令会再检查一次，没有推送也可以。决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或下面「PR 留言」里的命令。',
-    '命令没写 PR 网址时，审的是这个对话当前那份 review 的 PR，`/pr-comment --list` 会标出是哪一份。这是由审查的记录算出来的，不是批准。',
-    'PR 上还有 2 则留言开着，但它们提到的发现都已判定修复（这一轮或更早）。这是模型读代码的判断，没有运行过代码；AZPR 不会自己关闭，关之前先看一眼：',
+    '- 位于本次已变更，或无法确认是否变更的代码 1：F-7（中）\n- 位于本次未变更的代码 1：F-8（中）',
+    '**未达结案条件**：中 3（F-2、F-6、F-7）。',
+    '非阻塞项，由你决定是否处理：位于本次未变更代码的「中」 1（F-8）；低 1（F-3）。',
+    '请修复阻塞项并推送，再运行 `/pr-review --since`。F-6 的检查没有结论：运行同一命令会再次检查，无需先推送。决定不修复的发现，可在留言发布前排除：使用终端面板的「Adjust findings…」，或下方「PR 留言」中的命令。',
+    '命令未指定 PR 网址时，审查的是本对话当前 review 所属的 PR；`/pr-comment --list` 会标示是哪一份。此结果依审查记录计算得出，不代表批准。',
+    'PR 上仍有 2 则留言未关闭，但其涉及的发现均已判定为已修复（本轮或更早）。此为模型阅读代码后的判断，并未运行代码；AZPR 不会自行关闭留言，关闭前请先确认：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
   assert.equal(report(approved()), [
@@ -203,11 +203,11 @@ test('the report opens with the round, the earlier findings by state, the new on
 test('the opening of a first review, of a chain whose rounds are not all known, of a review with nothing pushed and of one whose threads could not be read', () => {
   const count = '\n\nWithout a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.';
   assert.equal(report(record()), `**Round 1** · reviewed up to \`eeeeeeeeeeee\`\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`.${count}`);
-  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查到 `eeeeeeeeeeee`\n\n**可以收尾**：沒有擋住收尾的項目。\n\n之後再推送時，執行 `/pr-review --since`。\n\n指令沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。');
+  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查至 `eeeeeeeeeeee`\n\n**已達結案條件**：沒有阻擋項目。\n\n後續推送新的 commit 後，請執行 `/pr-review --since`。\n\n指令未指定 PR 網址時，審查的是本對話目前 review 所屬的 PR；`/pr-comment --list` 會標示是哪一份。此結果依審查紀錄計算得出，不代表核准。');
   // A chain of reviews that AZPR 0.8.0 began: how many rounds came before is not known.
   const later = record({ since: builds({ round: 3, roundAtLeast: true }) });
   assert.match(report(later), /^\*\*Round 3 or later\*\* · /);
-  assert.match(report(later, 'zh-TW'), /^\*\*第 3 輪（或更後面）\*\* · /);
+  assert.match(report(later, 'zh-TW'), /^\*\*第 3 輪（或之後）\*\* · /);
   assert.match(wrapUpLine(wrapUp(later)), /^can be wrapped up; round 3 or later; commit /);
   // At the commit of the review it builds on there is no code that a round changed: new findings are named, not told apart.
   const again = record({ since: builds({ commit: Y, files: { reviewed: 1, carried: 6 } }), dispositions: [reported('F-7', 'low')] });
@@ -220,7 +220,7 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
   assert.match(report(long), /\n- Partly fixed \(1\): F-2 \(high\) — what is left: `one # two x{150}…`\n- Still there \(1\): F-1 \(high, left out\)\n/);
   // A level that a person set is named as that, in every language and in both lists; the same level set again is not another one.
   const lowered = record({ since: builds(), dispositions: [carried('F-1', 'high', 'open'), carried('F-2', 'medium', 'open'), reported('F-3', 'low'), reported('F-4', 'medium')], adjustments: { excluded: ['F-3'], severity: { 'F-1': 'low', 'F-3': 'high', 'F-4': 'medium' } } });
-  for (const [language, ...said] of [['en', 'F-1 (low, set by a person), F-2 (medium)', 'F-3 (high, set by a person, left out), F-4 (medium)'], ['zh-TW', 'F-1（低，由人調整）、F-2（中）', 'F-3（高，由人調整，已排除）、F-4（中）'], ['zh-CN', 'F-1（低，由人调整）、F-2（中）', 'F-3（高，由人调整，已排除）、F-4（中）']]) {
+  for (const [language, ...said] of [['en', 'F-1 (low, set by a person), F-2 (medium)', 'F-3 (high, set by a person, left out), F-4 (medium)'], ['zh-TW', 'F-1（低，人工調整）、F-2（中）', 'F-3（高，人工調整，已排除）、F-4（中）'], ['zh-CN', 'F-1（低，人工调整）、F-2（中）', 'F-3（高，人工调整，已排除）、F-4（中）']]) {
     for (const words of said) assert.ok(report(lowered, language).includes(words), `${words}\n${report(lowered, language)}`);
   }
   // It is quoted as it stands, whatever it holds: the IDs and levels beside it are the program's, and no text looks like one of them.
@@ -288,7 +288,7 @@ test('the receipt says it in one line after the --since notice, with the command
 
 test('no word of it reads as an approval, in any language', () => {
   for (const review of [record(), approved(), record({ summary: { unreviewedFiles: 1 } })]) {
-    for (const language of Object.keys(verdicts)) assert.doesNotMatch(report(review, language).replace(/it is no approval|不是核准|不是批准/, ''), /approv|passed|LGTM|no (?:problem|issue|defect)s?|核准|批准|通過|通过|沒有問題|没有问题/i, language);
+    for (const language of Object.keys(verdicts)) assert.doesNotMatch(report(review, language).replace(/it is no approval|不代表核准|不代表批准/, ''), /approv|passed|LGTM|no (?:problem|issue|defect)s?|核准|批准|通過|通过|沒有問題|没有问题/i, language);
     assert.doesNotMatch(wrapUpLine(wrapUp(review)), /approv|passed|LGTM|no (?:problem|issue|defect)/i);
   }
 });

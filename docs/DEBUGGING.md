@@ -87,6 +87,10 @@ terminal UI, not by the service, and only when the terminal UI starts.
   notice that happened last, and only by a comment preview, a publication or a
   review that no preview follows: once a run starts or another receipt
   arrives, they are gone, and a run under way offers only **Stop this run…**.
+  They are back after a review or a check that ended without a report, which a
+  line under the panel's header says; not after a `/pr-comment` command that
+  failed or was stopped, since it may have changed the review: `/pr-comment
+  --show` shows the preview as it is now.
   **Review new commits…** is missing where its command would be refused ([when
   `--since` refuses](REVIEWING.md#after-a-push-review-what-changed---since)),
   where the whole PR has to be reviewed again, and in a notice that a version
@@ -99,8 +103,8 @@ terminal UI, not by the service, and only when the terminal UI starts.
 - **The panel says RUNNING, and stopping answers "No active review in this
   conversation matches that request".** The OpenCode process that ran the
   run was restarted, so the run ended without a receipt and the panel has
-  nothing that says so. Nothing is running; the next run replaces what the
-  panel shows.
+  nothing that says so. Nothing is running; the next run that ends with
+  something to show replaces it.
 - **Their keys are dim and do nothing.** The prompt has the keyboard, so `p`
   would type a letter. Click one of them, or click into the panel's text (or
   use OpenCode's "Focus right pane") to give the panel the keyboard.
