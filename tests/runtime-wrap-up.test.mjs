@@ -189,7 +189,7 @@ test('the next round is named as a person types it and offered as a whole comman
     const typed = `/pr-${mode} --since${flag ? ` ${flag}` : ''}`, sent = roundSent(flag || SETTINGS[setting], { command: `/pr-${mode}` });
     const follows = !sent.endsWith('--no-comment');
     assert.ok(noticeOf(receipt).includes(` push, then run ${typed} in this conversation${follows ? ' once the automatic comment step that follows has ended' : ''}. A finding `), `${name}: ${noticeOf(receipt)}`);
-    assert.ok(reportOf(f, receipt).includes(`push, then run \`${typed}\`. Without a PR URL it takes `), name);
+    assert.ok(reportOf(f, receipt).includes(`push, then run \`${typed}\`. A finding you will not fix `), name);
     // Where a comment step follows, the round is offered by that step's receipt, and by the review's own otherwise.
     const last = follows ? (await commentStep(f, receipt)).receipt : receipt;
     if (follows) {

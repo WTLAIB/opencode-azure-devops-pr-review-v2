@@ -24,10 +24,12 @@ const settings = { returnReport: 'receipt', outputLanguage: 'zh-TW' };
 const finding = (id, severity = 'high') => ({ id, summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', location: 'head:/src/a.ts:3', severity, suggestion: 's' });
 
 test('comment actions give commands that need no review ID first, keep the ID form, and explain retention and safe re-runs', () => {
-  for (const language of ['en', 'zh-TW', 'zh-CN']) {
+  for (const [language, whole] of [['en', ' (each list replaces the saved one),'], ['zh-TW', '；新的清單會取代已存的），'], ['zh-CN', '；新的清单会取代已存的），']]) {
     const text = renderCommentActions('12345678', language);
     // The short commands, in the order a person uses them; the example IDs are IDs a review has (F-1, F-2, …).
     assert.match(text, /^## [^\n]+\n\n- [^\n]+: `\/pr-comment`\n- [^\n]+: `\/pr-comment --exclude F-1,F-2`, `\/pr-comment --severity F-3=low`\n- [^\n]+: `\/pr-comment --publish`\n\n/, language);
+    // A list is a whole one: a finding left out before, by a round before this one too, comes back where it is not named again.
+    assert.ok(text.split('\n').find(line => line.includes('--exclude')).includes(whole), text);
     // The ID form stays for acting on this review later, with where to find the IDs and the options.
     assert.match(text, /`\/pr-comment 12345678 --publish`/);
     assert.match(text, /`\/pr-comment --list`/);

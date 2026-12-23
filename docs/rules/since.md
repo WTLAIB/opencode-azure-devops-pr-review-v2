@@ -378,8 +378,8 @@ counts it, and it is no approval.**
   limits: Azure DevOps documents no address of a thread; a comment that quotes
   the lines of another can be known under the other's finding, as above; and
   where someone opened a thread with a copy of a comment, its hidden marker
-  included, and the comment's own thread is gone, a publication that is run
-  again knows the copy as AZPR's.
+  included, and the comment itself no longer carries it (its thread deleted,
+  its text edited), AZPR can take the copy for its own.
 - How to go on is one command, written in one place (`sinceText`): the
   review's own with `--since` and the comment flag that was typed, or, where
   `--since` could not build on this review (`unfit`) or the list of files was

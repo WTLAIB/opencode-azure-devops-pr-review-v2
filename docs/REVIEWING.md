@@ -154,7 +154,8 @@ nothing that matters is left.
    review's comments are posted: **Adjust findings…** in the [terminal
    panel](#terminal-panel), or `/pr-comment --exclude F-2,F-6`, which replaces
    the list saved before. The next round keeps left out what is left out of
-   the review it builds on, the PR's latest one.
+   the review it builds on ([which
+   one](#after-a-push-review-what-changed---since)).
 3. Push.
 4. Pick **Review new commits…** at the foot of the panel, or type
    `/pr-review --since`.

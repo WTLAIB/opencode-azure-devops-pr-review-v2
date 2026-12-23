@@ -166,7 +166,8 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- 在這次改過，或無法確認沒改過的程式上 1：F-7（中）\n- 在這次沒改的程式上 1：F-8（中）',
     '**還不能收尾**：中 3（F-2、F-6、F-7）。',
     '不擋收尾，要不要處理由你決定：在這次沒改的程式上的「中」 1（F-8）；低 1（F-3）。',
-    '把擋住的修好、推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。這是由審查的紀錄算出來的，不是核准。',
+    '把擋住的修好、推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：同一道指令會再檢查一次，沒有推送也可以。決定不修的，在留言發布之前可以排除：終端面板的「Adjust findings…」，或下面「PR 留言」裡的指令。',
+    '指令沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。',
     'PR 上還有 2 則留言開著，但它們提到的發現都已判定修正（這一輪或更早）。這是模型讀程式碼的判斷，沒有執行過程式；AZPR 不會自己關閉，關之前先看一眼：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -178,7 +179,8 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- 在这次改过，或无法确认没改过的代码上 1：F-7（中）\n- 在这次没改的代码上 1：F-8（中）',
     '**还不能收尾**：中 3（F-2、F-6、F-7）。',
     '不挡收尾，要不要处理由你决定：在这次没改的代码上的「中」 1（F-8）；低 1（F-3）。',
-    '把挡住的修好、推送，再运行 `/pr-review --since`。F-6 的检查没有结论：同一条命令会再检查一次，没有推送也可以。没写 PR 网址时，审的是这个对话当前那份 review 的 PR，`/pr-comment --list` 会标出是哪一份。决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或下面「PR 留言」里的命令。这是由审查的记录算出来的，不是批准。',
+    '把挡住的修好、推送，再运行 `/pr-review --since`。F-6 的检查没有结论：同一条命令会再检查一次，没有推送也可以。决定不修的，在留言发布之前可以排除：终端面板的「Adjust findings…」，或下面「PR 留言」里的命令。',
+    '命令没写 PR 网址时，审的是这个对话当前那份 review 的 PR，`/pr-comment --list` 会标出是哪一份。这是由审查的记录算出来的，不是批准。',
     'PR 上还有 2 则留言开着，但它们提到的发现都已判定修复（这一轮或更早）。这是模型读代码的判断，没有运行过代码；AZPR 不会自己关闭，关之前先看一眼：',
     '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -190,7 +192,8 @@ test('the report opens with the round, the earlier findings by state, the new on
     '- On code changed in this round, or not shown to be unchanged (1): F-7 (medium)\n- On code not changed in this round (1): F-8 (medium)',
     '**Cannot be wrapped up yet**: 3 medium (F-2, F-6, F-7).',
     'Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (F-3).',
-    'Fix what is in the way, push, then run `/pr-review --since`. The check of F-6 settled nothing: the same command checks again, also with nothing pushed. Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review\'s record; it is no approval.',
+    'Fix what is in the way, push, then run `/pr-review --since`. The check of F-6 settled nothing: the same command checks again, also with nothing pushed. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.',
+    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.',
     '2 comment(s) on the PR are still open although every finding they are about was judged fixed, in this round or an earlier one. A model read the code for that and nothing was run, and AZPR closes none itself; look before you do:',
     '- F-1, F-4: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
   ].join('\n\n'));
@@ -198,9 +201,9 @@ test('the report opens with the round, the earlier findings by state, the new on
 });
 
 test('the opening of a first review, of a chain whose rounds are not all known, of a review with nothing pushed and of one whose threads could not be read', () => {
-  const count = 'Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.';
-  assert.equal(report(record()), `**Round 1** · reviewed up to \`eeeeeeeeeeee\`\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`. ${count}`);
-  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查到 `eeeeeeeeeeee`\n\n**可以收尾**：沒有擋住收尾的項目。\n\n之後再推送時，執行 `/pr-review --since`。沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。');
+  const count = '\n\nWithout a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.';
+  assert.equal(report(record()), `**Round 1** · reviewed up to \`eeeeeeeeeeee\`\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`.${count}`);
+  assert.equal(report(record(), 'zh-TW'), '**第 1 輪** · 審查到 `eeeeeeeeeeee`\n\n**可以收尾**：沒有擋住收尾的項目。\n\n之後再推送時，執行 `/pr-review --since`。\n\n指令沒寫 PR 網址時，審的是這個對話目前那份 review 的 PR，`/pr-comment --list` 會標出是哪一份。這是由審查的紀錄算出來的，不是核准。');
   // A chain of reviews that AZPR 0.8.0 began: how many rounds came before is not known.
   const later = record({ since: builds({ round: 3, roundAtLeast: true }) });
   assert.match(report(later), /^\*\*Round 3 or later\*\* · /);
@@ -208,9 +211,9 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
   assert.match(wrapUpLine(wrapUp(later)), /^can be wrapped up; round 3 or later; commit /);
   // At the commit of the review it builds on there is no code that a round changed: new findings are named, not told apart.
   const again = record({ since: builds({ commit: Y, files: { reviewed: 1, carried: 6 } }), dispositions: [reported('F-7', 'low')] });
-  assert.equal(report(again), `**Round 2** · reviewed up to \`eeeeeeeeeeee\`, as review abcd1234 was: nothing was pushed since · 1 file(s) reviewed now, 6 carried\n\n**Earlier findings: none**\n\n**New findings: 1**: F-7 (low)\n\n**Can be wrapped up**: nothing is in the way.\n\nNot in the way, and for you to decide: 1 low (F-7).\n\nAfter another push, run \`/pr-review --since\`. ${count}`);
+  assert.equal(report(again), `**Round 2** · reviewed up to \`eeeeeeeeeeee\`, as review abcd1234 was: nothing was pushed since · 1 file(s) reviewed now, 6 carried\n\n**Earlier findings: none**\n\n**New findings: 1**: F-7 (low)\n\n**Can be wrapped up**: nothing is in the way.\n\nNot in the way, and for you to decide: 1 low (F-7).\n\nAfter another push, run \`/pr-review --since\`.${count}`);
   const unread = record({ since: builds(), final: { openComments: { error: 'timeout' } } });
-  assert.ok(report(unread).endsWith(`\n\n**Earlier findings: none**\n\n**New findings: none**\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`. ${count}\n\nWhether comments about fixed findings are still open on the PR could not be read.`), report(unread));
+  assert.ok(report(unread).endsWith(`\n\n**Earlier findings: none**\n\n**New findings: none**\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`.${count}\n\nWhether comments about fixed findings are still open on the PR could not be read.`), report(unread));
   assert.equal(wrapUp(unread).ready, true, 'Threads that cannot be read change nothing else.');
   // A finding that a person left out before is named with that, and no text of a model takes more than a line.
   const long = record({ since: builds(), dispositions: [carried('F-1', 'high', 'open'), carried('F-2', 'high', 'partly', { check: { remains: `one\n\n# two ${'x'.repeat(300)}` } })], adjustments: { excluded: ['F-1'], severity: {} } });
@@ -229,12 +232,13 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
 
 test('how to go on follows what is in the way: fix and push, look at what nobody looked at, or nothing before the next push; and where --since cannot do it, the whole PR', () => {
   // The command that names no PR is given with the one it takes, and which review that is by is looked up: a report is
-  // written before its review has ended, so it cannot say that this is the conversation's current one.
-  const HERE = ' Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks.';
+  // written before its review has ended, so it cannot say that this is the conversation's current one. It stands after
+  // what to do, in a paragraph of its own with what this count is.
+  const HERE = 'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. ';
   const go = review => {
-    const said = report(review).split('\n\n').find(part => part.endsWith('it is no approval.')).replace(' This is counted from the review\'s record; it is no approval.', '');
-    assert.equal(said.includes(HERE), said.includes('`/pr-review --since`'), said);
-    return said.replace(HERE, '');
+    const parts = report(review).split('\n\n'), last = parts.findIndex(part => part.endsWith('it is no approval.')), said = parts[last - 1];
+    assert.equal(parts[last], `${said.includes('`/pr-review --since`') ? HERE : ''}This is counted from the review's record; it is no approval.`);
+    return said;
   };
   // Leaving one out is described where the report lists the comment commands: no example here goes by a list that a person may have changed since.
   const leave = ' A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.';

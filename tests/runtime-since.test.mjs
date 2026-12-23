@@ -68,8 +68,8 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   // and what is in the way, before anything else.
   const report = f.notices.slice(from).find(n => n.sessionID === reportSession(receipt)).text;
   assert.ok(report.startsWith(`# AZPR ${N} — COMPLETE\n\n**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\` (the round before: \`${X.slice(0, 12)}\`, review ${R}) · 1 file(s) reviewed now, 1 carried\n\n**Earlier findings: 2**\n\n- Still there (2): F-1 (high), F-2 (high)\n\n` +
-    '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. Without a PR URL it takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. A finding you will not fix can be left out, ' +
-    'as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review\'s record; it is no approval.\n\n**Reported findings were checked by their reviewer against the source'), report.slice(0, 1200));
+    '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.\n\n' +
+    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.\n\n**Reported findings were checked by their reviewer against the source'), report.slice(0, 1200));
   assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - The check's reason: F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - The check's reason: F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
   assert.equal(report.split(`**Earlier finding:** still there, reported in review ${R} of \`${X.slice(0, 12)}\`.`).length - 1, 2);
 
@@ -208,7 +208,7 @@ test('--since after a push that changed no file of the PR runs only the check, w
   };
   // Both are the second round: the first after the push, the other without another one.
   const opening = (before, state, rest = '') => `**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\`${before} · 0 file(s) reviewed now, 2 carried\n\n**Earlier findings: 2**\n\n- ${state} (2): F-1 (high), F-2 (high)\n\n**New findings: none**\n\n**Cannot be wrapped up yet**: 2 high (F-1, F-2).\n\n` +
-    `Fix what is in the way, push, then run \`/pr-review --since\`. ${rest}Without a PR URL it takes the PR of this conversation's current review, which \`/pr-comment --list\` marks. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below. This is counted from the review's record; it is no approval.\n\n`;
+    `Fix what is in the way, push, then run \`/pr-review --since\`. ${rest}A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.\n\nWithout a PR URL, the command takes the PR of this conversation's current review, which \`/pr-comment --list\` marks. This is counted from the review's record; it is no approval.\n\n`;
   const progress = (N, on, commit, became) => [`[AZPR ${N}] PROGRESS — PR #123 at ${SINCE_HEAD.slice(0, 10)}: 2 changed file(s).`,
     `[AZPR ${N}] PROGRESS — Since review ${on} of ${commit.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`,
     `[AZPR ${N}] PROGRESS — Review: no file is reviewed now, so no reviewer runs; the review is made of what is carried.`,
@@ -302,7 +302,7 @@ test('a check whose session OpenCode did not make: the receipt says why, and the
   assert.ok(receipt.includes(`; new findings: 0. 1 of the 1 session(s) that checked the earlier findings failed (OpenCode made no session.). To have 2 finding(s) checked again, run /pr-review ${url(456)} --since --no-comment; nothing has to be pushed first.\n`), receipt.slice(0, 1200));
   assert.ok(!JSON.stringify(saved).includes('made no'), 'The review and its warnings say only that the check did not end.');
   // The report was written before that: its short command says by which review it goes, and not that this is the one.
-  assert.match(receipt, /\n<azpr_report_data>\n[^]*, push, then run `\/pr-review --since --no-comment`\. The check of F-1, F-2 settled nothing: [^\n]+ Without a PR URL it takes the PR of this conversation's current review, which `\/pr-comment --list` marks\. /);
+  assert.match(receipt, /\n<azpr_report_data>\n[^]*, push, then run `\/pr-review --since --no-comment`\. The check of F-1, F-2 settled nothing: [^\n]+\n\nWithout a PR URL, the command takes the PR of this conversation's current review, which `\/pr-comment --list` marks\. /);
   assert.deepEqual([saved.method.since.review, saved.final.dispositions.map(row => [row.id, row.check.state, row.check.code])], [mine, [['F-1', 'unclear', 'failed'], ['F-2', 'unclear', 'failed']]]);
   // The command as it is written, in a conversation whose current review is the other PR's.
   assert.match(await f.command('pr-comment', '--list'), new RegExp(`- review ${other} [^\\n]*; current\\n`));
