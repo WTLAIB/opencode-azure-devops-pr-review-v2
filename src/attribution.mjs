@@ -1,4 +1,4 @@
-import { ROLES, MAX_ARCHIVE_MEGABYTES, isModelReference } from './config.mjs';
+import { ROLES, MAX_ARCHIVE_MEGABYTES, REPOSITORY, isModelReference } from './config.mjs';
 // Deterministic attribution from invoked reviewer stages, not model-authored claims.
 // `comment` is the disclosure line that AZPR 0.5.0 to 0.6.1 wrote on comments of a verified review saved by 0.4.x,
 // and `quick` the method they named for a quick review of 0.4.x: nothing writes them any more, but comments on a
@@ -319,6 +319,7 @@ const reportVocabulary = {
     warning: 'AI-generated, unconfirmed review observations. The review did not complete. This is not an approved review or input for PR comments.', failure: 'Failure', candidates: 'Unconfirmed review observations', gaps: 'Coverage gaps', coverage: 'Coverage',
     banner: 'Reported findings were checked by their reviewer against the source; no separate verification ran.', complete: 'complete', incomplete: 'incomplete',
     once: (x, y) => `${x}/${y} changed file(s) reviewed`, every: (z, y, n) => `${z}/${y} in all ${n} passes`, findings: 'Reported findings',
+    left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
     reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer',
     since: { banner: (r, x, y, f, g) => `This review builds on review ${r}: that review describes \`${x}\`, this one \`${y}\`. Files: ${f.reviewed} reviewed now, ${f.carried} carried. Findings: ${g.carried} carried and not reviewed again, ${g.retired} of that review retired, ${g.new} reported new.`,
@@ -334,6 +335,7 @@ const reportVocabulary = {
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
     banner: '回報的發現由審查者依原始碼自行查證；沒有另外的驗證。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查都審過`, findings: '回報的問題',
+    left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `有審查，但不是每次都審過（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
     reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者',
     since: { banner: (r, x, y, f, g) => `這份審查沿用審查 ${r}：那份審查描述的是 \`${x}\`，這份是 \`${y}\`。檔案：這次審查 ${f.reviewed} 個，沿用 ${f.carried} 個。發現：沿用 ${g.carried} 則（沒有重新審查），那份審查的發現作廢 ${g.retired} 則，新回報 ${g.new} 則。`,
@@ -349,6 +351,7 @@ const reportVocabulary = {
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
     banner: '报告的发现由审查者依源码自行查证；没有另外的验证。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查都审过`, findings: '报告的问题',
+    left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `有审查，但不是每次都审过（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
     reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者',
     since: { banner: (r, x, y, f, g) => `这份审查沿用审查 ${r}：那份审查描述的是 \`${x}\`，这份是 \`${y}\`。文件：这次审查 ${f.reviewed} 个，沿用 ${f.carried} 个。发现：沿用 ${g.carried} 则（没有重新审查），那份审查的发现作废 ${g.retired} 则，新报告 ${g.new} 则。`,
@@ -363,12 +366,13 @@ const reportVocabulary = {
 };
 const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn')];
 
-// How many changed paths the report names; the findings in them are matched against every listed path.
-export const MOVED_PATHS_SHOWN = 20;
+// How many paths a list of the report names, of the files that changed after the reviewed commit (the findings in them
+// are matched against every listed path) and of those a review left out; the rest is counted.
+export const PATHS_SHOWN = 20;
 
-/** A path as literal text: a code span that holds it whatever it holds, with control characters shown as "?". */
+/** A path as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
-  const text = String(path).replace(/[\u0000-\u001f\u007f]/g, '?');
+  const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
   const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
   const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
@@ -382,7 +386,7 @@ export function movedLimitation(move) {
   const short = sha => String(sha).slice(0, 12);
   const listed = move.listError ? ` What changed after the reviewed commit could not be listed (${String(move.listError).replace(/[\u0000-\u001f\u007f]/g, ' ')}).`
     : !move.files.length ? ` Azure DevOps lists no changed file between the two${move.complete ? '' : ', but its list is incomplete'}.`
-      : ` Azure DevOps lists ${move.complete ? move.files.length : `at least ${move.files.length}`} changed path(s) between the two${move.complete ? '' : ' (the list is incomplete)'}: ${move.files.slice(0, MOVED_PATHS_SHOWN).map(literalPath).join(', ')}${move.files.length > MOVED_PATHS_SHOWN ? `, … (${move.files.length - MOVED_PATHS_SHOWN} more)` : ''}. Reported findings in them: ${move.findings.length ? move.findings.join(', ') : 'none'}.`;
+      : ` Azure DevOps lists ${move.complete ? move.files.length : `at least ${move.files.length}`} changed path(s) between the two${move.complete ? '' : ' (the list is incomplete)'}: ${move.files.slice(0, PATHS_SHOWN).map(literalPath).join(', ')}${move.files.length > PATHS_SHOWN ? `, … (${move.files.length - PATHS_SHOWN} more)` : ''}. Reported findings in them: ${move.findings.length ? move.findings.join(', ') : 'none'}.`;
   return `The PR source moved during the review (${short(move.reviewed)} → ${short(move.current)}). This review describes ${short(move.reviewed)}; changes after it were not reviewed.${listed} Publication posts an inline comment only where the lines it quotes did not change.`;
 }
 
@@ -577,6 +581,20 @@ function renderSnapshot(final) {
     (final.discoveredFiles?.length ? `\n- paths reported by reviewers outside Azure's list: ${final.discoveredFiles.join(', ')}` : '');
 }
 
+/**
+ * The changed files that the two coverage numbers leave out, by name: those no pass reviewed and, with several passes,
+ * those that were reviewed but not in every pass. From the record's lists of what each pass reviewed, in the order of
+ * the changed files, each path as literal text. '' where every pass reviewed every file.
+ */
+function renderLeftOut(final, w) {
+  const passes = (final.fileCoverage?.passes ?? []).map(pass => new Set(pass.files));
+  if (!passes.length) return '';
+  const row = (words, paths) => (paths.length ? [`- ${words(paths.length, `${paths.slice(0, PATHS_SHOWN).map(literalPath).join(w.left.join)}${paths.length > PATHS_SHOWN ? w.left.more(paths.length - PATHS_SHOWN) : ''}`)}`] : []);
+  const once = path => passes.some(files => files.has(path)), always = path => passes.every(files => files.has(path));
+  const rows = [...row(w.left.none, final.snapshot.files.filter(path => !once(path))), ...row(w.left.some, final.snapshot.files.filter(path => once(path) && !always(path)))];
+  return rows.length ? `\n\n${rows.join('\n')}` : '';
+}
+
 function renderCoverage(final, w) {
   if (!final.coverage) return '';
   const rows = Object.entries(final.coverage).map(([role, c]) =>
@@ -645,7 +663,7 @@ export function renderFinalReport(final, language) {
   const c = final.coverageSummary, gap = coverageNote(c, language);
   // Two numbers of the changed files Azure listed: reviewed at least once, and reviewed in every pass.
   const counts = c && Number.isInteger(c.files) ? ` — ${w.once(c.reviewedOnce, c.files)}${c.passes > 1 ? `, ${w.every(c.reviewedByAll, c.files, c.passes)}` : ''}` : '';
-  const coverageLine = `**${w.coverage}:** ${c?.complete ? w.complete : `${w.incomplete}${gap ? ` (${gap})` : ''}`}${counts}`;
+  const coverageLine = `**${w.coverage}:** ${c?.complete ? w.complete : `${w.incomplete}${gap ? ` (${gap})` : ''}`}${counts}${renderLeftOut(final, w)}`;
   // A review without a usable answer has no checked findings to speak of: it says only that, and its coverage. A
   // review whose PR source moved during it says that first, whatever its status.
   const usable = final.status === 'COMPLETE';
@@ -786,6 +804,37 @@ export function renderSaveNotices(unsaved, { review, recordError, recordGap } = 
   return text;
 }
 
+// Where a person reads how to raise the limit OpenCode sets for a model: the package holds no documents.
+export const CONTEXT_LIMITS = `https://github.com/${REPOSITORY}/blob/main/docs/SETTINGS.md#how-much-context-a-session-may-use`;
+
+/**
+ * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
+ * session comes first, the models of the sessions that held a single file and met a compaction (`reviewerFailures`,
+ * set once the reviewer sessions ended), and the command that has the files reviewed. `advice` is what that command
+ * depends on when the receipt's text is made (`executeReview`): it carries the comment flag that was typed, without
+ * which the settings could post what the person kept from being posted, and the PR's URL where it would take another
+ * PR without one. The notice names no file: a path is Azure DevOps' text, and the panel reads a receipt's own lines.
+ * '' where every pass reviewed every file, and for a run that was stopped, also while its report was delivered.
+ */
+function renderCoverageNotice(run, status) {
+  const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
+  const { stopped = false, unfit = '', flag = '', follows = false, url = '' } = run.advice ?? {};
+  const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
+  if (stopped || (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status)))) return '';
+  const command = `/pr-${run.mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`, wait = follows ? ' once the automatic comment step that follows has ended' : '';
+  const text = [
+    ...(left ? [`The report names at its top the changed files that were not reviewed${summary.passes > 1 ? ', or not in every pass' : ''}.`] : []),
+    ...(other ? ['A session failed; its line above or the report says why: where that needs a fix, fix it first.'] : []),
+    ...(full.length ? [`OpenCode tried to compact a session that had a single file to review, as it does when the model's context is full (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
+    // Without a usable review nothing was saved, so the command that was typed is run again, also one with `--since`.
+    // What `--since` cannot build on is the word of the review's record, as that command reads it.
+    !left ? url ? `Then run ${command}.` : 'Then run the same command again.'
+      : unfit ? `To have those files reviewed, run the same command again${wait}, for the whole PR: --since cannot build on this review (${unfit}).`
+        : `To have those files reviewed, run ${command}${url ? '' : ' in this conversation'}${wait}: it reviews them and what changed since, and keeps the rest.`,
+  ].join(' ');
+  return `\nCoverage notice: ${text.replace(/^(?:The|A) /, word => word.toLowerCase())}\n`;
+}
+
 /**
  * The receipt of a run whose process ended before its receipt (OpenCode was stopped, or the machine restarted),
  * which the next AZPR that loads at its place delivers. It says no more than the run's record: a stage whose end
@@ -838,6 +887,7 @@ export function renderReceipt(run, report, status, error, settings) {
   // A review made with `--since`: the review it builds on, the two commits and the counts, each by its form.
   const since = reviewing && status === 'COMPLETE' ? sinceRecord(run.since?.method) : null, head = since && COMMIT.test(run.since.head ?? '') ? run.since.head.slice(0, 12) : '';
   if (since && head) body += `\nSince notice: this review builds on review ${since.review} (${since.short} → ${head}): ${since.files.reviewed} file(s) reviewed now, ${since.files.carried} carried; findings: ${since.findings.carried} carried, ${since.findings.retired} retired, ${since.findings.new} new.\n`;
+  if (reviewing) body += renderCoverageNotice(run, status);
   body += renderDiagnosticNotices(run, settings);
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'

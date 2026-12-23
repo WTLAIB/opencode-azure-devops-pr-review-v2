@@ -229,7 +229,7 @@ try {
   // One reviewer session of the first pass filled its context; its shard was reviewed in two halves instead.
   const stageLines = receipt.split('\n').filter(line => line.startsWith('- azpr-'));
   assert.deepEqual(stageLines.filter(line => line.includes('failure=')).map(line => line.replace(/session=ses_[A-Za-z0-9]+/, 'session=…')),
-    ['- azpr-review-reviewer [reviewer 1 of 2, part 1 of 5]: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).'],
+    ['- azpr-review-reviewer [reviewer 1 of 2, part 1 of 5]: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] OpenCode tried to compact this session, as it does when the model\'s context is full, and AZPR does not allow that. Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).'],
     'Exactly one stage failed: the shard that filled its context.');
   for (const half of ['a', 'b']) assert.match(receipt, new RegExp(`^- azpr-review-reviewer \\[reviewer 1 of 2, part 1${half} of 5\\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture/first$`, 'm'), `The receipt names half ${half} of the split shard.`);
   assert.equal((await notices()).filter(text => text === `[AZPR ${reviewId}] PROGRESS — Review (reviewer 1 of 2, part 1 of 5) reached its context limit on 24 files; splitting that part in two.`).length, 1, 'The conversation was told once that the shard is split.');

@@ -295,6 +295,11 @@ never whether a defect is real.
    input is likely to reach the limit again, so a shard of one file, and any
    other stage, fail then.
 
+   A shard of one file that overflows has failed, and that pass leaves its file
+   out. Where OpenCode attempted a compaction, the error says so, and the run
+   keeps which models' sessions those were for its receipt (`reviewerFailures`;
+   see "What a receipt says of files left out" below).
+
    A split releases its slot. Both halves join the end of the same queue
    as the original shards, so they can start together within the existing
    `workflow.parallelSessions` limit. Each has its own session and reads.
@@ -434,11 +439,31 @@ A review states its status, its coverage and its method separately:
   review: an answer that left a file out without naming a gap makes none, and
   neither does an answer that a follow-up turn replaced or one that was not
   usable. So an empty list does not say that every session finished its files;
-  which files count for a pass is what that pass's list says. Nothing that the
-  review which holds that record shows to a person or a model is made of it;
-  only a later review made with `--since` reads it: for the files it carries,
-  the coverage it counts for those and the gaps it names for them (below). A
-  review saved by an earlier version has none.
+  which files count for a pass is what that pass's list says. Of that record
+  the review which holds it uses one thing: its report names, under the
+  coverage line, the files that the two numbers leave out, at most 20 a row
+  (`renderLeftOut`); no stage and no comment of it is made of them. A later
+  review made with `--since` reads it: for the files it carries, the coverage
+  it counts for those and the gaps it names for them (below). A review saved by
+  an earlier version has none.
+- **What a receipt says of files left out.** Where a file was not reviewed in
+  every pass, the receipt gives the command that has it reviewed
+  (`renderCoverageNotice`): that of the review's mode with `--since` and the
+  comment flag that was typed, since without it `afterReview` could post what
+  the person kept from being posted; or the command that was run, for the whole
+  PR, where `--since` would refuse to build on this review (`unfit`). Before it
+  stands what has to change first: that a session failed, whose reason its line
+  or the report gives, and, where OpenCode attempted a compaction in a session
+  with a single file, whose limit to raise. A run that ended without a usable
+  answer says the latter too, and to run the same command again. What the
+  command depends on is read when the receipt's text is made (`advice`). A
+  command without a URL takes the PR of the conversation's current review:
+  where a person used a review of another PR there while the run was under way,
+  the receipt's command names this PR's URL. Where a comment step follows, the
+  receipt says to wait for its end, since a command is refused until then. A
+  run that was stopped gives no such advice, also one that was stopped while its
+  report was delivered. The receipt names no file: a path is Azure DevOps'
+  text, and the panel reads a receipt's own lines.
 - **Method.** Every review records `verification: "none"` and `method` (`kind:
   "reviewers"`; `version` 1, or 2 with `since` for a review made with
   `--since`, below): the models asked for (`requested`), for each pass its

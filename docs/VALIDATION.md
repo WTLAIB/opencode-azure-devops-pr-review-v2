@@ -170,6 +170,7 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | With the variant `persistent` the host writes reminders into a session without a parent (2.6.0 to the tested version) | `host.mjs`; `rules/setup.md`; SETTINGS; tests | a probe of 0.6.4 with `gpt-6.3-astra#persistent`: no turn was accepted; source: `packages/core/src/plugin/persistent.ts` (`PersistentPlugin`) and `packages/core/src/session/runner/llm.ts` (`recordStep`) |
 | A notice that waits when a conversation's turn fails goes to the model in one more request (from 2.6.5; through 2.6.4 it waited for the next prompt) | ARCHITECTURE | the `notices` probe on 2.5.1 and 2.6.7; source: `packages/core/src/session/doorbell.ts` |
 | A context limit below the model's own, which OpenCode sets for Claude and GPT models (2.6.0 to the tested version) and a person's configuration overrides | SETTINGS | the model lists of 2.5.1 and 2.6.7, the latter also with the page's example; the `caps` probe on both (one session on 2.5.1, a split shard on 2.6.7); source: `packages/core/src/plugin/provider/claude-context-caps.ts` (`context`) and `packages/core/src/plugin/provider/openai-context-caps.ts` (`standardInput`) |
+| A model's limit that a person changes in an ordinary `opencode.json` of the configuration directory is taken without a restart, with the file watcher on as by default: the next session of that model has it, and a review under way goes on. Where the file or the directory is a symbolic link, it is not (2.5.0 to the tested version) | SETTINGS | two probes on 2.6.7 and 2.5.0 (2026-12-23): a review left out a file that filled the context, the limit was raised while OpenCode ran, and the receipt's `--since` reviewed that file; and OpenCode's model list after the file was written in place, replaced by a rename (taken within half a second) or changed behind a link (not taken within ten seconds); source: `packages/core/src/config/watch.ts` (`inputs`) and `packages/core/src/config/plugin/provider.ts` (`ConfigEntryObserver.observe`) |
 | **Ended:** the experiment `env_secrets` (2.5.1 through 2.6.6), whose stored values 2.6.7 deletes | ENTERPRISE | source: `packages/core/src/database/migration/20261220221803_clear_env_secret.ts` (`env_secret`) |
 
 Statements about releases before 2.4.5 alone (the continuations of 2.0.x to
@@ -180,6 +181,31 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.7.2 release candidate acceptance (2026-12-23)
+
+Commit `17b5c15` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0; what follows it in the release changes documents alone. The change
+from `fa4b4b7` corrects two texts: what a review says of files it left out, and
+the next step after a comment preview that failed.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 997 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| A file that does not fit, and its way back, 2.6.7 and 2.5.0 | A simulated model whose context one of two files filled: the review was COMPLETE without that file, the report named it and the receipt named the model. The limit was then raised in `opencode.json` while OpenCode ran, and the command of the receipt, typed as it stands, reviewed that one file. A review under way while `opencode.json` was written again was COMPLETE too. |
+| Whole runs on a stand-in for the host | A file that fits neither reviewer, or only one of them; a pull request of that one file; a session refused by its provider; a file that a reviewer left out; a review that `--since` cannot build on; a run stopped before its receipt or while its report was delivered; a review typed with `--no-comment` where the settings publish, whose follow-up posted nothing either; and a person who looked at another PR's review while the run ended: the receipt's command took the PR of the receipt. |
+| Deliberately broken copies | 65 single faults in the new rules, one at a time: each failed a unit test. |
+| Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.1. |
+
+### Not verified
+
+- A real model whose context a file fills. Both the file and the limit were
+  simulated, and whether a provider accepts what a raised limit allows is the
+  provider's to say.
+- A new live review: nothing a model is asked changed since the live run of
+  0.7.1, but for one sentence in the failure of a session.
 
 ## 0.7.1 after publication (2026-12-23)
 
@@ -2517,11 +2543,12 @@ token on OpenCode 2.0.32 with `e673889` installed.
   a reviewer's shard of several files is split, also where its session
   already had a usable answer. [The comparison](#a-limitation) says what
   changes for each stage and turn. Where a stage fails with such a rejection,
-  its line of the receipt says `failure=overflow` and its error names no HTTP
-  status; where a correction or follow-up turn fails with one and the answer
-  before it stands, that line says `repair=failed:overflow` or
-  `follow-up=failed:overflow`. Where OpenCode attempts no compaction
-  (`compaction.auto: false`, say), what reaches AZPR decides as before.
+  its line of the receipt says `failure=overflow`, and its error says that
+  OpenCode tried to compact the session and names no HTTP status; where a
+  correction or follow-up turn fails with one and the answer before it stands,
+  that line says `repair=failed:overflow` or `follow-up=failed:overflow`. Where
+  OpenCode attempts no compaction (`compaction.auto: false`, say), what reaches
+  AZPR decides as before.
   OpenCode's resend of the 408 on 2.4.5 and 2.4.6 and the split from 2.5.0
   were measured, for a shard of two files
   ([comparison](#opencode-251-compared-with-245-2026-12-12)); the rest is read

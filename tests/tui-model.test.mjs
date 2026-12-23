@@ -755,6 +755,11 @@ test('the panel reads the receipt the runtime writes', () => {
   assert.deepEqual(panel.rows.map(row => [row.id, row.state, row.report]), [[V, 'complete', true]]);
   assert.equal(panel.markdown, queuedReport());
   assert.equal(opensPanel(receipt), true);
+  // What a review left out is a notice between them that the panel passes over: the same run, rows and document.
+  const left = renderReceipt({ ...run, reviewSummary: { coverage: { complete: false, unreviewedFiles: 1, reasons: ['shard-failed'], files: 4, passes: 2, reviewedOnce: 3, reviewedByAll: 3, failedSessions: 1 } }, reviewerFailures: { full: ['fixture/model'], other: true } },
+    '## PR Review Summary', 'COMPLETE', undefined, settings);
+  assert.match(left, /\nCoverage notice: the report names at its top /);
+  assert.deepEqual(buildPanel(host({ notices: [left], sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known }), panel);
   // returnReport: full encloses the report, and so does a review that did not complete.
   const full = renderReceipt(run, '## PR Review Summary\n\nhigh: 1', 'COMPLETE', undefined, { ...settings, returnReport: 'full' });
   assert.equal(buildPanel(host({ notices: [full], sessions }), CONVERSATION, { known }).markdown, '## PR Review Summary\n\nhigh: 1');

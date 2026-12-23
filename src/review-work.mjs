@@ -524,6 +524,10 @@ export async function runReview(ctx, run, request) {
   }) });
   const outcomes = await runReviewerPool(run, tasks, settings.workflow.parallelSessions, reviewTask);
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
+  // Of the sessions that failed for good, for the receipt: the models whose context a single file filled, which leaves
+  // nothing to split, in the passes' order and not in that of the moments the sessions ended; and whether another failed.
+  const failures = outcomes.filter(outcome => !outcome.result), full = failures.filter(({ task, error }) => error?.execution?.compaction && task.files.length === 1);
+  if (failures.length) run.reviewerFailures = { full: [...new Set(full.map(({ task }) => stageModel(settings, task.role).replace(/#.*$/, '')))], other: failures.length > full.length };
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
   const collected = [], reports = [], answerReports = [], answerGaps = [], initialReports = [], unusableTexts = [], discovered = new Set();
@@ -751,9 +755,9 @@ export async function runReview(ctx, run, request) {
     return label ? `### ${label[0].toUpperCase()}${label.slice(1)}\n\n${value}` : value;
   };
   reports.unshift(...answerReports.map(reportOf));
-  // Which file each pass reviewed and which answer named which gaps, for the record alone: nothing a person or a
-  // model is shown is made of it. The files are in the snapshot's order and the answers in the tasks' order, so the
-  // record does not depend on which session finished first.
+  // Which file each pass reviewed and which answer named which gaps, for the record: the report names the files that
+  // the passes' lists leave out, and nothing else a person or a model is shown is made of it. The files are in the
+  // snapshot's order and the answers in the tasks' order, so the record does not depend on which session finished first.
   // What is carried counts for every pass: the earlier review covered those files in each of them. Its gap entries
   // stand with the files of theirs that are still carried, and coverage is incomplete while one stands.
   if (building) {

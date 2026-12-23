@@ -803,6 +803,13 @@ test('only a compaction the host attempted in the failed turn marks it; a refuse
   const earlier = await failed([{ id: 'cmp_0', type: 'compaction', status: 'failed' }, prompt, expired, { ...idle(), outcome: 'failed' }]);
   assert.equal(earlier.execution.compaction, undefined);
   assert.equal(classifyFailure(earlier), 'permanent');
+  // The error says it in words a person can act on, and only for such a turn; what a provider answered stays first.
+  const compacted = "OpenCode tried to compact this session, as it does when the model's context is full, and AZPR does not allow that. Reviewer execution did not finish successfully (";
+  assert.ok(full.message.startsWith(`[AZPR] ${compacted}`), full.message);
+  const both = await failed([prompt, toolTurn, expired, { id: 'cmp_1', type: 'compaction', status: 'failed' }, { ...idle(), outcome: 'failed' }]);
+  assert.match(both.message, /^\[AZPR\] Model provider request failed \(HTTP 401; /);
+  assert.ok(both.message.includes(` ${compacted}`), both.message);
+  for (const error of [auth, earlier]) assert.doesNotMatch(error.message, /compact/);
 });
 
 test('failure classification drives stage retries and shard splitting', () => {
@@ -899,6 +906,10 @@ test('a response that reached the model\'s output limit fails its turn as output
   // the turn's marker.
   const compacted = await run([prompt, cut('msg_cut'), notice('msg_limit'), assistant(), { id: 'cmp_1', type: 'compaction', status: 'failed' }, idle()]);
   assert.deepEqual([compacted.outputLimit, compacted.execution?.compaction, classifyFailure(compacted)], [true, 'failed', 'overflow']);
+  const inWords = "A response of this turn reached the model's output limit (finish=length). OpenCode tried to compact this session, as it does when the model's context is full, and AZPR does not allow that. ";
+  assert.equal(compacted.message, `[AZPR] ${inWords}No output of the turn was accepted.`);
+  const both = await run([prompt, cut('msg_cut'), { id: 'cmp_1', type: 'compaction', status: 'failed' }, { ...idle(), outcome: 'failed' }], { outcome: 'failed' });
+  assert.ok(both.message.startsWith(`[AZPR] ${inWords}Reviewer execution did not finish successfully (`), both.message);
   // A cut turn whose turn before is gone fails for the cut: its own outcome comes first.
   const orphan = await requestReview(host({ context: async () => [prompt, cut('msg_cut'), notice('msg_limit'), assistant(), idle()] }).context, { sessionID, text: input, since: 'msg_gone' })
     .then(() => assert.fail('accepted'), error => error);

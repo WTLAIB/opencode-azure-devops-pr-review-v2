@@ -27,7 +27,7 @@ import { createToolQueue } from './tool-queue.mjs';
 import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCertificates, proxyLabel, restBaseUrl, targetKey } from './azure.mjs';
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
-import { earlierReview, earlierCopy } from './since.mjs';
+import { earlierReview, earlierCopy, unfit } from './since.mjs';
 import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
@@ -1910,17 +1910,26 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     run.unsaved = unsavedOf(run);
     // A review that could not be saved does not survive a restart: the report the receipt encloses says so.
     if (run.unsaved.has('review')) enclosed = enclosed.replace(renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { carried: run.carriedFrom }), renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { unsaved: true, carried: run.carriedFrom }));
-    output.text = renderReceipt(run, enclosed, status, failure, settings);
-    // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt.
+    // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt. The step of a
+    // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
+    const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
+    // What the receipt's word on files left out goes by (`renderCoverageNotice`), read with the receipt's text: whether
+    // the run was stopped, whether a later `--since` can build on this review, the comment flag that was typed, and
+    // whether the comment step runs first, since a command typed before it has ended is refused. A command without a
+    // URL takes the PR of the conversation's current review: where a person used a review of another PR here while
+    // this run was under way, the receipt's command names this one's URL.
+    const bare = status === 'COMPLETE' || typed.current;
+    run.advice = { stopped: Boolean(stopped), unfit: status === 'COMPLETE' && review ? unfit(review) : '', flag: request.flag ?? '', follows,
+      url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };
+    output.text = renderReceipt(run, enclosed, status, failure, settings);
     if (handsOn) output.next = { review, after, parentMetrics: run.performance };
     // Where no preview follows by itself (afterReview: none, a review that was stopped, or one without findings to
-    // comment on, which the step skips), the panel offers what the receipt names: a preview, and the findings to
-    // adjust before it. Where one follows, its own notices are what the panel shows next.
-    // The receipt encloses the report, not a preview: it offers planning one, never posting. A command that
-    // acted on this review while its sessions were cleaned up (the review can be named from its STARTED notice)
-    // has a receipt of its own, which says what is next.
-    if (status === 'COMPLETE' && review && (!handsOn || !publishableFindings(review).length) && !review.plan && !adjustedByCommand(review)) {
+    // comment on), the panel offers what the receipt names: a preview, and the findings to adjust before it. Where
+    // one follows, its own notices are what the panel shows next. The receipt encloses the report, not a preview: it
+    // offers planning one, never posting. A command that acted on this review while its sessions were cleaned up
+    // (the review can be named from its STARTED notice) has a receipt of its own, which says what is next.
+    if (status === 'COMPLETE' && review && !follows && !review.plan && !adjustedByCommand(review)) {
       const offered = previewActions(review);
       if (offered) output.extra = { next: offered };
     }
@@ -2127,6 +2136,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const planning = !publish || !review.plan || Boolean(adjust) || Boolean(auto && sinceOf(review));
     if (planning && !modeReady(settings, review.profile)) throw new Error(`[AZPR] Review ${review.id} is a /pr-${review.profile} review, and models.${review.profile}.reviewers names no model to plan its comments with. Name one there (its first entry plans the comments) and restart the OpenCode service${review.plan ? `, or post the saved preview with /pr-comment ${review.id} --publish` : ''}.`);
     let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false;
+    // The step of a review made with `--since` that a person adjusted: it plans the preview, and posting it is a person's.
+    const previewsOnly = () => Boolean(auto && sinceOf(review) && everAdjusted(review));
     const step = auto && `(automatic ${auto.mode === 'publish' ? 'publication' : 'preview'} after review ${review.id} completed; ${auto.source})`;
     const { run, status, report, failure } = await workflow({ origin: review.origin, notifySession, mode: 'comment', planning, publishes: Boolean(publish),
       profile: review.profile, review, lockKey: targetKey(review.target), startNote: ` It acts on ${describeReview(review)}.`,
@@ -2139,7 +2150,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // review it builds on). The step such a review hands on keeps what a typed command keeps for an adjusted
       // review: once its publication began (a command typed while the review's sessions were cleaned up), it is not
       // planned again; and it is never posted by itself: the step plans the preview, and posting it is a person's.
-      const waits = Boolean(auto && sinceOf(review) && everAdjusted(review));
+      const waits = previewsOnly();
       if (waits && publicationStarted(review)) throw new Error(plannedNoMore(review));
       const posts = Boolean(publish) && !waits;
       if (adjust) {
@@ -2316,13 +2327,18 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     review.usedAt = stamp();
     noteChange(run, review, 'choice');
     const safe = enclose('comment', report);
-    // A held preview says itself what to do; an adjustment says whether it was saved.
+    // A held preview says itself what to do; an adjustment says whether it was saved. The command that posts is named
+    // only where this run was to post: a run that was to plan a new preview can end beside an earlier one, which
+    // nobody asked to post. Once the posting of an adjusted preview has begun, nothing but that command goes on from it
+    // (`plannedNoMore`), whatever this run was to do.
+    const begun = everAdjusted(review) && publicationStarted(review);
+    const posting = review.plan && (begun || (publish && !previewsOnly()));
     const retry = failure && ['INCOMPLETE', 'FAILED', 'PARTIALLY_POSTED'].includes(status) && !hold
       ? adjust && !changed.length ? '\nNothing was changed. Fix the cause, then run the adjustment again.\n'
         // A review made with `--since` holds adjustments from the start (those it carries): they are saved only
         // where the review itself has a copy on disk, which the save notice says where it has none.
         : everAdjusted(review) && !review.plan && !unsavedOf(run).has('review') ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
-        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${review.plan ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
+        : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${posting ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
     const moved = run.movedHold;
     const holds = moved ? `Automatic publication posted nothing: the PR's source is not the reviewed commit (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`

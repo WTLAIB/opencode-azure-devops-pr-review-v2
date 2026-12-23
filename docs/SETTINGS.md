@@ -233,13 +233,17 @@ is in the [validation record](VALIDATION.md).
 
 ### How much context a session may use
 
-A shard whose session fills the model's context is split in half, and a shard
-of one file that still does not fit fails its pass. What counts is the limit
-OpenCode sets for the model: a session is full at about 85 % of it. OpenCode
-can set that limit far below the model's own. From 2.6.0 on Claude models get
-at most 432,000 tokens, and most GPT models 272,000 tokens of input, as those
-of a ChatGPT sign-in did before. A large pull request can take more sessions
-there than on OpenCode 2.5.x.
+A shard whose session fills the model's context is split in half, down to a
+single file. A file that still does not fit is not reviewed in that pass, and
+AZPR does not try it again by itself: the same file would meet the same limit.
+The rest of the review stays; the report names the file under its coverage
+line (at most 20 files a row), and the receipt says how to have it reviewed.
+
+What counts is the limit OpenCode sets for the model: a session is full at
+about 85 % of it. OpenCode can set that limit far below the model's own. From
+2.6.0 on Claude models get at most 432,000 tokens, and most GPT models 272,000
+tokens of input, as those of a ChatGPT sign-in did before. A large pull
+request can take more sessions there than on OpenCode 2.5.x.
 
 To let a model use more, name its limits in `opencode.json`; for a GPT model
 name `input` as well:
@@ -252,6 +256,17 @@ name `input` as well:
   }
 }
 ```
+
+With its defaults, OpenCode takes a change of an ordinary `opencode.json` in its
+configuration directory within seconds. In any other case, as where that file or
+directory is a symbolic link, restart its service (`opencode service restart`)
+once no review is running. Then run the command that the receipt's
+`Coverage notice` gives, as it stands there: it reviews the files that were
+left out and what changed since, and keeps the rest, or it reviews the whole PR
+where there is no review to build on. It carries the comment flag you typed;
+without that flag, `afterReview` decides whether comments are posted. Another
+model with a larger context is the other way; `--since` builds only on a review
+by the same models, so that takes a review of the whole PR.
 
 Every step of a session sends its whole conversation again, and some providers
 charge more for each token of a large request, so a higher limit can cost more

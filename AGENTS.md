@@ -178,10 +178,12 @@ file that implements it, say so here.
   that left a file out without naming a gap makes none, nor does one that a
   follow-up replaced or one that is not usable, so a session without an entry
   is not thereby one that finished its files; which files count is what the
-  passes' lists say. They are the record's alone in the review that holds
-  them: no stage, report, receipt or comment of it is made of them. Only a
-  later review made with `--since` reads them: for the files it carries, the
-  coverage it counts for those and the gaps it names for them.
+  passes' lists say. The review that holds them makes one thing of them: its
+  report names the files that the two numbers leave out. Its receipt asks them
+  only whether `--since` could build on it (`unfit`), and no stage and no
+  comment of it is made of them. A later review made with `--since` reads them:
+  for the files it carries, the coverage it counts for those and the gaps it
+  names for them.
 
 **Duplicates: the runtime removes identical records; a model merges repeated reports.**
 - The runtime itself merges only records identical in every field; findings
