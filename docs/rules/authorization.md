@@ -165,9 +165,10 @@ written, and write a new one there, not here.
   of AZPR's and no token, and the admission hooks come with the runtime.
 - Pin private agent definitions at first use and refuse later host changes.
 - Shell for private roles follows the `shell` setting (default deny), enforced
-  through the `permission` hook and by hiding the tool. Native edit, write,
-  patch, delegation, web, question, session/model control and CodeMode execute
-  stay denied. Allowed shell has real host authority; never call it a sandbox.
+  through the `permission` hook and by hiding the tool. The rating and the fix
+  check run none whatever it says (`roleShell`). Native edit, write, patch,
+  delegation, web, question, session/model control and CodeMode execute stay
+  denied. Allowed shell has real host authority; never call it a sandbox.
 - `/pr-comment` and `/pr-stop` act only within the caller's conversation (or a
   session of that review). A `/pr-comment` command without a review ID acts on
   the conversation's current review (completed or used there last; in a
