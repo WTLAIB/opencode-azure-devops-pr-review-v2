@@ -182,6 +182,30 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.7.2 after publication (2026-12-23)
+
+The annotated [`v0.7.2` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.2) points to `0525882`,
+whose tree is that of `9d138c8`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51301874559), and from its archive
+the installer, `npm run check` and 997 tests. CI passed on main and on the
+tag. The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51302477095)
+published through trusted publishing with npm 11.21.3. The registry's
+integrity is that of the downloaded tarball and of a local pack of the tag,
+its 34 files are the tag's, and the provenance names the tag, the workflow,
+the commit and the package's digest. The release's archive matched
+`SHA256SUMS` and GitHub's archive of the tag, and installed.
+
+Registry integrity: `sha512-2VT1lLWBNGnlzqq/QasnKWxxqj7aX3/TEGLHRkHuV25hbYw/tzmbweGY3tX1Ipawx9EK44msXiQac0C9x4PeAQ==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version within three minutes after the publish run
+ended. The maintainer's machine then moved from npm 0.7.1 to npm 0.7.2 without
+a restart: its 34 files are the tag's, its settings unchanged, and `/pr-check`
+was READY with every row `ok`.
+
 ## 0.7.2 release candidate acceptance (2026-12-23)
 
 Commit `17b5c15` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -198,6 +222,19 @@ the next step after a comment preview that failed.
 | Whole runs on a stand-in for the host | A file that fits neither reviewer, or only one of them; a pull request of that one file; a session refused by its provider; a file that a reviewer left out; a review that `--since` cannot build on; a run stopped before its receipt or while its report was delivered; a review typed with `--no-comment` where the settings publish, whose follow-up posted nothing either; and a person who looked at another PR's review while the run ended: the receipt's command took the PR of the receipt. |
 | Deliberately broken copies | 65 single faults in the new rules, one at a time: each failed a unit test. |
 | Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.1. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code, and then [#114](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/114).
+The design review found that the receipt's command lost the comment flag that
+was typed. Two separate sessions on `eea0c5b` found that the command could take
+another PR, that a stopped run still gave it, that an adjusted preview whose
+posting had begun was told to plan again, and a settings page with the bare
+command. The full review of `c97b2f7` found four points. Two were document
+statements that promised too much and were corrected, which changed no code, so
+no further round followed; two rare cases in which the receipt's command is
+refused, at no model session, are left for a later version.
 
 ### Not verified
 
