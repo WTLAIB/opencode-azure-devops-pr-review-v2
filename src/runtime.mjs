@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { createReviewSession, requestReview, interruptSession, appendReport, classifyFailure, retryEvidence } from './session.mjs';
-import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem } from './config.mjs';
+import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem, roleShell } from './config.mjs';
 import { parseUniqueJSON, parseReviewRequest, parseCommentRequest, visibleText } from './output.mjs';
 import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations, createReadMetrics, phaseTimings, performanceSummary } from './diagnostics.mjs';
 import { createCommentData, captureObservation, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
@@ -30,7 +30,7 @@ import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy, unfit } from './since.mjs';
 import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
-import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, UNSAVED_CHOICE } from './attribution.mjs';
+import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
 const text = v => typeof v === 'string' && v.trim().length > 0;
@@ -274,7 +274,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     `  /${name} <URL> --preview     review, then plan a comment preview (a model runs; nothing is posted)\n` +
     `  /${name} <URL> --publish     review, then plan the comments and post them as the PAT owner\n` +
     `  /${name} <URL> --no-comment  review only\n` +
-    `  /${name} <URL> --since       review what changed since the latest saved review of this PR, and keep that review's findings whose lines are shown unchanged\n` +
+    `  /${name} <URL> --since       review what changed since the latest saved review of this PR, and check which of that review's findings are fixed\n` +
     `  /${name} --since             the same for the PR of this conversation's current review\n` +
     `  /${name} <URL> focus on error handling   text after the URL, or after the flags, is context for the reviewers\n\n` +
     `--since goes with one of the other flags, in either order. Where it cannot build on the earlier review (a rebase, another target branch, a file that left the PR, other models than that review's), it reviews nothing and names the command that reviews the whole PR.\n\n` +
@@ -1185,7 +1185,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // The end of the wait closes the grant in any case. `checked` is the turn of which a request was looked at so and found to be the turn's, and
       // `validated` the prompt of the last turn whose answer was taken.
       open: false, turn: null, checked: null, validated: undefined, turnChecks: 0, refusedOutsideTurn: 0, turnUnreadable: 0, toolsLeftListed: 0, notesNotAdded: 0, toolless: false,
-      referenceSnapshot: run.snapshot ?? run.review?.snapshot,
+      // The commits this session's tools call "head" and "base": the snapshot's, unless its stage compares with another one.
+      referenceSnapshot: handler.snapshot ?? run.snapshot ?? run.review?.snapshot,
       requestKinds: { primary: 0, compaction: 0, generate: 0, title: 0, unknown: 0 }, rejectedRequests: 0, retryEvents: [],
       // The retries of the turn under way that a request of it has followed (`retriesSeen`, an index into
       // `retryEvents`), the failures that request saw marked (`retriedFailures`, the turn's), and their messages.
@@ -1822,7 +1823,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const shown = after && (after.mode !== 'none' || request.flag) ? after : undefined;
     // A run that builds on an earlier review says so when it starts, with the PR it took (its number and repository,
     // from the URL a person typed), so that a wrong pick shows before anything runs.
-    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${String(request.target.repository).slice(0, 60)}) and keeps that review's findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
+    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${String(request.target.repository).slice(0, 60)}) and checks which of that review's findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
     const startNote = sinceNote + (after?.mode === 'preview' ? ` After a COMPLETE review it previews the comments automatically (${after.source}); nothing is posted.`
       : after?.mode === 'publish' ? ` After a COMPLETE review it plans the comments and posts them automatically as the PAT owner (${after.source}); a comment that a safeguard holds back waits for a person.` : '');
     // What the run starts with, in its first notice: how many passes, with which models.
@@ -1847,7 +1848,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       run.reviewSummary = { coverage: final.coverageSummary };
       // A review that builds on an earlier one: the receipt names that review, the two commits and the counts, and
       // the comment commands say where a person's adjustments that it carries are from.
-      if (final.method.version === 2) run.since = { method: final.method, head: final.snapshot.head };
+      if (madeSince(final.method)) run.since = { method: final.method, head: final.snapshot.head };
       run.carriedFrom = final.carriedAdjustments?.carried ?? '';
       // The receipt names the two commits of a source that moved during the review; the report says the rest.
       if (final.sourceMoved) run.sourceMoved = final.sourceMoved;
@@ -1914,11 +1915,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
     const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
-    // What the receipt's word on files left out goes by (`renderCoverageNotice`), read with the receipt's text: whether
-    // the run was stopped, whether a later `--since` can build on this review, the comment flag that was typed, and
-    // whether the comment step runs first, since a command typed before it has ended is refused. A command without a
-    // URL takes the PR of the conversation's current review: where a person used a review of another PR here while
-    // this run was under way, the receipt's command names this one's URL.
+    // What the receipt's word on what is left to do goes by (`renderCoverageNotice`, `renderSinceNotice`), read with the
+    // receipt's text: whether the run was stopped, whether a later `--since` can build on this review, the comment flag
+    // that was typed, and whether the comment step runs first, since a command typed before it has ended is refused. A
+    // command without a URL takes the PR of the conversation's current review: where a person used a review of another
+    // PR here while this run was under way, the receipt's command names this one's URL.
     const bare = status === 'COMPLETE' || typed.current;
     run.advice = { stopped: Boolean(stopped), unfit: status === 'COMPLETE' && review ? unfit(review) : '', flag: request.flag ?? '', follows,
       url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };
@@ -2810,9 +2811,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // question (docs/ENTERPRISE.md).
       registrations.push(await context.permission.hook('evaluate', event => {
         if (!privateAgent(event.agent)) return;
+        // A role that runs no shell command whatever the setting says is refused like all of them under "deny".
+        const shell = roleShell(event.agent, settings.shell);
         if (event.action === 'shell') {
-          if (settings.shell === 'deny') { event.effect = 'deny'; event.message = 'AZPR settings deny shell for private reviewers (shell: "deny").'; }
-          else if (settings.shell === 'ask' && event.effect === 'allow') event.effect = 'ask';
+          if (shell === 'deny') { event.effect = 'deny'; event.message = settings.shell === 'deny' ? 'AZPR settings deny shell for private reviewers (shell: "deny").' : 'This AZPR reviewer runs no shell command.'; }
+          else if (shell === 'ask' && event.effect === 'allow') event.effect = 'ask';
         }
         if (event.action === 'external_directory') {
           const own = Array.isArray(event.resources) && event.resources.length > 0 &&
@@ -2824,7 +2827,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
             ? 'AZPR reviewers cannot run a shell command that OpenCode cannot analyze (dynamic execution such as alias or eval): it could reach any directory. Rewrite the command without it.'
             : 'AZPR reviewers cannot use paths outside the local OpenCode project. PR repository paths such as /src/app.ts are read with azpr_read_file and azpr_list_files, not with native read, glob or grep.';
         }
-        if (event.effect === 'ask' && !(event.action === 'shell' && settings.shell !== 'deny')) {
+        if (event.effect === 'ask' && !(event.action === 'shell' && shell !== 'deny')) {
           event.effect = 'deny';
           event.message = 'AZPR reviewers run unattended and cannot wait for an approval, so this request is denied.';
         }

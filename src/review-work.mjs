@@ -2,15 +2,18 @@
  * Review orchestration: a runtime-owned snapshot, sharded reviewer passes, the
  * runtime's own checks of each finding's form and source, a duplicate check of
  * what different sessions reported in one file, a severity rating and a
- * deterministic final version recheck. Every mode runs this pipeline with its
- * own list of models: pass i of every shard runs with entry i. No stage
- * verifies a finding: the runtime never judges whether a defect is real.
+ * deterministic final version recheck; with --since, beside the passes, a check
+ * of what became of the earlier review's findings (fix-check.mjs). Every mode
+ * runs this pipeline with its own list of models: pass i of every shard runs
+ * with entry i. No stage verifies a finding: the runtime never judges whether a
+ * defect is real.
  */
 import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
 import { searchLimitation, stageName } from './attribution.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
+import { applyChecks, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
 import { splitsWork } from './session.mjs';
-import { prepareSince, LOCATION } from './since.mjs';
+import { prepareSince, undecided, LOCATION } from './since.mjs';
 
 export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -106,11 +109,11 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
 }
 
 /**
- * A split releases its slot. Both children join the same FIFO as the other passes,
- * even if all but one lane had already finished. Keep the original pass/shard/part
- * order for reports, IDs and coverage irrespective of the order in which they ran.
+ * The one pool of a review's reviewer sessions and of those that check earlier findings. A split releases its
+ * slot. Both children join the same FIFO as the other tasks, even if all but one lane had already finished. The
+ * outcomes are in the order they ended: whoever makes something of them orders them (`byPass`).
  */
-async function runReviewerPool(run, tasks, limit, worker) {
+async function runSplittingPool(run, tasks, limit, worker) {
   const queue = [...tasks], outcomes = [];
   let next = 0, active = 0, failure;
   await new Promise((resolve, reject) => {
@@ -138,9 +141,10 @@ async function runReviewerPool(run, tasks, limit, worker) {
     }
     pump();
   });
-  return outcomes.sort(({ task: a }, { task: b }) => a.pass - b.pass || a.index - b.index ||
-    (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
+  return outcomes;
 }
+/** The order of the pool's outcomes, whatever the order in which they ended: the reviewers' by pass, shard and part of a split shard, those of the check of earlier findings by batch and part. */
+const byPass = ({ task: a }, { task: b }) => a.pass - b.pass || a.index - b.index || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 
 /**
  * Deterministic final version recheck. A changed source commit changes no status: it is recorded (`moved`) and the
@@ -395,6 +399,12 @@ export function duplicateGroups(dispositions) {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, group]) => group);
 }
 
+/** Of a person's adjustments, those of the findings that are still there; nothing where none is left. */
+function adjustmentsOf({ excluded, severity, carried }, ids) {
+  const kept = { excluded: excluded.filter(id => ids.has(id)), severity: Object.fromEntries(Object.entries(severity).filter(([id]) => ids.has(id))), carried };
+  return kept.excluded.length || Object.keys(kept.severity).length ? { carriedAdjustments: kept } : {};
+}
+
 /** Findings one severity-rating session receives. */
 const RATING_BATCH = 25;
 const RATING_DESCRIPTION_CHARACTERS = 4000;
@@ -484,11 +494,13 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
  *
  * A review of what changed since an earlier one (`request.since`) runs the same stages on fewer files
  * (`prepareSince` in since.mjs settles which, or why no review is made): its reviewers are given the files whose
- * diff is not the one the earlier review reviewed, as any reviewer is given files, and the earlier review's
- * findings are carried where their lines are shown unchanged. A carried finding keeps its ID, text and level; new
- * findings are numbered after the highest number the chain of reviews has used. Carried findings take part in the
- * duplicate check as findings of one source, where the carried one stays, and are not rated again. No model is told
- * any of this: no input of a stage differs in form from that of a review of those files.
+ * diff is not the one the earlier review reviewed, as any reviewer is given files. What became of the earlier
+ * review's findings is checked in sessions of its own in the same pool (fix-check.mjs). An earlier finding keeps its
+ * ID and level; new findings are numbered after the highest number the chain of reviews has used. All earlier
+ * findings, also those the check calls fixed, take part in the duplicate check as findings of one source, where the
+ * earlier one stays: a new finding that repeats one says that it is still there. Only then do the fixed ones leave.
+ * They are not rated again. No reviewer, duplicate check or rating is told any of this: no input of those stages
+ * differs in form from that of a review of those files.
  * @param {object} ctx { azure, runStage, progress, settings, dataFor, earlier }; `earlier(snapshot)` gives the copy
  *   of the earlier review a `--since` run builds on, or null
  * @param {object} run
@@ -499,14 +511,16 @@ export async function runReview(ctx, run, request) {
   const { store, snapshot, warnings, modelSnapshot } = await prepareSnapshot(ctx, run, request);
   // The earlier review is chosen once, when the snapshot is read, and copied before anything else is awaited.
   const since = request.since ? await prepareSince(ctx, run, { request, mode: run.profile, snapshot, earlier: ctx.earlier(snapshot) }) : null;
+  const checks = since ? checkTasks(since, roleFor(run.profile, 'fix-check')) : [], asked = checks.reduce((sum, task) => sum + task.rows.length, 0);
   if (since) {
-    const kept = since.rows.filter(row => row.status === 'REPORTED').length, gone = since.retiredNow.filter(row => row.status === 'REPORTED').length;
-    progress(run, `Since review ${since.review} of ${since.commit.slice(0, 10)}: ${since.reviewed.length} file(s) are reviewed now and ${since.carried.length} are carried; ${kept} finding(s) of that review are carried and ${gone} retired.`);
+    progress(run, `Since review ${since.review} of ${since.commit.slice(0, 10)}: ${since.reviewed.length} file(s) are reviewed now and ${since.carried.length} are carried. ` +
+      (asked ? `${asked} earlier finding(s) are checked in ${checks.length} session(s), to say which are fixed.` : 'No earlier finding has to be checked.'));
   }
-  // Without files to review now (a merge of the target that touched no file of the PR, say) no session runs.
+  // Without files to review now (a merge of the target that touched no file of the PR, say) no reviewer runs.
   const shards = since && !since.reviewed.length ? [] : shardFiles(since ? since.reviewed : snapshot.files, settings.workflow.shardFiles);
   const roles = reviewerRoles(settings, run.profile), passes = roles.length;
-  // One pool for every pass of every shard: the session limit holds for the review, not per pass.
+  // One pool for every pass of every shard and the check of earlier findings: the session limit holds for the
+  // review, not per pass.
   // A shard's sessions number their findings in a range of the shard's own (F-1001, F-2001, …), apart from the
   // review's IDs, which the runtime gives once every pass has answered and then puts where an answer's text names
   // one of its own findings. Every pass of a shard gets the same range, so that no pass's input differs from
@@ -516,18 +530,24 @@ export async function runReview(ctx, run, request) {
   const files = since ? 'the files reviewed now' : 'the changed files';
   const who = passes > 1 ? `${passes} independent reviewers` : 'one reviewer', what = shards.length > 1 ? `each of ${shards.length} parts of ${files}` : files;
   progress(run, tasks.length ? `Review: ${tasks.length} session(s), ${who} for ${what}; no separate verification follows.`
-    : 'Review: no file is reviewed now, so no session runs; the review is made of what is carried.');
+    : 'Review: no file is reviewed now, so no reviewer runs; the review is made of what is carried.');
   const reviewTask = reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor: task => ({
     evaluate: (answer, _previous, session) => evaluateReview(answer, { task, snapshot, azure, run, reads: session?.reads }),
     // Only a shard of several files can be split: one of one file keeps an answer it gave before its context overflowed.
     splittable: task.files.length > 1,
   }) });
-  const outcomes = await runReviewerPool(run, tasks, settings.workflow.parallelSessions, reviewTask);
+  const checkTask = since && checkRunner(ctx, run, { snapshot, store, placed: since.placed, locate: (finding, reads) => checkLocation(finding, { snapshot, azure, run, reads }) });
+  const ended = await runSplittingPool(run, [...checks, ...tasks], settings.workflow.parallelSessions, task => (task.check ? checkTask(task) : reviewTask(task)));
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
+  const outcomes = ended.filter(({ task }) => !task.check).sort(byPass), checked = ended.filter(({ task }) => task.check).sort(byPass);
   // Of the sessions that failed for good, for the receipt: the models whose context a single file filled, which leaves
   // nothing to split, in the passes' order and not in that of the moments the sessions ended; and whether another failed.
   const failures = outcomes.filter(outcome => !outcome.result), full = failures.filter(({ task, error }) => error?.execution?.compaction && task.files.length === 1);
   if (failures.length) run.reviewerFailures = { full: [...new Set(full.map(({ task }) => stageModel(settings, task.role).replace(/#.*$/, '')))], other: failures.length > full.length };
+  // Why a check of earlier findings gave no answer: for the receipt, and no warning of the review, since those are
+  // given to the comment planner, which is told nothing of a check.
+  const unanswered = checked.filter(({ result }) => !result?.checks.some(check => !check.code));
+  if (unanswered.length) run.checkFailures = [...new Set(unanswered.map(({ error }) => error?.message || 'no usable answer'))];
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
   const collected = [], reports = [], answerReports = [], answerGaps = [], initialReports = [], unusableTexts = [], discovered = new Set();
@@ -586,15 +606,18 @@ export async function runReview(ctx, run, request) {
   // The review's IDs, in a fixed order, before anything is merged.
   collected.sort(byPlaceAndSource);
   // A review that builds on an earlier one is made of what is carried and of this run's own findings. It is built
-  // where a session of this run gave a usable review, or none was needed; where none did, nothing is carried: the
-  // result is this run's alone, is not saved, and the earlier review stays what it was.
+  // where a reviewer of this run gave a usable review, or none was needed; where none did, nothing is carried,
+  // whatever the check of the earlier findings said: the result is this run's alone, is not saved, and the earlier
+  // review stays what it was.
   const building = Boolean(since) && (usable > 0 || !tasks.length);
   const carriedRows = building ? since.rows : [];
+  if (building) applyChecks(carriedRows, checked);
   const carriedIds = new Set(carriedRows.filter(row => row.status === 'REPORTED').map(row => row.id));
   // New findings are numbered after the highest number the chain of reviews has used: no ID names two findings.
   const offset = since ? since.lastId : 0, idOf = index => `${LOCAL_PREFIX}-${offset + index + 1}`;
-  // The carried rows first, in the earlier review's order, then this run's own (`fresh`).
-  const findings = [], dispositions = [...carriedRows], fresh = [];
+  // The carried rows first, in the earlier review's order, then this run's own (`fresh`). The fixed ones are among
+  // them until the new findings have been compared with them.
+  const findings = [], compared = [...carriedRows], fresh = [];
   // Where an answer's text names one of its own findings by an ID the answer gave it, the review names that
   // finding by its review ID: in the finding fields, the notes and the gaps. Code stays as written
   // (`renameReferences`), and the answer's own ID stays on record (`localId`). Until the merges are settled a text
@@ -621,7 +644,7 @@ export async function runReview(ctx, run, request) {
       ...(entry.status === 'REPORTED' ? { finding, inline: entry.inline, reviewerSeverity: finding.severity } : { partialFinding: finding }),
       shard: entry.session, pass: entry.task.pass + 1, localId: entry.localId, sessions: [entry.session] };
     fresh.push(row);
-    dispositions.push(row);
+    compared.push(row);
   });
   // Only records identical in every field are duplicates; findings on the same lines stay separate. The first in
   // the review's order stays, and it stands for the sessions that reported the same record as a usable finding.
@@ -634,13 +657,17 @@ export async function runReview(ctx, run, request) {
   const standsFor = new Map([...carriedIds].map(id => [id, [carriedSource]]));
   // A new record that repeats a carried finding is that finding once more, and the carried one stays. The runtime
   // takes it for a repeat only where it is identical in every field as each is written (its level compared with the
-  // one the carried finding's reviewer gave), where its text holds no finding ID in a place a reference could
-  // stand (a saved text does not say which of its IDs were references, so texts that hold one are never matched
-  // by their letters) and where one carried finding matches. Every other repeat is the duplicate check's.
+  // one the carried finding's reviewer gave), where its text holds no finding ID in a place a reference could stand
+  // (a saved text does not say which of its IDs were references, so texts that hold one are never matched by their
+  // letters) and where one carried finding matches. A carried finding has one place for this: the lines it has now,
+  // or where it has none, those it had last, in the earlier review or at its last report. The same words at another
+  // place are another record, since a session files one finding per place that needs its own correction. Every other
+  // repeat is the duplicate check's.
+  const linesOf = row => [row.finding.location, row.carried.location, row.origin.location].find(hasLines);
   const carriedTexts = new Map();
   for (const row of carriedRows) {
     if (row.status !== 'REPORTED') continue;
-    const key = findingKey({ ...row.finding, severity: row.reviewerSeverity });
+    const key = findingKey({ ...row.finding, location: linesOf(row), severity: row.reviewerSeverity });
     carriedTexts.set(key, [...(carriedTexts.get(key) ?? []), row]);
   }
   const namesNoFinding = finding => PROSE_FIELDS.every(key => renameReferences(finding[key], ANY_ID) === finding[key]);
@@ -648,6 +675,8 @@ export async function runReview(ctx, run, request) {
     const same = carriedTexts.get(findingKey(entry.finding)) ?? [], row = fresh[index];
     if (same.length !== 1 || !namesNoFinding(entry.finding)) return;
     const [first] = same;
+    // A record that needs information reports nothing again: it is no alias of a finding that may leave.
+    if (row.status !== 'REPORTED' && first.check.state === 'fixed') return;
     if (row.status === 'REPORTED') {
       standsFor.get(first.id).push(...row.sessions);
       first.alsoReported = [...(first.alsoReported ?? []), { id: row.id, sessions: row.sessions, severity: row.reviewerSeverity }];
@@ -670,14 +699,17 @@ export async function runReview(ctx, run, request) {
   // The duplicate check: what different sessions reported on one side of one file is compared by the first
   // reviewer model. It only merges, and never two findings of one session; a failed check keeps every finding.
   // The label stands for the carried findings in the check alone: it is never recorded as a session that ran.
-  const groups = duplicateGroups(carriedIds.size ? dispositions.map(row => (standsFor.has(row.id) ? { ...row, sessions: standsFor.get(row.id) } : row)) : dispositions);
+  const groups = duplicateGroups(carriedIds.size ? compared.map(row => (standsFor.has(row.id) ? { ...row, sessions: standsFor.get(row.id) } : row)) : compared);
   const duplicateCheck = { groups: groups.length, failed: 0, merged: 0, refused: 0 };
+  // The findings of which the check did not settle whether they repeat another: those of a check that failed, and
+  // those a merge names that was not applied.
+  const unsettled = new Set();
   // A group is what was reported on one side of one file, named as a location names that side (base:/a.ts).
   const place = group => `${group.side === 'base' ? 'base:' : ''}${group.path}`;
   if (groups.length) {
     progress(run, `Duplicate check: ${groups.length} group(s) of findings from more than one reviewer session, in ${new Set(groups.map(group => group.path)).size} file(s).`);
     const checker = roleFor(run.profile, 'dedupe');
-    const checks = await runPool(groups.map((group, index) => ({ group, index, count: groups.length })), settings.workflow.parallelSessions, async task => {
+    const compares = await runPool(groups.map((group, index) => ({ group, index, count: groups.length })), settings.workflow.parallelSessions, async task => {
       const ids = task.group.items.map(item => item.id);
       const sessions = Object.fromEntries(task.group.items.map(item => [item.id, item.sessions]));
       const candidates = task.group.items.map(({ id, sessions: reportedBy, finding }) => ({ ...finding, id, session: reportedBy.join(' + ') }));
@@ -702,8 +734,9 @@ export async function runReview(ctx, run, request) {
       }
     });
     if (!run.active) throw new Error(run.reason || 'Review stopped.');
-    const byId = new Map(dispositions.map(row => [row.id, row]));
-    for (const { group, result, error } of checks) {
+    const byId = new Map(compared.map(row => [row.id, row]));
+    for (const { group, result, error } of compares) {
+      for (const id of result?.decided === true ? result.leftOut ?? [] : group.items.map(item => item.id)) unsettled.add(id);
       if (!result) {
         duplicateCheck.failed++;
         warnings.push(`The duplicate check of ${place(group)} failed (${error?.message ?? 'unknown error'}); its ${group.items.length} findings stay reported and may include duplicates.`);
@@ -733,8 +766,8 @@ export async function runReview(ctx, run, request) {
   }
   // A record merged as an exact duplicate into a finding the duplicate check merged in turn names the finding that
   // stays, so that every merged ID leads to one that a person can see, adjust and comment on.
-  const byIdAll = new Map(dispositions.map(row => [row.id, row]));
-  for (const row of dispositions) {
+  const byIdAll = new Map(compared.map(row => [row.id, row]));
+  for (const row of compared) {
     if (row.status !== 'MERGED') continue;
     const seen = new Set([row.id]);
     let target = byIdAll.get(row.mergedInto);
@@ -749,6 +782,15 @@ export async function runReview(ctx, run, request) {
     for (const key of ['finding', 'partialFinding', 'mergedFinding']) if (row[key]) row[key] = finding;
     findings.push({ ...finding, id, origin: entry.task.role });
   });
+  // What each earlier finding is now. One was reported again where a usable finding of this run was merged into it
+  // or repeats it in every field: that is on its record (`alsoReported`), and the first in the review's order speaks.
+  const again = new Map();
+  for (const row of carriedRows) {
+    const repeats = new Set((row.alsoReported ?? []).map(report => report.id)), index = fresh.findIndex(entry => repeats.has(entry.id));
+    if (index >= 0) again.set(row.id, { id: fresh[index].id, finding: fresh[index].mergedFinding, inline: collected[index].inline });
+  }
+  const settled = settleChecks(carriedRows, { again, unsettled, placed: since?.placed, now: { review: run.id, commit: snapshot.head } });
+  const dispositions = [...settled.rows, ...fresh], stays = settled.rows.filter(row => row.status === 'REPORTED');
   const reportOf = ({ session, label, text: body }) => {
     const value = renameReferences(body, named(session, survivorOf));
     // A heading that says which session wrote it, such as "Reviewer 1 of 2, part 3 of 7".
@@ -791,7 +833,10 @@ export async function runReview(ctx, run, request) {
   const coverageSummary = { complete: !unreviewedFiles && !reasons.length, unreviewedFiles, filesComplete: snapshot.filesComplete, reasons,
     files: snapshot.files.length, passes, reviewedOnce, reviewedByAll, failedSessions };
   const reported = dispositions.filter(row => row.status === 'REPORTED').length;
-  progress(run, `Review finished: ${reported} reported finding(s)${building ? `, ${carriedIds.size} of them carried` : ''}, ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} by every reviewer` : ''}.`);
+  const became = Object.fromEntries(['open', 'partly', 'unclear'].map(state => [state, stays.filter(row => row.check.state === state).length]));
+  became.fixed = settled.retired.filter(row => row.reason === 'fixed').length;
+  if (building && carriedIds.size) progress(run, `Earlier findings: ${became.open} still there, ${became.partly} partly fixed, ${became.unclear} cannot tell, ${became.fixed} fixed.`);
+  progress(run, `Review finished: ${reported} reported finding(s)${building ? `, ${stays.length} of them from the earlier review` : ''}, ${dispositions.filter(row => row.status === 'NEEDS_INFO').length} need more information; ${reviewedOnce}/${snapshot.files.length} file(s) reviewed${passes > 1 ? `, ${reviewedByAll}/${snapshot.files.length} by every reviewer` : ''}.`);
   if (since && !building) warnings.push(`This run was to review what changed since review ${since.review}; no session of it gave a usable review, so nothing of that review was carried and it stays as it is.`);
 
   const { freshness, moved } = await finalRecheck(ctx, run, snapshot, warnings);
@@ -807,17 +852,19 @@ export async function runReview(ctx, run, request) {
     coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], initialReports, verification: 'none',
     // How the findings were produced, for every later reader of the record: which models were asked for, what each
     // pass did, and whether the duplicate check and the rating ran.
-    // A review that builds on an earlier one says so (version 2, `since`): the earlier review and its commit, the
-    // counts, the highest finding number of the chain, what was retired along it, the models of the reviews it
-    // builds on and what it was given of comments. After it is saved, nothing is read from the earlier review.
-    method: { kind: 'reviewers', version: building ? 2 : 1, requested: [...settings.models[run.profile].reviewers], passes: passRecords, duplicateCheck, rating,
+    // A review that builds on an earlier one says so (version 3, `since`): the earlier review and its commit, the
+    // counts, what its earlier findings became (`findings`) and how they were checked (`check`), the highest finding
+    // number of the chain, what left the findings along it, the models of the reviews it builds on and what it was
+    // given of comments. After it is saved, nothing is read from the earlier review.
+    method: { kind: 'reviewers', version: building ? 3 : 1, requested: [...settings.models[run.profile].reviewers], passes: passRecords, duplicateCheck, rating,
       ...(building ? { since: { review: since.review, commit: since.commit, iteration: since.iteration,
         files: { reviewed: reviewedNow, carried: since.carried.length },
-        findings: { carried: carriedIds.size, retired: since.retiredNow.filter(row => row.status === 'REPORTED').length, new: fresh.filter(row => row.status === 'REPORTED').length },
-        lastId: offset + collected.length, retired: since.retired, models: since.models, comments: since.comments } } : {}) },
-    // A person's adjustments of the earlier review, for the findings that are carried: the runtime puts them on the
-    // new review's record.
-    ...(building && since.adjustments ? { carriedAdjustments: since.adjustments } : {}),
+        findings: { ...became, new: fresh.filter(row => row.status === 'REPORTED').length },
+        check: { findings: asked, sessions: checked.length, failed: unanswered.length, undecided: stays.filter(row => undecided(row.check)).length },
+        lastId: offset + collected.length, retired: [...since.retired, ...settled.retired], models: since.models, comments: since.comments } } : {}) },
+    // A person's adjustments of the earlier review, for its findings that are still there: the runtime puts them on
+    // the new review's record.
+    ...(building && since.adjustments ? adjustmentsOf(since.adjustments, new Set(stays.map(row => row.id))) : {}),
     initialObservations: status === 'COMPLETE' ? [] : findings,
     unstructuredInitials: unusableTexts.map(reportOf),
     shards: { initial: shards.length, passes, duplicateChecks: groups.length, ratings: rating.sessions },

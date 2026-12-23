@@ -657,14 +657,15 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     },
     /**
      * What Azure DevOps lists as changed between two iterations of the PR (`from` earlier than `to`): the files by
-     * path, with `complete` false where the list was cut at its page limit. Also every path its entries name in any
-     * path field (`named`), the paths of each entry that names more than one (`renames`) and whether its pages
-     * continued each other to a plain end (`plain`), for a review of what changed since an earlier one.
+     * path, with `complete` false where the list was cut at its page limit. For a review of what changed since an
+     * earlier one also every entry as listed (`entries`: a path that several give stands in each), every path they
+     * name in any path field (`named`), the paths of each that names more than one (`renames`) and whether the pages
+     * continued each other to a plain end (`plain`).
      */
     async changesBetween(run, snapshot, from, to) {
       if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to <= from) throw new AzureError('There are no two iterations to compare.');
       const listed = await iterationChanges(run, snapshot, to, from);
-      return { files: [...changedFiles(listed.changes).values()], complete: listed.complete, named: namedPaths(listed.changes), renames: renamedPaths(listed.changes), plain: listed.plain };
+      return { files: [...changedFiles(listed.changes).values()], complete: listed.complete, entries: listed.changes.map(listedFile).filter(Boolean), named: namedPaths(listed.changes), renames: renamedPaths(listed.changes), plain: listed.plain };
     },
     /**
      * The change list of one iteration of the PR against its own common commit, as Azure DevOps lists it now: its

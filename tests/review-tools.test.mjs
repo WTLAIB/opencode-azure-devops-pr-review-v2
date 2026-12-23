@@ -23,7 +23,24 @@ test('versions resolve to the snapshot; anything else is refused', () => {
   assert.deepEqual(resolveVersion('A'.repeat(40), snapshot), { sha: snapshot.base, label: 'BASE (merge base)' });
   assert.equal(resolveVersion('c'.repeat(40), snapshot).label, 'commit');
   assert.equal(resolveVersion('base', { ...snapshot, baseKind: 'target' }).label, 'BASE (target branch)');
+  assert.deepEqual(resolveVersion('base', { ...snapshot, baseKind: 'reported' }), { sha: snapshot.base, label: 'BASE (the commit the findings were reported at)' });
   for (const bad of ['main', 'abc123', 42]) assert.throws(() => resolveVersion(bad, snapshot), /version/);
+});
+
+test('a stage that compares with another commit reads that one as BASE, and no page of it is taken for one of the PR\'s', async () => {
+  const ORIGIN = 'c'.repeat(40), run = {}, reads = [];
+  const azure = { readFile: async (_run, _snapshot, path, version) => { reads.push(version[0]); return { path, version, text: `${version[0]}\nsame\n`, size: 7 }; } };
+  const review = { ...snapshot, changes: [{ path: '/src/a.ts', changeType: ['edit'] }] }, check = { ...snapshot, base: ORIGIN, baseKind: 'reported', changes: [{ path: '/src/a.ts', changeType: ['edit'] }] };
+  const read = (name, path, from, args = {}) => runReviewTool(name, { path, ...args }, { azure, run, snapshot: from }).then(answer => answer.text);
+  assert.match(await read('azpr_read_diff', '/src/a.ts', review), /^\/src\/a\.ts — BASE aaaaaaaaaaaa → HEAD bbbbbbbbbbbb \(edit\)[^]*\n- 1   \| a\n\+   1 \| b\n/);
+  assert.match(await read('azpr_read_diff', '/src/a.ts', check), /^\/src\/a\.ts — BASE cccccccccccc → HEAD bbbbbbbbbbbb \(edit\)[^]*\n- 1   \| c\n\+   1 \| b\n/);
+  assert.match(await read('azpr_read_file', '/src/a.ts', check, { version: 'base' }), /BASE \(the commit the findings were reported at\) cccccccccccc[^]*\n1 \| c\n/);
+  // The list of a check says what changed between its two commits, which is not what the PR changed.
+  assert.match(await read('azpr_read_diff', '/src/b.ts', review), /\(not in the PR's changed files\)/);
+  assert.match(await read('azpr_read_diff', '/src/b.ts', check), /\(not in the list of files changed between the two\)/);
+  // The same two commits under the other name are another page: its text says which list it speaks of.
+  assert.match(await read('azpr_read_diff', '/src/b.ts', { ...review, baseKind: 'reported' }), /\(not in the list of files changed between the two\)/);
+  assert.deepEqual([...new Set(reads)].sort(), ['a', 'b', 'c']);
 });
 
 test('file reads are numbered with real line numbers and bounded by lines and bytes', () => {
@@ -124,6 +141,13 @@ test('diffs show both sides of every change and whole content for added or delet
   assert.match(deleted.text, /\(delete\): the whole file \(2 lines\) exists only in BASE\.[\s\S]*\n- 1   \| export const legacy = 1;\n- 2   \| export const more = 2;$/);
   assert.equal(deleted.observation, undefined);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/after.ts' }, context)).text, /\(rename, edit from \/src\/before\.ts\): 1 hunk/);
+  // Of a path that two entries give, a file deleted and another renamed onto it, the diff is of the file that is there now.
+  for (const order of [entries => entries, entries => entries.reverse()]) {
+    const twice = order([{ path: '/src/after.ts', changeType: ['delete'] }, { path: '/src/after.ts', changeType: ['rename', 'edit'], originalPath: '/src/before.ts' }]);
+    const { text, reads: read } = await runReviewTool('azpr_read_diff', { path: '/src/after.ts' }, { azure, run: {}, snapshot: { ...snapshot, changes: twice } });
+    assert.match(text, /\(rename, edit from \/src\/before\.ts\): 1 hunk\(s\)[^]*\n- 2   \| b\n\+   2 \| B/);
+    assert.deepEqual(read, [{ path: '/src/before.ts', version: snapshot.base }, { path: '/src/after.ts', version: snapshot.head }]);
+  }
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/same.ts' }, context)).text, /\(not in the PR's changed files\): no differences between BASE and HEAD\./);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/image.png' }, context)).text, /binary at BASE; no diff is shown\./);
   assert.match((await runReviewTool('azpr_read_diff', { path: '/src/gone.ts' }, context)).text, /the file exists in neither version\./);

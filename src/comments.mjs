@@ -1,6 +1,6 @@
 // Comment plans: per-item validation, stable markers and saved publication text.
 import { createHash } from 'node:crypto';
-import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier } from './attribution.mjs';
+import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier, madeSince } from './attribution.mjs';
 import { targetKey } from './azure.mjs';
 import { parseModelJSON, canonicalKey, parseRepairPrompt, isObject } from './output.mjs';
 
@@ -20,10 +20,11 @@ const escapeComments = value => value.replaceAll('<!--', '&lt;!--').replaceAll('
  * - 'reviewers': this pipeline (reviewer passes, a duplicate check, a rating; no
  *   verification). The record says so itself, with `method` and
  *   `verification: 'none'`, and both must be there. Its `method.version` is 1,
- *   or 2 for a review of what changed since an earlier one (`--since`), which
- *   then says what it builds on (`method.since`: that review and its commit,
- *   each by its form, `namesEarlier`); versions of AZPR before 0.6.0 take a
- *   version-2 record for one of no known kind.
+ *   or 3 for a review of what changed since an earlier one (`--since`; 2 where
+ *   AZPR 0.6.0 to 0.7.2 made it), which then says what it builds on
+ *   (`method.since`: that review and its commit, each by its form,
+ *   `namesEarlier`). A version of AZPR that does not know a number takes the
+ *   record for one of no known kind: 0.6.0 to 0.7.2 do with 3.
  * - null: anything else: a method this version does not know, fields that
  *   contradict each other, or a review that AZPR 0.4.x saved (no method). Such
  *   a review can be listed and shown; it is never planned, adjusted or
@@ -32,7 +33,7 @@ const escapeComments = value => value.replaceAll('<!--', '&lt;!--').replaceAll('
 export function reviewMethod(review) {
   const profile = review?.profile;
   if (review?.method !== undefined) {
-    const known = review.method?.version === 1 || (review.method?.version === 2 && namesEarlier(review.method.since));
+    const known = review.method?.version === 1 || (madeSince(review.method) && namesEarlier(review.method.since));
     return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
       && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
   }
@@ -41,10 +42,10 @@ export function reviewMethod(review) {
 
 /**
  * What a review made with `--since` says it builds on (`method.since`: the earlier review, its commit, the counts,
- * the retired findings, what it was given of comments); null for every other review. The rules that are such a
+ * what left the findings, what it was given of comments); null for every other review. The rules that are such a
  * review's alone ask here.
  */
-export const sinceOf = review => (reviewMethod(review) === 'reviewers' && review.method.version === 2 ? review.method.since : null);
+export const sinceOf = review => (reviewMethod(review) === 'reviewers' && madeSince(review.method) ? review.method.since : null);
 
 // The states of a publication ledger's row that say an inline comment is on the PR.
 const ON_PR = new Set(['POSTED', 'VERIFIED', 'UNVERIFIED', 'ALREADY_PRESENT']);
@@ -105,11 +106,16 @@ export function postedCover(review, present) {
  * REPORTED ones that were not merged, which passed the runtime's checks and
  * were not independently verified; one whose location cannot carry an inline
  * comment says `inline: false`. A review whose method is unknown has none.
+ * Of an earlier finding that a review made with `--since` calls partly fixed,
+ * a comment says what is left: its text here is that and the source now, never
+ * its first text or the suggestion, of which a part is done. The record keeps
+ * the finding as it was reported.
  */
 export function publishableFindings(review) {
   if (!reviewMethod(review)) return [];
   return review.final.dispositions.filter(d => d.status === 'REPORTED' && isObject(d.finding))
-    .map(({ id, finding, inline, shard }) => ({ ...finding, id, ...(inline === false ? { inline: false } : {}), ...(shard ? { shard } : {}) }));
+    .map(({ id, finding, inline, shard, check }) => ({ ...finding, id, ...(inline === false ? { inline: false } : {}), ...(shard ? { shard } : {}),
+      ...(check?.state === 'partly' && nonempty(check.remains) ? { summary: check.remains, evidence: check.reason, counterevidence: '', suggestion: '' } : {}) }));
 }
 
 /**
@@ -511,10 +517,9 @@ export function excludedReferences(review) {
 }
 
 /**
- * The findings that the reviews a `--since` review builds on held and that it does not hold any more (retired:
- * their lines changed, their file was replaced, or the finding they were merged into went): their IDs name no
- * finding a reader of the PR can see, so no published text may name one, as none may name an excluded finding.
- * Empty for every other review.
+ * The findings that the reviews a `--since` review builds on held and that it does not hold any more (they are
+ * fixed, or a review of the chain gave them up): their IDs name no finding a reader of the PR can see, so no
+ * published text may name one, as none may name an excluded finding. Empty for every other review.
  */
 function retiredIds(review) {
   const retired = sinceOf(review)?.retired;

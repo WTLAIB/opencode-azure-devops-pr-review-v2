@@ -124,7 +124,7 @@ Paths are relative to
 | Only where the PR's source moved during a review: what changed between the reviewed iteration and the one seen at the final recheck | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={reviewed}` | Code (Read) |
 | The PR's commit messages (newest 100), reviewer context | `GET pullRequests/{id}/commits?$top=100` | Code (Read) |
 | Only for a review made with `--since`: the changed files of the iteration the earlier review reviewed, as listed now | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
-| Only for a review made with `--since`, where the PR has a later iteration: what changed between the two iterations | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={m}` | Code (Read) |
+| Only for a review made with `--since`, where the PR has a later iteration: what changed since the iteration the earlier review reviewed, and since each older one at which a finding that is still open was reported | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={m}` | Code (Read) |
 | Only for a review made with `--since`, where the source commit changed: whether the commit the earlier review reviewed is in the history of the source now | `GET diffs/commits?baseVersion={X}&baseVersionType=commit&targetVersion={Y}&targetVersionType=commit&$top=1` | Code (Read) |
 | Discussions, existing markers and read-back | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
@@ -154,7 +154,8 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 - **Runtime** (deterministic code): the snapshot (PR, iterations, all change
   pages, commit messages), for a review made with `--since` what it builds on
   (the earlier iteration's change list, the comparison of the two iterations,
-  the commit comparison, and the files of carried findings at both commits),
+  the commit comparison, the files of earlier findings at both commits, and
+  the files in which a correction is named, at both commits),
   the check of every finding's location (the file at
   the reviewed commit, from the run's cache where a session read it already),
   the final version recheck and the pre-publication recheck (PR and
@@ -201,8 +202,9 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   Ordinary OpenCode sessions do not see these tools, and private sessions see no
   other tools except native read/glob/grep (and shell when the `shell` setting
   allows it). The duplicate check and the comment planner have the same tools
-  as the reviewers; the severity rating's sessions have none. There are no
-  write tools for models.
+  as the reviewers; the check of earlier findings (`--since`) has them without
+  the PR's discussions and without a shell; the severity rating's sessions
+  have none. There are no write tools for models.
 
 ## Snapshot semantics
 

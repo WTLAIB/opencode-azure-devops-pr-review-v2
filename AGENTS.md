@@ -47,7 +47,7 @@ all that some agents are handed of it (`tests/release.test.mjs` holds that).
 | [Persistence and privacy](docs/rules/persistence.md) | Saved reviews; the pages in which a model reads a large private value (what a run hands its models, what their tools returned, a saved review's observations), and a list that its run no longer wants; the private state directory; a run's record, its sessions and their deletion; a run whose process ended; what a receipt says was not saved; when a review may be evicted; what diagnostics may record | `store.mjs`, `comment-data.mjs`, `runtime.mjs`, `host.mjs`, `diagnostics.mjs`, `comment-work.mjs`, `review-tools.mjs`, `review-work.mjs`, `attribution.mjs` |
 | [Private sessions](docs/rules/private-sessions.md) | What a private session is told and what is kept from its requests; the tools a request lists and where a tool may run; whose messages a turn may receive, and a turn that fails for them or for the output limit; where a turn begins and ends (an interrupt, a decline) and what is open during it; what a session read, which decides the files its findings may cite | `host.mjs`, `session.mjs`, `runtime.mjs`, `review-tools.mjs`, `review-work.mjs`, `config.mjs` |
 | [Publication](docs/rules/publication.md) | Posting comments: the PR's head and a PR that moved, a PR that is completed or abandoned, the order of the requests, automatic publication and what it holds back, markers and attempt records, a person's adjustments, planning pages and the grouping pass, one comment for several places | `comments.mjs`, `comment-work.mjs`, `attribution.mjs`, `azure.mjs`, `runtime.mjs`, `diff.mjs`, `store.mjs`, `prompts/comment-plan.md` |
-| [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files and findings are carried; finding IDs along a chain; carried findings in the duplicate check and the rating; coverage, and COMPLETE without a session; its record and its texts; its comments around those already posted | `since.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
+| [Reviews made with `--since`](docs/rules/since.md) | The review a `--since` review builds on and the command's grammar; when none is made; which files are carried; what becomes of the earlier findings (the fix check, what counts as fixed, a finding that is reported again); finding IDs along a chain; earlier findings in the duplicate check and the rating; coverage, and COMPLETE without a reviewer; its record and its texts; its comments around those already posted | `since.mjs`, `fix-check.mjs`, `review-work.mjs`, `comments.mjs`, `attribution.mjs`, `azure.mjs`, `diff.mjs`, `output.mjs`, `runtime.mjs`, `comment-work.mjs` |
 | [Terminal panel](docs/rules/terminal-panel.md) | What the panel shows and reads; the command of a step a person picks, the word a comment step carries (`--seen`) and a preview that was replaced (`REPLACED`); clicks, keys and the scroll bar; the text and metadata of notices and receipts, which the panel reads; the view's JSX, which the host compiles, and what the package ships and depends on | `tui-model.mjs`, `tui-actions.mjs`, `tui-view.jsx`, `attribution.mjs`, `runtime.mjs`, `comments.mjs`, `output.mjs`, `session.mjs` |
 | [Setup](docs/rules/setup.md) | `/pr-setup`: its options and dialogs; the token, its file and its check; the organization; the RPC; a first setup that is loaded at once; the commands of a process without usable settings | `setup.mjs`, `tui-setup.mjs`, `tui-view.jsx`, `azure.mjs`, `runtime.mjs`, `config.mjs`, `tool-queue.mjs` |
 
@@ -55,8 +55,9 @@ Some rules below are general, and an area's file holds what is particular to
 that area. Before relying on one of these, read the file named with it:
 
 - Finding IDs, duplicates, the rating's input, coverage and when a review is
-  COMPLETE, for a review made with `--since`, which carries files and findings
-  of an earlier one: [Reviews made with `--since`](docs/rules/since.md).
+  COMPLETE, for a review made with `--since`, which carries files of an
+  earlier one and checks what became of its findings:
+  [Reviews made with `--since`](docs/rules/since.md).
 - Which reads count for a finding, which tools a request lists, a turn that
   failed (someone else's message, an interrupt, the output limit) and the
   messages a turn may hold, next to the rule on recovered streams:
@@ -98,22 +99,25 @@ file that implements it, say so here.
   connection; never show proxy credentials.
 - Models read the repository only through the read-only tools in
   `review-tools.mjs`, registered with `codemode: false`; private roles see an
-  explicit tool allowlist (empty for the `rating` role) and ordinary sessions
-  never see AZPR's tools: also not in the requests the host builds outside a
-  turn, a summary or a generation, which pass the `compaction` and `generate`
-  hooks instead of `context`.
-- Models review, compare, rate and plan comment text. They never echo identity
-  or SHAs and never write to Azure DevOps.
+  explicit tool allowlist (empty for the `rating` role, without discussions
+  and shell for the `fix-check` role) and ordinary sessions never see AZPR's
+  tools: also not in the requests the host builds outside a turn, a summary or
+  a generation, which pass the `compaction` and `generate` hooks instead of
+  `context`.
+- Models review, compare, rate, judge whether an earlier finding was fixed and
+  plan comment text. They never echo identity or SHAs and never write to Azure
+  DevOps.
 
 **Every mode runs one pipeline and differs only in its models.**
 - `/pr-review`, `/pr-deep` and `/pr-quick` run the same stages with the same
   system prompts: reviewer passes, a duplicate check, a severity rating and
-  comment planning. A mode's models are a list (`models.<mode>.reviewers`, one
-  to four entries, which may repeat): pass i of every shard is a session of
-  its own with entry i, so each position has a role of its own
-  (`reviewerRoles` in `config.mjs`), and the first entry also checks duplicates
-  and plans the comments. An empty list leaves `/pr-deep` or `/pr-quick` off;
-  no mode ever falls back to another mode's models.
+  comment planning, and with `--since` a fix check beside the passes. A mode's
+  models are a list (`models.<mode>.reviewers`, one to four entries, which may
+  repeat): pass i of every shard is a session of its own with entry i, so each
+  position has a role of its own (`reviewerRoles` in `config.mjs`), and the
+  first entry also checks duplicates and earlier findings and plans the
+  comments. An empty list leaves `/pr-deep` or `/pr-quick` off; no mode ever
+  falls back to another mode's models.
 - A pass receives what any other pass receives: nothing says which pass it is
   or what another one found. Every pass of every shard shares one session pool
   (`workflow.parallelSessions`).
@@ -161,6 +165,9 @@ file that implements it, say so here.
   coverage and verification separately, and the comment disclosure line names
   the method. The review system prompts stay byte-identical unless a change to
   them is deliberate (a hash test locks them).
+- That an earlier finding is fixed is no verification either: it is one
+  model's reading of the code, of which the runtime shows only that lines it
+  names changed ([Reviews made with `--since`](docs/rules/since.md)).
 - `reviewMethod` in `comments.mjs` is the one place that tells from the
   record alone how a saved review's findings were produced. A record of no
   known kind (one that 0.4.x saved among them) can be listed and shown, and
@@ -199,9 +206,10 @@ file that implements it, say so here.
   one session into one finding, directly or through a third
   (`evaluateDuplicates` in `output.mjs`). That rule is the program's, not the
   prompt's: it holds whatever model checks.
-- The finding that stays keeps its own text and records what it stands for
-  (`alsoReported`, `sessions`). Whether several passes reported a finding is
-  never shown to the rating.
+- The finding that stays keeps its own text (one of an earlier review can take
+  the new one's: [Reviews made with `--since`](docs/rules/since.md)) and
+  records what it stands for (`alsoReported`, `sessions`). Whether several
+  passes reported a finding is never shown to the rating.
 
 **A blind rating sets the final severity.**
 - After the duplicate check, the `rating` stage sets the severity of every
@@ -228,9 +236,10 @@ file that implements it, say so here.
 **Keep useful work; degrade per item.**
 - Answers that break the output contract get a correction turn in the same
   session (`workflow.repairAttempts`) listing concrete problems. After that,
-  degrade the affected item (NEEDS_INFO, a merge left out, a level kept, a
-  skipped comment) and keep the rest. Never discard a whole review for one bad
-  item or one failed pass, and never invent a decision, evidence or a location.
+  degrade the affected item (NEEDS_INFO, a merge left out, a level kept, an
+  earlier finding of which the review cannot tell, a skipped comment) and keep
+  the rest. Never discard a whole review for one bad item or one failed pass,
+  and never invent a decision, evidence or a location.
 - A handler whose work is given up says so (`abandoned`: comment planning,
   once another page has failed), and the stage asks it before every further
   turn: no correction and no follow-up is asked for work that will not be
@@ -240,23 +249,24 @@ file that implements it, say so here.
   session takes time in which another stage would still ask.
 - Each stage's handler says which answers it can use (`usable`: a reviewer
   answer that reviewed a file or holds a usable finding, a duplicate check
-  that returned its list of merges, a rating that rated a finding, a
-  grouping or planning page that parsed). A turn after the first that fails,
-  a correction turn or a follow-up, leaves the latest usable answer
-  standing, and so does a correction turn whose answer is not usable; the
-  items it would have repaired stay degraded, and the stage record names the
-  turn (`repairFailure`, or the follow-up's outcome). Only a stopped run, and
-  a context that overflowed where the handler can split its work
-  (`splittable`: a reviewer shard of several files), keep their rules.
+  that returned its list of merges, a rating that rated a finding, a fix check
+  that settled a finding, a grouping or planning page that parsed). A turn
+  after the first that fails, a correction turn or a follow-up, leaves the
+  latest usable answer standing, and so does a correction turn whose answer is
+  not usable; the items it would have repaired stay degraded, and the stage
+  record names the turn (`repairFailure`, or the follow-up's outcome). Only a
+  stopped run, and a context that overflowed where the handler can split its
+  work (`splittable`: a reviewer shard of several files, a fix check of
+  several findings), keep their rules.
 - A reviewer whose usable answer is PARTIAL with named unfinished work
   gets one follow-up turn in the same session, within the same budget; a
   follow-up that fails or gives no usable answer never replaces the answer it
   followed.
-- Transient execution failures retry once in a new session; overflow splits the
-  shard, and so does a turn that fails as `output-limit` where the session has
-  no usable answer. A stage of either class is not tried again in a new
-  session as it was, and permanent failures and cancellations are not
-  retried.
+- Transient execution failures retry once in a new session; overflow splits
+  the shard, or the findings of a fix check, and so does a turn that fails as
+  `output-limit` where the session has no usable answer. A stage of either
+  class is not tried again in a new session as it was, and permanent failures
+  and cancellations are not retried.
 - An interrupted stream that OpenCode recovered by itself, by retrying the
   step, costs no new session. Accept an errored assistant message only as a
   failure that the `context` hook saw marked for retry (`retryEvidence`, its

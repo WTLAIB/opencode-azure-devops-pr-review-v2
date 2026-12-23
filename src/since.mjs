@@ -1,18 +1,20 @@
 /**
  * A review of what changed since an earlier review (`--since`): which earlier review a run builds on, where no such
- * review is made, which files are reviewed now and which findings are carried. Everything here is decided from
- * Azure DevOps' own lists, the earlier review's record and the files' bytes. No model is asked, and none is told:
- * nothing made here goes into a model's input.
+ * review is made, which files are reviewed now, and where each earlier finding was reported and stands now. Everything
+ * here is decided from Azure DevOps' own lists, the earlier review's record and the files' bytes. No model is asked
+ * here, and nothing made here goes into a reviewer's input. What became of the findings is asked of the source by a
+ * stage of its own (fix-check.mjs), which works from what is settled here.
  *
  * R is the earlier review, X the commit it reviewed, B_X its base and i_X its iteration; Y, B_Y and i_Y are those of
  * the snapshot the run read. L_X and L_Y are the PR's change lists of the two iterations, each against its own
  * common commit.
  */
+import { madeSince, namesEarlier } from './attribution.mjs';
 import { listingOf, noSuchFile } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
 import { rangeMapper } from './diff.mjs';
-import { isObject } from './output.mjs';
+import { CHECK_STATES, isObject } from './output.mjs';
 
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const short = sha => String(sha).slice(0, 12);
@@ -68,9 +70,9 @@ export function sameList(saved, listed) {
  * this holds: it is in L_X with the same fingerprint; Azure DevOps' comparison of the two iterations, where there is
  * one (`named`: every path its entries name, in any path field), names neither its path nor its earlier path; the
  * lists give no reason to doubt which file its path holds (`replacedFiles`, with the comparison's `renames`), so that
- * a finding retired for that reason stands on a file that is reviewed now wherever L_Y holds its path; and the
- * earlier review covered it in every pass (`covered`). Every other file is reviewed now. Both lists in the order of
- * `listY`.
+ * a finding whose lines are not known for that reason stands on a file that is reviewed now wherever L_Y holds its
+ * path; and the earlier review covered it in every pass (`covered`). Every other file is reviewed now. Both lists in
+ * the order of `listY`.
  * @param {{listX: Map<string, object>, listY: Map<string, object>, named?: Set<string>|null, renames?: string[][], covered: (path: string) => boolean}} input
  */
 export function reviewScope({ listX, listY, named = null, renames = [], covered }) {
@@ -236,67 +238,104 @@ function baseEntry(list, path) {
 }
 
 /**
- * What becomes of every row of the earlier review, decided before any reviewer session: each is in the new review
- * exactly once, carried or retired.
- * - A REPORTED finding on HEAD is retired (`renamed`) where the lists give a reason to doubt which file its path
- *   holds (`replacedFiles`): that is decided first, and neither equal fingerprints nor the mapper undo it.
- * - Otherwise a finding whose file is in L_X and in L_Y with the same fingerprint is carried as it is, on either
- *   side.
- * - Otherwise a HEAD finding's file is read at X and at Y under the saved path, as bytes, and its range mapped
- *   (`map`, a `rangeMapper` from X to Y): carried with the lines it has at Y, its text unchanged, where every line
- *   of it is unchanged, the lines stay consecutive and the text is the same occurrence; retired with the mapper's
- *   word otherwise. A BASE finding is retired (`base`): no reading of Y's side checks its lines. A row whose
- *   location does not read as the review check accepted it, or names no lines, is retired (`location`).
- * - A MERGED row stays an alias of the finding it was merged into where that one is carried, and is retired with it
- *   otherwise (`merged`); a NEEDS_INFO row is retired (`needs-info`).
- * `inline` is decided anew against L_Y by the review check's rule. A read that fails for another reason than a
- * missing, binary or too large file rejects: a finding is never dropped because a read failed. Which failure is a
- * missing file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there, so a
- * repository or a commit that could not be found retires nothing). Nothing here says that a retired finding was
- * fixed.
- * @returns {Promise<{rows: object[], retired: object[]}>} the carried rows (in the earlier review's order) and what was retired
+ * Where a reviewer last reported a finding of the earlier review, which is where its check compares from: the review,
+ * its commit and the finding's place there. A review of 0.8.0 or later says it of each finding it builds on
+ * (`origin`). One that AZPR 0.6.0 to 0.7.2 made with `--since` named, for a finding it carried, the review before it
+ * and the place there where that was another (`carried`): no earlier one is on record. Any other finding was reported
+ * in the earlier review itself. Each value is taken by its form, and only from a record whose version has it.
  */
-export async function carryFindings({ earlier, listX, listY, renames = [], changes, map }) {
-  const from = { review: earlier.id, commit: earlier.snapshot.head };
+function originOf(row, earlier) {
+  const said = { 2: row.carried, 3: row.origin }[earlier.method?.version], named = namesEarlier(said);
+  return { review: named ? said.review : earlier.id, commit: named ? said.commit : earlier.snapshot.head, location: named && text(said.location) ? said.location : row.finding.location };
+}
+
+/**
+ * Whether another check of a finding could still settle what became of it, with nothing pushed since: a "cannot tell",
+ * but for one that stands because the comparison with what the reviewers reported is open (`compare`), which a check
+ * of the finding alone does not make.
+ */
+export const undecided = check => check.state === 'unclear' && check.code !== 'compare';
+
+/**
+ * What is known of an earlier finding at Y without looking at the source; null where a check has to. With nothing
+ * pushed since the earlier review, what that review says of it stands (`review` names the one that found it), but for
+ * a "cannot tell" that a check of the finding could still settle (`undecided`). And a finding that was reported at Y
+ * itself is still there: nothing changed since.
+ */
+function knownState(row, origin, { earlier, head }) {
+  const check = earlier.method?.version === 3 && isObject(row.check) ? row.check : null;
+  const stands = check && CHECK_STATES.includes(check.state) && check.state !== 'fixed' && !undecided(check);
+  if (stands && head === earlier.snapshot.head) return { ...check, review: text(check.review) ? check.review : earlier.id };
+  return origin.commit === head ? { state: 'open', code: 'same-commit' } : null;
+}
+
+/**
+ * Every row of the earlier review as the new one starts from it, before any session.
+ * - A REPORTED finding is kept, whatever became of its lines. It says which review it was carried from (`carried`,
+ *   with its place there where that is another than now), where it was last reported (`origin`), and what is known of
+ *   it without a check (`check`, `knownState`). At the commit of the earlier review it also keeps that the comparison
+ *   with what the reviewers reported there did not settle whether it was one of those (`unsettled`, `settleChecks`).
+ * - Its place at Y is known (`placed`) where its lines are shown to be the same lines there. A HEAD finding's are
+ *   where the lists give no reason to doubt which file its path holds (`replacedFiles`, asked first: neither equal
+ *   fingerprints nor the mapper undo it) and its file has the same fingerprint in L_X and L_Y, or its range, read as
+ *   bytes at X and at Y under the saved path, maps to lines that are unchanged, consecutive and the same occurrence
+ *   (`map`, a `rangeMapper` from X to Y). A BASE finding's are where the base (`base`: B_Y) or its file's fingerprint
+ *   is the earlier review's. Otherwise its place is the file alone, without lines, which carries no inline comment.
+ * - A MERGED row stays an alias of the finding it was merged into where that one is kept, and is retired with it
+ *   otherwise (`merged`). Retired too: a NEEDS_INFO row (`needs-info`), and a REPORTED one whose location names no
+ *   file (`location`), which no review saves.
+ * `inline` is decided anew against L_Y by the review check's rule. A read that fails for another reason than a
+ * missing, binary or too large file rejects: no place is given up because a read failed. Which failure is a missing
+ * file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there).
+ * @param {{earlier: object, head: string, base: string, listX: Map<string, object>, listY: Map<string, object>, renames?: string[][], changes: object[], map: Function}} input `head` and `base` are Y and B_Y
+ * @returns {Promise<{rows: object[], retired: object[], placed: Set<string>}>} the kept rows in the earlier review's order, what was retired, and the IDs of the findings whose lines are shown unchanged
+ */
+export async function carryFindings({ earlier, head, base, listX, listY, renames = [], changes, map }) {
   const changeOf = new Map((changes ?? []).map(change => [change.path, change]));
-  const decided = new Map(), replaced = replacedFiles({ listX, listY, renames });
+  const decided = new Map(), placed = new Set(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
-  const reported = row => ({ ...(text(row.finding?.severity) ? { severity: row.finding.severity } : {}),
-    ...(text(row.finding?.location) ? { location: row.finding.location } : {}), ...(text(row.finding?.summary) ? { summary: row.finding.summary } : {}) });
   const rows = earlier.final.dispositions;
   for (const row of rows) {
     if (row?.status !== 'REPORTED') continue;
     const match = isObject(row.finding) ? LOCATION.exec(String(row.finding.location ?? '').trim()) : null;
-    const start = match?.[3] ? Number(match[3]) : null, end = match?.[4] ? Number(match[4]) : start;
-    if (!match || !start) { decided.set(row.id, retire(row, 'location', reported(row))); continue; }
-    const side = match[1] ?? 'head', path = match[2];
-    const inline = side === 'head' && changeOf.has(path) && !changeOf.get(path).changeType?.includes('delete');
-    const carry = location => ({ carried: { ...row, finding: location ? { ...row.finding, location } : row.finding, inline,
-      carried: { ...from, ...(location ? { location: row.finding.location } : {}) } } });
-    if (side === 'head' && replaced(path)) { decided.set(row.id, retire(row, 'renamed', reported(row))); continue; }
-    const [fileX, fileY] = side === 'head' ? [listX.get(path), listY.get(path)] : [baseEntry(listX, path), baseEntry(listY, path)];
-    if (sameFingerprint(fileX, fileY)) { decided.set(row.id, carry()); continue; }
-    if (side === 'base') { decided.set(row.id, retire(row, 'base', reported(row))); continue; }
-    const mapped = await map(path, start, end);
-    if (mapped.problem) { decided.set(row.id, retire(row, mapped.problem, reported(row))); continue; }
-    const moved = mapped.start !== start || mapped.end !== end;
-    decided.set(row.id, carry(moved ? `${match[1] ? `${match[1]}:` : ''}${path}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}` : null));
+    if (!match) { decided.set(row.id, retire(row, 'location', retiredText(row.finding))); continue; }
+    const was = row.finding.location, side = match[1] ?? 'head', path = match[2], file = `${match[1] ? `${match[1]}:` : ''}${path}`;
+    const start = match[3] ? Number(match[3]) : null, end = match[4] ? Number(match[4]) : start;
+    const linesNow = async () => {
+      if (!start) return null;
+      if (side === 'base') return base === earlier.snapshot.base || sameFingerprint(baseEntry(listX, path), baseEntry(listY, path)) ? was : null;
+      if (replaced(path)) return null;
+      if (sameFingerprint(listX.get(path), listY.get(path))) return was;
+      const mapped = await map(path, start, end);
+      if (mapped.problem) return null;
+      return mapped.start === start && mapped.end === end ? was : `${file}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}`;
+    };
+    const lines = await linesNow(), location = lines ?? file, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
+    if (lines) placed.add(row.id);
+    const { check, origin: said, unsettled, ...kept } = row;
+    decided.set(row.id, { carried: { ...kept, finding: { ...row.finding, location },
+      inline: Boolean(lines) && side === 'head' && changeOf.has(path) && !changeOf.get(path).changeType?.includes('delete'),
+      carried: { review: earlier.id, commit: earlier.snapshot.head, ...(location === was ? {} : { location: was }) }, origin, ...(known ? { check: known } : {}), ...(unsettled === true && head === earlier.snapshot.head ? { unsettled } : {}) } });
   }
   for (const row of rows) {
     if (row?.status === 'REPORTED') continue;
     if (row?.status === 'MERGED' && decided.get(row.mergedInto)?.carried) decided.set(row.id, { carried: { ...row } });
     else decided.set(row.id, row?.status === 'MERGED' ? retire(row, 'merged', text(row.mergedInto) ? { into: row.mergedInto } : {}) : retire(row, 'needs-info'));
   }
-  return { rows: rows.map(row => decided.get(row.id)?.carried).filter(Boolean), retired: rows.map(row => decided.get(row.id)?.retired).filter(Boolean) };
+  return { rows: rows.map(row => decided.get(row.id)?.carried).filter(Boolean), retired: rows.map(row => decided.get(row.id)?.retired).filter(Boolean), placed };
 }
+
+/** What a retired finding leaves on record of itself: its level, its place in the review that is built on, and its summary. */
+export const retiredText = (finding, location = finding?.location) => ({ ...(text(finding?.severity) ? { severity: finding.severity } : {}),
+  ...(text(location) ? { location } : {}), ...(text(finding?.summary) ? { summary: finding.summary } : {}) });
 
 // ------------------------------------------------------------------ one run
 
 /**
- * Everything a `--since` run settles before its reviewer sessions: that the earlier review can be built on (or why
- * no review is made, `SinceRefusal`), which files are reviewed now and which are carried, and which findings are
- * carried or retired. `earlier` is the copy of the review the runtime chose (`earlierCopy`), or null where it
- * found none.
+ * Everything a `--since` run settles before its sessions: that the earlier review can be built on (or why no review
+ * is made, `SinceRefusal`), which files are reviewed now and which are carried, and for each earlier finding where
+ * it was reported, where it stands now and whether a check has to say what became of it. `earlier` is the copy of
+ * the review the runtime chose (`earlierCopy`), or null where it found none.
  *
  * The cases in which no review is made, in this order (the first that applies is the reason):
  *  1. no earlier review to build on;
@@ -313,11 +352,13 @@ export async function carryFindings({ earlier, listX, listY, renames = [], chang
  *     review saved;
  *  8. a path of L_X is no path of L_Y (a change taken back, a file renamed);
  *  9. i_Y is later than i_X and Azure DevOps' comparison of the two iterations is not whole;
- * 10. Y is X and no file is left to review.
+ * 10. Y is X, no file is left to review and no finding is left to check (`knownState`).
  * Where i_Y is i_X no request is made for 5 to 9: L_X is the snapshot's own list. A list is whole only where its
  * pages continued each other to a plain end (`iterationChanges` in azure.mjs). A request that fails is none of
  * these cases: it rejects as any Azure DevOps failure before the sessions does, and the command can be run again.
  * Every read names the iteration or the commits it is about, so a push during the run changes none of them.
+ * One request can fail without that: what changed since a commit before X at which a finding was reported is a help
+ * for its check (`origins`), which goes on without it.
  * @param {{azure: object}} ctx
  * @param {object} run
  * @param {{request: object, mode: string, snapshot: object, earlier: object|null}} input
@@ -360,15 +401,29 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   // A record without the files of each pass passed the check above: every pass reviewed every file.
   const covered = path => (passes ? passes.length === reviewers && passes.every(files => files.has(path)) : true);
   const scope = reviewScope({ listX: listX.files, listY: listing.files, named: compared ? new Set(compared.named) : null, renames: compared?.renames ?? [], covered });
-  if (Y === X && !scope.reviewed.length) refuse('nothing', `nothing changed since review ${earlier.id} (the PR is still at ${short(X)}), and that review reviewed every file in every pass.`);
+  const settled = row => row?.status !== 'REPORTED' || !isObject(row.finding) || knownState(row, originOf(row, earlier), { earlier, head: Y }) !== null;
+  if (Y === X && !scope.reviewed.length && earlier.final.dispositions.every(settled)) refuse('nothing', `nothing changed since review ${earlier.id} (the PR is still at ${short(X)}), and that review reviewed every file in every pass.`);
 
   // A file is gone only where Azure DevOps says that no item is at its path in that commit: any other read that
-  // fails (a 404 for the repository or the commit among them) ends the run, and no finding is retired for it.
+  // fails (a 404 for the repository or the commit among them) ends the run, and no place is given up for it.
   const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y, { missing: noSuchFile });
-  const { rows, retired } = await carryFindings({ earlier, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
-  // What the earlier review says of the chain before it: only a review made with `--since` itself says anything
-  // (version 2 of the method), and each value is taken by its form, as every reader of that record takes it.
-  const before = earlier.method?.version === 2 && isObject(earlier.method.since) ? earlier.method.since : null;
+  const { rows, retired, placed } = await carryFindings({ earlier, head: Y, base: snapshot.base, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
+  // The commits the findings to check were reported at, each with the PR's merge base then (null where the
+  // iterations of that commit do not say one) and every entry of what changed since, as far as Azure DevOps says it.
+  const origins = new Map();
+  for (const { origin: { commit } } of rows.filter(row => row.status === 'REPORTED' && !row.check)) {
+    if (origins.has(commit)) continue;
+    const records = listing.iterations.filter(item => item.source === commit && item.id < iY), bases = new Set(records.map(item => item.common));
+    const iteration = Math.max(0, ...records.map(item => item.id));
+    const changed = commit === X ? compared : iteration ? await azure.changesBetween(run, snapshot, iteration, iY).catch(error => {
+      if (run.active === false) throw error;
+      return null;
+    }) : null;
+    origins.set(commit, { commit, base: bases.size === 1 ? [...bases][0] : null, changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true });
+  }
+  // What the earlier review says of the chain before it: only a review made with `--since` itself says anything, and
+  // each value is taken by its form, as every reader of that record takes it.
+  const before = madeSince(earlier.method) && isObject(earlier.method.since) ? earlier.method.since : null;
   const retiredBefore = Array.isArray(before?.retired) ? before.retired : [];
   // The chain's numbers: every ID a review of the chain used, also for a row that was merged, needs information or
   // was retired. One at a time: a list of any length is no list of arguments.
@@ -380,7 +435,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     const files = (Array.isArray(entry?.files) ? entry.files : []).filter(path => keep.has(path));
     return files.length && Array.isArray(entry.gaps) && entry.gaps.length ? [{ ...entry, files, review: text(entry.review) ? entry.review : earlier.id }] : [];
   });
-  // A person's adjustments stay with the findings that are carried, and are none where none is left for them.
+  // A person's adjustments stay with the findings that are kept, and are none where none is left for them.
   const reportedIds = new Set(rows.filter(row => row.status === 'REPORTED').map(row => row.id));
   const excluded = (Array.isArray(earlier.adjustments?.excluded) ? earlier.adjustments.excluded : []).filter(id => reportedIds.has(id));
   const severity = Object.fromEntries(Object.entries(isObject(earlier.adjustments?.severity) ? earlier.adjustments.severity : {}).filter(([id]) => reportedIds.has(id)));
@@ -395,7 +450,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     .filter(row => { const key = JSON.stringify(row); return rowsSeen.has(key) ? false : Boolean(rowsSeen.add(key)); });
   return {
     review: earlier.id, commit: X, iteration: iX, reviewed: scope.reviewed, carried: scope.carried,
-    rows, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
+    rows, placed, origins, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,
   };

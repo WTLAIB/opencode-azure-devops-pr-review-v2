@@ -4,7 +4,8 @@
  * (a function, class, object or section) when it is near. The runtime computes
  * the diff from the two file versions it already reads; nothing here calls
  * Azure DevOps. The same diff says where a range of a file's lines at one commit
- * is at another (`mapRange`; `rangeMapper` over a reader its caller gives it).
+ * is at another (`mapRange`; `rangeMapper` over a reader its caller gives it)
+ * and which lines differ between the two (`changedLines`).
  */
 
 // Edits beyond this many lines between the common prefix and suffix are shown
@@ -42,6 +43,20 @@ function diffScript(a, b, { maxEdits = MAX_EDITS } = {}) {
   for (const op of middle.ops) ops.push(op);
   for (let i = 0; i < a.length - endA; i++) ops.push({ kind: '=', a: endA + i, b: endB + i });
   return { ops, capped: middle.capped };
+}
+
+/**
+ * The lines that differ between two versions of a file, two line arrays: the numbers (one-based) of those that only
+ * `before` has (`removed`) and of those that only `after` has (`added`), as `diffLines` shows them to a reviewer. So a
+ * line that only moved is one of them, and one whose neighbours changed places around it may be. Where the diff
+ * stopped at its limit of edits, a line of its middle is one of them only where its text stands nowhere in the other
+ * version: of the others it is not known.
+ */
+export function changedLines(before, after) {
+  const { ops, capped } = diffScript(before, after);
+  const [inBefore, inAfter] = capped ? [new Set(before), new Set(after)] : [new Set(), new Set()];
+  const of = (kind, side, lines, elsewhere) => new Set(ops.filter(op => op.kind === kind && !elsewhere.has(lines[op[side]])).map(op => op[side] + 1));
+  return { removed: of('-', 'a', before, inAfter), added: of('+', 'b', after, inBefore) };
 }
 
 /**

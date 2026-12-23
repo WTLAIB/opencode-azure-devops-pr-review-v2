@@ -96,6 +96,8 @@ Every model in a mode's list (`models.<mode>.reviewers`) is one review pass
 over every changed file, so each of those providers receives the PR's source.
 The first model of the list also receives the other passes' findings: it runs
 the duplicate check, which may read the source again, and plans the comments.
+With `--since` it also receives the earlier review's open findings and reads
+the source at both commits to say what became of them.
 
 The severity rating runs unless `models.<mode>.rater` is `false`, with the
 first reviewer model or with the model `rater` names. It

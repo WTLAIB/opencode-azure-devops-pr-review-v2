@@ -20,6 +20,8 @@ A review starts these private sessions:
   findings of more than one session, as with one pass over one shard.
 - **Severity rating:** one session without tools per 25 reported findings.
   None when nothing was reported or `rater` is `false`.
+- **Fix check**, only with [`--since`](#after-a-push-review-what-changed---since):
+  one session for up to 20 of the earlier review's findings.
 - **Comment planning** (the preview): one session per page of about four
   findings, and one grouping session before the pages when the findings need
   more than one page and some could be one defect at several places. A
@@ -47,31 +49,52 @@ command:
 ```
 
 AZPR takes the latest saved review of that PR that was made with the same
-command, models and output language, and builds the new review on it:
+command, models and output language, and builds the new review on it. The
+report says first what became of that review's findings, then what is new.
+
+**Every finding that was still open is checked against the new code**, whether
+its lines changed or not and whether it was posted or not:
+
+| The report says | What it means |
+| --- | --- |
+| Still there | The defect is still in the code, or a reviewer of this review reported it again. |
+| Partly fixed | A part of it was corrected, and the report says what is left. |
+| Cannot tell | The check could not settle it, named no changed line, or failed; or the comparison with the new findings failed. The report says which. It counts as not fixed. |
+| Fixed | The report names the lines that corrected it. The finding leaves the review and is not posted. |
+
+A finding that is not fixed keeps its ID, its severity and your adjustments;
+one that you excluded is checked too and stays excluded. Where a check failed
+and findings can be checked again without a push, the receipt says how many
+and gives the command.
+
+**"Fixed" is a model's reading of the code.** The mode's first model compares
+the commit where the finding was reported with the new one. AZPR accepts the
+answer only where the diff between the two shows a change at a line the model
+names and no reviewer of this review reported the defect again. No test is run
+and nothing verifies the answer, so look at the lines before you rely on it;
+no comment on the PR is answered or closed. How often it is right depends on
+the model: of 63 findings that were not fixed, `gpt-6.1-terra` called 1 fixed
+and `gpt-6-luna` 11, and of 16 that were fixed in part each called up to 5
+fixed ([measured on this project's own reviews](VALIDATION.md#the-fix-check-on-ten-measured-cases)).
+
+What else to know:
 
 - **Files that did not change are not reviewed again.** A file counts as
   unchanged only where Azure DevOps lists it the same way for both commits
   (the same kind of change, earlier path and content), its own comparison of
   the two pushes does not name the file, and every pass of the earlier review
   covered it. Every other file is reviewed as in a full review, by every pass.
-- **Findings on unchanged lines are carried** with their IDs, text and
-  severity, on the lines they have now, and the report marks each as carried:
-  it was not reviewed again. Lines are followed on the PR's own side of a
-  file. A finding there whose lines are not found unchanged and together, or
-  whose path is not shown to hold the same file as before (a rename that the
-  earlier review did not see is listed with it, say), is listed as retired
-  with the reason, and so is a finding on the target branch's side of a file
-  that Azure DevOps does not list the same way for both commits. Nothing says
-  that a retired finding was fixed; a defect that still stands can be reported
-  again under a new ID. New findings take the next IDs, so an ID names one
-  finding along the whole chain of reviews.
-- **Comments are not posted twice.** A carried finding whose comment the
-  earlier review had posted when the new review was made, and that is still on
-  the PR in the same thread, gets no second comment. `--exclude` and
-  `--severity` made on the earlier review carry over for the findings that are
-  carried; such a review is posted only by a person, from its preview. Each
-  review's summary lists every current finding that was not excluded and says
-  which were reported new. See
+- **New findings take the next IDs**, so an ID names one finding along the
+  whole chain of reviews. One that was fixed and is broken again comes back
+  under a new ID.
+- **Comments are not posted twice.** A finding whose comment the earlier
+  review had posted when the new review was made, and that is still on the PR
+  in the same thread, gets no second comment. The comment on a partly fixed
+  finding that was not posted says what is left. `--exclude` and `--severity`
+  made on the earlier review carry over for the findings that are not fixed;
+  such a review is posted only by a person, from its preview. Each review's
+  summary lists every current finding that was not excluded and says which
+  were reported new. See
   [commenting](COMMENTING.md#comments-of-a-review-made-with---since).
 
 It is also how to have files reviewed that the earlier review left out: it
@@ -83,16 +106,21 @@ OpenCode process holds no saved review of the PR made with the current models,
 rating and language; after a rebase or a force push that left the reviewed
 commit out of the history; when the PR's target branch changed; when a file of
 that review's changed files is no longer among the PR's, as when its change
-was taken back or the file was renamed; and when the PR is at the commit that
-review reviewed and no file is left to review. (A PR that has no changed file
-left ends as it does for any review: there is nothing to review.) A review of
-the whole PR is always the command without the flag.
+was taken back or the file was renamed; and when nothing was pushed since that
+review, no file is left to review and no finding is left to check. (A PR that
+has no changed file left ends as it does for any review: there is nothing to
+review.) A review of the whole PR is always the command without the flag.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>
 
-- A carried finding was not looked at again. It may have been fixed elsewhere
-  (a caller that now checks) while its own lines stand.
+- It does not prove that a finding is fixed. A line that only moved counts as
+  changed, as in any diff, and a correction that the check and the reviewers
+  misjudge alike is called fixed. A finding on a file that did not change is
+  judged by the check alone: no reviewer is given that file again.
+- It does not judge whether a finding was right. One you disagree with stays
+  "still there" until you leave it out with `/pr-comment --exclude`, and so
+  does a corrected one that a reviewer wrongly reported again.
 - What a change does to a file that is not reviewed now is found only where
   the reviewer of the changed file follows it there, as between the parts of
   a large PR. After a merge of the target branch, what the target brought
@@ -103,13 +131,13 @@ the whole PR is always the command without the flag.
 - It gives no second opinion: where nothing was pushed to the PR since the
   earlier review, it reviews only the files that a pass of that review did
   not cover and those whose entry in Azure DevOps' list cannot be compared
-  (an entry without an object ID, say), and otherwise reviews nothing. A
-  source branch that was pushed elsewhere and back to the reviewed commit
-  counts as pushed: its files are compared like any push's.
+  (an entry without an object ID, say), and checks only findings that review
+  could not tell of. A source branch that was pushed elsewhere and back to the
+  reviewed commit counts as pushed: its files are compared like any push's.
 - A push that touches every file reviews every file.
-- AZPR 0.5.0 to 0.5.11 list and show a review made with `--since` and cannot
-  plan, adjust or publish it; going back to 0.4.x with such reviews on disk
-  is not provided for.
+- AZPR 0.5.0 to 0.7.2 list and show a review that this version made with
+  `--since`, and cannot plan, adjust, publish or build on it; going back to
+  0.4.x with such reviews on disk is not provided for.
 - The comments have limits of their own, listed with them in
   [commenting](COMMENTING.md#comments-of-a-review-made-with---since).
 
@@ -263,8 +291,10 @@ copies that different reviewers get can each produce a finding.
   ended such a review **STALE** and kept no comments of it.
   For a review made with `--since`, COMPLETE means that a session of this run
   produced a usable result for the files reviewed now, or that no file had to
-  be reviewed; its receipt has a `Since notice:` line with the review it
-  builds on, the two commits and the counts of files and findings.
+  be reviewed, whatever became of the earlier findings. Its receipt has a
+  `Since notice:` line with the review it builds on, the two commits, how many
+  files were reviewed, and how many of the earlier findings are still there,
+  partly fixed, fixed or could not be told.
 - **PARTIAL**: review sessions answered, but none produced a usable result;
   what they wrote is shown for reference only.
 - **INCOMPLETE / CANCELLED / TIMED_OUT**: the command did not finish. A
@@ -342,8 +372,8 @@ and the conversation side by side.
   `failed`, or `interrupted` where OpenCode ended before the run did) when the
   run's receipt names it. Then what the session does, such as
   `Review (reviewer 1 of 2, part 3 of 7)`, `Duplicate check (group 1 of 3)`,
-  `Severity rating` or `Comment plan (page 1 of 2)`; a session that runs a
-  stage again says `, attempt 2` after it.
+  `Fix check`, `Severity rating` or `Comment plan (page 1 of 2)`; a session
+  that runs a stage again says `, attempt 2` after it.
   Click a row to open that session; OpenCode opens it in a tab, and the
   panel is there again when you return to the conversation. After the review
   the rows are the sessions that still exist (see

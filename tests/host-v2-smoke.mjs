@@ -46,12 +46,15 @@ import { TESTED_HOST_VERSION } from '../src/host.mjs';
  * posts and reads the comments back, and a repeated plan whose findings are all
  * discussed posts nothing. A review made with --since: after a restart and a
  * push that changed one of the PR's two files, both passes review that file
- * alone, the earlier finding is carried under its ID, no request names the
+ * alone, a session of its own reads the source at both commits and says that the
+ * earlier finding is still there, which keeps its ID, no request names the
  * review the run builds on, the record says what it is, and the comment step
  * skips the finding whose comment the earlier review posted; with nothing
  * changed it reviews nothing and starts no session; after a push that changed
- * no file it makes a review without a session, with the report in its
- * receipt. The fresh run also
+ * no file only the earlier findings are checked, one session of which fails,
+ * and the same command then checks that finding alone again; after a push that
+ * corrects a finding it leaves the review's findings, and its comment on the PR
+ * is as it was. The fresh run also
  * stalls a model stream until the stage inactivity watchdog stops it, while an
  * answer that keeps streaming longer than the watchdog's window runs on.
  * The fresh run also reaches Azure DevOps over HTTPS only through an
@@ -157,6 +160,9 @@ const overloaded = new Set();
 // How many seconds the fake provider asks to wait where it reports a used-up limit.
 const RETRY_AFTER = 7200;
 let child, logs = '', stall = null, longStream = null, commentImage = false, commentDiscussed = false;
+// What the check of an earlier review's findings (--since) meets: the file whose finding it calls fixed, and the
+// file whose finding's session the provider refuses.
+let correctedFile = null, refusedCheck = null;
 const cut = new Set();
 // Texts that a step asks about, which it knows only while it runs (the ID of a review, say): which of them a
 // request holds, wherever (`told`).
@@ -173,7 +179,7 @@ const catalogOf = messages => [...(messages ?? []).filter(message => message.rol
 // 2.3.0 to the tested version), in the request's JSON text: up to the end of its line or of its string, whatever the
 // path holds.
 const withoutWorkspaceRoot = body => body.replace(/Workspace root folder: (?:[^"\\]|\\[^n])*/g, 'Workspace root folder: <project>');
-const kindOf = payload => payload?.assignment?.kind === 'duplicates' ? 'duplicates' : payload?.assignment?.kind === 'rating' ? 'rating'
+const kindOf = payload => payload?.assignment?.kind === 'duplicates' ? 'duplicates' : payload?.assignment?.kind === 'rating' ? 'rating' : payload?.assignment?.kind === 'fix-check' ? 'check'
   : Array.isArray(payload?.assignment?.files) ? 'review' : ['group', 'plan'].includes(payload?.commentWork?.kind) ? payload.commentWork.kind : 'chat';
 const provider = createServer(async (request, response) => {
   let body = '';
@@ -221,6 +227,12 @@ const provider = createServer(async (request, response) => {
     response.end(JSON.stringify({ type: 'error', error: { type: 'FreeLimitGoActiveError', message: 'OpenCode Go is active. Switch to an OpenCode Go model to keep going.' } }));
     return;
   }
+  // The check of the earlier findings in one file is refused for good: what a provider says no retry can change.
+  if (kind === 'check' && refusedCheck && payload.assignment.findings.some(item => item.location.includes(refusedCheck))) {
+    response.writeHead(400, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: 'Fixture provider refuses this request', type: 'invalid_request_error' } }));
+    return;
+  }
   // The stream of the first session of the first review pass starts and then stops sending.
   if (payload?.userContext?.includes('stall-smoke') && kind === 'review' && parsed.model === 'first' && !stall) {
     stall = { sessionID, at: Date.now(), closed: null };
@@ -250,6 +262,13 @@ const provider = createServer(async (request, response) => {
     else if (payload.userContext?.includes('follow-up') && parsed.model === 'quick' && !repair) final = JSON.stringify({ status: 'PARTIAL', coverage: { files, gaps: ['呼叫端尚未查核。'] }, additionalFiles: [], findings: [finding(payload.assignment.firstFindingId, files[0])], report: '提早停止。' });
     else if (payload.userContext?.includes('follow-up-unusable') && parsed.model === 'quick') final = '還在查核呼叫端。';
     else final = JSON.stringify({ status: 'COMPLETE', coverage: { files, gaps: [] }, additionalFiles: [], findings: [finding(payload.assignment.firstFindingId, files[0])], report: '審查完成。' });
+  } else if (kind === 'check') {
+    // It reads each finding's file at the commit it was reported at and then the changes since, and says that every
+    // finding is still there but the one in the corrected file, whose first line it names.
+    const files = [...new Set(payload.assignment.findings.map(item => /:(\/[^:]+)/.exec(item.location)[1]))], reads = files.flatMap(path => [['azpr_read_file', { path, version: 'base' }], ['azpr_read_diff', { path }]]);
+    if (toolResults < reads.length) call = { name: reads[toolResults][0], arguments: reads[toolResults][1] };
+    else final = JSON.stringify({ checks: payload.assignment.findings.map(item => (correctedFile && item.location.includes(correctedFile)
+      ? { id: item.id, state: 'fixed', reason: '第一行恢復了防護。', evidence: [`head:${correctedFile}:1`] } : { id: item.id, state: 'open', reason: '那一行沒有變。' })) });
   } else if (kind === 'duplicates') {
     // What two sessions reported in one file. The first answer merges the two findings into each other, which
     // leaves no finding that stays; on the correction turn the later ones are merged into the first.
@@ -458,8 +477,8 @@ try {
   };
   // The private roles of settings with two review passes and one quick pass, both with a rating: one reviewer role
   // per entry of a mode's list, and none for /pr-deep, whose list is empty.
-  const PRIVATE_ROLES = ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-reviewer', 'azpr-review-comment-plan',
-    'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'];
+  const PRIVATE_ROLES = ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-fix-check', 'azpr-quick-rating', 'azpr-quick-reviewer', 'azpr-review-comment-plan',
+    'azpr-review-dedupe', 'azpr-review-fix-check', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'];
   const privateRoles = async () => (await rawApi('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort();
   let nativeSetup;
   if (native) {
@@ -595,7 +614,7 @@ try {
   await waitForMcp();
   const commands = await api('/api/command');
   for (const name of ['pr-check', 'pr-review', 'pr-stop', 'pr-deep', 'pr-quick', 'pr-comment']) assert.ok(commands.data.some(command => command.name === name), name);
-  assert.deepEqual(await privateRoles(), PRIVATE_ROLES, 'One reviewer role per entry of a mode\'s list, the duplicate check, the rating and comment planning; none for /pr-deep, which is off.');
+  assert.deepEqual(await privateRoles(), PRIVATE_ROLES, 'One reviewer role per entry of a mode\'s list, the check of an earlier review\'s findings, the duplicate check, the rating and comment planning; none for /pr-deep, which is off.');
   const results = nativeSetup ? { nativeSetup } : {};
 
   // 1. Deterministic source check: no model request.
@@ -1268,11 +1287,14 @@ try {
 
   // 6c. A review made with --since. A full review posts its comments; OpenCode is closed, a push changes one of the
   //     PR's two files, and OpenCode starts again, so the review to build on is one this process loaded from disk.
-  //     `--since` then reviews the changed file alone, in both passes, keeps the earlier finding under its ID and
-  //     numbers the new ones after it; no model is told what the run builds on; the record says it of itself; and
-  //     the comment step plans nothing for the carried finding, whose comment the earlier review posted, and posts
-  //     the new one. With nothing changed since, `--since` reviews nothing and starts no session; after a push that
-  //     changed no file of the PR it makes a review without a session, whose receipt encloses the report.
+  //     `--since` then reviews the changed file alone, in both passes, and beside them a session of its own checks
+  //     the earlier finding against the source: still there, it keeps its ID, and the new ones are numbered after
+  //     it. No model is told what the run builds on; the record says it of itself; and the comment step plans
+  //     nothing for the earlier finding, whose comment the earlier review posted, and posts the new one. With
+  //     nothing changed since, `--since` reviews nothing and starts no session. After a push that changed no file of
+  //     the PR no reviewer runs and the earlier findings are checked: the session of one fails, and the same command
+  //     checks that one alone again. A push that corrects a finding takes it out of the review's findings, and
+  //     nothing is written to its comment.
   await stopHost();
   azure.state.threads.length = 0;
   await rm(join(directories.state, 'opencode', 'azpr-v2', 'attempts'), { recursive: true, force: true });
@@ -1309,28 +1331,31 @@ try {
   // with the two commits and the counts, and what COMPLETE means for such a review.
   assert.match(sinceReceipt, COMPLETE_TWO_PASSES, sinceReceipt);
   assert.match(sinceReceipt, /^- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first; observed-tool-errors=2\n- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/second\n- azpr-review-dedupe: COMPLETE; session=ses_\w+; model=fixture\/first; repair-turns=1\n- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/rater\n\n/m, sinceReceipt);
-  assert.ok(sinceReceipt.includes(`\nSince notice: this review builds on review ${earlierID} (${short(earlierHead)} → ${short(sinceHead)}): 1 file(s) reviewed now, 1 carried; findings: 1 carried, 0 retired, 1 new.\n`), sinceReceipt);
-  assert.ok(sinceReceipt.includes(`${STATUS}For this review, made with --since: COMPLETE means that a session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed. The files and findings carried from review ${earlierID} were not reviewed again: a carried file counts as that review covered it, and a carried finding was checked in the review that reported it.\n`), sinceReceipt);
+  assert.ok(sinceReceipt.includes(`\nSince notice: this review builds on review ${earlierID} (${short(earlierHead)} → ${short(sinceHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 1.\n`), sinceReceipt);
+  assert.ok(sinceReceipt.includes(`${STATUS}For this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${earlierID} covered it. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n`), sinceReceipt);
   // The notices: the start says what the run does with the latest saved review of the PR it took, and the progress
-  // what is reviewed now and what is carried.
+  // what is reviewed now, what is carried and what is checked.
   const sinceNotices = await inbox(sinceOrigin);
   const sinceStarted = sinceNotices.find(text => text.startsWith(`[AZPR ${sinceID}] STARTED /pr-review (2 passes: fixture/first, fixture/second). `));
-  assert.ok(sinceStarted?.includes(' It reviews what changed since the latest saved review of PR #123 (repository) and keeps that review\'s findings whose lines are shown unchanged; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. '), sinceStarted);
+  assert.ok(sinceStarted?.includes(' It reviews what changed since the latest saved review of PR #123 (repository) and checks which of that review\'s findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR. '), sinceStarted);
   for (const message of ['PR #123 at dddddddddd: 2 changed file(s).',
-    `Since review ${earlierID} of ${earlierHead.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried; 1 finding(s) of that review are carried and 0 retired.`,
+    `Since review ${earlierID} of ${earlierHead.slice(0, 10)}: 1 file(s) are reviewed now and 1 are carried. 1 earlier finding(s) are checked in 1 session(s), to say which are fixed.`,
     'Review: 2 session(s), 2 independent reviewers for the files reviewed now; no separate verification follows.',
     'Duplicate check: 1 group(s) of findings from more than one reviewer session, in 1 file(s).', 'Duplicate check finished: 1 finding(s) merged into another session\'s finding.',
-    'Severity rating: 1 finding(s) in 1 session(s).', 'Review finished: 2 reported finding(s), 1 of them carried, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.']) {
+    'Severity rating: 1 finding(s) in 1 session(s).', 'Earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 0 fixed.',
+    'Review finished: 2 reported finding(s), 1 of them from the earlier review, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.']) {
     assert.ok(sinceNotices.includes(`[AZPR ${sinceID}] PROGRESS — ${message}`), message);
   }
-  // The report opens with what the review builds on, lists the carried finding under the ID it had, marked, and the
-  // new one under the next number the two reviews have not used (F-2 was merged into F-1 by the earlier review).
+  // The report opens with what the review builds on and what became of the earlier finding, lists it under the ID it
+  // had, marked, and the new one under the next number the two reviews have not used (F-2 was merged into F-1 by the
+  // earlier review).
   const sinceReport = await reportOf(sinceReceipt);
-  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**這份審查沿用審查 ${earlierID}：那份審查描述的是 \`${short(earlierHead)}\`，這份是 \`${short(sinceHead)}\`。檔案：這次審查 1 個，沿用 1 個。發現：沿用 1 則（沒有重新審查），那份審查的發現作廢 0 則，新回報 1 則。**\n\n`), sinceReport.slice(0, 400));
+  assert.ok(sinceReport.startsWith(`# AZPR ${sinceID} — COMPLETE\n\n**這份審查沿用審查 ${earlierID}：那份審查描述的是 \`${short(earlierHead)}\`，這份是 \`${short(sinceHead)}\`。檔案：這次審查 1 個，沿用 1 個。先前的發現：還在 1 則、部分修正 0 則、無法判斷 0 則、已修正 0 則。新發現：1 則。**\n\n`), sinceReport.slice(0, 400));
+  assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態是模型讀程式碼後的判斷：這項檢查沒有執行程式，也沒有另外的驗證。對於修正，AZPR 只確認了它指出的行確實有變動。\n\n### 還在：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。\n\n'), sinceReport);
   assert.ok(sinceReport.includes('\n| 🔴 high | F-1 — 缺少防護會遺失狀態 | head:/src/fixture.js:1 |\n| 🔴 high | F-3 — 缺少防護會遺失狀態 | head:/src/other.js:1 |\n'), sinceReport);
-  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**沿用:** 來自 \`${short(earlierHead)}\` 的審查 ${earlierID}；沒有重新審查。\n`), sinceReport);
-  assert.equal(sinceReport.split('**沿用:**').length - 1, 1, 'Only the carried finding is marked.');
-  // The comment step the flag asked for: the runtime skips the carried finding, whose comment the earlier review
+  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 還在，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
+  assert.equal(sinceReport.split('**先前的發現:**').length - 1, 1, 'Only the earlier finding is marked.');
+  // The comment step the flag asked for: the runtime skips the earlier finding, whose comment the earlier review
   // posted (its publication record names the thread, and the PR has that comment's marker there), and the planner is
   // given the new finding alone. The PR gets that finding's comment and this review's summary, which names the
   // commit the earlier review described and the finding reported new since; the earlier threads stay as they were.
@@ -1349,26 +1374,36 @@ try {
   // What the provider was asked: both passes were given the changed file alone, the duplicate check and the rating
   // the new findings alone, and the planner the one finding that has no comment yet.
   const sinceRequests = requests.slice(beforeSince), packetOf = request => JSON.parse(request.first);
-  assert.deepEqual([...new Set(sinceRequests.map(request => `${request.kind} ${request.model}`))].sort(), ['duplicates first', 'plan first', 'rating rater', 'review first', 'review second']);
-  const sinceReviews = sinceRequests.filter(request => request.kind === 'review');
+  assert.deepEqual([...new Set(sinceRequests.map(request => `${request.kind} ${request.model}`))].sort(), ['check first', 'duplicates first', 'plan first', 'rating rater', 'review first', 'review second']);
+  const sinceReviews = sinceRequests.filter(request => request.kind === 'review'), sinceChecks = sinceRequests.filter(request => request.kind === 'check');
   assert.equal(new Set(sinceReviews.map(request => request.sessionID)).size, 2, 'One reviewer session per pass.');
   assert.equal(sinceReviews.length, 7, 'Two passes (four and three requests), as for a review of the whole PR.');
   assert.ok(sinceReviews.every(request => JSON.stringify(packetOf(request).assignment.files) === '["/src/other.js"]'), 'Every pass is given the changed file alone.');
-  assert.deepEqual(sinceRequests.filter(request => request.kind !== 'review').map(request => [request.kind, packetOf(request).assignment?.findingIds ?? packetOf(request).findings.map(finding => finding.id)]),
+  assert.deepEqual(sinceRequests.filter(request => !['review', 'check'].includes(request.kind)).map(request => [request.kind, packetOf(request).assignment?.findingIds ?? packetOf(request).findings.map(finding => finding.id)]),
     [['duplicates', ['F-3', 'F-4']], ['duplicates', ['F-3', 'F-4']], ['rating', ['F-3']], ['plan', ['F-3']]]);
+  // The check: one session, which is told the finding, the commit it was reported at (its tools' BASE) and this one,
+  // and what changed between the two. It has the tools that read source and no other, and read both versions.
+  assert.deepEqual([sinceChecks.length, new Set(sinceChecks.map(request => request.sessionID)).size], [3, 1]);
+  assert.deepEqual([packetOf(sinceChecks[0]).snapshot, packetOf(sinceChecks[0]).assignment.findings.map(item => [item.id, item.location]), packetOf(sinceChecks[0]).assignment.changedFiles, packetOf(sinceChecks[0]).assignment.changedFilesComplete],
+    [{ head: sinceHead, base: earlierHead }, [['F-1', 'base:/src/fixture.js:1']], [{ path: '/src/other.js', changeType: ['edit'] }], true]);
+  const CHECK_TOOLS = ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'glob', 'grep', 'read'];
+  assert.ok(sinceChecks.every(request => JSON.stringify([...request.tools].sort()) === JSON.stringify(CHECK_TOOLS)), JSON.stringify(sinceChecks.map(request => request.tools)));
+  assert.match(sinceChecks[1].lastTool, new RegExp(`^/src/fixture\\.js at BASE \\(the commit the findings were reported at\\) ${short(earlierHead)}`));
+  assert.match(sinceChecks[2].lastTool, new RegExp(`^/src/fixture\\.js — BASE ${short(earlierHead)} → HEAD ${short(sinceHead)} \\(not in the list of files changed between the two\\): no differences between BASE and HEAD\\.`));
   // No model is told what the run builds on: of the texts watched, the run's requests hold the changed file's path
   // (the control) and neither the earlier review's ID nor the flag.
   assert.deepEqual([...new Set(sinceRequests.flatMap(request => request.told))], ['/src/other.js'], JSON.stringify(sinceRequests.filter(request => request.told.some(text => text !== '/src/other.js')).map(request => [request.kind, request.told])));
-  // The record says what the review is by itself: its method is version 2 and names the review it builds on, the
-  // counts, the highest finding number the two reviews used and the comment it was told is on the PR. The earlier
-  // review's record stays a review of version 1.
+  // The record says what the review is by itself: its method is version 3 and names the review it builds on, the
+  // counts, what the check did, the highest finding number the two reviews used and the comment it was told is on the
+  // PR. The earlier review's record stays a review of version 1.
   const sinceSaved = await savedReview(sinceID), earlierMarker = /<!-- azpr-comment:[a-f0-9]{32} -->$/.exec(postedBefore.find(([id]) => id === earlierThread)[1])[0];
-  assert.deepEqual([sinceSaved.status, sinceSaved.method.version, sinceSaved.snapshot.head], ['COMPLETE', 2, sinceHead]);
-  assert.deepEqual(sinceSaved.method.since, { review: earlierID, commit: earlierHead, iteration: 1, files: { reviewed: 1, carried: 1 }, findings: { carried: 1, retired: 0, new: 1 }, lastId: 4, retired: [],
+  assert.deepEqual([sinceSaved.status, sinceSaved.method.version, sinceSaved.snapshot.head], ['COMPLETE', 3, sinceHead]);
+  assert.deepEqual(sinceSaved.method.since, { review: earlierID, commit: earlierHead, iteration: 1, files: { reviewed: 1, carried: 1 }, findings: { open: 1, partly: 0, unclear: 0, fixed: 0, new: 1 }, check: { findings: 1, sessions: 1, failed: 0, undecided: 0 }, lastId: 4, retired: [],
     models: ['fixture/first', 'fixture/second', 'fixture/rater'], comments: [{ marker: earlierMarker, thread: earlierThread, findings: ['F-1'] }] });
   assert.deepEqual(sinceSaved.final.dispositions.map(row => [row.id, row.status, row.finding?.location ?? row.mergedInto, row.carried ?? null]), [
     ['F-1', 'REPORTED', 'head:/src/fixture.js:1', { review: earlierID, commit: earlierHead }], ['F-2', 'MERGED', 'F-1', null],
     ['F-3', 'REPORTED', 'head:/src/other.js:1', null], ['F-4', 'MERGED', 'F-3', null]]);
+  assert.deepEqual([sinceSaved.final.dispositions[0].check, sinceSaved.final.dispositions[0].origin], [{ state: 'open', reason: '那一行沒有變。' }, { review: earlierID, commit: earlierHead, location: 'head:/src/fixture.js:1' }]);
   assert.equal((await savedReview(earlierID)).method.version, 1);
 
   // Nothing changed since: no review is made, no session starts, no model is asked and nothing is saved; the reason
@@ -1380,33 +1415,55 @@ try {
   assert.ok(sinceRefused.includes(`\nReason (review): --since reviewed nothing: nothing changed since review ${sinceID} (the PR is still at ${short(sinceHead)}), and that review reviewed every file in every pass. Review ${sinceID} stays as it is. To review the whole PR: /pr-review ${prUrl} --preview\n`), sinceRefused);
   assert.deepEqual([await sessionIds(), requests.length, await savedReviews(), azure.callsTo('createThread').length], [quietSessions, quietRequests, quietReviews, quietWrites], 'A --since that reviews nothing starts no session, asks no model, saves nothing and posts nothing.');
 
-  // A push that changes no file of the PR: the review is made of what is carried, without a session and without a
-  // model request, and its receipt encloses the report, which no session holds. It builds on the review made with
-  // --since: both findings are carried from that one, the one it had carried itself too.
-  const laterHead = 'e'.repeat(40);
+  // A push that changes no file of the PR: no reviewer runs, and the earlier findings are checked. The two were
+  // reported at two commits, so each has a session of its own, and the provider refuses one of them. That finding
+  // counts as not fixed, the receipt gives the command that checks it again, and the session that answered holds
+  // the report.
+  const laterHead = 'e'.repeat(40), since = async (text = '') => {
+    const before = [requests.length, new Set(await sessionIds())];
+    await api(`/api/session/${sinceOrigin}/command`, { name: 'pr-review', text: `${prUrl} --since${text}`, delivery: 'steer' });
+    const receipt = await reviewReceipt(sinceOrigin, 'pr-review'), id = idOf(receipt), asked = requests.slice(before[0]);
+    return { receipt, id, saved: await savedReview(id), report: await reportOf(receipt), asked, checks: asked.filter(request => request.kind === 'check'), created: (await sessionIds()).filter(sessionID => !before[1].has(sessionID)).length };
+  };
+  const statesOf = review => review.saved.final.dispositions.filter(row => row.status === 'REPORTED').map(row => [row.id, row.check?.state ?? 'new', ...(row.check?.code ? [row.check.code] : [])]);
   azure.push({ head: laterHead });
-  await api(`/api/session/${sinceOrigin}/command`, { name: 'pr-review', text: `${prUrl} --since`, delivery: 'steer' });
-  const carriedReceipt = await latest(sinceOrigin), carriedID = idOf(carriedReceipt);
-  assert.ok(carriedReceipt.startsWith(`[AZPR ${carriedID}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; findings: 2 carried, 0 retired, 0 new.\n`), carriedReceipt.slice(0, 500));
-  assert.doesNotMatch(carriedReceipt, /Report delivery|session=|Session notice/, carriedReceipt);
-  assert.deepEqual([await sessionIds(), requests.length, azure.callsTo('createThread').length], [quietSessions, quietRequests, quietWrites], 'A review of what is carried starts no session, asks no model and posts nothing.');
-  const carriedNotices = await inbox(sinceOrigin);
-  assert.deepEqual(carriedNotices.slice(carriedNotices.findIndex(text => text.startsWith(`[AZPR ${carriedID}] STARTED /pr-review (`)) + 1, -1), [`[AZPR ${carriedID}] PROGRESS — PR #123 at eeeeeeeeee: 2 changed file(s).`,
-    `[AZPR ${carriedID}] PROGRESS — Since review ${sinceID} of ${sinceHead.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried; 2 finding(s) of that review are carried and 0 retired.`,
-    `[AZPR ${carriedID}] PROGRESS — Review: no file is reviewed now, so no session runs; the review is made of what is carried.`,
-    `[AZPR ${carriedID}] PROGRESS — Review finished: 2 reported finding(s), 2 of them carried, 0 need more information; 2/2 file(s) reviewed, 2/2 by every reviewer.`]);
-  const carriedReport = /\nReport data:\n<azpr_report_data>\n([^]*)\n<\/azpr_report_data>\n/.exec(carriedReceipt)?.[1] ?? '';
-  assert.ok(carriedReport.startsWith(`**這份審查沿用審查 ${sinceID}：那份審查描述的是 \`${short(sinceHead)}\`，這份是 \`${short(laterHead)}\`。檔案：這次審查 0 個，沿用 2 個。發現：沿用 2 則（沒有重新審查），那份審查的發現作廢 0 則，新回報 0 則。**\n\n`), carriedReceipt);
-  assert.equal(carriedReport.split(`\n**沿用:** 來自 \`${short(sinceHead)}\` 的審查 ${sinceID}；沒有重新審查。\n`).length - 1, 2, 'Both findings are carried from the review this one builds on.');
-  assert.ok(carriedReport.includes(`這份審查沿用 commit ${short(sinceHead)} 的審查 ${sinceID}。這次沒有需要審查的檔案，所以沒有工作階段執行：2 個變更檔沿用那份審查的覆蓋結果，沿用的發現沒有重新審查。`), carriedReport);
-  // Its record: a review of its own, with no session in either pass, that was told of both comments on the PR.
-  const carriedSaved = await savedReview(carriedID), newMarker = /<!-- azpr-comment:[a-f0-9]{32} -->$/.exec(allThreads.find(thread => thread.id === newThread).comments[0].content)[0];
-  assert.deepEqual([carriedSaved.status, carriedSaved.method.version, carriedSaved.method.since.review, carriedSaved.method.since.files, carriedSaved.method.since.findings, carriedSaved.method.since.lastId, carriedSaved.snapshot.head,
-    carriedSaved.method.passes.map(pass => pass.sessions)], ['COMPLETE', 2, sinceID, { reviewed: 0, carried: 2 }, { carried: 2, retired: 0, new: 0 }, 4, laterHead, [0, 0]]);
-  assert.deepEqual(carriedSaved.method.since.comments, [{ marker: earlierMarker, thread: earlierThread, findings: ['F-1'] }, { marker: newMarker, thread: newThread, findings: ['F-3'] }]);
-  assert.deepEqual(carriedSaved.final.dispositions.filter(row => row.status === 'REPORTED').map(row => [row.id, row.carried]),
-    [['F-1', { review: sinceID, commit: sinceHead }], ['F-3', { review: sinceID, commit: sinceHead }]]);
-  results.since = `--since after a restart and a push that changed one of two files: both passes reviewed that file alone, F-1 carried and F-3 new, record of version 2, no request names the earlier review; its comment step skipped the carried finding (thread ${earlierThread} by the publication record) and POSTED the new comment and a summary; nothing changed: INCOMPLETE, no session, no model request; a push that changed no file: COMPLETE without a session, the report in the receipt`;
+  refusedCheck = '/src/other.js';
+  const later = await since();
+  refusedCheck = null;
+  assert.ok(later.receipt.startsWith(`[AZPR ${later.id}] COMPLETE; coverage complete, 2/2 file(s) in every pass; verification none\n`), later.receipt.slice(0, 500));
+  assert.ok(later.receipt.includes(`\nSince notice: this review builds on review ${sinceID} (${short(sinceHead)} → ${short(laterHead)}): 0 file(s) reviewed now, 2 carried; earlier findings: 1 still there, 0 partly fixed, 1 cannot tell, 0 fixed; new findings: 0. 1 of the 2 session(s) that checked the earlier findings failed. To have 1 finding(s) checked again, run /pr-review --since in this conversation; nothing has to be pushed first.\n`), later.receipt);
+  assert.match(later.receipt, /^- azpr-review-fix-check \[batch 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first\n- azpr-review-fix-check \[batch 2 of 2\]: FAILED; session=ses_\w+; model=fixture\/first[^\n]*\n\n/m, later.receipt);
+  assert.deepEqual([later.created, [...new Set(later.asked.map(request => `${request.kind} ${request.model}`))], azure.callsTo('createThread').length], [2, ['check first'], quietWrites], 'Only the two checks run, and nothing is posted.');
+  // Each session is told the commit its finding was reported at: the first review's for F-1, whatever it was carried through.
+  assert.deepEqual([...new Set(later.checks.map(request => JSON.stringify([packetOf(request).snapshot.base, packetOf(request).assignment.findingIds])))].sort(), [JSON.stringify([earlierHead, ['F-1']]), JSON.stringify([sinceHead, ['F-3']])].sort());
+  assert.deepEqual([statesOf(later), later.saved.method.version, later.saved.method.since.review, later.saved.method.since.files, later.saved.method.since.lastId, later.saved.method.passes.map(pass => pass.sessions)],
+    [[['F-1', 'open'], ['F-3', 'unclear', 'failed']], 3, sinceID, { reviewed: 0, carried: 2 }, 4, [0, 0]]);
+  assert.ok(later.report.includes('\n### 無法判斷（當作還沒修好）：1 則\n\n- **F-3**（high, `head:/src/other.js:1`） — 缺少防護會遺失狀態\n  - 它的檢查沒有完成；再執行一次 `--since` 會重新檢查\n\n'), later.report);
+  assert.ok(later.report.includes(`這份審查沿用 commit ${short(sinceHead)} 的審查 ${sinceID}。這次沒有需要審查的檔案，所以沒有審查者執行：2 個變更檔沿用那份審查的覆蓋結果。那份審查的 2 則發現由 2 個獨立的工作階段檢查，`), later.report);
+  const newMarker = /<!-- azpr-comment:[a-f0-9]{32} -->$/.exec(allThreads.find(thread => thread.id === newThread).comments[0].content)[0];
+  assert.deepEqual(later.saved.method.since.comments, [{ marker: earlierMarker, thread: earlierThread, findings: ['F-1'] }, { marker: newMarker, thread: newThread, findings: ['F-3'] }]);
+
+  // The same command without a push checks that finding alone, and what was found of the other one stands.
+  const settled = await since();
+  assert.deepEqual([settled.created, settled.checks.length, packetOf(settled.checks[0]).assignment.findingIds, statesOf(settled)], [1, 3, ['F-3'], [['F-1', 'open'], ['F-3', 'open']]]);
+  assert.ok(settled.report.includes(`\n- **F-1**（high, \`head:/src/fixture.js:1\`） — 缺少防護會遺失狀態\n  - 檢查的理由：那一行沒有變。（沿用審查 ${later.id} 的判斷，之後沒有新的推送）\n`), settled.report);
+
+  // A push that corrects F-1's line: its file is reviewed again and nothing is reported there, the check names the
+  // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left.
+  const fixedHead = 'f'.repeat(40), written = () => azure.state.calls.filter(call => call.method !== 'GET').length, untouched = [written(), JSON.stringify(await threads())];
+  azure.push({ head: fixedHead, sources: { '/src/fixture.js': 'fixture code with its guard\nsecond line of /src/fixture.js\n' } });
+  correctedFile = '/src/fixture.js';
+  const corrected = await since(' --preview no-findings-smoke');
+  correctedFile = null;
+  assert.ok(corrected.receipt.includes(`\nSince notice: this review builds on review ${settled.id} (${short(laterHead)} → ${short(fixedHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), corrected.receipt);
+  assert.deepEqual([statesOf(corrected), corrected.saved.method.since.retired.map(row => [row.id, row.reason, row.check?.evidence ?? row.into])], [[['F-3', 'open']], [['F-1', 'fixed', ['head:/src/fixture.js:1']], ['F-2', 'merged', 'F-1']]]);
+  assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 檢查的理由：第一行恢復了防護。\n  - 修正的地方：`head:/src/fixture.js:1`\n\n'), corrected.report);
+  assert.doesNotMatch(corrected.report, /\n### F-1 — /, 'A fixed finding is none of the findings of the report.');
+  const correctedPreview = await commentStep(sinceOrigin, corrected.receipt);
+  assert.match(correctedPreview.receipt, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${corrected.id}\\n`), correctedPreview.receipt);
+  assert.doesNotMatch(correctedPreview.receipt, /F-1/, 'No text of the preview speaks of the fixed finding.');
+  assert.deepEqual([written(), JSON.stringify(await threads())], untouched, 'Nothing was written to the PR.');
+  results.since = `--since after a restart and a push that changed one of two files: both passes reviewed that file alone, a check session read F-1's file at both commits and found it still there, F-3 new, record of version 3, no request names the earlier review; its comment step skipped the earlier finding (thread ${earlierThread} by the publication record) and POSTED the new comment and a summary; nothing changed: INCOMPLETE, no session, no model request; a push that changed no file: two check sessions, one refused by the provider (cannot tell), and the same command checked that finding alone again; a push that corrected F-1: fixed, out of the findings, nothing written to the PR`;
 
   // 7. A corporate network: Azure DevOps over HTTPS only through an authenticating
   // CONNECT proxy that re-signs TLS with its own CA (azure.proxy, azure.caFile, azure.verifyTls).

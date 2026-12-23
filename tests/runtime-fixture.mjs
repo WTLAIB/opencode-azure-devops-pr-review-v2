@@ -47,8 +47,19 @@ export const defect = (pass = 1, shard = '1/1') => `Fixture defect (pass ${pass}
 export const defectOf = ({ role, packet }) => defect(ROLES[role].slot + 1, packet.assignment.shard);
 export const ownFinding = (input, path, severity = 'high', number = 1) => finding(`F-${number}`, path, severity, defectOf(input));
 
+/**
+ * An answer of the check of earlier findings: each is still there, on the first line of its file, unless `states` says
+ * otherwise by its ID. `CORRECTED` is what such a state is for a correction on that line.
+ */
+export const checkedFindings = ({ packet }, states = {}) => ({ checks: packet.assignment.findings.map(({ id, location }) => {
+  const at = `head:${/(\/[^:]+)/.exec(location)[1]}:1`, said = states[id] ?? {};
+  return { id, state: 'open', reason: `${id} still stands.`, location: at, ...said, ...(said.evidence === true ? { evidence: [at] } : {}) };
+}) });
+export const CORRECTED = { state: 'fixed', reason: 'The line was corrected.', evidence: true };
+
 export function defaultAnswer({ role, packet }) {
   const spec = ROLES[role];
+  if (spec.format === 'fix-check') return checkedFindings({ packet });
   if (spec.format === 'initial') {
     const files = packet.assignment.files;
     return { status: 'COMPLETE', coverage: { files, gaps: [] }, additionalFiles: [], report: 'REVIEW_REPORT',
@@ -235,6 +246,10 @@ export async function fixture(t, opts = {}) {
             // A reviewer reads what it is assigned: a finding counts only in a file its own session read.
             if (turn === 0 && ROLES[role].format === 'initial') {
               for (const path of packet.assignment.files) await invoke(session, 'azpr_read_file', { path, version: 'head' });
+            }
+            // A check of earlier findings reads the file of each at both commits; one of them may not have it.
+            if (turn === 0 && ROLES[role].format === 'fix-check') {
+              for (const path of new Set(packet.assignment.findings.map(item => /(\/[^:]+)/.exec(item.location)[1]))) for (const version of ['base', 'head']) await invoke(session, 'azpr_read_file', { path, version }).catch(() => {});
             }
             let result = await opts.answer?.({ role, packet, turn, text: input.text, session }) ?? defaultAnswer({ role, packet });
             const model = clone(session.model);
@@ -655,6 +670,29 @@ export const methodBefore060 = (() => {
   };
 })();
 
+/**
+ * The same of AZPR 0.6.0 to 0.7.2, for a record that says its method: `reviewMethod` as `v0.6.2` to `v0.7.2` have it,
+ * word for word, with the helper it uses. (0.6.0 and 0.6.1 differ only in what they make of a record of 0.4.x, which
+ * says none.) Never change it to follow this version's rule.
+ */
+export const methodBefore080 = (() => {
+  const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/;
+  function namesEarlier(since) {
+    return since !== null && typeof since === 'object'
+      && typeof since.review === 'string' && REVIEW_ID.test(since.review) && typeof since.commit === 'string' && COMMIT.test(since.commit);
+  }
+  return function reviewMethod(review) {
+    const profile = review?.profile;
+    if (review?.method !== undefined) {
+      const known = review.method?.version === 1 || (review.method?.version === 2 && namesEarlier(review.method.since));
+      return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
+        && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
+    }
+    return null;
+  };
+})();
+
 // The comments of a review made with `--since`: what the earlier review posted is not planned again.
 export const SECOND_LINE = { '/src/A.java': 'fixture code\na changed second line\n' };
 export const lineOne = (review, ordinal, path = '/src/A.java') => inlineMarker(review.target, { path, anchor: 'fixture code' }, ordinal);
@@ -665,9 +703,11 @@ export const plannedSince = (f, from) => f.prompts().slice(from).map(call => { t
 /**
  * Reviewers for a fixture whose later reviews report other findings than its first: while `state.later` is set, each
  * pass reports one finding of another text on the first line of its first file (`'one'`: the first pass alone;
- * `'none'`: no pass). A record equal to a carried finding in every field would be merged into it.
+ * `'none'`: no pass). A record equal to an earlier finding in every field would be merged into it. `state.checks` is
+ * what the check of the earlier findings says of them, by ID (`checkedFindings`).
  */
 export const laterReviewers = state => input => {
+  if (state.checks && ROLES[input.role].format === 'fix-check') return checkedFindings(input, state.checks);
   if (!state.later || ROLES[input.role].format !== 'initial') return undefined;
   const files = input.packet.assignment.files, pass = ROLES[input.role].slot + 1;
   const reports = files.length && (state.later === true || (state.later === 'one' && pass === 1));

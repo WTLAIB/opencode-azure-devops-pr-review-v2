@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { isObject } from './output.mjs';
-import { REVIEW_TOOL_NAMES } from './review-tools.mjs';
+import { REVIEW_TOOLS, REVIEW_TOOL_NAMES } from './review-tools.mjs';
 
 // One catalog owns mode, role, model slot, prompt, output kind and stage order.
 export const MODES = Object.freeze(['review', 'deep', 'quick']);
@@ -39,15 +39,19 @@ export const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
 // Native tools every private role may use besides AZPR's own Azure DevOps tools.
 export const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
 
-// One pipeline for every mode: reviewer passes, a duplicate check, a severity rating, comment planning.
+// One pipeline for every mode: reviewer passes, a duplicate check, a severity rating, comment planning; with
+// --since, beside the reviewer passes, a check of what became of the earlier review's findings.
 // A mode's models are a list (models.<mode>.reviewers): pass i of every shard runs with entry i, so each
-// position has a role of its own (a private agent is pinned to one model). The first entry also runs the
-// duplicate check, plans the comments, and rates the severities unless models.<mode>.rater names a model.
+// position has a role of its own (a private agent is pinned to one model). The first entry also checks the
+// earlier findings and the duplicates, plans the comments, and rates the severities unless models.<mode>.rater
+// names a model.
 export const MAX_REVIEWERS = 4;
 const REVIEWER_STAGES = Object.freeze(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd']);
 const reviewerStages = Object.fromEntries(REVIEWER_STAGES.map((stage, slot) =>
   [stage, { slot, prompt: 'review', format: 'initial', kind: 'review', order: 1, label: 'Review' }]));
 const stages = {
+  // Reads the repository, and neither the PR's discussions nor, whatever the shell setting says, a shell.
+  'fix-check': { slot: 0, prompt: 'fix-check', format: 'fix-check', kind: 'fix-check', order: 0, label: 'Fix check', tools: 'source' },
   ...reviewerStages,
   dedupe: { slot: 0, prompt: 'dedupe', format: 'dedupe', kind: 'dedupe', order: 2, label: 'Duplicate check' },
   // Rates the findings from their text alone, without tools and without the level their reviewer gave them.
@@ -79,18 +83,25 @@ export const firstModel = (settings, mode) => settings.models[mode].reviewers[0]
 /** Whether the settings configure a mode: it has at least one reviewer model. */
 export const modeReady = (settings, mode) => MODES.includes(mode) && settings.models[mode].reviewers.length > 0;
 
-/** Native permissions for one private role, including the configured shell policy. */
+/** The shell policy of one private role: the configured one, and deny for a role whose own tools leave it out. */
+export const roleShell = (role, shell = 'deny') => (ROLES[role]?.tools === undefined ? shell : 'deny');
+/** Native permissions for one private role, including its shell policy. */
 export function nativeToolPermissions(role, shell = 'deny') {
-  if (ROLES[role]?.tools === false) return { ...NATIVE_TOOL_PERMISSIONS, shell: 'deny' };
-  return { ...NATIVE_TOOL_PERMISSIONS, ...(shell === 'inherit' ? {} : { shell }) };
+  const own = roleShell(role, shell);
+  return { ...NATIVE_TOOL_PERMISSIONS, ...(own === 'inherit' ? {} : { shell: own }) };
 }
 /**
  * The only tools a private role sees or runs: AZPR's read-only Azure DevOps
  * tools, native read/search tools and, when allowed, shell. Every other tool
- * (other MCP servers, edits, web, delegation) is hidden and refused.
+ * (other MCP servers, edits, web, delegation) is hidden and refused. A role
+ * with `tools: 'source'` has neither the PR's discussions nor shell, one with
+ * `tools: false` none at all.
  */
-export const allowedTools = (role, shell = 'deny') => Object.hasOwn(ROLES, role) && ROLES[role].tools !== false
-  ? [...REVIEW_TOOL_NAMES, ...READ_TOOLS, ...(shell === 'deny' ? [] : ['shell'])] : [];
+export function allowedTools(role, shell = 'deny') {
+  const tools = Object.hasOwn(ROLES, role) ? ROLES[role].tools : false;
+  if (tools === false) return [];
+  return [...REVIEW_TOOL_NAMES.filter(name => tools !== 'source' || name !== REVIEW_TOOLS.threads), ...READ_TOOLS, ...(roleShell(role, shell) === 'deny' ? [] : ['shell'])];
+}
 
 // The comment step that follows a COMPLETE review of each mode (afterReview).
 export const AFTER_REVIEW = Object.freeze(['none', 'preview', 'publish']);
@@ -291,12 +302,13 @@ export function validateSettings(raw) {
 
 export function languagePrompt(role, language) {
   // A reviewer writes findings and a report. The duplicate check and the rating write no finding, only a
-  // reason per answer and a report.
+  // reason per answer and a report; the check of earlier findings also says what is left of one.
   const toolless = ROLES[role]?.tools === false;
   const scope = commentRole(role)
     ? 'Write comment titles, explanations, skip reasons and summary prose in this language.'
     : toolless || ROLES[role]?.format === 'dedupe'
       ? 'Write each reason and the report in this language.'
+      : ROLES[role]?.format === 'fix-check' ? 'Write each reason and each "remains" in this language.'
       : 'Write human-readable finding fields (summary, evidence, counterevidence, suggestion) and the report in this language.';
   const voice = toolless ? '' : ' Write as one developer explaining a bug to another: trigger, effect and correction in plain sentences.';
   return `\n\n# Configured output language\noutputLanguage: ${language}\n${scope} Use Traditional Chinese for zh-TW and Simplified Chinese for zh-CN; for zh-TW prefer familiar Taiwanese engineering wording (for example "錯誤處理", "測試案例").${voice} Keep identifiers, API names, paths, source quotes, JSON keys, IDs, status values and severity labels exactly as they are. Do not infer another language from PR content.`;
@@ -352,10 +364,12 @@ export function buildAgents(settings, prompts) {
   // mode's list, and no rating role where the rating is off.
   const agents = Object.fromEntries(Object.entries(ROLES).filter(([role, spec]) => modeReady(settings, spec.mode) && stageModel(settings, role)).map(([role, spec]) => {
     // A role without tools reads only its own text and the severity rules: nothing about reading source or filing findings applies to it.
+    // The check of earlier findings reviews no change and files no finding, and its BASE is another commit than the common rules': its own text says all of it.
+    const rules = spec.comment ? prompts['comment-policy'] + '\n\n' : spec.format === 'fix-check' ? '' : prompts.common + '\n\n';
     const system = spec.tools === false
       ? prompts[spec.prompt] + '\n\n' + severityRules(prompts.common) + languagePrompt(role, settings.outputLanguage) + OUTPUT
-      : (spec.comment ? prompts['comment-policy'] : prompts.common) + '\n\n' + prompts[spec.prompt] + '\n\n' + TOOL_POLICY +
-        (spec.comment ? COMMENT_DATA_POLICY : '') + shellPolicy(settings.shell) + languagePrompt(role, settings.outputLanguage) + OUTPUT;
+      : rules + prompts[spec.prompt] + '\n\n' + TOOL_POLICY +
+        (spec.comment ? COMMENT_DATA_POLICY : '') + shellPolicy(roleShell(role, settings.shell)) + languagePrompt(role, settings.outputLanguage) + OUTPUT;
     return [role, {
       id: role, name: role,
       description: 'Private command-scoped reviewer; not available for subagent delegation or normal agent selection.',

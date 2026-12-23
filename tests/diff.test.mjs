@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, diffHunks, renderHunk, splitLines, mapRange, rangeMapper } from '../src/diff.mjs';
+import { diffLines, diffHunks, renderHunk, splitLines, changedLines, mapRange, rangeMapper } from '../src/diff.mjs';
 
 const lcs = (a, b) => {
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -98,6 +98,35 @@ test('a change repeated across a file folds to one line per repeat with the valu
   const renamed = Array.from({ length: 5 }, (_, i) => [`call(${i})`, ...Array(10).fill('pad')]).flat();
   const edited = renamed.map((line, i) => line.startsWith('call') ? (i % 2 ? `invoke(${i})` : `invoke${i}(x)`) : line);
   assert.ok(diffHunks(renamed.join('\n'), edited.join('\n')).hunks.filter(hunk => hunk.repeats).length < 4);
+});
+
+test('the lines that differ between two versions are those the diff shows; past its limit of edits, only those whose text the other version has nowhere', () => {
+  const of = (before, after) => { const { removed, added } = changedLines(before, after); return [[...removed], [...added]]; };
+  assert.deepEqual(of(['a', 'b', 'c'], ['a', 'B', 'c', 'd']), [[2], [2, 4]]);
+  // Only what was taken away, or only what was put in: the other side has no line of the change.
+  assert.deepEqual(of(['a', 'b', 'c'], ['a', 'c']), [[2], []]);
+  assert.deepEqual(of(['a', 'c'], ['a', 'b', 'c']), [[], [2]]);
+  assert.deepEqual([of(['a'], ['a']), of([], []), of([], ['a', 'b']), of(['a', 'b'], [])], [[[], []], [[], []], [[], [1, 2]], [[1, 2], []]]);
+  // A line that only moved has its text in both versions, and the diff shows it as taken away and put in.
+  assert.deepEqual(of(['x', 'a', 'b'], ['a', 'b', 'x']), [[1], [3]]);
+  // So it shows one whose neighbours changed places around it, though it reads the same at the same number: the lines
+  // are those a session is shown, no finer.
+  assert.deepEqual(of(['A', 'guard', 'B'], ['B', 'guard', 'A']), [[1, 2], [2, 3]]);
+  // Of equal lines it is the one the diff shows, also where the one that stands reads the same at that number.
+  assert.deepEqual(of(['open', 'pop', 'pop', 'close'], ['open', '', 'pop', '', 'close']), [[3], [2, 4]]);
+  // They are the lines the edit script marks, whatever the two versions hold.
+  let seed = 41;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let round = 0; round < 1000; round++) {
+    const [a, b] = [0, 1].map(() => Array.from({ length: Math.floor(random() * 12) }, () => 'abcd'[Math.floor(random() * 4)]));
+    const ops = diffLines(a, b);
+    assert.deepEqual(of(a, b), [ops.filter(op => op.kind === '-').map(op => op.a + 1), ops.filter(op => op.kind === '+').map(op => op.b + 1)], `${a.join('')} -> ${b.join('')}`);
+  }
+  // Two versions with nothing in common but one line in the middle: the diff stops at its limit and marks the whole
+  // middle as replaced. The line both versions have is not known to have changed.
+  const long = side => [...Array.from({ length: 9000 }, (_, i) => `${side} ${i}`), 'in both', ...Array.from({ length: 9000 }, (_, i) => `${side} ${i + 9000}`)];
+  const { removed, added } = changedLines(long('old'), long('new'));
+  assert.deepEqual([removed.size, removed.has(9001), added.size, added.has(9001)], [18000, false, 18000, false]);
 });
 
 test('a large replacement builds its edit script without exceeding the argument limit', () => {

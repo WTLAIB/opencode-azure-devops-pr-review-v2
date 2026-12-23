@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   BLOCKED_NATIVE_TOOLS, NATIVE_TOOL_PERMISSIONS, PROMPTS, ROLES, allowedTools, buildAgents,
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
-  raterState, reviewerRoles, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
+  raterState, reviewerRoles, roleShell, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
 
 const example = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
@@ -272,15 +272,15 @@ test('models.<mode>.reviewers: one model per review pass, 1 to 4; only review ne
   assert.deepEqual(reviewerRoles(settings, 'deep'), []);
   assert.deepEqual(MODES.map(mode => [mode, modeReady(settings, mode), firstModel(settings, mode)]), [['review', true, 'p/a'], ['deep', false, ''], ['quick', true, 'q/fast']]);
   assert.equal(modeReady(settings, 'comment'), false, 'Only the three review modes have models.');
-  assert.deepEqual(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-review-${stage}`)),
-    ['p/a', 'q/b#high', 'p/a', '', 'p/a', 'p/a', 'p/a']);
-  assert.deepEqual(['reviewer', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-deep-${stage}`)), ['', '', '', ''], 'A mode that is off has no model, and never another mode\'s.');
+  assert.deepEqual(['fix-check', 'reviewer', 'reviewerb', 'reviewerc', 'reviewerd', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-review-${stage}`)),
+    ['p/a', 'p/a', 'q/b#high', 'p/a', '', 'p/a', 'p/a', 'p/a']);
+  assert.deepEqual(['fix-check', 'reviewer', 'dedupe', 'rating', 'comment-plan'].map(stage => stageModel(settings, `azpr-deep-${stage}`)), ['', '', '', '', ''], 'A mode that is off has no model, and never another mode\'s.');
 });
 
 test('agents: one per configured role, a reviewer role per entry of the list; a mode without reviewers has none', () => {
   const settings = validateSettings(input());
   const agents = buildAgents(settings, prompts);
-  assert.deepEqual(Object.keys(agents).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-rating',
+  assert.deepEqual(Object.keys(agents).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-fix-check', 'azpr-review-rating',
     'azpr-review-reviewer', 'azpr-review-reviewerb']);
   for (const [id, agent] of Object.entries(agents)) {
     assert.equal(agent.id, id);
@@ -289,10 +289,10 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
     assert.deepEqual(agent.request, { settings: {}, headers: {}, body: {} });
     for (const key of ['prompt', 'permission', 'disable', 'steps']) assert.equal(Object.hasOwn(agent, key), false, key);
   }
-  // Pass i runs with entry i; the duplicate check, the rating and the planner run with the first entry.
+  // Pass i runs with entry i; the check of earlier findings, the duplicate check, the rating and the planner run with the first entry.
   assert.deepEqual(agents['azpr-review-reviewer'].model, { providerID: 'provider', id: 'family/first' });
   assert.deepEqual(agents['azpr-review-reviewerb'].model, { providerID: 'provider', id: 'second' });
-  for (const stage of ['dedupe', 'rating', 'comment-plan']) assert.deepEqual(agents[`azpr-review-${stage}`].model, agents['azpr-review-reviewer'].model, stage);
+  for (const stage of ['fix-check', 'dedupe', 'rating', 'comment-plan']) assert.deepEqual(agents[`azpr-review-${stage}`].model, agents['azpr-review-reviewer'].model, stage);
   // A variant (reasoning effort) uses OpenCode's own provider/model#variant notation.
   const withVariant = input();
   withVariant.models.review.reviewers[1] = 'openai/gpt-6.1-sol#high';
@@ -305,7 +305,7 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
   // One pass: one reviewer role. The roles of positions the list does not have are not registered.
   const one = input();
   one.models.review.reviewers = ['provider/only'];
-  assert.deepEqual(Object.keys(buildAgents(validateSettings(one), prompts)).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-reviewer']);
+  assert.deepEqual(Object.keys(buildAgents(validateSettings(one), prompts)).sort(), ['azpr-review-comment-plan', 'azpr-review-dedupe', 'azpr-review-fix-check', 'azpr-review-rating', 'azpr-review-reviewer']);
   // Deep and quick have roles only with reviewers of their own, and the same stages as review.
   const full = input();
   full.models.deep = { reviewers: ['other/deep-a', 'other/deep-b', 'other/deep-c', 'other/deep-d'] };
@@ -313,14 +313,14 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
   full.models.quick = { reviewers: ['other/quick#high'] };
   const fullAgents = buildAgents(validateSettings(full), prompts);
   assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-deep-')).sort(), ['azpr-deep-comment-plan', 'azpr-deep-dedupe',
-    'azpr-deep-rating', 'azpr-deep-reviewer', 'azpr-deep-reviewerb', 'azpr-deep-reviewerc', 'azpr-deep-reviewerd']);
+    'azpr-deep-fix-check', 'azpr-deep-rating', 'azpr-deep-reviewer', 'azpr-deep-reviewerb', 'azpr-deep-reviewerc', 'azpr-deep-reviewerd']);
   assert.deepEqual(['reviewer', 'reviewerb', 'reviewerc', 'reviewerd'].map(stage => fullAgents[`azpr-deep-${stage}`].model.id), ['deep-a', 'deep-b', 'deep-c', 'deep-d']);
-  assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-quick-')).sort(), ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-reviewer']);
-  for (const role of ['azpr-quick-reviewer', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-comment-plan']) assert.deepEqual(fullAgents[role].model, { providerID: 'other', id: 'quick', variant: 'high' }, role);
+  assert.deepEqual(Object.keys(fullAgents).filter(role => role.startsWith('azpr-quick-')).sort(), ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-fix-check', 'azpr-quick-rating', 'azpr-quick-reviewer']);
+  for (const role of ['azpr-quick-reviewer', 'azpr-quick-fix-check', 'azpr-quick-dedupe', 'azpr-quick-rating', 'azpr-quick-comment-plan']) assert.deepEqual(fullAgents[role].model, { providerID: 'other', id: 'quick', variant: 'high' }, role);
   const all = input();
   for (const mode of MODES) all.models[mode] = { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'] };
   assert.deepEqual(Object.keys(buildAgents(validateSettings(all), prompts)).sort(), Object.keys(ROLES).sort(), 'Every role exists once every mode has four reviewers.');
-  assert.equal(Object.keys(ROLES).length, 21);
+  assert.equal(Object.keys(ROLES).length, 24);
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, quick: { reviewers: ['YOUR_PROVIDER/YOUR_MODEL'] } } }), /models\.quick\.reviewers\[0\]: select an actual provider\/model ID/);
   assert.deepEqual(buildAgents(validateSettings({ ...input(), enabled: false }), prompts), {});
   // The roles of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified review saved by
@@ -355,10 +355,12 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
   // Changing a review prompt is a deliberate change: update these together with the validation notes.
   // Every reviewer position, and every mode, runs the same prompts with other models.
   const golden = {
+    'deny/en/azpr-review-fix-check': '92a59e06c680c948979308aa56008f97a4e70b194ff74659bb1284199c3b1e4d',
     'deny/en/azpr-review-reviewer': '8fff0584f54187d55b8ba1e337009e91807ff45d9436d544bc53421ae0ae3a75',
     'deny/en/azpr-review-dedupe': 'b61aa336297c11362a7b5f558d116dcdd630b9c3c83578186fc2debb808f1444',
     'deny/en/azpr-review-rating': '8ae16562ad909c05da4f9bc5e1645b6dadf4d7b50c7c3004045a6708b9e5f33a',
     'deny/en/azpr-review-comment-plan': '3f1ed96428f9d81c051540771ab8aa0ead219c917270847d667b7fc87407aa6f',
+    'ask/zh-TW/azpr-review-fix-check': '6c3cd82016217ea7f65b944fd9daf7def896f91e62caede5e513ef3cd47ccec7',
     'ask/zh-TW/azpr-review-reviewer': '2ab429cb47a2af7320ac64fd7de338fb01a3e58447b104ad6cf10efc81ca7fd5',
     'ask/zh-TW/azpr-review-dedupe': '030d6480e943afbdc752c011a9131b7a8d8ff58fceeddcacb19abd7434d4008c',
     'ask/zh-TW/azpr-review-rating': 'cc2d48da260a15d65df77d24f283f0cc31b280aaab29e261c73c8ff4ab9d70a8',
@@ -468,7 +470,7 @@ test('models.<mode>.rater: "" lets the first reviewer model rate, a model names 
 
 test('the prompts have one wording: no variant markers are left, and the prompt files are these', () => {
   for (const name of PROMPTS) assert.doesNotMatch(prompts[name], /<!-- azpr:/, name);
-  assert.deepEqual([...PROMPTS].sort(), ['comment-plan', 'comment-policy', 'common', 'dedupe', 'rating', 'review']);
+  assert.deepEqual([...PROMPTS].sort(), ['comment-plan', 'comment-policy', 'common', 'dedupe', 'fix-check', 'rating', 'review']);
 });
 
 test('tools: an explicit allowlist of AZPR and read tools; denied natives and shell per setting', () => {
@@ -479,7 +481,7 @@ test('tools: an explicit allowlist of AZPR and read tools; denied natives and sh
   assert.equal(nativeToolPermissions('azpr-review-reviewerb', 'deny').shell, 'deny');
   assert.equal(nativeToolPermissions('azpr-review-reviewerb', 'ask').shell, 'ask');
   assert.equal(Object.hasOwn(nativeToolPermissions('azpr-review-reviewerb', 'inherit'), 'shell'), false);
-  for (const role of Object.keys(ROLES).filter(role => ROLES[role].tools !== false)) {
+  for (const role of Object.keys(ROLES).filter(role => ROLES[role].tools === undefined)) {
     assert.deepEqual(allowedTools(role, 'deny'), ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files', 'azpr_pr_threads', 'read', 'glob', 'grep'], role);
   }
   assert.ok(allowedTools('azpr-deep-comment-plan', 'ask').includes('shell'));
@@ -491,13 +493,20 @@ test('tools: an explicit allowlist of AZPR and read tools; denied natives and sh
     for (const mode of MODES) {
       assert.deepEqual(allowedTools(`azpr-${mode}-rating`, shell), [], `${mode} ${shell}`);
       assert.equal(nativeToolPermissions(`azpr-${mode}-rating`, shell).shell, 'deny', `${mode} ${shell}`);
+      assert.equal(roleShell(`azpr-${mode}-rating`, shell), 'deny');
+      assert.equal(roleShell(`azpr-${mode}-reviewer`, shell), shell);
+      // The check of earlier findings reads source only: never the PR's discussions, and no shell whatever the setting.
+      assert.deepEqual(allowedTools(`azpr-${mode}-fix-check`, shell), ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files', 'read', 'glob', 'grep'], `${mode} ${shell}`);
+      assert.equal(nativeToolPermissions(`azpr-${mode}-fix-check`, shell).shell, 'deny', `${mode} ${shell}`);
+      assert.equal(roleShell(`azpr-${mode}-fix-check`, shell), 'deny');
     }
   }
+  assert.deepEqual(Object.keys(ROLES).filter(role => ROLES[role].tools === 'source').sort(), ['azpr-deep-fix-check', 'azpr-quick-fix-check', 'azpr-review-fix-check']);
   const agents = buildAgents(validateSettings({ ...input(), shell: 'ask' }), prompts);
   assert.ok(Object.hasOwn(agents, 'azpr-review-rating'));
   for (const [role, agent] of Object.entries(agents)) {
     assert.equal(agent.permissions.some(rule => rule.action === '*' || rule.effect === 'allow'), false, role);
-    assert.deepEqual(agent.permissions.find(rule => rule.action === 'shell'), { action: 'shell', resource: '*', effect: ROLES[role].tools === false ? 'deny' : 'ask' });
+    assert.deepEqual(agent.permissions.find(rule => rule.action === 'shell'), { action: 'shell', resource: '*', effect: ['azpr-review-rating', 'azpr-review-fix-check'].includes(role) ? 'deny' : 'ask' });
   }
 });
 
@@ -525,6 +534,7 @@ test('prompts: one JSON transport, shared tool policy, shell guidance and langua
     // Each kind of role is told which of its texts are in the output language.
     assert.match(agent.system, ROLES[role].comment ? /Write comment titles, explanations, skip reasons and summary prose in this language\./
       : ROLES[role].format === 'dedupe' ? /Write each reason and the report in this language\./
+        : ROLES[role].format === 'fix-check' ? /Write each reason and each "remains" in this language\./
         : /Write human-readable finding fields \(summary, evidence, counterevidence, suggestion\) and the report in this language\./, role);
   }
   assert.throws(() => buildAgents(validateSettings(input()), { ...prompts, common: prompts.common.replace('## Severity', '## Levels') }), /common\.md has no "## Severity" section/);
@@ -533,8 +543,12 @@ test('prompts: one JSON transport, shared tool policy, shell guidance and langua
   assert.match(agents['azpr-review-reviewer'].system, /\n# Role: reviewer\n[\s\S]*counterevidence/);
   assert.match(agents['azpr-review-dedupe'].system, /\n# Role: duplicate check\n/);
   assert.match(agents['azpr-review-comment-plan'].system, /azprData/);
+  // The check of earlier findings has its own text and none of the review rules: it files and rates nothing, and its BASE is another commit than theirs.
+  assert.match(agents['azpr-review-fix-check'].system, /^# Role: check of earlier findings\n/);
+  assert.doesNotMatch(agents['azpr-review-fix-check'].system, /# Private Azure PR review rules|\n## Severity\n|azpr_pr_threads|counterevidence/);
   const shellAllowed = buildAgents(validateSettings({ ...input(), shell: 'inherit' }), prompts);
   assert.match(shellAllowed['azpr-review-reviewerb'].system, /Shell may be available under OpenCode permissions/);
+  assert.match(shellAllowed['azpr-review-fix-check'].system, /Shell is unavailable in this session/);
   for (const name of PROMPTS) assert.throws(() => buildAgents(validateSettings(input()), { ...prompts, [name]: ' ' }), /Missing or empty prompt/);
 });
 
