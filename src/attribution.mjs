@@ -370,9 +370,9 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 // are matched against every listed path) and of those a review left out; the rest is counted.
 export const PATHS_SHOWN = 20;
 
-/** A path as literal text: a code span that holds it whatever it holds, with control characters shown as "?". */
+/** A path as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
-  const text = String(path).replace(/[\u0000-\u001f\u007f]/g, '?');
+  const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
   const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
   const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
@@ -809,26 +809,30 @@ export const CONTEXT_LIMITS = `https://github.com/${REPOSITORY}/blob/main/docs/S
 
 /**
  * What a review left out and what a person can do about it: where the files are named, that the cause of a failed
- * session comes first, which models' context a single file filled (`reviewerFailures`, set once the reviewer sessions
- * ended), and the command that has the files reviewed, with the comment flag that was typed (`flag`): without it the
- * settings could post what the person kept from being posted. It names no file: a path is Azure DevOps' text, and the
- * panel reads a receipt's own lines. '' where every pass reviewed every file, and for a run that ended as stopped.
+ * session comes first, the models of the sessions that held a single file and met a compaction (`reviewerFailures`,
+ * set once the reviewer sessions ended), and the command that has the files reviewed. `advice` is what that command
+ * depends on when the receipt's text is made (`executeReview`): it carries the comment flag that was typed, without
+ * which the settings could post what the person kept from being posted, and the PR's URL where it would take another
+ * PR without one. The notice names no file: a path is Azure DevOps' text, and the panel reads a receipt's own lines.
+ * '' where every pass reviewed every file, and for a run that was stopped, also while its report was delivered.
  */
 function renderCoverageNotice(run, status) {
   const summary = run.reviewSummary?.coverage, { full = [], other = false } = run.reviewerFailures ?? {};
+  const { stopped = false, unfit = '', flag = '', follows = false, url = '' } = run.advice ?? {};
   const left = status === 'COMPLETE' && Number.isInteger(summary?.files) && summary.reviewedByAll < summary.files;
-  if (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status))) return '';
+  if (stopped || (!left && !(full.length && ['PARTIAL', 'INCOMPLETE'].includes(status)))) return '';
+  const command = `/pr-${run.mode}${url ? ` ${url}` : ''} --since${flag ? ` ${flag}` : ''}`, wait = follows ? ' once the automatic comment step that follows has ended' : '';
   const text = [
     ...(left ? [`The report names at its top the changed files that were not reviewed${summary.passes > 1 ? ', or not in every pass' : ''}.`] : []),
-    ...(other ? ['A session failed for the reason its line above gives: where that needs a fix, fix it first.'] : []),
-    ...(full.length ? [`Even with a single file to review, a session filled the context of its model (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
+    ...(other ? ['A session failed; its line above or the report says why: where that needs a fix, fix it first.'] : []),
+    ...(full.length ? [`OpenCode tried to compact a session that had a single file to review, as it does when the model's context is full (${full.join(', ')}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`] : []),
     // Without a usable review nothing was saved, so the command that was typed is run again, also one with `--since`.
     // What `--since` cannot build on is the word of the review's record, as that command reads it.
-    !left ? 'Then run the same command again.'
-      : run.unfit ? `Then run the same command again, for the whole PR: --since cannot build on this review (${run.unfit}).`
-        : `Then run /pr-${run.mode} --since${run.flag ? ` ${run.flag}` : ''} in this conversation: it reviews those files and what changed since, and keeps the rest.`,
+    !left ? url ? `Then run ${command}.` : 'Then run the same command again.'
+      : unfit ? `To have those files reviewed, run the same command again${wait}, for the whole PR: --since cannot build on this review (${unfit}).`
+        : `To have those files reviewed, run ${command}${url ? '' : ' in this conversation'}${wait}: it reviews them and what changed since, and keeps the rest.`,
   ].join(' ');
-  return `\nCoverage notice: ${text[0].toLowerCase()}${text.slice(1)}\n`;
+  return `\nCoverage notice: ${text.replace(/^(?:The|A) /, word => word.toLowerCase())}\n`;
 }
 
 /**

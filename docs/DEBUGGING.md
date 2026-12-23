@@ -254,7 +254,8 @@ session credit for another session's reads.
      a turn that ended without a complete answer, unexpected message in the turn);
    - `overflow` means the session needed compaction; the runtime split the
      shard, or failed it where it was down to one file. How much a session may
-     use is [OpenCode's limit for the model](SETTINGS.md#how-much-context-a-session-may-use);
+     use is [OpenCode's limit for the model](SETTINGS.md#how-much-context-a-session-may-use),
+     and that section says how to have such a file reviewed;
    - `output-limit` means a response of the turn ended with the finish
      `length`, usually the model's output limit, so nothing of that turn was
      taken; where the
@@ -383,11 +384,13 @@ Common receipts:
 | `settings.json changed since OpenCode loaded it` | Restart the OpenCode service. Running commands were unaffected. |
 | `/pr-deep is off: models.deep.reviewers names no model` (or `/pr-quick`) | That mode's list of reviewer models is empty, and no mode falls back to another mode's models. List at least one with `/pr-setup` (`--deep-model`, `--quick-model`) or in the settings file, then restart the OpenCode service. |
 | `The selected review.reviewers[1] model (…) is unavailable in the host catalog` (or `rater`) | The entry at that position of `models.review.reviewers` (positions count from 0), or the named rater, is not a model OpenCode offers; no fallback was selected. Correct it and restart the OpenCode service. |
+| `OpenCode tried to compact this session, as it does when the model's context is full, and AZPR does not allow that` (`failure=overflow`) | The session filled its model's context, or the provider refused a request for its size. A reviewer's files are split in two and run again, down to a single file, and nothing needs doing unless the receipt also has a `Coverage notice`. In another stage a warning says what was kept. |
+| `Coverage notice: …` in a receipt | A changed file was not reviewed, or not in every pass: the report names it under its coverage line. The notice says what to change first (the cause of a failed session, or OpenCode's limit for a model that one file was too much for, see [settings](SETTINGS.md#how-much-context-a-session-may-use)) and gives the command that then reviews those files. |
 | Review warning: `The review session (reviewer 2 of 2, part 1 of 3) failed (…); its 25 file(s) were not reviewed in this pass` | One reviewer session failed, after a retry where the failure was transient. The other sessions' work is kept: the files count as reviewed when another pass reviewed them, and the second coverage number (files reviewed in every pass) is lower. |
 | Review warning: `The duplicate check of /path failed (…); its N findings stay reported and may include duplicates` | The session that compares what different reviewer sessions reported in that file failed. No finding was lost; read those findings for repeats before publishing, or exclude a repeat with `/pr-comment --exclude`. |
 | Review warning: `The severity rating failed (…); its N finding(s) keep their reviewer's severity` | A rating session failed, after a retry where the failure was transient. The findings are complete; their levels are the reviewers' own, which other models may have set on another scale. `/pr-comment --severity` changes a level for publication. |
 | Review warning: `Removed N exact duplicate finding(s)` | Sessions reported records that are identical in every field; the runtime kept one of each. Nothing needs doing. |
-| `[AZPR <run>] INCOMPLETE` with `Every review session failed: …` | No reviewer session produced an answer; the reason names the first failures (a provider error, a model that is not available). Fix the cause and run the review again. |
+| `[AZPR <run>] INCOMPLETE` with `Every review session failed: …` | No reviewer session produced an answer; the reason names the first failures (a provider error, a model that is not available, a file that fills the model's context). Fix the cause and run the review again. |
 | `Host configuration changed private agent …` | Another config or plugin changed an `azpr-*` agent; resolve it and reload. |
 | `No completed review is available for this conversation` | Run the comment command in the review's conversation, or run a new review. `/pr-comment --list` shows what is saved for a conversation. |
 | `Review <id> does not say how its findings were produced in a way this version knows` | The saved review's record is of no kind this version knows (a review that 0.4.x saved, for instance). It can be listed and shown, but not planned, adjusted or published; run a new review. |

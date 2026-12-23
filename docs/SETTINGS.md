@@ -237,7 +237,7 @@ A shard whose session fills the model's context is split in half, down to a
 single file. A file that still does not fit is not reviewed in that pass, and
 AZPR does not try it again by itself: the same file would meet the same limit.
 The rest of the review stays; the report names the file under its coverage
-line, and the receipt says how to have it reviewed.
+line (at most 20 files a row), and the receipt says how to have it reviewed.
 
 What counts is the limit OpenCode sets for the model: a session is full at
 about 85 % of it. OpenCode can set that limit far below the model's own. From
@@ -257,13 +257,15 @@ name `input` as well:
 }
 ```
 
-OpenCode takes the change without a restart. Then run `/pr-review --since` in
-the same conversation (`/pr-deep --since` or `/pr-quick --since` for those
-modes): it reviews the files that were left out and what changed since, and
-keeps the rest. Where no file could be reviewed there is no review to build on,
-so run the same command again. Another model with a larger context is the other
-way; `--since` builds only on a review by the same models, so that takes a
-review of the whole PR.
+OpenCode takes the change by itself within seconds, without a restart; only
+where its file watcher is switched off (`OPENCODE_DISABLE_FILEWATCHER`) does
+its service have to be restarted. Then run the command that the receipt's
+`Coverage notice` gives, as it stands there: it reviews the files that were
+left out and what changed since, and keeps the rest, or it reviews the whole PR
+where there is no review to build on. It carries the comment flag you typed;
+without that flag, `afterReview` decides whether comments are posted. Another
+model with a larger context is the other way; `--since` builds only on a review
+by the same models, so that takes a review of the whole PR.
 
 Every step of a session sends its whole conversation again, and some providers
 charge more for each token of a large request, so a higher limit can cost more

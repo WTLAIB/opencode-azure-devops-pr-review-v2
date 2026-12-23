@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.2 — 2026-12-23
+
+Corrects what AZPR tells you after something went wrong. Reviews run as with
+0.7.1, and no setting is new.
+
+- The report names the changed files that were not reviewed, or not in every
+  pass. The receipt only counted them.
+- The receipt gives the command that has those files reviewed. Where a single
+  file filled a model's context, it says whose limit to raise first.
+- After a preview that failed, the receipt no longer tells you to run the
+  command that posts the earlier preview.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.2) ·
+[Files that do not fit a model's context](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.7.2/docs/SETTINGS.md#how-much-context-a-session-may-use)
+
 ## 0.7.1 — 2026-12-23
 
 AZPR is tested with OpenCode 2.6.7 and fits it again. OpenCode 2.5.0 stays

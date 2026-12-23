@@ -1834,8 +1834,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!typed.current) nameConversation(run, request.target);
       if (mode === 'check') { run.phase = 'source check'; return runCheck(run, request); }
       run.phase = 'review';
-      // The comment flag that was typed: a command that the receipt gives for the same PR carries it.
-      run.flag = request.flag;
       // The earlier review of a `--since` run: chosen among the reviews this process holds, of any conversation,
       // and copied in the same step, with what it knows of comments, so that the run works from that copy.
       const earlier = snapshot => {
@@ -1869,8 +1867,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         toolText: [...run.toolText.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), dataDirectory: undefined, plan: null, publication: new Map(), commentEvidence: [],
       };
       if (completedReview) {
-        // Whether a later `--since` can build on this review: the receipt names that command only where it can.
-        run.unfit = unfit(completedReview);
         const data = await dataFor(run);
         completedReview.dataDirectory = data.directory;
         completedReview.data = run.data;
@@ -1914,17 +1910,26 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     run.unsaved = unsavedOf(run);
     // A review that could not be saved does not survive a restart: the report the receipt encloses says so.
     if (run.unsaved.has('review')) enclosed = enclosed.replace(renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { carried: run.carriedFrom }), renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { unsaved: true, carried: run.carriedFrom }));
-    output.text = renderReceipt(run, enclosed, status, failure, settings);
-    // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt.
+    // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt. The step of a
+    // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
+    const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
+    // What the receipt's word on files left out goes by (`renderCoverageNotice`), read with the receipt's text: whether
+    // the run was stopped, whether a later `--since` can build on this review, the comment flag that was typed, and
+    // whether the comment step runs first, since a command typed before it has ended is refused. A command without a
+    // URL takes the PR of the conversation's current review: where a person used a review of another PR here while
+    // this run was under way, the receipt's command names this one's URL.
+    const bare = status === 'COMPLETE' || typed.current;
+    run.advice = { stopped: Boolean(stopped), unfit: status === 'COMPLETE' && review ? unfit(review) : '', flag: request.flag ?? '', follows,
+      url: bare && currentReview(run.origin, run.origin)?.prUrl !== request.prUrl ? request.prUrl : '' };
+    output.text = renderReceipt(run, enclosed, status, failure, settings);
     if (handsOn) output.next = { review, after, parentMetrics: run.performance };
     // Where no preview follows by itself (afterReview: none, a review that was stopped, or one without findings to
-    // comment on, which the step skips), the panel offers what the receipt names: a preview, and the findings to
-    // adjust before it. Where one follows, its own notices are what the panel shows next.
-    // The receipt encloses the report, not a preview: it offers planning one, never posting. A command that
-    // acted on this review while its sessions were cleaned up (the review can be named from its STARTED notice)
-    // has a receipt of its own, which says what is next.
-    if (status === 'COMPLETE' && review && (!handsOn || !publishableFindings(review).length) && !review.plan && !adjustedByCommand(review)) {
+    // comment on), the panel offers what the receipt names: a preview, and the findings to adjust before it. Where
+    // one follows, its own notices are what the panel shows next. The receipt encloses the report, not a preview: it
+    // offers planning one, never posting. A command that acted on this review while its sessions were cleaned up
+    // (the review can be named from its STARTED notice) has a receipt of its own, which says what is next.
+    if (status === 'COMPLETE' && review && !follows && !review.plan && !adjustedByCommand(review)) {
       const offered = previewActions(review);
       if (offered) output.extra = { next: offered };
     }
@@ -2323,9 +2328,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     noteChange(run, review, 'choice');
     const safe = enclose('comment', report);
     // A held preview says itself what to do; an adjustment says whether it was saved. The command that posts is named
-    // only where this run was to post, or where the posting of that preview had begun: a run that was to plan a new
-    // preview can end beside an earlier one, which nobody asked to post.
-    const posting = publish && review.plan && (!previewsOnly() || publicationStarted(review));
+    // only where this run was to post: a run that was to plan a new preview can end beside an earlier one, which
+    // nobody asked to post. Once the posting of an adjusted preview has begun, nothing but that command goes on from it
+    // (`plannedNoMore`), whatever this run was to do.
+    const begun = everAdjusted(review) && publicationStarted(review);
+    const posting = review.plan && (begun || (publish && !previewsOnly()));
     const retry = failure && ['INCOMPLETE', 'FAILED', 'PARTIALLY_POSTED'].includes(status) && !hold
       ? adjust && !changed.length ? '\nNothing was changed. Fix the cause, then run the adjustment again.\n'
         // A review made with `--since` holds adjustments from the start (those it carries): they are saved only

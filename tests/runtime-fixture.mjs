@@ -422,8 +422,8 @@ export const savedReview = async (f, id) => JSON.parse(JSON.parse(await readFile
 
 // One fake Azure DevOps service that answers for whichever PR a request names, so one conversation can
 // review two PRs; `posted` says which PRs received comments.
-export function twoPullRequests() {
-  const azure = fakeAzure({ files: ['/src/Main.java'] });
+export function twoPullRequests(files = ['/src/Main.java']) {
+  const azure = fakeAzure({ files });
   azure.state.fail.pr = (call, state) => { state.prId = Number(/pullRequests\/(\d+)/i.exec(call.path)[1]); };
   const url = id => azure.prUrl().replace(/\d+$/, String(id));
   const posted = () => azure.callsTo('createThread').map(call => Number(/pullRequests\/(\d+)/i.exec(call.path)[1]));

@@ -117,6 +117,10 @@ written, and write a new one there, not here.
   publication already put on the
   PR are skipped as always; its receipt names those whose text differs, since
   posted comments are never changed.
+- The receipt of a comment run that failed names `--publish` as its next step
+  only where that run was to post, or where the publication of an adjusted
+  preview has begun, since nothing else goes on from there. A run that was to
+  plan a preview can end beside an earlier one, which nobody asked to post.
 - Comment planning pages run side by side, so nothing a page sees or produces
   may depend on which page finishes first: only the first page writes the
   summary note, each page keeps its own continuation state and evidence, and

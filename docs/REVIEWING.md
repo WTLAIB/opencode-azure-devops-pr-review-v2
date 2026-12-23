@@ -74,6 +74,9 @@ command, models and output language, and builds the new review on it:
   which were reported new. See
   [commenting](COMMENTING.md#comments-of-a-review-made-with---since).
 
+It is also how to have files reviewed that the earlier review left out: it
+reviews those as well, and only those where nothing was pushed.
+
 Where it cannot build on the earlier review, AZPR reviews nothing and names
 the command that reviews the whole PR. That happens above all when this
 OpenCode process holds no saved review of the PR made with the current models,
@@ -125,8 +128,9 @@ the whole PR is always the command without the flag.
    checks each of its findings against the source it read before it answers.
    Passes do not see each other's work. A shard that fills
    [its model's context](SETTINGS.md#how-much-context-a-session-may-use)
-   is split in half and run again instead of failing. Reviewer sessions never
-   compact: AZPR also refuses OpenCode's background summary in them
+   is split in half and run again instead of failing, down to a single file;
+   one that does not fit either is left out of that pass. Reviewer sessions
+   never compact: AZPR also refuses OpenCode's background summary in them
    (`compaction.background`, on by default) before anything is sent, and that
    refusal ends nothing.
 3. **The runtime's checks.** The runtime checks the form and the source of
@@ -292,16 +296,19 @@ several passes like `[AZPR 1a2b3c4d] COMPLETE; coverage complete, 12/12
 file(s) in every pass; verification none`. Coverage says whether every changed
 file was reviewed in at least one pass, so zero findings never hide unreviewed
 files; the second number says how many files every pass reviewed, which a
-failed pass lowers. A reviewer whose answer is PARTIAL and names unfinished
-work is asked once, in the same session, to continue (receipt
-`follow-up=completed`, `still-partial`, `unusable` or `failed`); a follow-up
-that fails or gives no usable answer keeps the answer it followed. In every
-stage, a correction turn that fails or gives no usable answer keeps the
-latest usable answer, with the items it would have repaired degraded
-(`repair=failed:<class>`). Each line of a stage names its session
-(`session=ses_…`); paste that ID into the command palette of OpenCode's
-terminal UI to open the session, a failed
-pass's say, while it still exists (see [retention](ENTERPRISE.md#local-records-and-cleanup)).
+failed pass lowers. The report names the files that either number leaves out
+under its coverage line, and a `Coverage notice:` in the receipt says what to
+change first and which command has them reviewed.
+
+A reviewer whose answer is PARTIAL and names unfinished work is asked once, in
+the same session, to continue (receipt `follow-up=completed`, `still-partial`,
+`unusable` or `failed`); a follow-up that fails or gives no usable answer
+keeps the answer it followed. In every stage, a correction turn that fails or
+gives no usable answer keeps the latest usable answer, with the items it would
+have repaired degraded (`repair=failed:<class>`). Each line of a stage names
+its session (`session=ses_…`); paste that ID into the command palette of
+OpenCode's terminal UI to open the session, a failed pass's say, while it
+still exists (see [retention](ENTERPRISE.md#local-records-and-cleanup)).
 
 A failed final version recheck adds a warning; it does not by itself prevent
 COMPLETE in any review mode. Read the receipt warnings. Publication separately

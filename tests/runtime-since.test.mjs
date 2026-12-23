@@ -906,7 +906,8 @@ test('a --since step whose new finding is already discussed on the PR names the 
 });
 
 test('whether a person adjusted a --since review is asked when its step takes the comment lock: adjusted while its sessions were cleaned up, it is only previewed, also after --reset; once its publication began, the step plans nothing; where the step cannot start, its next step posts nothing; one that nobody adjusted is posted by itself, also where a person posted it meanwhile', async t => {
-  for (const variant of ['adjusted', 'reset', 'excluded', 'published', 'no model', 'posted', 'no step']) {
+  for (const variant of ['adjusted', 'reset', 'excluded', 'published', 'published, to preview', 'no model', 'posted', 'no step']) {
+    const published = variant.startsWith('published'), flag = variant === 'published, to preview' ? '--preview' : '--publish';
     // The deletion of one session of the review waits for OpenCode. The run's command locks are released by then,
     // and the review can be named from its STARTED notice.
     let armed = false, entered, release;
@@ -915,21 +916,21 @@ test('whether a person adjusted a --since review is asked when its step takes th
     await f.command();
     f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
     state.later = true;
-    // N is made without adjustments: R has none. Its command says --publish (the last variant: no step at all).
+    // N is made without adjustments: R has none. Its command says --publish (one variant: --preview; the last: no step at all).
     armed = true;
     const from = f.notices.length;
-    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since${variant === 'no step' ? '' : ' --publish'}` }, delivery: 'steer' });
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since${variant === 'no step' ? '' : ` ${flag}`}` }, delivery: 'steer' });
     await waiting;
     const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED /.test(notice.text)).text)[1];
-    // A person adjusts N meanwhile, and in three variants goes on: lifts the adjustment again, leaves every
+    // A person adjusts N meanwhile, and in four variants goes on: lifts the adjustment again, leaves every
     // finding out, or posts the preview. In one variant nobody adjusts N: a person posts it as it is.
     if (variant === 'posted') assert.match(await f.command('pr-comment', `${N} --publish`), new RegExp(`\\] POSTED; source review=${N}\\n`));
     else assert.match(await f.command('pr-comment', `${N} --exclude F-3`), new RegExp(`\\] PREVIEW; source review=${N}\\nActed on [^\\n]+\\nAdjusted by a person: excluded F-3\\.`), variant);
     if (variant === 'excluded') assert.match(await f.command('pr-comment', `${N} --exclude F-1,F-2,F-3,F-4`), new RegExp(`\\] NOTHING_TO_POST; source review=${N}\\n`));
     if (variant === 'reset') assert.match(await f.command('pr-comment', `${N} --reset`), /\nAdjusted by a person: restored F-3\./);
-    if (variant === 'published') assert.match(await f.command('pr-comment', `${N} --publish`), new RegExp(`\\] POSTED; source review=${N}\\n`));
+    if (published) assert.match(await f.command('pr-comment', `${N} --publish`), new RegExp(`\\] POSTED; source review=${N}\\n`));
     const threads = f.azure.state.threads.length, prompts = f.prompts().length, plan = (await savedReview(f, N)).plan;
-    assert.equal(threads, variant === 'published' ? 4 : variant === 'posted' ? 5 : 0, variant);
+    assert.equal(threads, published ? 4 : variant === 'posted' ? 5 : 0, variant);
     // The step is prepared as a command that may have to plan, also where a preview is saved: whether it plans is
     // known only under the lock. So its model is looked up in the host's catalog, once.
     let lookups = 0;
@@ -948,9 +949,9 @@ test('whether a person adjusted a --since review is asked when its step takes th
     }
     // Its text was rendered with the report, before the adjustment: it announces the publication. What came of
     // that is the step's to say.
-    assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${COMMAND_LIST}`, variant);
+    if (flag === '--publish') assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${COMMAND_LIST}`, variant);
     const step = await commentStep(f, receipt), parts = receiptParts(step.receipt);
-    assert.equal(step.started, stepStarted(step.run, N, 'publication', '--publish'), variant);
+    assert.equal(step.started, stepStarted(step.run, N, flag === '--publish' ? 'publication' : 'preview', flag), variant);
     assert.equal(lookups, 1, variant);
     const saved = await savedReview(f, N);
     if (variant === 'posted') {
@@ -976,11 +977,11 @@ test('whether a person adjusted a --since review is asked when its step takes th
       assert.deepEqual([plannedSince(f, prompts), saved.plan, f.azure.state.threads.length], [[], { summary: null, comments: [], skipped: [] }, 0]);
       continue;
     }
-    if (variant === 'published') {
+    if (published) {
       // The publication of an adjusted review began: the step keeps what a typed command keeps. It plans nothing;
       // its run ends INCOMPLETE with the refusal that command gets as its reason, the saved preview stays, and
-      // what posts it is --publish.
-      assert.equal(parts.head, `${stepHead(step.run, 'INCOMPLETE', N, '--publish')}Reason: [AZPR] Publication of review ${N}'s adjusted preview has started, so it is not planned again. /pr-comment ${N} --publish retries the saved preview and /pr-comment ${N} --show shows it; run a new review to change what is posted.\n` +
+      // what posts it is --publish, also for a step that was to preview: planning is refused from here on.
+      assert.equal(parts.head, `${stepHead(step.run, 'INCOMPLETE', N, flag)}Reason: [AZPR] Publication of review ${N}'s adjusted preview has started, so it is not planned again. /pr-comment ${N} --publish retries the saved preview and /pr-comment ${N} --show shows it; run a new review to change what is posted.\n` +
         `\nThe review is kept. Fix the cause, then run /pr-comment ${N} --publish again; comments that already exist are skipped.\n`);
       assert.deepEqual([parts.document, parts.tail], ['', GRANTS_REVOKED]);
       assert.ok(offersNothing(f, step.receipt));

@@ -417,6 +417,7 @@ test('under its coverage line a report names the changed files that the numbers 
   assert.ok(rows(review(['/a.ts', ...many], [['/a.ts']]), 'zh-CN').endsWith('`/f20.ts`、…（另有 2 个）'));
   // A path is Azure DevOps' text: it opens no heading, line or code span of its own.
   assert.equal(rows(review(['/a.ts', '/b`c\n# d.ts'], [['/a.ts']])), '\n- Not reviewed (1): `` /b`c?# d.ts ``');
+  assert.equal(rows(review(['/a.ts', '/b\u0085c\u2028- d\u2029e\u009f.ts'], [['/a.ts']])), '\n- Not reviewed (1): `/b?c?- d?e?.ts`');
   // The same rows in a review made with `--since`, and in one that no session gave a usable result.
   assert.equal(rows({ ...partly, method: sinceMethod() }), '\n- Not reviewed (1): `/d.ts`\n- Reviewed, but not in every pass (1): `/b.ts`');
   assert.equal(rows({ ...review(['/a.ts'], [[]]), status: 'PARTIAL' }), '\n- Not reviewed (1): `/a.ts`');
@@ -427,34 +428,44 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
   const receipt = (extra = {}, status = 'COMPLETE') => renderReceipt({ ...run(), reviewSummary: { coverage: left }, ...extra }, '', status, '', settings);
   const notice = (...values) => /\nCoverage notice: ([^\n]*)\n/.exec(receipt(...values))?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass.';
-  const since = 'Then run /pr-review --since in this conversation: it reviews those files and what changed since, and keeps the rest.';
-  const limit = models => `ven with a single file to review, a session filled the context of its model (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
-  const cause = 'session failed for the reason its line above gives: where that needs a fix, fix it first.';
+  const since = 'To have those files reviewed, run /pr-review --since in this conversation: it reviews them and what changed since, and keeps the rest.';
+  const limit = models => `penCode tried to compact a session that had a single file to review, as it does when the model's context is full (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
+  const cause = 'session failed; its line above or the report says why: where that needs a fix, fix it first.';
   // A file that a reviewer left out has no cause to deal with.
   assert.equal(notice(), `${names} ${since}`);
   assert.equal(notice({ reviewerFailures: { full: [], other: true } }), `${names} A ${cause} ${since}`);
-  assert.equal(notice({ reviewerFailures: { full: ['p/a', 'p/b'], other: false } }), `${names} E${limit('p/a, p/b')} ${since}`);
-  assert.equal(notice({ reviewerFailures: { full: ['p/a'], other: true } }), `${names} A ${cause} E${limit('p/a')} ${since}`);
+  assert.equal(notice({ reviewerFailures: { full: ['p/a', 'p/b'], other: false } }), `${names} O${limit('p/a, p/b')} ${since}`);
+  assert.equal(notice({ reviewerFailures: { full: ['p/a'], other: true } }), `${names} A ${cause} O${limit('p/a')} ${since}`);
   // A file that one pass reviewed and another did not is left out as well; one pass has no "every pass".
   assert.equal(notice({ reviewSummary: { coverage: coverage({ files: 4, passes: 2, reviewedOnce: 4, reviewedByAll: 3, failedSessions: 1 }) } }), `${names} ${since}`);
   assert.equal(notice({ reviewSummary: { coverage: { ...left, passes: 1 } } }), `the report names at its top the changed files that were not reviewed. ${since}`);
   // The command is the review's own mode: `--since` builds on a review of the same mode only.
-  for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`Then run /pr-${mode} --since in this conversation: it reviews those files and what changed since, and keeps the rest.`), mode);
+  for (const mode of ['quick', 'review', 'deep']) assert.ok(notice({ mode, profile: mode }).endsWith(`To have those files reviewed, run /pr-${mode} --since in this conversation: it reviews them and what changed since, and keeps the rest.`), mode);
   // The comment flag that was typed goes with it: without it the settings would decide what follows that review.
-  for (const flag of ['--preview', '--publish', '--no-comment']) assert.ok(notice({ flag }).endsWith(`Then run /pr-review --since ${flag} in this conversation: it reviews those files and what changed since, and keeps the rest.`), flag);
+  for (const flag of ['--preview', '--publish', '--no-comment']) assert.ok(notice({ advice: { flag } }).endsWith(`To have those files reviewed, run /pr-review --since ${flag} in this conversation: it reviews them and what changed since, and keeps the rest.`), flag);
   // A review that `--since` would refuse to build on: the command that was typed, for the whole PR, with that flag's own reason.
-  assert.equal(notice({ unfit: 'its list of the changed files was incomplete' }), `${names} Then run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
-  // Without a usable review there is nothing to build on: only a full context is said, and the same command again.
+  assert.equal(notice({ advice: { unfit: 'its list of the changed files was incomplete' } }), `${names} To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (its list of the changed files was incomplete).`);
+  assert.ok(notice({ advice: { unfit: 'x', follows: true } }).endsWith(' run the same command again once the automatic comment step that follows has ended, for the whole PR: --since cannot build on this review (x).'));
+  // Where a command without a URL would take another PR, the command names this one's, and needs no conversation. A
+  // comment step that runs first is waited for: until it has ended, the command is refused.
+  const url = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7';
+  assert.equal(notice({ advice: { url, flag: '--no-comment' } }), `${names} To have those files reviewed, run /pr-review ${url} --since --no-comment: it reviews them and what changed since, and keeps the rest.`);
+  assert.equal(notice({ advice: { follows: true } }), `${names} To have those files reviewed, run /pr-review --since in this conversation once the automatic comment step that follows has ended: it reviews them and what changed since, and keeps the rest.`);
+  assert.equal(notice({ advice: { url, follows: true } }), `${names} To have those files reviewed, run /pr-review ${url} --since once the automatic comment step that follows has ended: it reviews them and what changed since, and keeps the rest.`);
+  // Without a usable review there is nothing to build on: only the compaction is said, and the same command again.
   for (const status of ['INCOMPLETE', 'PARTIAL']) {
     const none = { reviewSummary: status === 'PARTIAL' ? { coverage: { ...left, reviewedOnce: 0, reviewedByAll: 0 } } : undefined };
-    assert.equal(notice({ ...none, reviewerFailures: { full: ['p/a'], other: false } }, status), `e${limit('p/a')} Then run the same command again.`, status);
-    assert.equal(notice({ ...none, reviewerFailures: { full: ['p/a'], other: true } }, status), `a ${cause} E${limit('p/a')} Then run the same command again.`, status);
+    assert.equal(notice({ ...none, reviewerFailures: { full: ['p/a'], other: false } }, status), `O${limit('p/a')} Then run the same command again.`, status);
+    assert.equal(notice({ ...none, reviewerFailures: { full: ['p/a'], other: true } }, status), `a ${cause} O${limit('p/a')} Then run the same command again.`, status);
+    assert.equal(notice({ ...none, reviewerFailures: { full: ['p/a'], other: false }, advice: { url, flag: '--publish' } }, status), `O${limit('p/a')} Then run /pr-review ${url} --since --publish.`, status);
     assert.equal(notice({ ...none, reviewerFailures: { full: [], other: true } }, status), undefined, status);
     assert.equal(notice(none, status), undefined, status);
   }
   // Nothing where every pass reviewed every file, for a run that was stopped, and for a comment run or a check.
   assert.equal(notice({ reviewSummary: { coverage: coverage({ files: 4, passes: 2, reviewedOnce: 4, reviewedByAll: 4 }) } }), undefined);
   for (const status of ['CANCELLED', 'TIMED_OUT']) assert.equal(notice({ reviewerFailures: { full: ['p/a'], other: false } }, status), undefined, status);
+  // A review that was stopped while its report was delivered stays COMPLETE.
+  assert.equal(notice({ advice: { stopped: true, flag: '--publish' }, reviewerFailures: { full: ['p/a'], other: true } }), undefined);
   for (const mode of ['comment', 'check']) assert.equal(notice({ mode, reviewerFailures: { full: ['p/a'], other: false } }), undefined, mode);
   // It stands among the run's notices, before the diagnostics and what COMPLETE means.
   const text = receipt({ since: { method: sinceMethod(), head: 'e'.repeat(40) } });

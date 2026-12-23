@@ -896,9 +896,10 @@ test('a repeated automatic publication of an unchanged PR has nothing new to pos
   assert.equal(f.azure.state.threads.length, 4);
 });
 
-test('a stop while the review report is delivered keeps the COMPLETE review but starts no comment step', async t => {
+test('a stop while the review report is delivered keeps the COMPLETE review but starts no comment step, and its receipt names no command for a file left out', async t => {
   const entered = deferred(), release = deferred();
-  const f = await fixture(t, { async syntheticDelay(input) {
+  const files = ['/a.ts', '/b.ts'], short = input => (input.role === 'azpr-review-reviewer' ? { ...defaultAnswer(input), coverage: { files: ['/a.ts'], gaps: [] } } : undefined);
+  const f = await fixture(t, { files, answer: short, async syntheticDelay(input) {
     if (/^# AZPR [a-f0-9]{8} — COMPLETE/.test(input.text)) { entered.resolve(); await within(release.promise, 10000); }
   } });
   t.after(() => release.resolve());
@@ -907,9 +908,12 @@ test('a stop while the review report is delivered keeps the COMPLETE review but 
   assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
   release.resolve();
   const receipt = await running;
-  assert.match(receipt, COMPLETE, 'The finished review stays COMPLETE.');
+  assert.match(receipt, /\] COMPLETE; coverage complete, 1\/2 file\(s\) in every pass; /, 'The finished review stays COMPLETE.');
   assert.match(receipt, /Automatic comments are off for this review \(`stopped: User requested \/pr-stop\.`\)\./);
   assert.doesNotMatch(receipt, /\*\*Automatic publication\*\*/);
+  // The report names the file; what the person stopped is not offered again beside it.
+  assert.ok(receipt.includes('\n- Reviewed, but not in every pass (1): `/b.ts`\n'), receipt);
+  assert.doesNotMatch(receipt, /Coverage notice|--since/);
   await noCommentStep(f);
   assert.equal(f.azure.callsTo('createThread').length, 0, 'Nothing is posted after /pr-stop.');
   // The review is kept: a person can still comment on it.
