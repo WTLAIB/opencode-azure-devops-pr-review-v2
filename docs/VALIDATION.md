@@ -48,11 +48,10 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.7.1 candidate, on an OpenCode service taken from
-  2.5.1 to 2.6.7 with the documented commands, a gpt-6-luna review of the
-  test PR made for 0.6.0 and its preview, COMPLETE and nothing posted, and
-  right after it a `--since` refused without a session (nothing changed)
-  ([0.7.1 acceptance](#071-release-candidate-acceptance-2026-12-23)).
+  The latest: with the 0.8.0 candidate and gpt-6.1-terra, a review of the
+  test PR made for `--since`, and after each of two pushes a `--since` that
+  told half a correction from a whole one; nothing was posted
+  ([0.8.0 acceptance](#080-release-candidate-acceptance-2026-12-24)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -239,6 +238,22 @@ that served the repositories. The models saw no label.
   what is left of it.
 - These are one project's findings, more than half of them about documents and
   tests: another project will give other numbers.
+
+### Live, on Azure DevOps Services
+
+The tested commit, installed from GitHub on the maintainer's OpenCode 2.6.7
+service, on the private test PR made for `--since` (7 changed files), with
+`gpt-6.1-terra` twice, output language zh-TW, previews only.
+
+| Step | Result |
+| --- | --- |
+| `/pr-check` | READY, every row `ok` |
+| `/pr-review <PR URL>` | COMPLETE in 97 s: 12 findings, among them an SQL query put together from two inputs (F-7, high) and LIKE wildcards in one of them taken as a pattern (F-9, medium) |
+| A push that binds one of the two inputs, then `--since` | COMPLETE in 33 s, one file reviewed and six carried: F-7 partly fixed, with the input that was left; the other 11 still there. What the reviewers reported was merged into F-7 and F-9, and the comment planned for F-7 was about the rest of it. |
+| A push that binds the other input and escapes the wildcards, then `--since` | COMPLETE in 27 s: F-7 and F-9 fixed, with the lines that corrected them; the other 10 still there; one new finding (low) |
+| What was posted | Nothing: all 86 requests of the three reviews and their previews were GET, and the PR's comments were the same before and after. |
+
+No answer needed a correction, and no tool failed.
 
 ### Not verified
 
