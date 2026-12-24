@@ -184,6 +184,35 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.9.1 after publication (2026-12-24)
+
+The annotated [`v0.9.1` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.1)
+points to `81a2332`, whose tree is that of `e7a8bcc`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51467548423),
+and from its archive the installer, `npm run check` and 1,079 tests. CI passed
+on main and on the tag. The
+[publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51468085945)
+published through trusted publishing with npm 11.21.3. The registry's integrity
+is that of the downloaded tarball and of a local pack of the tag, its 37 files
+are the tag's, and the provenance names the tag, the workflow, the commit and
+the package's digest. The release's archive matched `SHA256SUMS` and GitHub's
+archive of the tag, and installed.
+
+Registry integrity: `sha512-HXWTyPTlkyv0ETAfHotOJWtVbouRzyPMNFIG4etvqhs5NMTX8LEMvoWgBEVI/eI6JumOzL955X6RBGvZk4c5Vg==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version under two minutes after the upload. The
+maintainer's machine then moved from npm 0.9.0 to npm 0.9.1 without a restart:
+its 37 files are the tag's, its settings unchanged, and `/pr-check` was READY
+with every row `ok`. In a conversation whose review of a real pull request had
+its preview on screen, **Review new commits…** was picked with nothing pushed,
+declined once and then confirmed: `--since` refused it without a session or a
+model, and the panel was back with that preview and its three steps, under the
+line that names the run.
+
 ## 0.9.1 release candidate acceptance (2026-12-24)
 
 Commit `7c8df91` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -200,6 +229,19 @@ Nothing else of the runtime changed, so no live review was run for it.
 | Random conversations | 240,000 random orders of the notices of runs of all five commands, previews shown again and late receipts. Without a run that has nothing to show, the panel is that of 0.9.0's own code, field for field; with one, it is 0.9.0's panel of the same notices without it, plus the line. No difference. |
 | What the models are sent | With `outputLanguage: zh-TW` set in every runtime test, the prompts of all roles are the same with 0.9.0's Chinese texts and with these: 2,717 prompts. |
 | Deliberately broken copies | 40 single faults in the new rule and its line, one at a time: each failed a unit test. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code, and then [#120](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/120)
+in two rounds. Two separate sessions on `b408741` found 8 points; 3 were
+corrected as necessary, among them that the panel, in a review's own session,
+kept none of the notices that OpenCode's events told of, a fault older than this
+release. The full review of `b30c07f` found 5; a Chinese sentence that promised
+more than the English one and a check of the panel fixture that could not fail
+were corrected in `7c8df91`, without another round. The others are small and
+wait; the one a reader should know is in
+[ARCHITECTURE](ARCHITECTURE.md#terminal-panel) ("Other sessions' data").
 
 ### Not verified
 
