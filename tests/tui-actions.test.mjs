@@ -200,9 +200,9 @@ test('resetting asks first, with "no" first, says what would be lost, and sends 
   const adjusted = offer({}, [...levels, ...out, kept]);
   const yes = host([options => value(options, 'Yes')]);
   await yes.actions.run('reset', adjusted, SESSION);
-  assert.deepEqual(yes.titles(), ['Reset your adjustments?']);
+  assert.deepEqual(yes.titles(), ['Reset 3 adjustments?']);
   assert.deepEqual(yes.shown[0].options.map(option => [option.title, option.value, option.description]),
-    [['No, keep them', 'keep', '1 left out, 2 levels changed'], ['Yes, reset them', 'reset', 'Then the preview is planned again']], 'A key pressed twice chooses the first row: the adjustments stay.');
+    [['No, keep them', 'keep', '1 left out, 2 levels changed'], ['Yes, reset them', 'reset', 'Then the preview is planned again']], 'With nothing typed Enter takes the first row: the adjustments stay.');
   assert.deepEqual([yes.sent, yes.toasts], [[{ sessionID: SESSION, name: 'pr-comment', text: `${REVIEW} --reset ${SEEN}` }], []]);
   for (const answer of ['keep', undefined, 'post', 'stop', 'again']) {
     const no = host([answer]);
@@ -210,13 +210,21 @@ test('resetting asks first, with "no" first, says what would be lost, and sends 
     assert.deepEqual([no.shown.length, no.sent, no.toasts], [1, [], []], String(answer));
   }
   // What the rows say: only what there is; and a review that has no preview yet gets its first one. The host draws a
-  // row in one line of 52 cells and cuts what does not fit, also for a review of very many findings.
+  // row in one line of 52 cells and cuts what does not fit, also for a review of very many findings; in a small
+  // terminal it cuts more of it, or shows no row at all, so the title says how many adjustments would go.
   const many = Array.from({ length: 200 }, (_, index) => ({ id: `F-${index + 1}`, severity: 'high', summary: '', ...(index % 2 ? { original: 'low' } : { excluded: true }) }));
-  for (const [findings, extra, rows] of [[[...levels, kept], {}, ['2 levels changed', 'Then the preview is planned again']], [[levels[0]], {}, ['1 level changed', 'Then the preview is planned again']],
-    [[...out, kept], { plan: true, publish: false, posts: 0 }, ['1 left out', 'Then a preview is planned']], [many, {}, ['100 left out, 100 levels changed', 'Then the preview is planned again']]]) {
+  for (const [findings, extra, title, rows] of [[[...levels, kept], {}, 'Reset 2 adjustments?', ['2 levels changed', 'Then the preview is planned again']],
+    [[levels[0]], {}, 'Reset 1 adjustment?', ['1 level changed', 'Then the preview is planned again']],
+    [[...out, kept], { plan: true, publish: false, posts: 0 }, 'Reset 1 adjustment?', ['1 left out', 'Then a preview is planned']],
+    [many, {}, 'Reset 200 adjustments?', ['100 left out, 100 levels changed', 'Then the preview is planned again']]]) {
     const asked = host(['keep']);
     await asked.actions.run('reset', offer(extra, findings), SESSION);
+    assert.deepEqual([asked.titles(), asked.sent], [[title], []]);
     assert.deepEqual(asked.shown[0].options.map(option => option.description), rows);
+    // Whatever the review and whether it has a preview: "yes" sends that review's reset, once.
+    const answered = host([options => value(options, 'Yes')]);
+    await answered.actions.run('reset', offer(extra, findings), SESSION);
+    assert.deepEqual(answered.sent, [{ sessionID: SESSION, name: 'pr-comment', text: `${REVIEW} --reset ${SEEN}` }]);
     assert.deepEqual(asked.shown[0].options.filter(option => `${option.title} ${option.description}`.length > 52), [], 'A row is cut.');
   }
   // The key pressed once more leaves no row, so the return key takes none; typing the answer finds it.

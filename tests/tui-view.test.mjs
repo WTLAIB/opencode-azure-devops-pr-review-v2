@@ -497,7 +497,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   reset.props.onMouseDown(event());
   reset.props.onMouseUp({ ...event(), x: 45, y: 20, currentTarget: place });
   await settle();
-  assert.deepEqual([given.log.shown.map(dialog => dialog.title), given.log.sent.map(command => command.text)], [['Reset your adjustments?'], [`${REVIEW} --reset --seen 0f1e2d3c4b5a`]]);
+  assert.deepEqual([given.log.shown.map(dialog => dialog.title), given.log.sent.map(command => command.text)], [['Reset 1 adjustment?'], [`${REVIEW} --reset --seen 0f1e2d3c4b5a`]]);
   held.rows[2].element.props.onMouseDown(event());
   held.rows[2].element.props.onMouseUp(event());
   await settle();

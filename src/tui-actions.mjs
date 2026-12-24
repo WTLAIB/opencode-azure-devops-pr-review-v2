@@ -206,12 +206,13 @@ export function createActions(host) {
   }
 
   /**
-   * Resetting is asked once more, with "no" first: it clears at once what a person may have picked one by one. The rows
-   * say how much that is, and what comes after it.
+   * Resetting is asked once more, with "no" first: it clears at once what a person may have picked one by one. The title
+   * says how many adjustments that is, since a small terminal cuts a row or shows none; the rows say what they are, and
+   * what comes after it.
    */
   async function reset(next, sessionID, still) {
     const { excluded, levels } = savedAdjustments(next);
-    const answer = await dialog.select({ title: 'Reset your adjustments?', search: byBeginning, options: [
+    const answer = await dialog.select({ title: `Reset ${plural(excluded.size + levels.size, 'adjustment')}?`, search: byBeginning, options: [
       { title: 'No, keep them', value: 'keep', description: [...(excluded.size ? [`${excluded.size} left out`] : []), ...(levels.size ? [`${plural(levels.size, 'level')} changed`] : [])].join(', ') },
       { title: 'Yes, reset them', value: 'reset', description: next.plan ? 'Then a preview is planned' : 'Then the preview is planned again' }] });
     if (answer !== 'reset' || stopped) return;

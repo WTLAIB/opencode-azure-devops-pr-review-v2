@@ -2230,16 +2230,16 @@ the second is answered with "No active review in this conversation matches
 that request". It stands in the panel's last row, where the steps of a
 receipt stand, or the lower row of them where they do not fit in one. A click
 that was aimed at it in the moment its run ends is therefore a click on the
-first step of that row, pressed and let go on one offer like any other. After a
-preview that is **Post N comments…**, or another step in a panel too narrow for
-all of them in one row: where a person adjusted the findings, and the panel has
-about 50 to 70 columns, **Reset adjustments…**. Each of them asks first. After a
-review that no preview follows (`afterReview: none`) it can be **Preview
-comments**, which is sent at once: a preview is planned that was not asked for,
-which can take a model's run, and nothing is posted or lost. The same goes for a
-run that is passed over: the earlier steps take the place of its Stop. So a step
-that posts, stops or loses something, or that starts a review, asks first,
-whatever its place.
+first step of that row, pressed and let go on one offer like any other. Which
+one that is depends on what is offered and on the panel's width. After a preview
+each of them asks first: as a rule it is **Post N comments…**, and where a person
+adjusted the findings and the panel has about 50 to 70 columns, **Reset
+adjustments…**. After a review that no preview follows (`afterReview: none`) it
+can be **Preview comments**, which is sent at once: a preview is planned that was
+not asked for, which can take a model's run, and nothing is posted or lost. The
+same goes for a run that is passed over: the earlier steps take the place of its
+Stop. So a step that posts, stops or loses something, or that starts a review,
+asks first, whatever its place.
 
 `src/tui-actions.mjs` turns an offer into the steps and into the commands
 they send. It imports nothing, so the order of its dialogs is tested with
@@ -2250,8 +2250,8 @@ beside a conversation, and wrapping as whole items where they do not fit. A
 step is clicked, or picked with its key while the panel has the keyboard; the
 key is drawn in its colour only then. A label that ends in "…" asks before
 anything is sent. Posting asks in a list whose first row posts nothing,
-resetting in one whose first row keeps the adjustments and says how many there
-are (`--reset` clears both lists at once, and there is no undo),
+resetting in one whose title says how many adjustments there are and whose first
+row keeps them (`--reset` clears both lists at once, and there is no undo),
 stopping in one whose first row lets the run go on, and the next round in one
 whose first row reviews nothing: the host's confirm dialog would confirm by
 default. What is typed into such a question finds a row by

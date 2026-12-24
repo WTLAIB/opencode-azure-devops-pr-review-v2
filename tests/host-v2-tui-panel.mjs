@@ -426,7 +426,7 @@ function barDrawn(shot, where) {
   }
 }
 /** The questions and the list a step opens. */
-const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Reset your adjustments\?|Stop this run\?|Review what was pushed to PR #\d+\?/;
+const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Reset \d+ adjustments?\?|Stop this run\?|Review what was pushed to PR #\d+\?/;
 /**
  * `handled`, for what must not have opened a step's question or list: the word typed would go there. Such a
  * question can open a moment after the release that picked its step, so the screen is looked at again then.
@@ -1322,17 +1322,17 @@ try {
   // the question and leaves no row, so Enter takes none; with nothing typed Enter takes the first row.
   const clickThere = () => { mouse(0, ...stopAt); mouse(0, ...stopAt, 'm'); };
   clickThere();
-  await see(/Reset your adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
+  await see(/Reset 2 adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
   await see(shown => /No, keep them\s+2 left out/.test(shown) && /Yes, reset them\s+Then the preview is planned again/.test(shown), 'The question does not say what would be lost and what comes after it, or cuts it.');
   key('u');
   await see(shown => /No results found/.test(shown) && !/No, keep them|Yes, reset them/.test(shown), 'The key pressed once more left a row of the question to take.');
   key('Enter');
   await sleep(1000);
-  assert.match(screen(), /Reset your adjustments\?/, 'Enter closed the question although no row was listed.');
+  assert.match(screen(), /Reset 2 adjustments\?/, 'Enter closed the question although no row was listed.');
   key('BSpace');
   await see(shown => /No, keep them/.test(shown) && /Yes, reset them/.test(shown), 'With nothing typed the question does not list both rows again.');
   key('Enter');
-  await see(shown => !/Reset your adjustments\?/.test(shown), 'The question did not close.');
+  await see(shown => !/Reset 2 adjustments\?/.test(shown), 'The question did not close.');
   // Two clicks in a row at that place, as from an impatient hand: whatever the second one meets, nothing is sent.
   clickThere(); clickThere();
   await sleep(2000);
@@ -1342,7 +1342,7 @@ try {
   await see(shown => new RegExp(`AZPR ${planning} · PREVIEW`).test(shown), 'Declined: the panel does not show the preview any more.');
   // Answered with yes, the adjustments are gone from the preview that is planned again, and with them the step.
   clickThere();
-  await see(/Reset your adjustments\?/, 'The step did not ask again.');
+  await see(/Reset 2 adjustments\?/, 'The step did not ask again.');
   type('Yes');
   await sleep(400);
   key('Enter');
