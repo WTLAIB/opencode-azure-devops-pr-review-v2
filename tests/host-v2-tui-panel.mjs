@@ -1053,12 +1053,16 @@ try {
   // last movement. It comes more than a moment after that movement, so it picks nothing. (An earlier OpenTUI
   // sends the step the next press and its release, which is not on the step.)
   // The panel measures the moment where it handles the two events, so the wait is counted from when the terminal
-  // UI is seen to have handled the movement, and the result is looked at once it has handled the press.
+  // UI is seen to have handled the movement, and the result is looked at once it has handled the press, with the
+  // button still down: a question that opened by mistake would be closed by the release that follows, beside it.
   await pressAndHold('Reset adjustments…');
   await handled('held-on-the-step');
   await sleep(2500);
-  await click('Sessions (click one to open it)');
+  const onText = await spot('Sessions (click one to open it)');
+  mouse(0, ...onText);
   await quiet('pressed-somewhere-else', 'A release the host made up for a step that was pressed long before picked that step.');
+  mouse(0, ...onText, 'm');
+  await handled('let-go-somewhere-else');
   assert.equal((await own()).length, toldBefore, 'A release the host made up for a step sent that step\'s command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A release the host made up changed what the panel shows.');
   // With the keyboard, the panel's keys do the same: `a` opens the list, and the key at its foot applies.

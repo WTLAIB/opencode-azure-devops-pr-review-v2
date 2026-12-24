@@ -359,8 +359,10 @@ test('after the terminal part was unloaded nothing is asked or sent, whatever an
   release('post');
   await open;
   assert.deepEqual([h.sent, h.toasts], [[], []], 'The answer came after the part was unloaded.');
+  // A step that is picked afterwards: neither one that asks first nor the one that is sent at once.
+  await h.actions.run('reset', offer({}, [{ id: 'F-1', severity: 'low', original: 'high', summary: 'a' }]), SESSION);
   await h.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION);
-  assert.deepEqual(h.sent, [], 'Nor is what is sent at once.');
+  assert.deepEqual([h.shown.length, h.sent, h.toasts], [1, [], []]);
   // An adjustment that is open ends at its next step.
   const list = host(['F-1', () => { list.actions.stop(); return 'low'; }, options => value(options, 'Apply')]);
   await list.actions.run('adjust', offer(), SESSION);

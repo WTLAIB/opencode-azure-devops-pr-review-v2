@@ -86,7 +86,7 @@ export function actionRows(next) {
     ...(next.plan ? [{ id: 'plan', key: 'c', label: 'Preview comments', primary: true }] : []),
     ...(next.publish ? [{ id: 'publish', key: 'p', label: `Post ${plural(next.posts, 'comment')}…`, primary: true }] : []),
     ...(next.adjust && next.findings.length ? [{ id: 'adjust', key: 'a', label: 'Adjust findings…' }] : []),
-    // Both lists are cleared at once, which is more than the last step undone, and no command brings them back.
+    // Both lists are cleared at once, which is more than the last step undone, and there is no undo.
     ...(next.adjust && adjusted ? [{ id: 'reset', key: 'u', label: 'Reset adjustments…' }] : []),
     // Last: before it come the fixes, which a person makes and pushes elsewhere.
     ...(next.again ? [{ id: 'again', key: 'r', label: 'Review new commits…' }] : []),
