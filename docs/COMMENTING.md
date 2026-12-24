@@ -33,20 +33,20 @@ note:`), counted with your adjustments; that line is not posted. `--list` and
 
 In OpenCode's terminal UI the same next steps are one row at the foot of the
 [terminal panel](REVIEWING.md#terminal-panel): **Post N comments…**, **Adjust
-findings…** and **Reset adjustments**, and **Preview comments** after a review
+findings…** and **Reset adjustments…**, and **Preview comments** after a review
 that no preview follows by itself (**Review new commits…** beside them starts
 the [next round](REVIEWING.md#round-by-round-what-is-left-and-when-to-stop)
 and sends a review command). One of them is clicked, or picked with its key
 while the panel has the keyboard, and sends the command described here for the
 review the panel shows, with that review's ID, so the rules below hold for it
-unchanged. Posting asks once more, with "No, post nothing" first; adjusting
-lists the findings, lets you choose for each whether it is left out or which
-level it is published at, and applies all of it with one command. What is
-offered comes from the runtime with the notice (which review, whether its
-preview can be posted, each finding and how it is adjusted), not from the text
-on screen, and it is acted on only while the panel still shows that notice: an
-answer to a question that was open while the preview was planned again sends
-nothing.
+unchanged. Posting asks once more, with "No, post nothing" first, and so does
+resetting, with "No, keep them" first; adjusting lists the findings, lets you
+choose for each whether it is left out or which level it is published at, and
+applies all of it with one command. What is offered comes from the runtime with
+the notice (which review, whether its preview can be posted, each finding and
+how it is adjusted), not from the text on screen, and it is acted on only while
+the panel still shows that notice: an answer to a question that was open while
+the preview was planned again sends nothing.
 
 A panel shows what its own conversation was told. A command typed in a
 review's own session, or in another client, can plan the preview again or

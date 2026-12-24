@@ -71,7 +71,9 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /**
  * What the panel lists for what a notice offers, in the order it is shown; nothing without an offer. `key`
  * picks one while the panel has the keyboard. A label that ends in "…" asks before anything is sent; one that
- * does not is sent at once. `primary` marks the step the others lead to.
+ * does not is sent at once, which only a step may be that posts, stops and loses nothing and starts no review: when
+ * a run ends, the steps of its review take the place of its one step, and a click meant for that can land on any of
+ * them. `primary` marks the step the others lead to.
  */
 export function actionRows(next) {
   if (!next) return [];
@@ -84,8 +86,8 @@ export function actionRows(next) {
     ...(next.plan ? [{ id: 'plan', key: 'c', label: 'Preview comments', primary: true }] : []),
     ...(next.publish ? [{ id: 'publish', key: 'p', label: `Post ${plural(next.posts, 'comment')}…`, primary: true }] : []),
     ...(next.adjust && next.findings.length ? [{ id: 'adjust', key: 'a', label: 'Adjust findings…' }] : []),
-    // Both lists are cleared at once, which is more than the last step undone.
-    ...(next.adjust && adjusted ? [{ id: 'reset', key: 'u', label: 'Reset adjustments' }] : []),
+    // Both lists are cleared at once, which is more than the last step undone, and there is no undo.
+    ...(next.adjust && adjusted ? [{ id: 'reset', key: 'u', label: 'Reset adjustments…' }] : []),
     // Last: before it come the fixes, which a person makes and pushes elsewhere.
     ...(next.again ? [{ id: 'again', key: 'r', label: 'Review new commits…' }] : []),
   ];
@@ -203,6 +205,20 @@ export function createActions(host) {
     if (answer === 'again') await dispatch(sessionID, againCommand(next), still);
   }
 
+  /**
+   * Resetting is asked once more, with "no" first: it clears at once what a person may have picked one by one. The title
+   * says how many adjustments that is, since a small terminal cuts a row or shows none; the rows say what they are, and
+   * what comes after it.
+   */
+  async function reset(next, sessionID, still) {
+    const { excluded, levels } = savedAdjustments(next);
+    const answer = await dialog.select({ title: `Reset ${plural(excluded.size + levels.size, 'adjustment')}?`, search: byBeginning, options: [
+      { title: 'No, keep them', value: 'keep', description: [...(excluded.size ? [`${excluded.size} left out`] : []), ...(levels.size ? [`${plural(levels.size, 'level')} changed`] : [])].join(', ') },
+      { title: 'Yes, reset them', value: 'reset', description: next.plan ? 'Then a preview is planned' : 'Then the preview is planned again' }] });
+    if (answer !== 'reset' || stopped) return;
+    await dispatch(sessionID, resetCommand(next), still);
+  }
+
   /** Stopping is asked once more, with "no" first: the run goes on unless a person says otherwise. */
   async function stopRun(next, sessionID, still) {
     const answer = await dialog.select({ title: 'Stop this run?', search: byBeginning, options: [
@@ -275,7 +291,7 @@ export function createActions(host) {
         if (id === 'plan') await dispatch(sessionID, planCommand(next), still);
         else if (id === 'publish') await publish(next, sessionID, still);
         else if (id === 'adjust') await adjust(next, sessionID, still);
-        else if (id === 'reset') await dispatch(sessionID, resetCommand(next), still);
+        else if (id === 'reset') await reset(next, sessionID, still);
         else if (id === 'again') await reviewAgain(next, sessionID, still);
         else if (id === 'stop') await stopRun(next, sessionID, still);
       } catch {

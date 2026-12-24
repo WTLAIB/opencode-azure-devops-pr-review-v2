@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.2 — 2026-12-24
+
+**Reset adjustments…** in the terminal panel asks before it clears anything.
+
+- In the moment a run ends, the steps of the review take the place of **Stop
+  this run…**. In a narrow panel **Reset adjustments** could stand there, and it
+  was sent at once: a click meant to stop the run cleared every finding you had
+  left out and every level you had changed.
+- The question says how many adjustments would go and starts on "No, keep them".
+  `/pr-comment --reset`, typed, works as before.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.2) ·
+[Terminal panel](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.9.2/docs/REVIEWING.md#terminal-panel)
+
 ## 0.9.1 — 2026-12-24
 
 A review or a check that ends without a report no longer empties the terminal
