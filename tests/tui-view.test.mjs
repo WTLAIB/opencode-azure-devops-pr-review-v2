@@ -407,7 +407,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
 test('what a preview offers is one row at the panel\'s foot: each sends /pr-comment for the review shown, to the session on screen, after asking', async t => {
   const ui = panelTui([previewNotice], [options => options.options[1].value]);
   t.after(ui.stop);
-  assert.deepEqual(ui.rows.map(row => [row.item.id, row.item.key, row.item.label]), [['publish', 'p', 'Post 2 comments…'], ['adjust', 'a', 'Adjust findings…'], ['reset', 'u', 'Reset adjustments']]);
+  assert.deepEqual(ui.rows.map(row => [row.item.id, row.item.key, row.item.label]), [['publish', 'p', 'Post 2 comments…'], ['adjust', 'a', 'Adjust findings…'], ['reset', 'u', 'Reset adjustments…']]);
   // One of them: its key in brackets, then its label; the step the others lead to is drawn bold.
   const drawn = element => element.children.map(text => [text.props.fg, text.props.attributes, text.children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : child.shows)).join('')]);
   assert.deepEqual(drawn(ui.rows[0].element), [['link', undefined, '[p]'], ['base', 1, 'Post 2 comments…']]);
@@ -424,8 +424,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   await settle();
   assert.equal(ui.log.shown.length, 0, 'Only the left button picks a row.');
   // Nor does the release that ends a selection of text: dragged from the preview above, it ends wherever the
-  // button is let go, and OpenTUI sends it to what lies there, marked as dragging. Nothing is asked, and the
-  // step that asks nothing sends nothing.
+  // button is let go, and OpenTUI sends it to what lies there, marked as dragging. Nothing is asked or sent.
   let stopped = 0;
   for (const item of ui.rows) item.element.props.onMouseUp({ button: 0, isDragging: true, stopPropagation() { stopped++; } });
   await settle();
@@ -455,8 +454,9 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   await settle();
   assert.deepEqual([elsewhere.log.sent, elsewhere.log.shown.length], [[], 0], 'A release without its press picks nothing.');
   // The preview is planned again while the button is held: the row now belongs to another notice, and the
-  // release would reset a preview that was not the one pressed.
-  const held = panelTui([previewNotice], []);
+  // release would ask about a preview that was not the one pressed.
+  const yes = options => options.options[1].value;
+  const held = panelTui([previewNotice], [yes]);
   t.after(held.stop);
   held.rows[2].element.props.onMouseDown(event());
   held.arrive({ ...previewNotice, text: previewNotice.text.replace(RUN, '4a3415af') });
@@ -467,7 +467,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   // release of a selection, with the right button, with a press or a release anywhere else in the panel, with a
   // click on a session's row, or with the button let go after the pointer had left the step (OpenTUI sends that
   // release to the element that was pressed).
-  const given = panelTui([previewNotice], []);
+  const given = panelTui([previewNotice], [yes]);
   t.after(given.stop);
   // The panel itself, as the slot draws it: a press or a release on it outside the scroll area (beside the header,
   // the blank row under it, the line above the steps) reaches its own handlers, not the scroll box's.
@@ -492,12 +492,12 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
     await settle();
     assert.deepEqual([given.log.sent, given.log.shown.length], [[], 0], name);
   }
-  // Pressed and let go on the same step of the same offer, with the pointer still on it, it is sent; the step
-  // that asks nothing is sent at once.
+  // Pressed and let go on the same step of the same offer, with the pointer still on it, it is picked: it asks,
+  // and on a yes it is sent.
   reset.props.onMouseDown(event());
   reset.props.onMouseUp({ ...event(), x: 45, y: 20, currentTarget: place });
   await settle();
-  assert.deepEqual(given.log.sent.map(command => command.text), [`${REVIEW} --reset --seen 0f1e2d3c4b5a`]);
+  assert.deepEqual([given.log.shown.map(dialog => dialog.title), given.log.sent.map(command => command.text)], [['Reset your adjustments?'], [`${REVIEW} --reset --seen 0f1e2d3c4b5a`]]);
   held.rows[2].element.props.onMouseDown(event());
   held.rows[2].element.props.onMouseUp(event());
   await settle();
@@ -506,7 +506,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   // button, wherever and whenever that is, with a release for the element that was pressed, at the place of the
   // last movement: on the step, when the pointer left the terminal from there. It picks nothing once more than
   // a moment has passed since that movement. The clock is the test's, so nothing here waits.
-  const lost = panelTui([previewNotice], []);
+  const lost = panelTui([previewNotice], [yes]);
   t.after(lost.stop);
   const step = lost.rows[2].element, onStep = { ...event(), x: 45, y: 20, currentTarget: place };
   // Both clocks the panel reads are the test's: the time of day and the steady one, which move together here.
@@ -547,7 +547,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   await settle();
   assert.deepEqual(lost.log.sent.map(command => command.text), [`${REVIEW} --reset --seen 0f1e2d3c4b5a`], 'A release right after a movement on the step is a click.');
   // A button held still: the host makes up no release without a movement, so any time may pass.
-  const still = panelTui([previewNotice], []);
+  const still = panelTui([previewNotice], [yes]);
   t.after(still.stop);
   still.rows[2].element.props.onMouseDown(event());
   now += 3_600_000;
@@ -555,7 +555,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   await settle();
   assert.deepEqual(still.log.sent.map(command => command.text), [`${REVIEW} --reset --seen 0f1e2d3c4b5a`], 'A button held still for any time is a click.');
   // A movement belongs to the press before it: one that no press of a step preceded changes nothing.
-  const stray = panelTui([previewNotice], []);
+  const stray = panelTui([previewNotice], [yes]);
   t.after(stray.stop);
   stray.rows[2].element.props.onMouseDrag(onStep);
   now += 60_000;
@@ -602,7 +602,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   // Each clock is believed where it says that a moment has passed, and neither where it runs backwards: the time
   // of day can be set back between the movement and the release, and the steady clock stands still while the
   // machine sleeps.
-  const clocks = panelTui([previewNotice], []);
+  const clocks = panelTui([previewNotice], [yes]);
   t.after(clocks.stop);
   const watched = clocks.rows[2].element;
   // The moment is a second, to the millisecond, on each clock: a millisecond more on either is no click.
@@ -638,13 +638,13 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   t.after(prompt.stop);
   assert.deepEqual(prompt.rows.map(item => item.element.children[0].props.fg), ['muted', 'muted', 'muted']);
   // The key of a row does what a click on it does.
-  const keys = panelTui([previewNotice], ['keep']);
+  const keys = panelTui([previewNotice], ['keep', yes]);
   t.after(keys.stop);
   keys.command('azpr.panel.publish').run();
   await settle();
   keys.command('azpr.panel.reset').run();
   await settle();
-  assert.deepEqual(keys.log.sent, [{ sessionID: CONVERSATION, name: 'pr-comment', text: `${REVIEW} --reset --seen 0f1e2d3c4b5a` }], 'Posting was declined; resetting asks nothing.');
+  assert.deepEqual(keys.log.sent, [{ sessionID: CONVERSATION, name: 'pr-comment', text: `${REVIEW} --reset --seen 0f1e2d3c4b5a` }], 'Posting was declined, and resetting was not.');
   assert.equal(keys.left(), 0);
 });
 

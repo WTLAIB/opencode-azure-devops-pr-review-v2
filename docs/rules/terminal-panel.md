@@ -126,13 +126,17 @@ written, and write a new one there, not here.
   comment lock, before anything is planned, saved or posted. Make the word of
   nothing but what the review's record holds, and never of whether posting
   began: what was shown can be posted again. A typed command carries none
-  and keeps its behaviour. Posting asks first, in a list whose first row
-  posts nothing, and stopping asks first, in a list whose first row lets the
-  run go on. What is typed into such a question finds a row by the beginning
-  of its title (`byBeginning`), not as the host searches (a letter anywhere
-  in a title, the best match selected): the key that opened the question,
-  pressed once more than meant, is typed into it and must leave no row to
-  take. What is typed into the list of findings answers by AZPR's own search
+  and keeps its behaviour. A step that posts, stops or loses something, or that
+  starts a review, asks first, in a list whose first row leaves everything as
+  it is: posting, stopping, the next round, and resetting the adjustments,
+  which clears at once what a person may have picked one by one. When a run
+  ends, the steps of its review take the place of its Stop, and a click meant
+  for that can land on any of them. **Preview comments** is sent at once: it
+  posts nothing and loses nothing. What is typed into such a question finds a
+  row by the beginning of its title (`byBeginning`), not as the host searches
+  (a letter anywhere in a title, the best match selected): the key that opened
+  the question, pressed once more than meant, is typed into it and must leave
+  no row to take. What is typed into the list of findings answers by AZPR's own search
   (`byWords`): an ID typed in full (ASCII letters, a hyphen and digits, which
   a word such as `UTF-8` is too) lists the finding of that ID alone, and no
   row where the list has none, so that no other finding stands in for one

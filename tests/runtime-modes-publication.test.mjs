@@ -1122,7 +1122,7 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   const next = buildPanel(panelSource(f), 'ordinary').next;
   assert.notEqual(next.offer, panel.next.offer, 'Another notice offers now.');
   assert.deepEqual(next.findings.map(({ id, severity, original, excluded }) => [id, severity, original, excluded]), [[first, 'low', 'high', false], [second, 'high', undefined, true]]);
-  assert.deepEqual(actionRows(next).map(row => [row.id, row.label]), [['publish', 'Post 1 comment…'], ['adjust', 'Adjust findings…'], ['reset', 'Reset adjustments'], ['again', 'Review new commits…']]);
+  assert.deepEqual(actionRows(next).map(row => [row.id, row.label]), [['publish', 'Post 1 comment…'], ['adjust', 'Adjust findings…'], ['reset', 'Reset adjustments…'], ['again', 'Review new commits…']]);
   assert.equal(adjustCommand(next, savedAdjustments(next)), undefined, 'What the panel starts from is what is saved.');
   // The saved preview shown again offers the same, without a model.
   const prompts = f.prompts().length;

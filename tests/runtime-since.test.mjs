@@ -618,7 +618,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.ok(parts.document.includes('\n\nInline comments prepared: 2\n\n### F-3 — /src/A.java:1-1\n') && parts.document.includes('\n\n### F-4 — /src/A.java:1-1\n') && parts.document.includes('\n\nSkipped findings:\n- F-2: Low severity.\n\n'), parts.document);
     assert.equal(parts.tail, steps(N, `/pr-review --since${typed ? ` ${typed}` : ''}`));
     assert.deepEqual(nextIn(f, step.receipt), offer(N, { plan: false, publish: true, posts: 3, adjust: true, again: roundSent(sent), findings }));
-    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 3 comments…', 'Adjust findings…', 'Reset adjustments', 'Review new commits…']]);
+    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 3 comments…', 'Adjust findings…', 'Reset adjustments…', 'Review new commits…']]);
     assert.equal(parts.document, `${await shownPreview(f, N)}\n\nNothing was posted. To post this exact preview: /pr-comment ${N} --publish`);
     assert.equal(f.azure.callsTo('createThread').length, 0, 'Nothing was written to the PR.');
   };
@@ -633,7 +633,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     await sleep(100);
     assert.equal(f.notices.filter(notice => notice.sessionID === 'ordinary').at(-1).text, receipt, 'No step follows the receipt.');
     assert.deepEqual(nextIn(f, receipt), offer(N, { plan: true, publish: false, posts: 0, adjust: true, again: roundSent('--no-comment'), findings }));
-    assert.deepEqual(panelOf(f), [N, 'COMPLETE', ['Preview comments', 'Adjust findings…', 'Reset adjustments', 'Review new commits…']]);
+    assert.deepEqual(panelOf(f), [N, 'COMPLETE', ['Preview comments', 'Adjust findings…', 'Reset adjustments…', 'Review new commits…']]);
     assert.ok(receipt.includes(`\nWrap-up notice: ${standing} `), receipt);
     // The step the panel offers plans the preview with the adjustments. A person posts it, and the PR gets what
     // they leave: a summary without F-1 that lists F-2 as low, and the comments of the two new findings.
@@ -743,7 +743,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
       `/pr-review --since --publish       ${NEXT_ROUND}`));
     assert.equal(parts.note, 'can be wrapped up; round 2; commit eeeeeeeeeeee. In the way: nothing. Not in the way: 1 low (F-2); 1 left out by a person (F-1).');
     assert.deepEqual(nextIn(f, step.receipt), offer(N, { plan: false, publish: true, posts: 1, adjust: true, again: roundSent('--publish'), findings: findings.slice(0, 2) }));
-    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 1 comment…', 'Adjust findings…', 'Reset adjustments', 'Review new commits…']]);
+    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 1 comment…', 'Adjust findings…', 'Reset adjustments…', 'Review new commits…']]);
     assert.doesNotMatch(step.receipt, /nothing new to post/);
     assert.equal(f.azure.callsTo('createThread').length, 0);
   }
@@ -1198,7 +1198,7 @@ test('whether a person adjusted a --since review is asked when its step takes th
         '/pr-comment --reset             undo your adjustments, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`), variant);
     const next = nextIn(f, step.receipt);
     assert.deepEqual([next.plan, next.publish, next.posts, next.adjust, next.findings.map(finding => [finding.id, Boolean(finding.excluded)])], [false, true, reset ? 5 : 4, true, [['F-1', false], ['F-2', false], ['F-3', !reset], ['F-4', false]]], variant);
-    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', [...(reset ? ['Post 5 comments…', 'Adjust findings…'] : ['Post 4 comments…', 'Adjust findings…', 'Reset adjustments']), 'Review new commits…']], variant);
+    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', [...(reset ? ['Post 5 comments…', 'Adjust findings…'] : ['Post 4 comments…', 'Adjust findings…', 'Reset adjustments…']), 'Review new commits…']], variant);
     assert.deepEqual(saved.plan.comments.map(c => c.findingId), reset ? ['F-1', 'F-2', 'F-3', 'F-4'] : ['F-1', 'F-2', 'F-4'], variant);
     assert.equal(f.azure.callsTo('createThread').length, 0, variant);
   }
@@ -1282,7 +1282,7 @@ test('text that names a finding a carried adjustment excludes, or one the review
     assert.doesNotMatch(step.receipt, POSTS);
     const next = nextIn(f, step.receipt);
     assert.deepEqual([next.plan, next.publish, next.adjust, next.findings.map(finding => [finding.id, Boolean(finding.excluded)])], [false, false, true, [['F-1', false], ['F-2', true], ['F-3', false]]]);
-    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Adjust findings…', 'Reset adjustments', 'Review new commits…']]);
+    assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Adjust findings…', 'Reset adjustments…', 'Review new commits…']]);
     assert.equal(f.azure.callsTo('createThread').length, 0);
   }
 
@@ -1501,5 +1501,5 @@ test('the step of a review made without --since is as it was: adjusted by a comm
   assert.equal(document.head, `${stepHead(second.run, 'PREVIEW', id, '--publish')}Automatic publication held back every item: the PR summary contains an image; the comment for F-1 (/src/A.java:1) contains an image; ` +
     `the comment for F-3 (/src/B.java:1) contains an image. Nothing was posted; after reading the preview, post it with /pr-comment ${id} --publish\n`);
   assert.ok(document.document.endsWith(`\n\nSkipped findings:\n- None.\n\nNothing was posted. To post this exact preview: /pr-comment ${id} --publish`), document.document);
-  assert.deepEqual([plannedSince(g, asked), g.azure.state.threads.length, panelOf(g)], [[], 0, [second.run, 'PREVIEW', ['Adjust findings…', 'Reset adjustments', 'Review new commits…']]]);
+  assert.deepEqual([plannedSince(g, asked), g.azure.state.threads.length, panelOf(g)], [[], 0, [second.run, 'PREVIEW', ['Adjust findings…', 'Reset adjustments…', 'Review new commits…']]]);
 });

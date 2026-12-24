@@ -36,7 +36,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * the PR up, with a review's steps under it. The same step with nothing pushed, before that review and
  * after it: the run reviews nothing, and the panel goes back to the preview or report it showed, with its
  * steps, under a line that says so. And a fork of the conversation, whose panel is about what was said last
- * there and offers the next round of its review.
+ * there and offers the next round of its review. In a terminal of 120 columns, a click where the step of a run
+ * under way stood until that run ended: it meets the step that resets a person's adjustments, which asks first.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
@@ -70,6 +71,9 @@ const requests = [];
 let child, logs = '';
 // The reviewers' answers wait here until the panel was seen with their sessions running.
 let release; const held = new Promise(resolveHeld => { release = resolveHeld; });
+// The planner's answer waits here while a step looks at the comment run under way.
+let planned, plan = () => {};
+const holdThePlan = () => { planned = new Promise(resolvePlan => { plan = resolvePlan; }); };
 // The level the rating gives a finding of the review: every third one low, the others high. The reviewers file
 // everything as medium, so a count without a medium finding is the rating's.
 const levelOf = id => (Number(id.split('-')[1]) - 1) % 3 === 2 ? 'low' : 'high';
@@ -125,6 +129,7 @@ const provider = createServer(async (request, response) => {
       // The pass before several planning pages: nothing repeats in this review.
       final = { status: 'READY', groups: [] };
     } else if (payload?.commentWork?.kind === 'plan') {
+      await planned;
       final = { status: 'READY', ...(payload.commentWork.allowSummary ? { summary: 'This change reworks the order and billing helpers.' } : {}),
         comments: payload.findings.filter(f => f.severity !== 'low').map(f => ({ findingId: f.id, severity: f.severity, path: /head:([^:]+)/.exec(f.location)[1], startLine: 1, endLine: 1, anchor: 'fixture code',
           body: `🔴 **high**: ${f.summary}\n\n**Suggested fix**\n\n\`\`\`ts\nif (!ready) return\n\`\`\`` })),
@@ -421,7 +426,7 @@ function barDrawn(shot, where) {
   }
 }
 /** The questions and the list a step opens. */
-const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Stop this run\?|Review what was pushed to PR #\d+\?/;
+const DIALOGS = /Post these comments on the pull request\?|Adjust the findings before posting|Reset your adjustments\?|Stop this run\?|Review what was pushed to PR #\d+\?/;
 /**
  * `handled`, for what must not have opened a step's question or list: the word typed would go there. Such a
  * question can open a moment after the release that picked its step, so the screen is looked at again then.
@@ -1010,7 +1015,7 @@ try {
   await see(/Sessions \(click one to open it\)/, 'The new preview is not shown from its beginning.');
   await see(/Excluded from publication: F-1/, 'The new preview does not say what a person left out.');
   await see(/high: 3 · medium: 0 · low: 2/, 'The new preview still counts the finding that was left out.');
-  await see(/\[p\] Post 4 comments…\s+\[a\] Adjust findings…\s+\[u\] Reset adjustments/, 'The row does not count what is left, or does not offer to reset the adjustment.');
+  await see(/\[p\] Post 4 comments…\s+\[a\] Adjust findings…\s+\[u\] Reset adjustments…/, 'The row does not count what is left, or does not offer to reset the adjustment.');
   assert.ok((await own()).some(text => text.startsWith(`[AZPR ${adjustedRun}] PREVIEW; source review=${review}`) && /Adjusted by a person: excluded F-1\./.test(text)), 'The runtime took the command as a typed one, in the session on screen.');
   assert.equal(azure.state.threads.length, 0, 'An adjustment posts nothing.');
   // The clicks were buttons pressed: the prompt still has the keyboard.
@@ -1018,27 +1023,27 @@ try {
   await see(/┃\s+still-with-the-prompt/, 'A click on the row took the keyboard from the prompt.');
   key('C-u');
   // Text is selected with the mouse, from the preview down to the row, and let go over a step. The release ends
-  // the selection and is no click: `Reset adjustments` asks nothing, so a click there would have started a run.
+  // the selection and is no click: a click there would have opened the step's question.
   const toldBefore = (await own()).length;
-  await dragInPanel('PR Review Summary', 'Reset adjustments');
-  await sleep(2000);
+  await dragInPanel('PR Review Summary', 'Reset adjustments…');
+  await quiet('selected-onto-a-step', 'The end of a selection over a step picked that step.');
   assert.equal((await own()).length, toldBefore, 'The end of a selection over a step sent that step\'s command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'The end of a selection over a step changed what the panel shows.');
   // The button is pressed on that step and let go after the pointer has left it, as a person does who thinks
   // better of it. OpenTUI sends that release to the step that was pressed: it is not picked either.
-  await dragInPanel('Reset adjustments', 'Sessions (click one to open it)');
-  await sleep(2000);
-  assert.equal((await own()).length, toldBefore, 'A step that was pressed and then left was picked.');
+  await dragInPanel('Reset adjustments…', 'Sessions (click one to open it)');
+  await quiet('step-left-again', 'A step that was pressed and then left was picked.');
+  assert.equal((await own()).length, toldBefore, 'A step that was pressed and then left sent its command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A step that was pressed and then left changed what the panel shows.');
-  // The thumb of the scroll bar dragged from the top onto that step, which acts at once: the text scrolls, and the
-  // step is not picked. A press on the first row of the track goes to the top, before and after.
+  // The thumb of the scroll bar dragged from the top onto that step: the text scrolls, and the step is not picked. A
+  // press on the first row of the track goes to the top, before and after.
   const [barColumn] = paneSize();
   const first = panelShot().first;
   mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
   const atTop = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
-  await dragAt([barColumn, atTop.thumb[0] + 1], await spot('Reset adjustments'));
-  await sleep(2000);
-  assert.equal((await own()).length, toldBefore, 'The thumb let go on a step that acts at once picked that step.');
+  await dragAt([barColumn, atTop.thumb[0] + 1], await spot('Reset adjustments…'));
+  await quiet('thumb-on-the-reset', 'The thumb let go on a step picked that step.');
+  assert.equal((await own()).length, toldBefore, 'The thumb let go on a step sent that step\'s command.');
   await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
   mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
   await steadyShot(shot => shot.thumb[0] === shot.first && /Sessions \(click one to open it\)/.test(shot.dump), 'A press on the first row of the track did not go back to the top.');
@@ -1049,17 +1054,12 @@ try {
   // sends the step the next press and its release, which is not on the step.)
   // The panel measures the moment where it handles the two events, so the wait is counted from when the terminal
   // UI is seen to have handled the movement, and the result is looked at once it has handled the press.
-  await pressAndHold('Reset adjustments');
+  await pressAndHold('Reset adjustments…');
   await handled('held-on-the-step');
   await sleep(2500);
   await click('Sessions (click one to open it)');
-  await handled('pressed-somewhere-else');
-  // The terminal UI has handled the press; what a command sent in error would do on the server takes longer, and
-  // on a slow machine longer than this wait. Such a command is not lost to this fixture: it would take the first
-  // adjustment back, which the second adjustment below does not keep then, and the previews planned in this
-  // session are counted before the comments are posted.
-  await sleep(2000);
-  assert.equal((await own()).length, toldBefore, 'A release the host made up for a step that was pressed long before picked that step.');
+  await quiet('pressed-somewhere-else', 'A release the host made up for a step that was pressed long before picked that step.');
+  assert.equal((await own()).length, toldBefore, 'A release the host made up for a step sent that step\'s command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A release the host made up changed what the panel shows.');
   // With the keyboard, the panel's keys do the same: `a` opens the list, and the key at its foot applies.
   await click('Sessions (click one to open it)');
@@ -1232,7 +1232,7 @@ try {
   assert.match(inPanel(sinceShot).replaceAll('( ', '('), /Earlier findings: 6 .*Still there \(6\): F-1 \(high, left out\), F-2 \(high, left out\), F-3 \(low\), F-4 \(high\), F-5 \(high\), F-6 \(low\) New findings: none Cannot be wrapped up yet: 2 high \(F-4, F-5\)\./, 'The report does not open with what became of the earlier findings and what is in the way.');
   assert.ok(sinceReceipt.includes(`\nThis review carries a person's adjustments from review ${review} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n`), 'The receipt does not say that the review carries the adjustments of the earlier one.');
   // Four steps do not fit in one row of this panel: they wrap as whole items.
-  await see(shown => ['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments', '[r] Review new commits…'].every(step => shown.includes(step)), 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust, the reset of what was adjusted and the next round.');
+  await see(shown => ['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments…', '[r] Review new commits…'].every(step => shown.includes(step)), 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust, the reset of what was adjusted and the next round.');
   assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
   result.since = 'a review made with --since after a push that changed no file, started with the panel\'s step, asked first with "no" first: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report, which opens with the round and what is in the way, and offers a preview, the findings to adjust, the reset of the adjustments it carries and the next round, and nothing to post';
   // Picked again with nothing pushed since that review: its report is back, read from the session that holds it, with
@@ -1248,7 +1248,7 @@ try {
   const backShot = await steadyShot(shot => inPanel(shot).includes(`Round 2 · reviewed up to ${pushedHead.slice(0, 12)} `), 'The panel did not go back to the report that was there before the run.');
   assert.match(backShot.dump, new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'The report does not stand under its own run and status.');
   assert.match(inPanel(backShot), /Sessions \(click one to open it\).*● complete +Fix check/, 'The sessions of that review are not listed again.');
-  assert.ok(['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments', '[r] Review new commits…'].every(step => backShot.dump.includes(step)), 'The steps did not come back.');
+  assert.ok(['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments…', '[r] Review new commits…'].every(step => backShot.dump.includes(step)), 'The steps did not come back.');
   assert.equal(requests.length, askedSince, 'A review with nothing pushed and nothing to check asked a model.');
   // A step that came back asks as it did before. Declined, nothing is sent.
   const toldBack = (await inbox()).length;
@@ -1293,6 +1293,65 @@ try {
   assert.equal(requests.length, beforeFork, 'A review with nothing pushed and nothing to check asked a model.');
   result.fork = `a fork of the conversation holds its ${copies.length} delivered notices (numbers ${copiedAs[0][2]} to ${copiedAs.at(-1)[2]}); the panel there is about the last one, and its step reviews the same PR`;
 
+  // 13. The step of a run under way stands where a step of its review stands once the run has ended. In a terminal of
+  // 120 columns the panel is about half as wide and a preview's steps take two rows: a click aimed at "Stop this run…"
+  // in the moment the run ends lands on "Reset adjustments…", which asks before it clears what a person adjusted.
+  await closeTerminal();
+  await openTerminal(120, 46);
+  await command('pr-panel', 'The sessions of the review in this conversation');
+  await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'The panel does not offer the preview of the review made with --since.');
+  // The one step that is sent at once: it posts nothing and loses nothing. The planner's answer waits until the place
+  // of the run's own step is known.
+  holdThePlan();
+  await click('Preview comments');
+  const planning = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
+  await steadyShot(shot => shot.dump.includes('[s] Stop this run…'), 'The comment run under way does not offer to be stopped.');
+  const stopAt = await spot('Stop this run…');
+  plan();
+  const excludedNow = /Excluded from publication: F-1, F-2/;
+  const twoRows = await steadyShot(shot => new RegExp(`AZPR ${planning} · PREVIEW`).test(shot.dump) && shot.dump.includes('[u] Reset adjustments…'), 'The comment run did not end with a preview whose adjustments can be reset.');
+  assert.ok(twoRows.width < 70 && !/Adjust findings…\s+\[u\]/.test(twoRows.dump), `The steps take one row in a panel of ${twoRows.width} columns: this terminal does not show what it is for.`);
+  const resetAt = await spot('Reset adjustments…');
+  assert.ok(resetAt[1] === stopAt[1] && Math.abs(resetAt[0] - stopAt[0]) < 'Reset adjustments…'.length / 2, `"Stop this run…" stood at ${stopAt}, "Reset adjustments…" stands at ${resetAt}: the click below does not show what it is for.`);
+  const toldThen = (await inbox()).length;
+  // One click there asks, with "no" first, and says what would be lost. The step's key pressed once more is typed into
+  // the question and leaves no row, so Enter takes none; with nothing typed Enter takes the first row.
+  const clickThere = () => { mouse(0, ...stopAt); mouse(0, ...stopAt, 'm'); };
+  clickThere();
+  await see(/Reset your adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
+  await see(shown => /No, keep them\s+2 left out/.test(shown) && /Yes, reset them\s+Then the preview is planned again/.test(shown), 'The question does not say what would be lost and what comes after it, or cuts it.');
+  key('u');
+  await see(shown => /No results found/.test(shown) && !/No, keep them|Yes, reset them/.test(shown), 'The key pressed once more left a row of the question to take.');
+  key('Enter');
+  await sleep(1000);
+  assert.match(screen(), /Reset your adjustments\?/, 'Enter closed the question although no row was listed.');
+  key('BSpace');
+  await see(shown => /No, keep them/.test(shown) && /Yes, reset them/.test(shown), 'With nothing typed the question does not list both rows again.');
+  key('Enter');
+  await see(shown => !/Reset your adjustments\?/.test(shown), 'The question did not close.');
+  // Two clicks in a row at that place, as from an impatient hand: whatever the second one meets, nothing is sent.
+  clickThere(); clickThere();
+  await sleep(2000);
+  await escape();
+  await quiet('clicked-twice', 'The question stayed open after Escape.');
+  assert.equal((await inbox()).length, toldThen, 'A click where the run\'s own step had been, answered with "no" or not at all, sent a command.');
+  await see(shown => new RegExp(`AZPR ${planning} · PREVIEW`).test(shown), 'Declined: the panel does not show the preview any more.');
+  // Answered with yes, the adjustments are gone from the preview that is planned again, and with them the step.
+  clickThere();
+  await see(/Reset your adjustments\?/, 'The step did not ask again.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  const resetRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== planning && match; }, 'The reset did not plan the preview again.', 120000))[1];
+  const lifted = await steadyShot(shot => shot.dump.includes('[a] Adjust findings…') && shot.dump.includes('[r] Review new commits…'), 'The preview planned after the reset does not offer its steps.');
+  assert.doesNotMatch(lifted.dump, /Reset adjustments…/, 'There is nothing left to reset, and the step is still offered.');
+  const receiptOf = async run => (await inbox()).find(text => text.startsWith(`[AZPR ${run}] PREVIEW; source review=${sinceRun}`));
+  assert.match(await receiptOf(planning), excludedNow, 'The preview before the reset does not say what a person left out.');
+  assert.doesNotMatch(await receiptOf(resetRun), excludedNow, 'The preview after the reset still leaves findings out.');
+  assert.equal((await inbox()).slice(toldThen).filter(text => /\] STARTED \/pr-/.test(text)).length, 1, 'The reset was sent more than once.');
+  assert.equal(azure.state.threads.length, threadsThen, 'A preview posted something.');
+  result.reset = `in a terminal of 120 columns (a panel of ${twoRows.width}) a click where "Stop this run…" stood until its run ended meets "Reset adjustments…", which asks first with "no" first; only "yes" lifts the adjustments`;
+
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
@@ -1323,7 +1382,7 @@ try {
   await writeFile(join(fixture, 'screen.txt'), screen()).catch(() => {});
   tmux('kill-server');
   await rm(socketDirectory, { recursive: true, force: true }).catch(() => {});
-  release();
+  release(); plan();
   if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
   provider.closeAllConnections(); await new Promise(done => provider.close(done));
   adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));

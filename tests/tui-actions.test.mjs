@@ -53,7 +53,7 @@ test('the panel lists what a notice offers, each with its key; the step the othe
     { id: 'adjust', key: 'a', label: 'Adjust findings…' }]);
   // Resetting is offered once there is something to reset.
   const adjusted = offer({}, [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }, { id: 'R-2', severity: 'high', excluded: true, summary: 'b' }]);
-  assert.deepEqual(actionRows(adjusted).map(row => [row.id, row.key, row.label]), [['publish', 'p', 'Post 4 comments…'], ['adjust', 'a', 'Adjust findings…'], ['reset', 'u', 'Reset adjustments']]);
+  assert.deepEqual(actionRows(adjusted).map(row => [row.id, row.key, row.label]), [['publish', 'p', 'Post 4 comments…'], ['adjust', 'a', 'Adjust findings…'], ['reset', 'u', 'Reset adjustments…']]);
   // A preview that is held, or whose every finding was left out, cannot be posted; one whose publication started is not adjusted.
   assert.deepEqual(actionRows(offer({ publish: false })).map(row => row.id), ['adjust']);
   assert.deepEqual(actionRows(offer({ adjust: false })).map(row => row.id), ['publish']);
@@ -74,7 +74,7 @@ test('the panel lists what a notice offers, each with its key; the step the othe
 test('a label that ends in "…" asks before anything is sent, and one that does not is sent at once', async () => {
   const adjusted = offer({}, [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }, { id: 'R-2', severity: 'high', summary: 'b' }]);
   const unplanned = offer({ plan: true, publish: false, posts: 0 });
-  const seen = [];
+  const seen = [], atOnce = [];
   for (const [next, rows] of [[adjusted, actionRows(adjusted)], [unplanned, actionRows(unplanned).filter(row => row.id === 'plan')], [afterPosting(), actionRows(afterPosting())]]) {
     for (const row of rows) {
       // One answer is there for a dialog: leaving it.
@@ -82,9 +82,11 @@ test('a label that ends in "…" asks before anything is sent, and one that does
       await h.actions.run(row.id, next, SESSION);
       assert.deepEqual([h.shown.length > 0, h.sent.length > 0], [row.label.endsWith('…'), !row.label.endsWith('…')], row.label);
       seen.push(row.id);
+      if (!row.label.endsWith('…')) atOnce.push(row.id);
     }
   }
   assert.deepEqual(seen, ['publish', 'adjust', 'reset', 'plan', 'again']);
+  assert.deepEqual(atOnce, ['plan'], 'Sent at once: only what posts, stops and loses nothing and starts no review.');
   // Stopping a run asks first as well, and its label says so.
   const stop = host([undefined]);
   await stop.actions.run('stop', running(), SESSION);
@@ -173,7 +175,7 @@ test('leaving the list, or a finding, sends nothing; a finding that was left out
   assert.equal(h.shown[1].current, h.shown[1].options.at(-1).value, 'A finding that is left out starts on that row.');
   assert.equal(h.shown.at(-1).options.at(-1).description, 'F-1 published as high, R-2 as high');
   assert.deepEqual(h.sent, [{ sessionID: SESSION, name: 'pr-comment', text: `${REVIEW} --exclude none --severity F-1=high ${SEEN}` }]);
-  // Everything back as the review had it: that is --reset.
+  // Everything back as the review had it: that is --reset, and applying the list was the question.
   const back = host(['F-1', 'medium', 'R-2', 'high', options => value(options, 'Apply')]);
   await back.actions.run('adjust', adjusted, SESSION);
   assert.deepEqual(back.sent.map(command => command.text), [`${REVIEW} --reset ${SEEN}`]);
@@ -189,9 +191,51 @@ test('leaving the list, or a finding, sends nothing; a finding that was left out
   await early.actions.run('adjust', unplanned, SESSION);
   assert.equal(early.shown.at(-1).options.at(-1).title, 'Apply, and plan the preview');
   assert.deepEqual(early.sent.map(command => command.text), [`${REVIEW} --exclude none --severity F-1=low ${SEEN}`]);
-  const undo = host([]);
-  await undo.actions.run('reset', adjusted, SESSION);
-  assert.deepEqual([undo.shown.length, undo.sent.map(command => command.text)], [0, [`${REVIEW} --reset ${SEEN}`]], 'Resetting asks nothing: it posts nothing and can be done again.');
+});
+
+test('resetting asks first, with "no" first, says what would be lost, and sends nothing unless a person says yes', async () => {
+  const levels = [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }, { id: 'F-3', severity: 'high', original: 'low', summary: 'c' }];
+  const out = [{ id: 'R-2', severity: 'high', excluded: true, summary: 'b' }];
+  const kept = { id: 'F-4', severity: 'low', summary: 'd' };
+  const adjusted = offer({}, [...levels, ...out, kept]);
+  const yes = host([options => value(options, 'Yes')]);
+  await yes.actions.run('reset', adjusted, SESSION);
+  assert.deepEqual(yes.titles(), ['Reset your adjustments?']);
+  assert.deepEqual(yes.shown[0].options.map(option => [option.title, option.value, option.description]),
+    [['No, keep them', 'keep', '1 left out, 2 levels changed'], ['Yes, reset them', 'reset', 'Then the preview is planned again']], 'A key pressed twice chooses the first row: the adjustments stay.');
+  assert.deepEqual([yes.sent, yes.toasts], [[{ sessionID: SESSION, name: 'pr-comment', text: `${REVIEW} --reset ${SEEN}` }], []]);
+  for (const answer of ['keep', undefined, 'post', 'stop', 'again']) {
+    const no = host([answer]);
+    await no.actions.run('reset', adjusted, SESSION);
+    assert.deepEqual([no.shown.length, no.sent, no.toasts], [1, [], []], String(answer));
+  }
+  // What the rows say: only what there is; and a review that has no preview yet gets its first one. The host draws a
+  // row in one line of 52 cells and cuts what does not fit, also for a review of very many findings.
+  const many = Array.from({ length: 200 }, (_, index) => ({ id: `F-${index + 1}`, severity: 'high', summary: '', ...(index % 2 ? { original: 'low' } : { excluded: true }) }));
+  for (const [findings, extra, rows] of [[[...levels, kept], {}, ['2 levels changed', 'Then the preview is planned again']], [[levels[0]], {}, ['1 level changed', 'Then the preview is planned again']],
+    [[...out, kept], { plan: true, publish: false, posts: 0 }, ['1 left out', 'Then a preview is planned']], [many, {}, ['100 left out, 100 levels changed', 'Then the preview is planned again']]]) {
+    const asked = host(['keep']);
+    await asked.actions.run('reset', offer(extra, findings), SESSION);
+    assert.deepEqual(asked.shown[0].options.map(option => option.description), rows);
+    assert.deepEqual(asked.shown[0].options.filter(option => `${option.title} ${option.description}`.length > 52), [], 'A row is cut.');
+  }
+  // The key pressed once more leaves no row, so the return key takes none; typing the answer finds it.
+  const typed = host(['keep']);
+  await typed.actions.run('reset', adjusted, SESSION);
+  const titles = query => typed.shown[0].search(query, typed.shown[0].options).map(option => option.title);
+  assert.deepEqual([titles(''), titles('u'), titles('uu'), titles('s'), titles('y'), titles('n')], [['No, keep them', 'Yes, reset them'], [], [], [], ['Yes, reset them'], ['No, keep them']]);
+  // The preview was planned again, or a run started, while the question was open: nothing is sent, and that is said.
+  let offered = true;
+  const changed = host([options => { offered = false; return value(options, 'Yes'); }]);
+  await changed.actions.run('reset', adjusted, SESSION, () => offered);
+  assert.deepEqual([changed.sent, changed.toasts.map(toast => [toast.variant, toast.message])], [[], [['warning', 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.']]]);
+  // A question the host cannot show clears nothing, and unloaded while it was open nothing is sent or said.
+  const broken = host([() => { throw new Error('no dialog'); }]);
+  await broken.actions.run('reset', adjusted, SESSION);
+  assert.deepEqual([broken.sent, broken.toasts.map(toast => toast.message)], [[], ['That could not be done here. Type the command in the conversation instead.']]);
+  const unloaded = host([options => { unloaded.actions.stop(); return value(options, 'Yes'); }]);
+  await unloaded.actions.run('reset', adjusted, SESSION);
+  assert.deepEqual([unloaded.sent, unloaded.toasts], [[], []]);
 });
 
 test('the adjustments are applied from the foot of the list, which stays in view: with its key or a click', async () => {
@@ -235,7 +279,6 @@ test('the adjustments are applied from the foot of the list, which stays in view
 
 test('an answer for what the panel no longer offers sends nothing, and says so', async () => {
   const CHANGED = 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.';
-  const adjusted = offer({}, [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }]);
   // The preview was planned again, another session came on screen or the panel was closed while the question was open.
   let offered = true;
   const post = host([options => { offered = false; return value(options, 'Yes'); }]);
@@ -259,11 +302,9 @@ test('an answer for what the panel no longer offers sends nothing, and says so',
   await foot.actions.run('adjust', offer(), SESSION, () => offered);
   assert.deepEqual([foot.sent, foot.toasts.map(toast => toast.message)], [[], [CHANGED]]);
   // What asks nothing is checked as well: a key can be pressed in the moment the offer goes.
-  for (const [id, next] of [['reset', adjusted], ['plan', offer({ plan: true, publish: false, posts: 0 })]]) {
-    const gone = host([]);
-    await gone.actions.run(id, next, SESSION, () => false);
-    assert.deepEqual([gone.sent, gone.toasts.map(toast => toast.message)], [[], [CHANGED]], id);
-  }
+  const gone = host([]);
+  await gone.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION, () => false);
+  assert.deepEqual([gone.sent, gone.toasts.map(toast => toast.message)], [[], [CHANGED]]);
   // While it is still offered, it is sent; after the part was unloaded nothing is said either.
   const kept = host([options => value(options, 'Yes')]);
   await kept.actions.run('publish', offer(), SESSION, () => true);
@@ -279,10 +320,10 @@ test('a command that was refused or did not get there is said with its reason; o
   await refused.actions.run('publish', offer(), SESSION);
   assert.deepEqual(refused.toasts.map(toast => [toast.variant, toast.message]), [['error', '/pr-comment was not started: [AZPR] A review/comment command is already running for this conversation or PR.']]);
   const long = host([], { send: async () => { throw new Error('x'.repeat(2000)); } });
-  await long.actions.run('reset', offer({}, [{ id: 'F-1', severity: 'low', original: 'high', summary: 'a' }]), SESSION);
+  await long.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION);
   assert.equal(long.toasts[0].message.length, '/pr-comment was not started: '.length + 300);
   const silent = host([], { send: async () => { throw undefined; } });
-  await silent.actions.run('reset', offer({}, [{ id: 'F-1', severity: 'low', original: 'high', summary: 'a' }]), SESSION);
+  await silent.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION);
   assert.equal(silent.toasts[0].message, '/pr-comment was not started.');
   // A dialog the host cannot show: nothing was sent.
   const broken = host([() => { throw new Error('no dialog'); }]);
@@ -318,8 +359,8 @@ test('after the terminal part was unloaded nothing is asked or sent, whatever an
   release('post');
   await open;
   assert.deepEqual([h.sent, h.toasts], [[], []], 'The answer came after the part was unloaded.');
-  await h.actions.run('reset', offer({}, [{ id: 'F-1', severity: 'low', original: 'high', summary: 'a' }]), SESSION);
-  assert.deepEqual(h.sent, []);
+  await h.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION);
+  assert.deepEqual(h.sent, [], 'Nor is what is sent at once.');
   // An adjustment that is open ends at its next step.
   const list = host(['F-1', () => { list.actions.stop(); return 'low'; }, options => value(options, 'Apply')]);
   await list.actions.run('adjust', offer(), SESSION);
