@@ -481,8 +481,8 @@ and the conversation side by side.
   **Reset adjustments…** is there once you have adjusted something and clears
   all of it; it asks first, with "No, keep them" first. After a review that no
   preview follows by itself (`afterReview: none`), the row offers **Preview
-  comments** (`c`) instead of posting, which is planned at once. Each of
-  these sends the `/pr-comment` command you would type, for the review
+  comments** (`c`) instead of posting; that one is sent at once. Each of these
+  sends the `/pr-comment` command you would type, for the review
   shown, and its STARTED notice and receipt follow as always. A click there
   leaves the keyboard with the prompt. If the preview is planned again, or
   another session comes on screen, while a question is open, the answer is not

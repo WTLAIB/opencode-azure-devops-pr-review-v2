@@ -136,9 +136,9 @@ written, and write a new one there, not here.
   row by the beginning of its title (`byBeginning`), not as the host searches
   (a letter anywhere in a title, the best match selected): the key that opened
   the question, pressed once more than meant, is typed into it and must leave
-  no row to take. What is typed into the list of findings answers by AZPR's own search
-  (`byWords`): an ID typed in full (ASCII letters, a hyphen and digits, which
-  a word such as `UTF-8` is too) lists the finding of that ID alone, and no
+  no row to take. What is typed into the list of findings answers by AZPR's own
+  search (`byWords`): an ID typed in full (ASCII letters, a hyphen and digits,
+  which a word such as `UTF-8` is too) lists the finding of that ID alone, and no
   row where the list has none, so that no other finding stands in for one
   that is not offered; anything else lists the rows whose title holds every
   word typed, compared in lower case with a Greek final sigma taken for a
