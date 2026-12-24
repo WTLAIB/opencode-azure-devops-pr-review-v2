@@ -469,7 +469,7 @@ and the conversation side by side.
   status bar:
 
   ```text
-  [p] Post 4 comments…   [a] Adjust findings…   [u] Reset adjustments   [r] Review new commits…
+  [p] Post 4 comments…   [a] Adjust findings…   [u] Reset adjustments…   [r] Review new commits…
   ```
 
   Click one, or press its key while the panel has the keyboard; the keys are
@@ -478,10 +478,11 @@ and the conversation side by side.
   post nothing" first, and adjusting opens the findings as a list, where you
   pick one to leave it out or to choose its level and then apply everything at
   once (**apply** at the foot of the list, `ctrl+s`, or the list's last row).
-  **Reset adjustments** is there once you have adjusted something and clears
-  all of it. After a review that no preview follows by itself (`afterReview:
-  none`), the row offers **Preview comments** (`c`) instead of posting. Each
-  of these sends the `/pr-comment` command you would type, for the review
+  **Reset adjustments…** is there once you have adjusted something and clears
+  all of it; it asks first, with "No, keep them" first. After a review that no
+  preview follows by itself (`afterReview: none`), the row offers **Preview
+  comments** (`c`) instead of posting, which is planned at once. Each of
+  these sends the `/pr-comment` command you would type, for the review
   shown, and its STARTED notice and receipt follow as always. A click there
   leaves the keyboard with the prompt. If the preview is planned again, or
   another session comes on screen, while a question is open, the answer is not
@@ -539,8 +540,9 @@ The panel shows what AZPR already put into your conversation and into the
 session that holds a report. It sends nothing by itself and never a prompt:
 the one thing it sends is the command of a step you pick (`/pr-comment`, a
 review with `--since`, or `/pr-stop` for a run under way), which AZPR takes
-like a typed one, and posting, reviewing and stopping always ask first. It
-comes with the package and needs no setup; `terminalPanel` is its one setting.
+like a typed one, and posting, resetting, reviewing and stopping always ask
+first. It comes with the package and needs no setup; `terminalPanel` is its one
+setting.
 Other OpenCode clients, such as the desktop app, do not load it and show
 AZPR's notices as before. The same terminal part brings the [setup
 dialogs](SETTINGS.md#setup-in-the-terminal-ui).

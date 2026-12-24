@@ -184,6 +184,38 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.9.2 release candidate acceptance (2026-12-24)
+
+Commit `b6a4ec0` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents only. The
+change from `30a854f` makes the terminal panel ask before it resets a person's
+adjustments. Of the runtime it changes `src/tui-actions.mjs` alone, so no live
+review was run for it.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,080 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both, in a real terminal of 120 columns, a comment run ended while its **Stop this run…** was on screen, and a click at the same place met **Reset adjustments…**, which asked. Enter, the step's key typed into the question and two clicks in a row sent nothing; "Yes, reset them" lifted the adjustments. |
+| The same steps with 0.9.1's `src/tui-actions.mjs`, on 2.6.7 | The click reset the adjustments at once: the fixture fails there. |
+| The question in small terminals, on 2.6.7 and 2.5.0 | From 34 to 120 columns and from 12 to 46 rows its title says how many adjustments would go. The host cuts the rows below some 50 columns and shows none of them in 13 rows or fewer. |
+| Deliberately broken copies | 25 single faults in the step and its question, one at a time: each failed a unit test. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code was finished, and then [#122](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/122).
+Two separate sessions on `5ede037` found the same point: how many adjustments
+would go stood in a row of the question, which the host cuts in a small
+terminal. The title says it since `b6a4ec0`. One of them also found a case that
+no test covered, a review without a preview yet, which has its tests now.
+
+### Not verified
+
+- On Azure DevOps Services before the release: the question comes before anything
+  is sent, and what is sent then is what was sent before. What was looked at after
+  it is under "0.9.2 after publication".
+
 ## 0.9.1 after publication (2026-12-24)
 
 The annotated [`v0.9.1` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.1)
