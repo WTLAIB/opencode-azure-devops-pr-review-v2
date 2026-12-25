@@ -82,10 +82,10 @@ What else to know:
 
 - **Files that did not change are not reviewed again**, unless a file of that
   review left the PR: then every file is (see below). A file counts as
-  unchanged only where Azure DevOps lists it the same way for both commits
-  (the same kind of change, earlier path and content), its own comparison of
-  the two pushes does not name the file, and every pass of the earlier review
-  covered it. Every other file is reviewed as in a full review, by every pass.
+  unchanged only where Azure DevOps lists it the same way for both commits (the
+  same kind of change, earlier path and content), its own comparison of the two
+  pushes does not name the file, and every pass of the earlier review covered
+  it. Every other file is reviewed as in a full review, by every pass.
 - **New findings take the next IDs**, so an ID names one finding along the
   whole chain of reviews. One that was fixed and is broken again comes back
   under a new ID.

@@ -194,10 +194,10 @@ the same command, models and output language. The report says first which of
 its findings are fixed, partly fixed or still there, then what is new. That is
 a model's reading of the code: AZPR checks that it names lines that changed,
 runs no test and closes nothing on the PR. Only the files that changed are
-reviewed (every file where one left the PR), a finding keeps its ID, and a comment already on the PR is not
-posted twice. Where it cannot build on that review, it says so and reviews
-nothing. See
-[what `--since` does, and when it refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
+reviewed (every file where one left the PR), a finding keeps its ID, and a
+comment already on the PR is not posted twice. Where it cannot build on that
+review, it says so and reviews nothing. See [what `--since` does, and when it
+refuses](docs/REVIEWING.md#after-a-push-review-what-changed---since).
 
 Every completed review opens with whether the PR can be wrapped up: which high
 and medium findings are in the way, which files or commits nobody reviewed,

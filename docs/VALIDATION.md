@@ -187,13 +187,13 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.11.0 release candidate acceptance (2026-12-26)
 
-Commit `e87e021` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `85397d8` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.0. The commits after it in the pull request change documents and the
-version number only. The change from `3c07d71` lets `--since` go on after a
-rewritten history and where a file left the pull request, has the panel find a
-review that later messages pushed out of what the terminal loads, keeps a
-review's models from AZPR's other saved reviews, and corrects texts.
+on 2.5.0. The commit after it in the pull request changes documents only. The
+change from `3c07d71` lets `--since` go on after a rewritten history and where
+a file left the pull request, has the panel find a review that later messages
+pushed out of what the terminal loads, keeps a review's models from AZPR's
+other saved reviews, and corrects texts.
 
 | Check | Result |
 | --- | --- |
@@ -232,6 +232,20 @@ two changes back, deleted an added file again and restored a deleted one.
 - Azure DevOps names some files as renamed from one another although neither
   changed, and lists one that is in the later list only because the other merge
   base is another. Such files are reviewed again; none was overlooked.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code was finished, and then the change. Three separate sessions on `209fb28`
+found sixteen points, all of which held: among them a finding's place after a
+push back to the commit it was reported at, a file renamed after it had left,
+two texts whose end was cut, and sessions the panel no longer found after an
+undo. `9a65695` corrects them; reading AZPR's files through a symbolic link in
+the project stays a stated limit. The round on the corrections found that one of
+them lost the lines of findings at the merge base; `e87e021` corrects it, and
+the next round found nothing. One review of the whole pull request found no
+fault in the program; `85397d8` corrects what three texts and one test promised
+beyond what holds.
 
 ### Not verified
 
