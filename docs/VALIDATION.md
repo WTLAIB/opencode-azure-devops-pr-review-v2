@@ -141,6 +141,8 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | The error of `session.get` and `session.remove` for a missing session: `Session.NotFoundError` from 2.2.4 through 2.5.1, `SessionNotFoundError` from 2.6.0 | `host.mjs`; `rules/persistence.md`; ARCHITECTURE; tests | the background-compaction fixture with `--cleanup`, also on 2.5.0; source: `packages/plugin/src/promise/adapter.ts` (`isMissingSession`, `SessionNotFoundError`) |
 | A conversation nobody named has no stored title (2.3.0 to the tested version) | `host.mjs`; tests | the smoke's naming step; source: `packages/core/src/session.ts` (`Session.create`) and `packages/util/src/session-title-fallback.ts` (`displayLabel`) |
 | A forked conversation holds copies of the messages before the fork, with their texts and metadata, and none of what still waits in the inbox; the ID of a copy is the fork's own and the message's number, which has no leading zeros (seen on 2.5.0 and 2.6.7, 2026-12-24) | `tui-model.mjs`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's fork step, also on 2.5.0; source: `packages/core/src/session/projector.ts` (`projectFork`, `forkedID`) |
+| The terminal loads the newest 20 messages of a conversation it opens, and each step of a model is one; a session's messages can be listed by type, page by page, also those from before a compaction (seen on 2.5.0 and 2.6.7, 2026-12-26) | `tui-model.mjs`; `tui-view.jsx`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's conversation that went on after its review, also on 2.5.0; source: `packages/client/src/solid/data.ts` (`messagePageLimit`) and `packages/protocol/src/groups/message.ts` (`SessionMessagesQuery`) |
+| Where a person undoes a prompt and writes on, the prompt and the messages after it are taken away, and `session.revert.committed` says so once they are gone (seen on 2.5.0 and 2.6.7, 2026-12-26) | `tui-view.jsx`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's prompt that is taken back, also on 2.5.0; source: `packages/schema/src/session-event.ts` (`RevertEvent`) and `packages/core/src/session/projector.ts` (`SessionEvent.RevertEvent.Committed`) |
 | An agent's default `external_directory` permission is `allow` (2.0.31 to the tested version) | `runtime.mjs`; tests | source: `packages/schema/src/agent.ts` (`default`) and `packages/core/src/agent.ts` (`Info.default`) |
 | 2.4.0 and later ask for every directory (`*`) for a shell command they cannot analyse | `runtime.mjs`; DEBUGGING | source: `packages/core/src/shell/permissions.ts` (`requests`) |
 | A managed `tool.use` deny refuses a permission request before a plugin's hook from 2.4.4 (a hook of its own through 2.4.3); from 2.4.4 a managed `experimental.tool.auto` deny turns a request the hooks did not refuse into a question | `runtime.mjs`; ARCHITECTURE; ENTERPRISE; VERIFICATION | source: `packages/core/src/managed-policy.ts` (`toolPolicy`) and `packages/core/src/permission.ts` (`evaluateInput`) |
@@ -182,6 +184,63 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.0 release candidate acceptance (2026-12-26)
+
+Commit `e87e021` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents and the
+version number only. The change from `3c07d71` lets `--since` go on after a
+rewritten history and where a file left the pull request, has the panel find a
+review that later messages pushed out of what the terminal loads, keeps a
+review's models from AZPR's other saved reviews, and corrects texts.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,110 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| A conversation that went on for ten messages after its review, opened again in the real terminal | The panel shows the review and its steps, on both releases. With the notices taken only from what the terminal holds, as before, that step fails on both. |
+| A prompt taken back there, with the notices of two previews after it | The panel is about the review again, with its steps, on both releases. Without the change that reads the notices again it goes on showing the preview that is gone. |
+| A comment preview stopped there while it was planned | The panel offers to plan it again, on both releases. With its receipt as before it offers nothing. |
+| The panel's reads page by page, on both releases | All of a conversation's 450 notices, in three pages. Of 120 sessions the conversation's 70, which were the oldest: before, the panel asked for the newest 50 five times and found none of them. |
+| A reviewer that searches AZPR's saved reviews with OpenCode's `grep`, and a comment planner that reads the data of its own run | The first is refused and the second answered, on both releases, in a project that does not contain AZPR's directory. With the whole directory allowed, as before, or none of it, the same runs fail. |
+| The same change pushed once in the ordinary way and once with rewritten history | Five cases, among them a rebase onto a changed target branch, two rebases in a row and a conflict on the line of a finding: the files reviewed and carried, the findings with their places and states, what the fix check is told and the requests made were the same both ways. |
+| A chain of reviews with `--since` over both versions | 0.10.1, then this version, then 0.10.1 again: each built on the review of the one before, and the last one listed, previewed and posted this version's findings. The round that 0.10.1 had refused after a forced push was made by this version. |
+| Files compared line by line, in the new way and the old | The same answers for 60,000 random pairs of files with random ranges. |
+| Deliberately broken copies | 88 single faults in the change, one at a time: each failed a unit test. |
+
+### Live, on Azure DevOps Services
+
+Two pushes to a test pull request, and reviews of it by scripted answers in the
+place of the models: Azure DevOps was only read, no model ran and no comment was
+posted. The first push replaced the history: one new commit on an older commit
+of the target branch, with one file changed. The second, an ordinary one, took
+two changes back, deleted an added file again and restored a deleted one.
+
+- After the forced push 0.10.1 refuses `--since`. This version reviewed 7 of the
+  10 files, carried 3 and checked all 9 earlier findings. From a review that
+  real models had made with 0.10.0 it went on as well.
+- After the ordinary one four files were no longer in the pull request. The 6
+  that are left were all reviewed again, and all 10 earlier findings checked:
+  "fixed" was accepted for the 4 on the files that left, since the answer could
+  name lines that had changed there. The tested commit gave the same findings,
+  places and states; the round after the forced push was made by an earlier
+  commit of the change.
+- The commit that the forced push replaced was still served, and compared with
+  the new one in both directions. For how long Azure DevOps keeps such a commit
+  is not known; AZPR says so where it is gone.
+- Azure DevOps names some files as renamed from one another although neither
+  changed, and lists one that is in the later list only because the other merge
+  base is another. Such files are reviewed again; none was overlooked.
+
+### Not verified
+
+- No real model ran for this release. No prompt changed, and a review made
+  without `--since` sends its models what it did before.
+- No comment was posted on a review whose history had been rewritten. The
+  comments' lines are found in the contents of two commits, as before.
+- A page that a company proxy sends in place of a file was simulated, as was an
+  Azure DevOps that no longer has a commit.
 
 ## 0.10.1 after publication (2026-12-25)
 

@@ -12,14 +12,14 @@ Azure DevOps REST API with the runtime's built-in `fetch`.
 Install the npm package with OpenCode's plugin manager:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.10.1
+opencode plugin add opencode-azure-devops-pr-review@0.11.0
 ```
 
 The same release is also a versioned Git package, which needs Git but not the
 npm registry:
 
 ```sh
-opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.10.1'
+opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.11.0'
 ```
 
 Add only one of them. OpenCode loads the plugin into a running OpenCode
@@ -34,7 +34,7 @@ To select another configuration file, use an absolute path in the host config:
 ```json
 {
   "plugins": [{
-    "package": "opencode-azure-devops-pr-review@0.10.1",
+    "package": "opencode-azure-devops-pr-review@0.11.0",
     "options": { "settingsFile": "/absolute/path/to/azpr/settings.json" }
   }]
 }
@@ -63,7 +63,7 @@ plugin while a review runs.
 
 ## Upgrading
 
-Check [host compatibility](releases/v0.10.1.md#compatibility-and-validation) first.
+Check [host compatibility](releases/v0.11.0.md#compatibility-and-validation) first.
 
 Keep one AZPR entry in the `plugins` list. Of two, OpenCode keeps running the
 one listed first and reports the other as `Duplicate plugin ID: azpr`
@@ -75,7 +75,7 @@ configuration. It puts the new version in the entry's place and keeps the
 entry's options:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.10.1
+opencode plugin add opencode-azure-devops-pr-review@0.11.0
 ```
 
 **In three cases that command alone adds a second entry**: on OpenCode 2.5.x,
@@ -85,7 +85,7 @@ options. For any other, add the new version and, only when that succeeds,
 remove the previous one:
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.10.1 &&
+opencode plugin add opencode-azure-devops-pr-review@0.11.0 &&
   opencode plugin remove opencode-azure-devops-pr-review@PREVIOUS_VERSION
 ```
 
@@ -128,7 +128,7 @@ show a single `azpr` row with the new version (from 0.3.1, `/pr-check` names
 it too); if it still shows the previous one, run `opencode service restart`.
 Exact versions stay pinned: `opencode plugin update` leaves them unchanged,
 and so do OpenCode's automatic plugin updates.
-See the [0.10.1 release notes](releases/v0.10.1.md) for the changes,
+See the [0.11.0 release notes](releases/v0.11.0.md) for the changes,
 [upgrading OpenCode](UPGRADING_OPENCODE.md) for the commands that move
 OpenCode with a backup, and the [changelog](../CHANGELOG.md) for every
 release before. A
@@ -167,8 +167,8 @@ version, restart OpenCode and set AZPR up anew.
 
 ### Source archive or checkout
 
-Download the [v0.10.1 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.10.1.tar.gz)
-and extract it, or check out tag `v0.10.1`. The installer needs POSIX `sh` and
+Download the [v0.11.0 source archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.11.0.tar.gz)
+and extract it, or check out tag `v0.11.0`. The installer needs POSIX `sh` and
 Python 3's standard library. From that source directory:
 
 ```sh
@@ -257,6 +257,6 @@ sh uninstall.sh --config-dir /absolute/path/to/v2-opencode-config --apply
 Uninstall without `--apply` previews; `--apply` archives only this package under
 `azpr-v2-backups` and leaves the private state directory for you to delete.
 For a native installation, remove the entry you added, for example
-`opencode plugin remove opencode-azure-devops-pr-review@0.10.1` or
-`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.10.1'`;
+`opencode plugin remove opencode-azure-devops-pr-review@0.11.0` or
+`opencode plugin remove 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.11.0'`;
 the external settings, PAT file and private review state remain available.
