@@ -1986,13 +1986,19 @@ report, a check's table), which is what happened last and offers nothing.
   and those of that session: the runtime answers a command typed there
   (`/pr-comment` in the session that holds the report) in that session, and a
   preview planned after the report takes the report's place. The conversation
-  is the one the session itself names (its metadata). Its notices are read from the
-  server, since the host has them only while the conversation is on screen
-  or in a tab: what waits in its inbox and what was delivered since (a
-  notice is delivered once the conversation's model runs). The inbox is read
+  is the one the session itself names (its metadata). Wherever the panel is
+  shown, the conversation's notices are read from the server, once: the host
+  has them only while the conversation is on screen or in a tab, and then only
+  those among its newest 20 messages, which a model that fixes what a review
+  found pushes out within one turn, since each of its steps is a message. Read
+  are what waits in its inbox and what was delivered since (a
+  notice is delivered once the conversation's model runs): of its messages the
+  synthetic ones, the kind AZPR writes, newest first and page by page to the
+  first one, also from before a compaction. The inbox is read
   first and the messages after it, so that a notice delivered between the
   two reads is in one of them, and what the inbox answered is kept when the
-  messages cannot be read. From the moment a session's notices are asked
+  messages cannot be read. Until that read has ended a panel that knows no run
+  says that it is loading. From the moment a session's notices are asked
   for, each notice the host reports for it is kept: while the requests are
   under way, after they failed, and afterwards. A read that was asked before
   the server reconnected is dropped when it answers, and everything is read
@@ -2112,14 +2118,16 @@ decided several things in it:
   so that the release of a drag of the bar picks no step it ends on, also one
   whose earlier press lost its release. A press on the track jumps there and
   goes on as a drag of the thumb; it does not page.
-- **Other sessions' data.** The host keeps the messages and the inbox of the
-  session on screen and of open tabs, and drops those of other sessions again.
-  The panel therefore reads the inbox of the report session from the server
-  itself (`client.session.inbox.list`) and keeps what it read, with each notice
-  that the host's events tell of since (an event names the notice beside the
-  item, as `inboxID`). What was read is not taken back: a notice that a person
-  removes from the conversation by undoing a prompt can still be shown, with
-  its steps, until the terminal UI is connected anew. A session the
+- **What the panel reads itself.** The host keeps the newest messages and the
+  inbox of the session on screen and of open tabs, and drops those of other
+  sessions again. The panel therefore reads the inbox of the report session
+  (`client.session.inbox.list`) and the notices of the conversation (its inbox
+  and `client.message.list`) from the server itself and keeps what it read,
+  with each notice that the host's events tell of since (an event names the
+  notice beside the item, as `inboxID`). When a person undoes a prompt and
+  writes on, OpenCode takes the messages after it away and says so
+  (`session.revert.committed`): what was read is dropped and read again, so
+  that no notice that is gone stays with its steps. A session the
   server no longer has is counted as deleted, not listed, whatever the host
   still holds of it and whatever a lookup under way answers later. Only the
   server's answer establishes that: a not-found error, a lookup that
@@ -2363,10 +2371,10 @@ The panel reads a document from its beginning when another one takes its
 place (a preview planned again), and keeps one empty row under its header,
 which the text that scrolls never touches. Where it has no document to show
 it says so: "No report or preview yet." while a run is under way, and "This
-run ended with no report or preview to show." once the run has a receipt (a
-run that was stopped, or one that failed before it had anything, with nothing
-before it to go back to), since "yet" would have a person wait for what is not
-coming.
+run has no report or preview to show here: see its receipt." once the run has
+a receipt (a run that was stopped, or one that failed before it had anything,
+with nothing before it to go back to), since "yet" would have a person wait
+for what is not coming.
 
 **The view is shipped as its source.** OpenCode compiles a plugin's JSX when
 it loads it, also in a package it installed (OpenTUI 0.9.0 and later,

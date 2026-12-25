@@ -267,13 +267,18 @@ export function lookupOutcome(looked, present) {
   return present ? 'exists' : 'missing';
 }
 
+// How many of a session's notices are asked for at once: the most that OpenCode gives in one answer.
+const NOTICE_PAGE = 200;
+
 /**
- * What the panel reads of sessions other than the one on screen, and when. It is kept apart from the
- * view so that the order of its requests and their races are tested with delayed answers.
+ * What the panel reads from the server: the notices of the conversation, of which the host has only the
+ * newest messages, and what waits in other sessions than the one on screen. It is kept apart from the view
+ * so that the order of its requests and their races are tested with delayed answers.
  *
  * The host is asked through the functions given:
  *   inbox(sessionID)   → what waits in that session's inbox (an array, or `{ data }`)
- *   context(sessionID) → that session's messages since the last compaction; optional
+ *   delivered(sessionID, page) → that session's notices among its messages, newest first, one page: `page` holds the
+ *                        `limit` and, after the first page, its `cursor.next` as `cursor`; `{ data, cursor }`; optional
  *   lookup(sessionID)  → load the session itself into the host (nothing it holds)
  *   present(sessionID) → whether the host has the session now
  *   list(cursor)       → a page of the server's sessions, `{ data, cursor }`; optional
@@ -297,7 +302,7 @@ export function lookupOutcome(looked, present) {
  * - The entries of the `kept` sessions read last are held; one that was let go is read again when needed.
  *   A session with a read under way is held beside them and is not let go before that read has ended.
  */
-export function createReader({ inbox, context, lookup, present, list, changed = () => {}, pause = ms => new Promise(done => setTimeout(done, ms)), kept = 24 }) {
+export function createReader({ inbox, delivered, lookup, present, list, changed = () => {}, pause = ms => new Promise(done => setTimeout(done, ms)), kept = 24 }) {
   let connection = 0, disposed = false;
   let known = {}, read = {};
   const fetched = new Map();    // session → entries read from the server or reported since; the session read last comes last
@@ -340,10 +345,10 @@ export function createReader({ inbox, context, lookup, present, list, changed = 
   };
 
   /**
-   * Read a session's notices into what is held of it: its inbox and, with `delivered`, its messages.
+   * Read a session's notices into what is held of it: its inbox and, with `messages`, the delivered ones.
    * Throws when a request failed; what the other one answered is held all the same.
    */
-  async function fetchEntries(sessionID, delivered) {
+  async function fetchEntries(sessionID, messages) {
     const asked = connection;
     const stale = () => asked !== connection || disposed || gone(sessionID);
     if (stale()) return;
@@ -351,10 +356,16 @@ export function createReader({ inbox, context, lookup, present, list, changed = 
     if (stale()) return;
     // With what is held of this session already: what was read before, and what the host reported meanwhile.
     keep(sessionID, mergeEntries(fetched.get(sessionID) ?? [], listOf(pending)));
-    if (!delivered || !context) return;
-    const told = await context(sessionID);
-    if (stale()) return;
-    keep(sessionID, mergeEntries(listOf(told).filter(entry => entry?.type === 'synthetic'), fetched.get(sessionID) ?? []));
+    if (!messages || !delivered) return;
+    // All of them, page by page: the review shown can be older than the last notices of a long conversation.
+    for (let cursor; ;) {
+      const told = await delivered(sessionID, { limit: NOTICE_PAGE, ...(cursor === undefined ? {} : { cursor }) });
+      if (stale()) return;
+      keep(sessionID, mergeEntries(listOf(told).filter(entry => entry?.type === 'synthetic'), fetched.get(sessionID) ?? []));
+      const next = told?.cursor?.next;
+      if (listOf(told).length < NOTICE_PAGE || typeof next !== 'string' || next === cursor) return;
+      cursor = next;
+    }
   }
 
   /** Look a session up: one lookup, or the wait for its next attempt, at a time. */
@@ -398,9 +409,9 @@ export function createReader({ inbox, context, lookup, present, list, changed = 
     // Held from now on, also while it is empty: every notice the host reports for this session is kept.
     if (!fetched.has(sessionID)) keep(sessionID, []);
     const asked = connection;
-    const attempt = async (left, delivered) => {
+    const attempt = async (left, messages) => {
       try {
-        await fetchEntries(sessionID, delivered);
+        await fetchEntries(sessionID, messages);
         if (asked !== connection) return;
         if (!report || reportIn(syntheticOf(fetched.get(sessionID) ?? [], []))) return;
       } catch (error) {
@@ -500,6 +511,8 @@ const short = title => String(title).replace(TITLE, '');
 // attempt after them (stageName in attribution.mjs: "Review (reviewer 1 of 2, part 3 of 7), attempt 2").
 const STAGE_TITLE = /^([^()]*?)(?: \(([^()]*)\))?(?:, attempt (\d+))?$/;
 
+/** The stages of a run in the order they run, by their names (`ROLES` in config.mjs, which this process does not load). */
+export const PIPELINE = ['Fix check', 'Review', 'Duplicate check', 'Severity rating', 'Comment plan'];
 /**
  * The order of two session rows by their names: numbers by value ("part 2 of 12" before "part 10 of 12"). A name of
  * the runtime's form is compared by its stage and label, without the parentheses, and then by its attempt, so that a
@@ -511,8 +524,8 @@ function sessionOrder(a, b) {
     const match = STAGE_TITLE.exec(label);
     return match ? { name: match[2] === undefined ? match[1] : `${match[1]} ${match[2]}`, attempt: Number(match[3] ?? 1) } : { name: label, attempt: 1 };
   };
-  const x = parse(a), y = parse(b);
-  return x.name.localeCompare(y.name, 'en', { numeric: true }) || x.attempt - y.attempt;
+  const x = parse(a), y = parse(b), place = name => PIPELINE.findIndex(stage => name.startsWith(stage));
+  return place(x.name) - place(y.name) || x.name.localeCompare(y.name, 'en', { numeric: true }) || x.attempt - y.attempt;
 }
 
 /**
@@ -567,9 +580,9 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // of commands typed in this session, which the runtime answers here (IDs sort by creation time across sessions).
   const conversation = conversationOf(self) ?? sessionID;
   if (conversation !== sessionID && !source.session(conversation) && known[conversation] !== 'missing') needs.add(conversation);
-  // The host holds the notices of the session on screen and of open tabs only: those of the conversation are
-  // read from the server, once, whether or not the host knows the conversation itself.
-  const notes = conversation !== sessionID && known[conversation] !== 'missing' && !read[`${conversation}:notices`] ? { sessionID: conversation, token: 'notices' } : undefined;
+  // Of the session on screen and of open tabs the host holds the newest messages, and every step of a model is one:
+  // the conversation's notices are read from the server, once, wherever the panel is and whatever the host holds.
+  const notes = known[conversation] !== 'missing' && !read[`${conversation}:notices`] ? { sessionID: conversation, token: 'notices' } : undefined;
   const entries = conversation === sessionID ? entriesOf(conversation)
     : mergeEntries(entriesOf(conversation), entriesOf(sessionID)).sort((a, b) => byCreation(a.id, b.id));
   const notices = noticesOf(entries);
@@ -664,7 +677,8 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   const markdown = readable(found || own);
   // A queued report waits in its session's inbox, which the host loads only for the session on screen.
   const inbox = !found && held ? { sessionID: document.session, token: document.token } : undefined;
-  const loading = !markdown && (awaited || (inbox !== undefined && !read[`${inbox.sessionID}:${inbox.token}`]));
+  // Nor is it said that there is no run before the conversation's notices were read.
+  const loading = !markdown && (awaited || (inbox !== undefined && !read[`${inbox.sessionID}:${inbox.token}`]) || (run === undefined && notes !== undefined));
 
   // Candidates: what the host lists for these runs, what their receipts name, and the report session.
   const stages = new Map();

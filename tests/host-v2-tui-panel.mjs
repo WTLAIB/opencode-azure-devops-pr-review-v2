@@ -646,7 +646,7 @@ try {
   await see(shown => !/\[s\] Stop this run…/.test(shown), 'A run that has ended is still offered to be stopped.');
   // Nothing more is coming of that run, and the panel does not say "yet" of it. It was stopped while its four
   // reviewer sessions were at work: no later stage had a session, and none of the four holds a report to keep.
-  await see(shown => /4 session\(s\) were deleted when their run ended\./.test(shown) && /This run ended with no report or preview to show\./.test(shown), 'The panel does not say that the stopped run left nothing to show.');
+  await see(shown => /4 session\(s\) were deleted when their run ended\./.test(shown) && /This run has no report or preview to show here: see its receipt\./.test(shown), 'The panel does not say that the stopped run left nothing to show.');
   const afterStop = await inbox();
   assert.ok(afterStop.some(text => text.startsWith(`[AZPR ${stopped}] Authorization revoked and cancellation requested`)), 'The runtime did not take the step like a typed /pr-stop, in the session on screen.');
   const cancelled = afterStop.find(text => text.startsWith(`[AZPR ${stopped}] CANCELLED`));
@@ -995,8 +995,8 @@ try {
   assert.match(screen(), /F-3 — `refund` drops the guard/, 'The list does not show the finding in refund.ts.');
   type('F-1');
   // One frame shows F-1 with its level, no other finding, and no heading above F-1: the host draws a list with a
-  // search of its own flat.
-  await see(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
+  // search of its own flat. (The conversation beside the list shows the preview's headings: a finding's ID and its path.)
+  await see(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`|\/)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
     'Typing the ID did not list that finding alone, with its level and without a heading: the list was not searched by AZPR\'s own search.');
   key('Enter');
   await see(/F-1: how is it published\?/, 'Picking a finding did not ask what happens to it.');
@@ -1300,7 +1300,17 @@ try {
   // 13. The step of a run under way stands where a step of its review stands once the run has ended. In a terminal of
   // 120 columns the panel is about half as wide and a preview's steps take two rows: a click aimed at "Stop this run…"
   // in the moment the run ends lands on "Reset adjustments…", which asks before it clears what a person adjusted.
+  // The conversation went on after the review, as it does while a model fixes what was found: its newest messages, all
+  // that a terminal loads of a conversation it opens, hold no notice of AZPR's. The panel is about the review all the same.
   await closeTerminal();
+  const went = requests.length;
+  for (let more = 1; more <= 10; more++) {
+    await api(`/api/session/${origin}/prompt`, { text: `One more thing (${more}).` });
+    await api(`/api/experimental/session/${origin}/wait`, {});
+  }
+  turns.push(...requests.slice(went));
+  const newest = (await api(`/api/session/${origin}/message?limit=20`)).data;
+  assert.ok(newest.length === 20 && newest.every(message => message.type !== 'synthetic'), `The conversation's newest messages still hold a notice, so this does not show what it is for: ${newest.map(message => message.type).join(', ')}`);
   await openTerminal(120, 46);
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'The panel does not offer the preview of the review made with --since.');
@@ -1355,6 +1365,8 @@ try {
   assert.equal((await inbox()).slice(toldThen).filter(text => /\] STARTED \/pr-/.test(text)).length, 1, 'The reset was sent more than once.');
   assert.equal(azure.state.threads.length, threadsThen, 'A preview posted something.');
   result.reset = `in a terminal of 120 columns (a panel of ${twoRows.width}) a click where "Stop this run…" stood until its run ended meets "Reset adjustments…", which asks first with "no" first; only "yes" lifts the adjustments`;
+
+  result.longConversation = 'the panel names the review and offers its steps in a conversation whose newest 20 messages hold no notice of AZPR\'s';
 
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');

@@ -83,7 +83,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   const panel = panelAt(f);
   assert.deepEqual(stepsOf(panel), [N, 'COMPLETE', ['Preview comments', 'Adjust findings…', 'Review new commits…']]);
   assert.deepEqual(panel.rows.map(row => [row.label, row.state, row.report, f.sessions.get(row.id).metadata.azpr.run]),
-    [['Severity rating', 'complete', true, N], ['Duplicate check', 'complete', false, N], ['Fix check', 'complete', false, N], ['Review (reviewer 1 of 2)', 'complete', false, N], ['Review (reviewer 2 of 2)', 'complete', false, N]]);
+    [['Severity rating', 'complete', true, N], ['Fix check', 'complete', false, N], ['Review (reviewer 1 of 2)', 'complete', false, N], ['Review (reviewer 2 of 2)', 'complete', false, N], ['Duplicate check', 'complete', false, N]]);
   assert.equal(panel.markdown, report);
 
   // The saved review says what it is by itself, and the earlier review's record is as it was, byte for byte.
