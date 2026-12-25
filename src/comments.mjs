@@ -283,16 +283,19 @@ export const NEXT_ROUND = 'after a push, in the conversation: check which findin
  * The examples of adjusting a review's findings that a text gives: each the command as a person can type it, and what
  * it does. They hold this review's own finding IDs, so that none is refused for the finding it names, and, since each
  * list replaces the saved one, what is saved and one step more. [] where no finding is left to adjust.
+ *
+ * Both take findings whose level nobody changed, and the first leaves one of those to the second: typed one after the
+ * other, in either order, neither takes back what is saved or what the other did. Where fewer than two such findings
+ * are left, both are of one finding.
  */
 export function adjustExamples(review) {
   const { excluded, severity } = adjustmentsOf(review);
   const remaining = commentFindings(review);
-  if (!remaining.length) return [];
-  const more = remaining.slice(0, excluded.length ? 1 : 2).map(finding => finding.id);
-  // Of the findings whose level is as the review gave it, one that the first example leaves in, where there is one:
-  // a person can then type both, one after the other, and the second takes nothing back.
   const untouched = remaining.filter(finding => !Object.hasOwn(severity, finding.id));
-  const target = untouched.find(finding => !more.includes(finding.id)) ?? untouched[0] ?? remaining[0];
+  const from = untouched.length ? untouched : remaining.slice(0, 1);
+  if (!from.length) return [];
+  const more = from.slice(0, Math.max(1, Math.min(excluded.length ? 1 : 2, from.length - 1))).map(finding => finding.id);
+  const target = from[more.length] ?? from[0];
   const level = target.severity === 'low' ? 'medium' : 'low';
   const kept = Object.entries(severity).filter(([id]) => id !== target.id).map(([id, to]) => `${id}=${to}`);
   return [[`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}, then read the new preview`],

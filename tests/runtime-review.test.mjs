@@ -1592,7 +1592,7 @@ test('every command that adjusts findings is taken as a review\'s receipt, its r
   }
   // So is each that a preview then lists, whichever was typed before it.
   for (const [own, ...expected] of [['', '/pr-comment --exclude F-2,F-4,F-5', '/pr-comment --severity F-5=medium', '/pr-comment --reset'],
-    ['/pr-comment --exclude F-4 --severity F-2=low', '/pr-comment --exclude F-4,F-2', '/pr-comment --severity F-2=low,F-5=low', '/pr-comment --reset']]) {
+    ['/pr-comment --exclude F-4 --severity F-2=low', '/pr-comment --exclude F-4,F-5', '/pr-comment --severity F-2=low,F-5=low', '/pr-comment --reset']]) {
     if (own) preview = await typed(own);
     assert.deepEqual(adjusting(next(preview)), expected);
     const [exclude, severity] = expected;
@@ -1601,7 +1601,7 @@ test('every command that adjusts findings is taken as a review\'s receipt, its r
     assert.match(preview, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${review}\\n[^]*\\nAdjusted by a person: `));
   }
   const reset = await typed('/pr-comment --reset');
-  assert.match(reset, /\] PREVIEW; [^]*\nAdjusted by a person: restored F-2; restored F-4; F-5 severity low → high\./);
+  assert.match(reset, /\] PREVIEW; [^]*\nAdjusted by a person: restored F-4; restored F-5; F-2 severity low → high\./);
   assert.deepEqual(next(reset), ['/pr-comment --publish', '/pr-comment --exclude F-2,F-4', '/pr-comment --severity F-5=low', '/pr-comment --show', '/pr-review --since']);
 
   // Another review of the PR, whose comments are posted before they are planned once more: they are listed as a
@@ -1690,8 +1690,8 @@ test('a comment command without an ID acts on the review this conversation used 
   assert.equal(next(preview), [
     `Next (no review ID is needed while ${newer} is this conversation's current review):`,
     row('/pr-comment --publish', 'post this preview as the PAT owner (safe to repeat)'),
-    row(`/pr-comment --exclude ${first},${second}`, `leave ${first} and ${second} out, then read the new preview`),
-    row(`/pr-comment --severity ${first}=low`, `publish ${first} as low, then read the new preview`),
+    row(`/pr-comment --exclude ${first}`, `leave ${first} out, then read the new preview`),
+    row(`/pr-comment --severity ${second}=low`, `publish ${second} as low, then read the new preview`),
     row('/pr-comment --show', 'show this preview again (no model)'),
     row('/pr-review --since', 'after a push, in the conversation: check which findings are fixed and review what changed'),
     'Each --exclude or --severity list replaces the saved one. For another review add its ID; /pr-comment --list shows them.'].join('\n'));

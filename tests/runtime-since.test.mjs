@@ -609,11 +609,12 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     { id: 'F-3', severity: 'high', summary: 'Later defect (pass 1)' }, { id: 'F-4', severity: 'high', summary: 'Later defect (pass 2)' }];
   const carried = R => `Adjustments carried from review ${R} (not stated on the PR):\n- Excluded from publication: F-1\n- F-2: severity high → low\n\n`;
   // What the receipt and the report give as examples keeps what was carried, as each list replaces the saved one, and adds one finding.
-  const commands = commandList('/pr-comment --exclude F-1,F-2', '/pr-comment --severity F-2=low,F-3=low');
+  // Neither names F-2, whose level the person changed, as one more: typed one after the other they take nothing back.
+  const commands = commandList('/pr-comment --exclude F-1,F-3', '/pr-comment --severity F-2=low,F-4=low');
   const index = '\n\nhigh: 2 · medium: 0 · low: 1\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| 🔴 high | F-3 — Later defect (pass 1) | head:/src/A.java:1 |\n| 🔴 high | F-4 — Later defect (pass 2) | head:/src/A.java:1 |\n' +
     '| 🔵 low | F-2 — Fixture defect (pass 2, shard 1/1) | head:/src/A.java:1 |\n\nReviewed source commit: `eeeeeeeeeeee`\n\nReported new since the review of `bbbbbbbbbbbb`: F-3, F-4\n\n';
-  const steps = (N, typed) => nextSteps(N, '/pr-comment --publish                   post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2           leave F-2 out as well, then read the new preview',
-    '/pr-comment --severity F-2=low,F-3=low  publish F-3 as low, then read the new preview', '/pr-comment --reset                     undo your adjustments, then read the new preview', '/pr-comment --show                      show this preview again (no model)',
+  const steps = (N, typed) => nextSteps(N, '/pr-comment --publish                   post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-3           leave F-3 out as well, then read the new preview',
+    '/pr-comment --severity F-2=low,F-4=low  publish F-4 as low, then read the new preview', '/pr-comment --reset                     undo your adjustments, then read the new preview', '/pr-comment --show                      show this preview again (no model)',
     `${typed.padEnd(38)}  ${NEXT_ROUND}`);
   // What is in the way as those findings are adjusted: the one left out and the lowered one are not.
   const standing = 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 2 high (F-3, F-4). Not in the way: 1 low (F-2); 1 left out by a person (F-1).';
@@ -660,15 +661,18 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.ok(f.azure.state.threads.every(thread => !thread.comments[0].content.includes('F-1')), 'The finding a person left out is nowhere on the PR.');
   }
 
-  // The commands that the receipt gives as examples are taken as they are printed, each on a review of its own: what
-  // was carried stays, and one finding more is left out or lowered.
-  for (const [index, said] of ['excluded F-2', 'F-3 severity high → low'].entries()) {
+  // The commands that the receipt gives as examples are taken as they are printed, one after the other and in either
+  // order, each time on a review of its own: what was carried stays, one finding more is left out and one is lowered.
+  for (const order of [[0, 1], [1, 0]]) {
     const { f, N, receipt } = await carrying('');
     const typed = [...commentCommands(receipt).matchAll(/`\/pr-comment (--(?:exclude|severity) [^`]+)`/g)].map(match => match[1]);
     assert.equal(typed.length, 2);
-    const preview = await f.command('pr-comment', typed[index]);
-    assert.ok(preview.includes(`] PREVIEW; source review=${N}\n`) && preview.includes(`\nAdjusted by a person: ${said}. `), preview);
-    assert.deepEqual((await savedReview(f, N)).adjustments.excluded, index ? ['F-1'] : ['F-1', 'F-2']);
+    for (const index of order) {
+      const preview = await f.command('pr-comment', typed[index]);
+      assert.ok(preview.includes(`] PREVIEW; source review=${N}\n`) && preview.includes(`\nAdjusted by a person: ${['excluded F-3', 'F-4 severity high → low'][index]}. `), preview);
+    }
+    const { excluded, severity } = (await savedReview(f, N)).adjustments;
+    assert.deepEqual([excluded, severity], [['F-1', 'F-3'], { 'F-2': 'low', 'F-4': 'low' }]);
   }
 
   // Case 4: a preview, by the flag or by the setting. It is planned with the adjustments, in a run of its own.
