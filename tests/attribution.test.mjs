@@ -265,7 +265,7 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   // a usable review's findings were checked, or that no session gave one.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, files: ['/src/a.ts', '/docs/x.md'], complete: true, findings: ['F-1'] };
   const movedOpening = '**The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change. Azure DevOps lists 2 changed path(s) between the two (see Checks and limitations); reported findings in them: F-1.**';
-  assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n**Coverage:**`));
+  assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Each finding was checked against the source only by the reviewer that reported it.**\n\n**Coverage:**`));
   const movedUnusable = renderFinalReport({ ...unusable, sourceMoved: move, method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
   assert.ok(movedUnusable.startsWith(`${movedOpening}\n\n**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**\n\n**Coverage:**`), movedUnusable);
   assert.doesNotMatch(movedUnusable, /findings were checked by their reviewer/i);
@@ -340,7 +340,7 @@ test('a report states status, coverage and method separately and keeps items tha
     coverageSummary: coverage({ complete: false, unreviewedFiles: 1, reasons: ['shard-failed'], files: 2, reviewedOnce: 1, reviewedByAll: 1, failedSessions: 1 }) });
   const report = renderFinalReport(review, 'en');
   // First what the findings are, then the coverage: one number for one pass.
-  assert.match(report, /^\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 1\/2 changed file\(s\) reviewed\n\n## PR Review Summary\n/);
+  assert.match(report, /^\*\*Each finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 1\/2 changed file\(s\) reviewed\n\n## PR Review Summary\n/);
   assert.match(report, /## Reported findings\n\n### F-1/);
   assert.match(report, /## Findings that need more information \(not eligible for comments\)\n\n### F-2 — Unchecked claim/);
   assert.match(report, /- \*\*F-1 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\./);
@@ -353,7 +353,7 @@ test('a report states status, coverage and method separately and keeps items tha
   assert.match(clean, /\n\n## Finding decisions\n\nNone reported\.$/);
   // What a report opens with, paragraph by paragraph, in each language.
   const opening = (status, language, count) => renderFinalReport({ ...review, status }, language).split('\n\n').slice(0, count);
-  const banner = { en: '**Reported findings were checked by their reviewer against the source; no separate verification ran.**', 'zh-TW': '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**', 'zh-CN': '**报告的发现由审查者依源码自行查证；没有另外的验证。**' };
+  const banner = { en: '**Each finding was checked against the source only by the reviewer that reported it.**', 'zh-TW': '**每則發現僅由提出它的審查者依原始碼查證。**', 'zh-CN': '**每则发现仅由提出它的审查者依源码查证。**' };
   const covered = { en: '**Coverage:** incomplete (1 changed file(s) not reviewed) — 1/2 changed file(s) reviewed', 'zh-TW': '**覆蓋範圍:** 不完整 (1 個變更檔未審查) — 已審查 1/2 個變更檔', 'zh-CN': '**覆盖范围:** 不完整 (1 个变更文件未审查) — 已审查 1/2 个变更文件' };
   const moved = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [], complete: true, findings: [] };
   for (const [language, partial, overview] of [
@@ -503,10 +503,10 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
 
 test('a report shows the level in effect with the reviewer\'s own where the rating changed it, and a merged report as a decision', () => {
   const report = renderFinalReport(twoPasses(), 'en');
-  assert.match(report, /^\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\* complete — 3\/3 changed file\(s\) reviewed, 2\/3 in all 2 passes\n\n## PR Review Summary\n\nhigh: 1 · medium: 0 · low: 1\n\n/);
+  assert.match(report, /^\*\*Each finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 3\/3 changed file\(s\) reviewed, 2\/3 in all 2 passes\n\n## PR Review Summary\n\nhigh: 1 · medium: 0 · low: 1\n\n/);
   // The summary and the heading carry the rating's level; the heading adds the reviewer's own only where it differs.
   assert.match(report, /\n\| 🔴 high \| F-1 — Defect F-1 \| head:\/src\/a\.ts:3 \|\n\| 🔵 low \| F-3 — Defect F-3 \| head:\/src\/a\.ts:3 \|\n/);
-  assert.match(report, /\n## Reported findings\n\n### F-1 — Defect F-1 \(high; reviewer: medium\)\n\n\*\*Location:\*\* head:\/src\/a\.ts:3\n/);
+  assert.match(report, /\n## Reported findings\n\n### F-1 — Defect F-1 \(high; reviewer: medium\)\n\n\*\*Location:\*\* `head:\/src\/a\.ts:3`\n/);
   assert.match(report, /\n### F-3 — Defect F-3 \(low\)\n/);
   assert.match(renderFinalReport(twoPasses(), 'zh-TW'), /\n## 回報的問題\n\n### F-1 — Defect F-1 \(high; 審查者: medium\)\n/);
   assert.match(renderFinalReport(twoPasses(), 'zh-CN'), /\n## 报告的问题\n\n### F-1 — Defect F-1 \(high; 审查者: medium\)\n/);
@@ -536,7 +536,7 @@ test('a report gives the rating\'s reason under each finding whose level the rat
     const report = renderFinalReport(review([lowered, raised, ...others]), language), plain = renderFinalReport(review([lowered, raised, ...others].map(bare)), language);
     // Each is a paragraph of its own between where the finding is (and what became of an earlier one) and its evidence.
     const [, evidence] = /\n\n\*\*Location:[^\n]*\n\n(\*\*[^\n]*\*\*)\n\ne\n\n/.exec(plain.replaceAll(/\*\*(?:位置|Location):/g, '**Location:')) ?? [];
-    assert.ok(report.includes(`(low; ${{ en: 'reviewer', 'zh-TW': '審查者', 'zh-CN': '审查者' }[language]}: high)\n\n**${{ en: 'Location', 'zh-TW': '位置', 'zh-CN': '位置' }[language]}:** head:/src/a.ts:3\n\n**${label}:** ${said}\n\n${evidence}\n\ne\n`), report);
+    assert.ok(report.includes(`(low; ${{ en: 'reviewer', 'zh-TW': '審查者', 'zh-CN': '审查者' }[language]}: high)\n\n**${{ en: 'Location', 'zh-TW': '位置', 'zh-CN': '位置' }[language]}:** \`head:/src/a.ts:3\`\n\n**${label}:** ${said}\n\n${evidence}\n\ne\n`), report);
     assert.match(report, new RegExp(`\\n\\*\\*(?:Earlier finding|先前的發現|先前的发现):[^\\n]*abcd1234[^\\n]*\\n\\n\\*\\*${label}:\\*\\* It loses stored data\\.\\n\\n`));
     // Two paragraphs, and the report of the same review without them otherwise.
     assert.equal(report.split(`**${label}:**`).length - 1, 2, language);
@@ -557,8 +557,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
   // The sentences, in each language a report is written in. A text holds the ones its record calls for, in this
   // order: the passes, sessions that failed, the reviewers' own checks, the duplicate check, the rating, the end.
   const sentences = {
-    en: { join: ' ', one: 'One reviewer session per shard reviewed the changed files.', several: n => `${n} independent reviewer passes reviewed the changed files, each shard in a session of its own.`,
-      oneAsked: 'One reviewer session per shard was asked to review the changed files.', severalAsked: n => `${n} independent reviewer passes were asked to review the changed files, each shard in a session of its own.`,
+    en: { join: ' ', one: 'One reviewer session per shard was asked to review the changed files.', several: n => `${n} independent reviewer passes were asked to review the changed files, each shard in a session of its own.`,
       failed: (count, of) => `${count} of the ${of} reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed.`,
       checks: 'Each reviewer checked its own findings against the source it read, and the runtime checked the form and source of every reported finding.',
       none: 'No reviewer session gave a usable review, so the findings on record are observations that nothing checked.',
@@ -567,8 +566,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       unchecked: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
       rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', fromText: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
       own: 'The severities are the reviewers\' own.', end: 'No separate verification ran, and nothing was decided by voting.' },
-    'zh-TW': { join: '', one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
-      oneAsked: '每個分片的變更檔交由一個審查工作階段審查。', severalAsked: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+    'zh-TW': { join: '', one: '每個分片的變更檔交由一個審查工作階段審查。', several: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
       failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
       checks: '審查者依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
       none: '沒有任何審查工作階段提供可用的審查結果，紀錄中的發現僅為未經查證的觀察。',
@@ -577,8 +575,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       unchecked: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
       rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', fromText: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
       own: '嚴重度由審查者自行評定。', end: '沒有另外的驗證，也不是多數決。' },
-    'zh-CN': { join: '', one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
-      oneAsked: '每个分片的变更文件交由一个审查会话审查。', severalAsked: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+    'zh-CN': { join: '', one: '每个分片的变更文件交由一个审查会话审查。', several: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
       failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
       checks: '审查者依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
       none: '没有任何审查会话提供可用的审查结果，记录中的发现仅为未经查证的观察。',
@@ -598,12 +595,12 @@ test('the provenance says how the findings were produced, in fixed sentences fro
     ['three passes, each shard in a session of its own', passes([2, 0], [2, 0], [2, 0]), s => [s.several(3), s.checks, s.rated, s.end]],
     // Sessions that failed or gave no usable review are counted against all reviewer sessions, right after the passes,
     // which were then asked to review; only the sessions that gave a usable review checked their findings.
-    ['one session of the second pass failed', passes([2, 0], [2, 1]), s => [s.severalAsked(2), s.failed(1, 4), s.some, s.rated, s.end]],
-    ['every session of the second pass failed', passes([2, 0], [2, 2]), s => [s.severalAsked(2), s.failed(2, 4), s.some, s.rated, s.end]],
-    ['two of the only pass\'s three sessions failed', passes([3, 2]), s => [s.oneAsked, s.failed(2, 3), s.some, s.rated, s.end]],
+    ['one session of the second pass failed', passes([2, 0], [2, 1]), s => [s.several(2), s.failed(1, 4), s.some, s.rated, s.end]],
+    ['every session of the second pass failed', passes([2, 0], [2, 2]), s => [s.several(2), s.failed(2, 4), s.some, s.rated, s.end]],
+    ['two of the only pass\'s three sessions failed', passes([3, 2]), s => [s.one, s.failed(2, 3), s.some, s.rated, s.end]],
     // Where no session gave a usable review, no reviewer checked anything that is on record.
-    ['no session gave a usable review', { ...passes([2, 2], [2, 2]), ...rating('first', 0, 0) }, s => [s.severalAsked(2), s.failed(4, 4), s.none, s.own, s.end]],
-    ['the one session gave no usable review', { ...passes([1, 1]), ...rating('first', 0, 0) }, s => [s.oneAsked, s.failed(1, 1), s.none, s.own, s.end]],
+    ['no session gave a usable review', { ...passes([2, 2], [2, 2]), ...rating('first', 0, 0) }, s => [s.several(2), s.failed(4, 4), s.none, s.own, s.end]],
+    ['the one session gave no usable review', { ...passes([1, 1]), ...rating('first', 0, 0) }, s => [s.one, s.failed(1, 1), s.none, s.own, s.end]],
     // The duplicate check: it merged, it compared and merged nothing, it failed, or some of each; nothing is said when none started.
     ['a duplicate check that merged', check(2, 0, 3), s => [s.one, s.checks, s.merged, s.rated, s.end]],
     ['duplicate checks that merged nothing', check(2, 0, 0), s => [s.one, s.checks, s.nothing, s.rated, s.end]],
@@ -624,7 +621,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
     ['one that left levels as they were', fromText(25, 5), s => [s.one, s.checks, s.fromText, s.kept(5), s.end]],
     ['one that set none', fromText(0, 3), s => [s.one, s.checks, s.own, s.end]],
     ['a word of another version', fromText(3, 0, { basis: 'other' }), s => [s.one, s.checks, s.fromText, s.end]],
-    ['all of it at once', { ...passes([2, 0], [2, 1]), ...check(3, 1, 2), ...rating('first', 4, 2) }, s => [s.severalAsked(2), s.failed(1, 4), s.some, s.merged, s.unchecked(1), s.rated, s.kept(2), s.end]],
+    ['all of it at once', { ...passes([2, 0], [2, 1]), ...check(3, 1, 2), ...rating('first', 4, 2) }, s => [s.several(2), s.failed(1, 4), s.some, s.merged, s.unchecked(1), s.rated, s.kept(2), s.end]],
   ];
   for (const [language, s] of Object.entries(sentences)) for (const [name, record, expected] of cases) {
     assert.equal(methodText(method(record), language), expected(s).join(s.join), `${language}: ${name}`);
@@ -634,7 +631,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
   // The report puts the sentences between its disclaimer and the table, and the review's dispositions under it.
   const provenance = { mode: 'review', stages: [{ role: 'azpr-review-reviewer', model: 'p/a', sessions: 2, findings: 2 }, { role: 'azpr-review-reviewerb', model: 'p/b', sessions: 1, findings: 2 },
     { role: 'azpr-review-dedupe', model: 'p/a', sessions: 1, findings: 0 }, { role: 'azpr-review-rating', model: 'p/a', sessions: 1, findings: 0 }] };
-  const told = s => [s.severalAsked(2), s.failed(1, 4), s.some, s.merged, s.rated, s.end].join(s.join);
+  const told = s => [s.several(2), s.failed(1, 4), s.some, s.merged, s.rated, s.end].join(s.join);
   assert.equal(provenanceReport(provenance, twoPasses(), 'en'), '## AI review provenance (review)\n\n' +
     'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.\n\n' +
     '2 independent reviewer passes were asked to review the changed files, each shard in a session of its own. 1 of the 4 reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed. ' +
@@ -681,8 +678,8 @@ test('check reports and publication ledgers are deterministic', () => {
     ['m3', { kind: 'inline', findingId: 'F-2', path: '/b', startLine: 7, state: 'DELETED', threadId: 236, earlierAttempt: 'feedbeef' }]]) };
   const ledger = renderPublication(review, { counts: { VERIFIED: 1, FAILED: 1, DELETED: 1 }, readBack: 'complete' });
   assert.match(ledger, /PR summary: VERIFIED; thread=5/);
-  assert.match(ledger, /F-1 \(\/a:3\): FAILED; error=HTTP 503/);
-  assert.match(ledger, /F-2 \(\/b:7\): DELETED; thread=236/);
+  assert.match(ledger, /F-1 \(`\/a:3`\): FAILED; error=HTTP 503/);
+  assert.match(ledger, /F-2 \(`\/b:7`\): DELETED; thread=236/);
   assert.match(ledger, /FAILED entries are safe to retry with \/pr-comment abcdef12 --publish/);
   assert.match(ledger, /DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again/);
   assert.doesNotMatch(ledger, /UNVERIFIED entries are safe to retry/, 'Retrying never re-sends an item whose create returned a thread.');
@@ -934,8 +931,7 @@ test('the method of a --since review says what it builds on first, and of this r
       none: 'This review builds on review abcd1234 of commit cccccccccccc. No file had to be reviewed now, so no reviewer ran: 3 changed file(s) are carried from that review as it covered them.',
       checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which were asked to compare the source at the commit each was reported at with the source at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
       lost: count => `${count} of those sessions failed or gave no usable answer; their findings count as not fixed.`,
-      one: 'One reviewer session per shard reviewed the files reviewed now.', several: '2 independent reviewer passes reviewed the files reviewed now, each shard in a session of its own.',
-      oneAsked: 'One reviewer session per shard was asked to review the files reviewed now.', severalAsked: '2 independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.',
+      one: 'One reviewer session per shard was asked to review the files reviewed now.', several: '2 independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.',
       failed: (count, of) => `${count} of the ${of} reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed.`,
       checks: 'Each reviewer of this run checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
       some: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
@@ -951,8 +947,7 @@ test('the method of a --since review says what it builds on first, and of this r
       none: '本審查沿用 commit cccccccccccc 的審查 abcd1234。本次沒有需要審查的檔案，因此未啟動審查者：3 個變更檔沿用該審查的覆蓋結果。',
       checked: (findings, sessions) => `該審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，並要求其比對回報當時與目前這兩個 commit 的原始碼。此項檢查未執行程式，也沒有另外的驗證：對於修正，runtime 僅確認其指出的行確實有變動。`,
       lost: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；相關發現視為未修正。`,
-      one: '本次審查的檔案，每個分片由一個審查工作階段審查。', several: '本次審查的檔案經 2 次獨立審查，每個分片各使用一個工作階段。',
-      oneAsked: '本次審查的檔案，每個分片交由一個審查工作階段審查。', severalAsked: '本次審查的檔案已安排 2 次獨立審查，每個分片各使用一個工作階段。',
+      one: '本次審查的檔案，每個分片交由一個審查工作階段審查。', several: '本次審查的檔案已安排 2 次獨立審查，每個分片各使用一個工作階段。',
       failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
       checks: '本次的審查者依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
       some: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
@@ -968,8 +963,7 @@ test('the method of a --since review says what it builds on first, and of this r
       none: '本审查沿用 commit cccccccccccc 的审查 abcd1234。本次没有需要审查的文件，因此未启动审查者：3 个变更文件沿用该审查的覆盖结果。',
       checked: (findings, sessions) => `该审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，并要求其比对报告当时与目前这两个 commit 的源码。此项检查未运行代码，也没有另外的验证：对于修复，runtime 仅确认其指出的行确实有变动。`,
       lost: count => `其中 ${count} 个会话失败或没有可用的答案；相关发现视为未修复。`,
-      one: '本次审查的文件，每个分片由一个审查会话审查。', several: '本次审查的文件经 2 次独立审查，每个分片各使用一个会话。',
-      oneAsked: '本次审查的文件，每个分片交由一个审查会话审查。', severalAsked: '本次审查的文件已安排 2 次独立审查，每个分片各使用一个会话。',
+      one: '本次审查的文件，每个分片交由一个审查会话审查。', several: '本次审查的文件已安排 2 次独立审查，每个分片各使用一个会话。',
       failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
       checks: '本次的审查者依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
       some: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
@@ -989,8 +983,8 @@ test('the method of a --since review says what it builds on first, and of this r
   const cases = [
     ['one pass, every level of this run rated', {}, {}, s => [s.lead, s.checked(2, 1), s.one, s.checks, s.rated, s.end]],
     ['two passes', {}, passes([2, 0], [2, 0]), s => [s.lead, s.checked(2, 1), s.several, s.checks, s.rated, s.end]],
-    ['one session of the second pass failed', {}, passes([2, 0], [2, 1]), s => [s.lead, s.checked(2, 1), s.severalAsked, s.failed(1, 4), s.some, s.rated, s.end]],
-    ['one of two sessions of the only pass failed', {}, passes([2, 1]), s => [s.lead, s.checked(2, 1), s.oneAsked, s.failed(1, 2), s.some, s.rated, s.end]],
+    ['one session of the second pass failed', {}, passes([2, 0], [2, 1]), s => [s.lead, s.checked(2, 1), s.several, s.failed(1, 4), s.some, s.rated, s.end]],
+    ['one of two sessions of the only pass failed', {}, passes([2, 1]), s => [s.lead, s.checked(2, 1), s.one, s.failed(1, 2), s.some, s.rated, s.end]],
     ['a duplicate check that merged', {}, check(1, 0, 1), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.merged, s.rated, s.end]],
     ['a duplicate check that merged nothing, and one that failed', {}, check(2, 1, 0), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.nothing, s.unchecked, s.rated, s.end]],
     ['findings that got no usable rating', {}, rating('first', 1, 2), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.rated, s.kept, s.end]],
@@ -1103,7 +1097,7 @@ test('the report of a --since review has its opening first, marks each earlier f
   const review = (since = {}, extra = {}) => final('COMPLETE', { method: sinceMethod(since), snapshot: { ...final().snapshot, head },
     dispositions: [earlier('F-1'), earlier('F-2', 'medium', { origin: { ...CARRIED, location: 'head:/src/a`b.ts:9' } }), reported('F-8')], findings: [finding('F-1'), finding('F-2', 'medium'), finding('F-8')], ...extra });
   const texts = {
-    en: { checked: '**Reported findings were checked by their reviewer against the source; no separate verification ran.**',
+    en: { checked: '**Each finding was checked against the source only by the reviewer that reported it.**',
       carried: '**Earlier finding:** still there, reported in review abcd1234 of `cccccccccccc`', was: ', at `` head:/src/a`b.ts:9 ``', end: '.',
       now: '- **F-8 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.',
       decision: '- **F-1, F-2 — REPORTED:** from review abcd1234: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.',
@@ -1113,7 +1107,7 @@ test('the report of a --since review has its opening first, marks each earlier f
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
         gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which this review does not hold either', 'needs-info': 'it needed more information and was never reported' } },
-    'zh-TW': { checked: '**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**',
+    'zh-TW': { checked: '**每則發現僅由提出它的審查者依原始碼查證。**',
       carried: '**先前的發現:** 未修正，由 `cccccccccccc` 的審查 abcd1234 回報', was: '，當時位於 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通過 runtime 的形式與來源檢查；沒有另外的驗證。',
       decision: '- **F-1, F-2 — REPORTED:** 來自審查 abcd1234：於回報此發現的審查中由審查者自行查證；目前狀態見「先前的發現」。沒有另外的驗證。',
@@ -1123,7 +1117,7 @@ test('the report of a --since review has its opening first, marks each earlier f
         range: '其行號不在先前審查所讀取的檔案範圍內', binary: '檔案為二進位檔，無法比對', 'too-large': '檔案過大，無法比對', unreadable: '無法讀取其檔案在先前 commit 的內容',
         gone: '其檔案已不存在', renamed: 'Azure DevOps 列出涉及其路徑的重新命名，無法確認此路徑上仍為先前審查所見的檔案', base: '位於目標分支側，而此檔案在 PR 變更清單中的項目，無法確認與先前審查所見的相同；該側的行不進行逐行對照', location: '未指出行號',
         merged: '已併入 F-3，而 F-3 也已不在本審查中', 'needs-info': '需要更多資訊，未曾回報' } },
-    'zh-CN': { checked: '**报告的发现由审查者依源码自行查证；没有另外的验证。**',
+    'zh-CN': { checked: '**每则发现仅由提出它的审查者依源码查证。**',
       carried: '**先前的发现:** 未修复，由 `cccccccccccc` 的审查 abcd1234 报告', was: '，当时位于 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通过 runtime 的形式与来源检查；没有另外的验证。',
       decision: '- **F-1, F-2 — REPORTED:** 来自审查 abcd1234：于报告此发现的审查中由审查者自行查证；目前状态见“先前的发现”。没有另外的验证。',
@@ -1145,7 +1139,7 @@ test('the report of a --since review has its opening first, marks each earlier f
     assert.equal(renderFinalReport(review({ retired: rows }), language), report.slice(report.indexOf(w.checked)), language);
     // An earlier finding says so under its location, with the place it was reported at where its lines moved; a
     // finding this run reported says nothing of it.
-    assert.ok(report.includes(`\n\n**${language === 'en' ? 'Location' : '位置'}:** head:/src/a.ts:3\n\n${w.carried}${w.end}\n\n**`), `${language}: the mark`);
+    assert.ok(report.includes(`\n\n**${language === 'en' ? 'Location' : '位置'}:** \`head:/src/a.ts:3\`\n\n${w.carried}${w.end}\n\n**`), `${language}: the mark`);
     assert.ok(report.includes(`\n\n${w.carried}${w.was}${w.end}\n\n**`), `${language}: the earlier place`);
     assert.equal(report.split(w.carried).length - 1, 2, `${language}: two are earlier findings`);
     // The decisions tell what this run's checks passed from what the earlier review checked.
@@ -1242,7 +1236,7 @@ test('the report of a --since review has its opening first, marks each earlier f
   const mixed = renderFinalReport(review({}, { dispositions: [earlier('F-1'), own] }), 'en');
   assert.equal(mixed.split(mark).length - 1, 1);
   assert.equal(mixed.split('```json').length - 1, 1, 'Only the field a model wrote is printed: a row\'s word is no field of its finding.');
-  assert.ok(mixed.includes(`### F-8 — Defect F-8 (high)\n\n**Location:** head:/src/a.ts:3\n\n**Evidence and impact**`) && mixed.includes(`${extra}\n\n## Scope and versions`), mixed);
+  assert.ok(mixed.includes(`### F-8 — Defect F-8 (high)\n\n**Location:** \`head:/src/a.ts:3\`\n\n**Evidence and impact**`) && mixed.includes(`${extra}\n\n## Scope and versions`), mixed);
   assert.match(mixed, /- \*\*F-8 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\.\n- \*\*F-1 — REPORTED:\*\* from review abcd1234/);
   // In a review made without it, in the observations of a review that did not complete, and in a draft.
   const ordinary = renderFinalReport(final('COMPLETE', { dispositions: [own] }), 'en');
@@ -1347,7 +1341,7 @@ test('a review\'s receipt says what it builds on, by the forms of an ID and two 
   const receipt = renderReceipt(built, '', 'COMPLETE', '', english);
   assert.ok(receipt.includes('\nSince notice: this review builds on review abcd1234 (cccccccccccc → eeeeeeeeeeee): 2 file(s) reviewed now, 3 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 2.\n'), receipt);
   // The paragraph on the status is followed by what COMPLETE means for such a review.
-  assert.match(receipt, /\nStatus: COMPLETE means at least one review session produced a usable result\. [^\n]+\nFor this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review abcd1234 covered it\. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed\.\n/);
+  assert.match(receipt, /\nStatus: COMPLETE means at least one review session produced a usable result\. [^\n]+\nThis review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review abcd1234 covered it\. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed\.\n/);
   // A review that reported nothing says so, and a session of the check that failed is named, with what can be done
   // where a check of its findings is left to be made.
   const noticeOf = (since, more = {}) => /\nSince notice: [^\n]*: 2 file\(s\) reviewed now, 3 carried; ([^\n]*)\n/.exec(renderReceipt({ ...built, since: { ...built.since, method: sinceMethod(since) }, ...more }, '', 'COMPLETE', '', settings))[1];

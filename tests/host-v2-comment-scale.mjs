@@ -346,7 +346,7 @@ try {
     assert.match(shared[0].comments[0].content, new RegExp('^' + escaped('🔴 high: State lost where the guard was dropped\n\nTrigger, evidence and correction.\n\n' +
       '**📍 Also at** (the same defect; fix these places with it):\n' + grouped.slice(1).map(({ id, location }) => `- \`${location.replace(/^head:/, '')}\` (${id})`).join('\n') +
       `\n\n---\n${DISCLOSURE}\n\n`) + '<!-- azpr-comment:[a-f0-9]{32} -->\n\n<!-- azpr-comment:[a-f0-9]{32} -->$'), shared[0].comments[0].content);
-    assert.match(posted, new RegExp(`^- ${grouped.map(f => f.id).join(', ')} \\(${escaped(files[0])}:1\\): VERIFIED; thread=\\d+$`, 'm'), 'The receipt names the findings of the shared comment.');
+    assert.match(posted, new RegExp(`^- ${grouped.map(f => f.id).join(', ')} \\(\`${escaped(files[0])}:1\`\\): VERIFIED; thread=\\d+$`, 'm'), 'The receipt names the findings of the shared comment.');
     assert.match(summary, /^high: 20 · medium: 0 · low: 10$/m, 'The summary counts the rated levels.');
     for (const { id } of grouped) assert.match(summary, new RegExp(`\\| 🔴 high \\| ${id} — `), `${id} keeps its row in the summary index.`);
     assert.equal(planningMost, 2, 'Two planning pages were in flight at once, never more.');

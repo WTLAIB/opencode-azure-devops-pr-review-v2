@@ -61,7 +61,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   // The receipt: the status as for any review, one notice line with the two commits and the counts, and what COMPLETE means for such a review.
   assert.match(receipt, COMPLETE);
   assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 1 file(s) reviewed now, 1 carried; earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 2.\n`), receipt);
-  assert.ok(receipt.includes(`\nFor this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${R} covered it. `), receipt);
+  assert.ok(receipt.includes(`\nThis review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review ${R} covered it. `), receipt);
   // The next line says whether the PR can be wrapped up: which findings are in the way, and how to go on.
   assert.ok(receipt.includes(`; new findings: 2.\n\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${SINCE_HEAD.slice(0, 12)}. In the way: 4 high (F-1, F-2, F-3, F-4). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since in this conversation. A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.\n`), receipt);
   // The report opens with the round, what it builds on, what became of the earlier findings, where the new ones stand
@@ -69,7 +69,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   const report = f.notices.slice(from).find(n => n.sessionID === reportSession(receipt)).text;
   assert.ok(report.startsWith(`# AZPR ${N} — COMPLETE\n\n**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\` (the round before: \`${X.slice(0, 12)}\`, review ${R}) · 1 file(s) reviewed now, 1 carried\n\n**Earlier findings: 2**\n\n- Still there (2): F-1 (high), F-2 (high)\n\n` +
     '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.\n\n' +
-    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.\n\n**Reported findings were checked by their reviewer against the source'), report.slice(0, 1200));
+    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.\n\n**Each finding was checked against the source only by the reviewer'), report.slice(0, 1200));
   assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - The check's reason: F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - The check's reason: F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
   assert.equal(report.split(`**Earlier finding:** still there, reported in review ${R} of \`${X.slice(0, 12)}\`.`).length - 1, 2);
 
@@ -688,7 +688,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.equal(parts.note, standing);
     assert.ok(parts.document.startsWith(`${carried(R)}🤖 AI-generated review; not human review or approval.`), parts.document);
     assert.ok(parts.document.includes(index), parts.document);
-    assert.ok(parts.document.includes('\n\nInline comments prepared: 2\n\n### F-3 — /src/A.java:1-1\n') && parts.document.includes('\n\n### F-4 — /src/A.java:1-1\n') && parts.document.includes('\n\nSkipped findings:\n- F-2: Low severity.\n\n'), parts.document);
+    assert.ok(parts.document.includes('\n\nInline comments prepared: 2\n\n### F-3 — `/src/A.java:1-1`\n') && parts.document.includes('\n\n### F-4 — `/src/A.java:1-1`\n') && parts.document.includes('\n\nSkipped findings:\n- F-2: Low severity.\n\n'), parts.document);
     assert.equal(parts.tail, steps(N, `/pr-review --since${typed ? ` ${typed}` : ''}`));
     assert.deepEqual(nextIn(f, step.receipt), offer(N, { plan: false, publish: true, posts: 3, adjust: true, again: roundSent(sent), findings }));
     assert.deepEqual(panelOf(f), [step.run, 'PREVIEW', ['Post 3 comments…', 'Adjust findings…', 'Reset adjustments…', 'Review new commits…']]);
@@ -825,7 +825,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.ok(parts.document.startsWith(`${carried(R)}🤖 AI-generated review; not human review or approval.`), parts.document);
     assert.ok(parts.document.includes('\n\nhigh: 0 · medium: 0 · low: 1\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| 🔵 low | F-2 — Fixture defect (pass 2, shard 1/1) | head:/src/A.java:1 |\n\nReviewed source commit: `eeeeeeeeeeee`\n\nNothing was reported new since the review of `bbbbbbbbbbbb`.\n\n'), parts.document);
     assert.ok(parts.document.endsWith(`\n\nInline comments prepared: 0\n\nNo inline comments are proposed.\n\nSkipped findings:\n- F-2: Low severity.\n\nNothing was posted. To post this exact preview: /pr-comment ${N} --publish`), parts.document);
-    assert.equal(parts.tail, nextSteps(N, '/pr-comment --publish              post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2      leave F-2 out as well, then read the new preview',
+    assert.equal(parts.tail, nextSteps(N, '/pr-comment --publish              post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2      leave F-2 out as well; nothing is left to post then',
       '/pr-comment --severity F-2=medium  publish F-2 as medium, then read the new preview', '/pr-comment --reset                undo your adjustments, then read the new preview', '/pr-comment --show                 show this preview again (no model)',
       `/pr-review --since --publish       ${NEXT_ROUND}`));
     assert.equal(parts.note, 'can be wrapped up; round 2; commit eeeeeeeeeeee. In the way: nothing. Not in the way: 1 low (F-2); 1 left out by a person (F-1).');
@@ -1006,8 +1006,8 @@ test('a --since review that no person adjusted is posted by itself under --publi
   assert.ok(threadText(f, summary).startsWith(`🤖 ${SINCE_DISCLOSURE} Models: \`fixture/review-a\`, \`fixture/review-b\`\n\n## PR Review Summary\n\n`), threadText(f, summary));
   assert.ok(saved.plan.summary.content.includes(`\n\nReviewed source commit: \`${SINCE_HEAD.slice(0, 12)}\`\n\nReported new since the review of \`${X.slice(0, 12)}\`: F-3\n\n`), saved.plan.summary.content);
   // The receipt's document: the preview, what the runtime skipped, and what was posted.
-  assert.ok(parts.document.includes(`\n\nInline comments prepared: 1\n\n### F-3 — /src/A.java:1-1\n`), parts.document);
-  assert.ok(parts.document.includes(`\n\nSkipped findings:\n${skippedOnPr('F-1', t0)}\n${skippedOnPr('F-2', t1)}\n\nPublication (VERIFIED=2):\n- PR summary: VERIFIED; thread=${summary}\n- F-3 (/src/A.java:1): VERIFIED; thread=${t2}\n\n`), parts.document);
+  assert.ok(parts.document.includes(`\n\nInline comments prepared: 1\n\n### F-3 — \`/src/A.java:1-1\`\n`), parts.document);
+  assert.ok(parts.document.includes(`\n\nSkipped findings:\n${skippedOnPr('F-1', t0)}\n${skippedOnPr('F-2', t1)}\n\nPublication (VERIFIED=2):\n- PR summary: VERIFIED; thread=${summary}\n- F-3 (\`/src/A.java:1\`): VERIFIED; thread=${t2}\n\n`), parts.document);
   assert.equal(parts.tail, GRANTS_REVOKED);
   // What is in the way is said in the receipt alone: no comment on the PR holds a word of it.
   assert.equal(parts.note, 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 3 high (F-1, F-2, F-3). Not in the way: nothing.');
@@ -1408,7 +1408,7 @@ test('text that names a finding a carried adjustment excludes, or one the review
   const preview = await f.command('pr-comment', ''), shown = receiptParts(preview);
   assert.equal(shown.head, stepHead(reviewId(preview), 'PREVIEW', N));
   assert.ok(shown.document.endsWith(`\n\n${held}`), shown.document);
-  assert.equal(shown.tail, nextSteps(N, '/pr-comment --exclude F-3       leave F-3 out, then read the new preview', '/pr-comment --severity F-3=low  publish F-3 as low, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`));
+  assert.equal(shown.tail, nextSteps(N, '/pr-comment --exclude F-3       leave F-3 out; nothing is left to post then', '/pr-comment --severity F-3=low  publish F-3 as low, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`));
   assert.deepEqual([nextIn(f, preview).publish, nextIn(f, preview).adjust], [false, true]);
   assert.deepEqual(panelOf(f), [reviewId(preview), 'PREVIEW', ['Adjust findings…', 'Review new commits…']]);
   const typed = receiptParts(await f.command('pr-comment', '--publish'));

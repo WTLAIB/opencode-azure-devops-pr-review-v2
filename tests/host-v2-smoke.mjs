@@ -815,7 +815,7 @@ try {
   // effect next to the reviewer's own, and what the duplicate check merged. (Its sentences about the method are
   // written from the record's `method`, which is compared above; the unit tests hold their wording.)
   const report = await reportOf(receipt);
-  assert.ok(report.includes('\n\n**回報的發現由審查者依原始碼自行查證；沒有另外的驗證。**\n\n**覆蓋範圍:** 完整 — 已審查 2/2 個變更檔, 2/2 個在全部 2 次審查中皆已審查\n\n## PR Review Summary\n\n'), report);
+  assert.ok(report.includes('\n\n**每則發現僅由提出它的審查者依原始碼查證。**\n\n**覆蓋範圍:** 完整 — 已審查 2/2 個變更檔, 2/2 個在全部 2 次審查中皆已審查\n\n## PR Review Summary\n\n'), report);
   assert.ok(report.includes('\n\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n'), report);
   assert.ok(report.includes('\n- **F-2 — MERGED → F-1:** 相同根因與修正。 [Runtime: merged by the duplicate check of independent reviewer sessions.]'), report);
   const reviewStages = await stageRecords(receipt);
@@ -870,7 +870,7 @@ try {
   const wrapUpNote = 'cannot be wrapped up yet; round 1; commit ' + (await savedReview(reviewID)).snapshot.head.slice(0, 12) + '. In the way: 1 high (F-1). Not in the way: nothing.';
   assert.ok(receipt.includes(`\nWrap-up notice: ${wrapUpNote} Fix what is in the way and push, then run /pr-review --since in this conversation. A finding you will not fix can be left out`), receipt);
   assert.ok(preview.includes(`\n<azpr_comment_data>\nWrap-up note: ${wrapUpNote}\n\n🤖 ${disclosure}\n\n## PR Review Summary\n\n`), preview);
-  assert.ok(preview.includes('\n\nInline comments prepared: 1\n\n### F-1 — /src/fixture.js:1-1\n\n🔴 high: 缺少防護會遺失狀態\n\n'), preview);
+  assert.ok(preview.includes('\n\nInline comments prepared: 1\n\n### F-1 — `/src/fixture.js:1-1`\n\n🔴 high: 缺少防護會遺失狀態\n\n'), preview);
   assert.ok(preview.includes(`\n\n---\n${disclosure}\n\n<!-- azpr-comment:`), preview);
   assert.equal((await threads()).length, 0);
   await api(`/api/session/${reviewOrigin}/command`, { name: 'pr-comment', text: `${reviewID} --publish`, delivery: 'steer' });
@@ -898,7 +898,7 @@ try {
   await api(`/api/session/${reviewOrigin}/command`, { name: 'pr-comment', text: '--publish', delivery: 'steer' });
   const afterDelete = await latest(reviewOrigin);
   assert.match(afterDelete, /\] POSTED/, afterDelete);
-  assert.match(afterDelete, /\(\/src\/fixture\.js:\d+\): DELETED; thread=\d+/, afterDelete);
+  assert.match(afterDelete, /\(`\/src\/fixture\.js:\d+`\): DELETED; thread=\d+/, afterDelete);
   assert.equal(azure.callsTo('createThread').length, writesBefore, 'A comment deleted on the PR is not posted again.');
   results.comments = 'PREVIEW, POSTED, restart, re-run ALREADY_PRESENT without duplicates, a deleted comment DELETED and not posted again';
 
@@ -1352,7 +1352,7 @@ try {
   assert.match(sinceReceipt, COMPLETE_TWO_PASSES, sinceReceipt);
   assert.match(sinceReceipt, /^- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first; observed-tool-errors=2\n- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/second\n- azpr-review-dedupe: COMPLETE; session=ses_\w+; model=fixture\/first; repair-turns=1\n- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/rater\n\n/m, sinceReceipt);
   assert.ok(sinceReceipt.includes(`\nSince notice: this review builds on review ${earlierID} (${short(earlierHead)} → ${short(sinceHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 1.\n`), sinceReceipt);
-  assert.ok(sinceReceipt.includes(`${STATUS}For this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${earlierID} covered it. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n`), sinceReceipt);
+  assert.ok(sinceReceipt.includes(`${STATUS}This review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review ${earlierID} covered it. That an earlier finding is fixed is a model's reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n`), sinceReceipt);
   // The notices: the start says what the run does with the latest saved review of the PR it took, and the progress
   // what is reviewed now, what is carried and what is checked.
   const sinceNotices = await inbox(sinceOrigin);
@@ -1374,7 +1374,7 @@ try {
   assert.ok(sinceReceipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 2; commit ${short(sinceHead)}. In the way: 2 high (F-1, F-3). Not in the way: nothing. Fix what is in the way and push, then run /pr-review --since --publish in this conversation once the automatic comment step that follows has ended. `), sinceReceipt);
   assert.ok(sinceReport.includes('\n## 先前的發現\n\n這些狀態為模型閱讀程式碼後的判斷：此項檢查未執行程式，也沒有另外的驗證。對於修正，AZPR 僅確認其指出的行確實有變動。\n\n### 未修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 判斷理由：那一行沒有變。\n\n'), sinceReport);
   assert.ok(sinceReport.includes('\n| 🔴 high | F-1 — 缺少防護會遺失狀態 | head:/src/fixture.js:1 |\n| 🔴 high | F-3 — 缺少防護會遺失狀態 | head:/src/other.js:1 |\n'), sinceReport);
-  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** head:/src/fixture.js:1\n\n**先前的發現:** 未修正，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
+  assert.ok(sinceReport.includes(`\n### F-1 — 缺少防護會遺失狀態 (high; 審查者: medium)\n\n**位置:** \`head:/src/fixture.js:1\`\n\n**先前的發現:** 未修正，由 \`${short(earlierHead)}\` 的審查 ${earlierID} 回報。\n`), sinceReport);
   assert.equal(sinceReport.split('**先前的發現:**').length - 1, 1, 'Only the earlier finding is marked.');
   // The comment step the flag asked for: the runtime skips the earlier finding, whose comment the earlier review
   // posted (its publication record names the thread, and the PR has that comment's marker there), and the planner is
@@ -1386,7 +1386,7 @@ try {
   const [newThread] = await inlineThread('/src/other.js'), allThreads = await threads();
   const summaryThread = allThreads.find(thread => !postedBefore.some(([id]) => id === thread.id) && thread.id !== newThread)?.id;
   assert.equal(allThreads.length, 4, 'One comment for the new finding and one summary were added.');
-  assert.ok(sincePosted.receipt.includes(`\n\nSkipped findings:\n- F-1: AZPR's comment for this finding is on the PR (thread ${earlierThread}, by the publication record); it is not planned again and remains in the summary index.\n\nPublication (VERIFIED=2):\n- PR summary: VERIFIED; thread=${summaryThread}\n- F-3 (/src/other.js:1): VERIFIED; thread=${newThread}\n\n`), sincePosted.receipt);
+  assert.ok(sincePosted.receipt.includes(`\n\nSkipped findings:\n- F-1: AZPR's comment for this finding is on the PR (thread ${earlierThread}, by the publication record); it is not planned again and remains in the summary index.\n\nPublication (VERIFIED=2):\n- PR summary: VERIFIED; thread=${summaryThread}\n- F-3 (\`/src/other.js:1\`): VERIFIED; thread=${newThread}\n\n`), sincePosted.receipt);
   assert.ok(sincePosted.receipt.includes(`\n\n審查的來源 commit：\`${short(sinceHead)}\`\n\n自 \`${short(earlierHead)}\` 的審查之後新回報：F-3\n\n`), sincePosted.receipt);
   assert.deepEqual(allThreads.filter(thread => postedBefore.some(([id]) => id === thread.id)).map(thread => [thread.id, thread.comments[0].content]), postedBefore, 'What the earlier review posted is as it was.');
   // Each new comment says how the review's findings were produced: in this review, or in the earlier one it builds on.

@@ -208,13 +208,13 @@ test('one defect in three files gets one comment that lists the other two; the g
   assert.deepEqual(stages.map(stage => [stage.commentWork.kind, stage.label, stage.status]).sort(), [['group', 'grouping', 'READY'], ['plan', 'page 1 of 2', 'READY'], ['plan', 'page 2 of 2', 'READY']]);
   const page = planners.find(session => session.packet.repeatCandidates);
   assert.deepEqual(page.packet.repeatCandidates, [['F-1', 'F-3', 'F-5']], 'The group is on one page, in the order of the findings.');
-  assert.match(preview, /### F-1, F-3, F-5 — \/src\/A\.java:1-1\n\nCombined: One guard, dropped in each file\.\n\n🔴 high: The guard loses state\n\nTrigger, impact and correction\.\n\n\*\*📍 Also at\*\* \(the same defect; fix these places with it\):\n- `\/src\/B\.java:1` \(F-3\)\n- `\/src\/C\.java:1` \(F-5\)\n\n---\n/);
+  assert.match(preview, /### F-1, F-3, F-5 — `\/src\/A\.java:1-1`\n\nCombined: One guard, dropped in each file\.\n\n🔴 high: The guard loses state\n\nTrigger, impact and correction\.\n\n\*\*📍 Also at\*\* \(the same defect; fix these places with it\):\n- `\/src\/B\.java:1` \(F-3\)\n- `\/src\/C\.java:1` \(F-5\)\n\n---\n/);
   assert.match(preview, /Inline comments prepared: 4\n/, 'One comment for the three places, one for each other finding.');
   assert.match(preview, /high: 6 · medium: 0 · low: 0/, 'The index still lists every place.');
   // What is posted is the previewed text, the list included.
   const posted = await f.command('pr-comment', '--publish');
   assert.match(posted, /\] POSTED/);
-  assert.match(posted, /- F-1, F-3, F-5 \(\/src\/A\.java:1\): (?:POSTED|VERIFIED)/);
+  assert.match(posted, /- F-1, F-3, F-5 \(`\/src\/A\.java:1`\): (?:POSTED|VERIFIED)/);
   const thread = f.azure.state.threads.find(item => /Also at/.test(item.comments[0].content));
   assert.equal(thread.threadContext.filePath, '/src/A.java');
   assert.match(thread.comments[0].content, /- `\/src\/B\.java:1` \(F-3\)\n- `\/src\/C\.java:1` \(F-5\)/);
@@ -244,7 +244,7 @@ test('a comment for several places is its own comment on the PR: posted in full 
   // is posted with its list, and the receipt says of every finding what is so.
   const posted = await f.command('pr-comment', '--publish');
   assert.match(posted, /\] POSTED/);
-  assert.match(posted, /- F-1, F-2, F-3 \(\/src\/A\.java:1\): (?:POSTED|VERIFIED); thread=\d+\n/);
+  assert.match(posted, /- F-1, F-2, F-3 \(`\/src\/A\.java:1`\): (?:POSTED|VERIFIED); thread=\d+\n/);
   assert.equal(f.azure.state.threads.find(thread => thread.id === 77).comments[0].content, single, 'The earlier comment is as it was.');
   const listing = f.azure.state.threads.filter(thread => /- `\/src\/B\.java:1` \(F-2\)\n- `\/src\/C\.java:1` \(F-3\)/.test(thread.comments[0].content));
   assert.deepEqual(listing.map(thread => thread.threadContext.filePath), ['/src/A.java']);
@@ -254,7 +254,7 @@ test('a comment for several places is its own comment on the PR: posted in full 
   assert.equal((await saved()).marker, planned.marker);
   assert.ok((await stageRecords(again)).every(stage => !stage.repairs?.length));
   const second = await f.command('pr-comment', '--publish');
-  assert.match(second, /- F-1, F-2, F-3 \(\/src\/A\.java:1\): ALREADY_PRESENT; thread=\d+\n/);
+  assert.match(second, /- F-1, F-2, F-3 \(`\/src\/A\.java:1`\): ALREADY_PRESENT; thread=\d+\n/);
   assert.equal(f.azure.state.threads.filter(thread => /Also at/.test(thread.comments[0].content)).length, 1, 'Nothing was posted twice.');
 });
 
@@ -277,11 +277,11 @@ test('a comment for several places is planned away from lines where the PR alrea
   combine = true;
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW/);
-  assert.match(preview, /### F-2, F-1, F-3 — \/src\/B\.java:1-1\n[\s\S]*\*\*📍 Also at\*\* \(the same defect; fix these places with it\):\n- `\/src\/A\.java:1` \(F-1\)\n- `\/src\/C\.java:1` \(F-3\)\n/);
+  assert.match(preview, /### F-2, F-1, F-3 — `\/src\/B\.java:1-1`\n[\s\S]*\*\*📍 Also at\*\* \(the same defect; fix these places with it\):\n- `\/src\/A\.java:1` \(F-1\)\n- `\/src\/C\.java:1` \(F-3\)\n/);
   const page = (await stageRecords(preview)).find(stage => stage.repairs?.length);
   assert.match(JSON.stringify(page.repairs), /the PR already has a comment of AZPR's on these quoted lines \(thread 77\), and a second one is not put on them/);
   const posted = await f.command('pr-comment', '--publish');
-  assert.match(posted, /- F-2, F-1, F-3 \(\/src\/B\.java:1\): (?:POSTED|VERIFIED)/);
+  assert.match(posted, /- F-2, F-1, F-3 \(`\/src\/B\.java:1`\): (?:POSTED|VERIFIED)/);
   assert.deepEqual(f.azure.state.threads.filter(thread => thread.threadContext).map(thread => thread.threadContext.filePath).sort(), ['/src/A.java', '/src/B.java'], 'One new thread, at the second place.');
 });
 

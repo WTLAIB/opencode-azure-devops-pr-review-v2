@@ -305,8 +305,9 @@ does what it did.**
   lasts while a text that names it is in the plan, and such a text goes when
   the finding that wrote it is excluded; where no finding wrote it (a model's
   name in the disclosure, say) there may be nothing to exclude: a stated
-  limit. So it reads the rows of the summary's index as they are shown, the
-  cells' escapes taken off, so that an escape never makes a name.
+  limit. Both kinds of name are looked for in the rows of the summary's index
+  as they are shown, the cells' escapes taken off (`indexAsShown`), so that an
+  escape never makes a name.
 - Say its limits where it is described. A line that only moved counts as
   changed, and a correction that the check and the reviewers misjudge alike is
   called fixed: the lines each fixed finding names are there for a person to

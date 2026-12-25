@@ -1006,7 +1006,7 @@ test('a publication to a PR whose source moved posts each inline comment where t
   assert.equal(movedPublication(result.moved), 'The PR\'s source is not the reviewed commit: the review describes bbbbbbbbbbbb, and this publication read cccccccccccc. An inline comment was sent only where the lines it quotes are unchanged there, on the lines they are on now (2 on other lines than the preview shows).');
   const receipt = renderPublication(shifted.review, result);
   assert.match(receipt, /^Publication \(VERIFIED=3\):\n/);
-  assert.match(receipt, /- F-1 \(\/src\/Main\.java:1 → 3 at cccccccccccc\): VERIFIED; thread=/);
+  assert.match(receipt, /- F-1 \(`\/src\/Main\.java:1` → 3 at cccccccccccc\): VERIFIED; thread=/);
   // Only what was sent and is on the PR counts as placed on other lines: a send that was refused does not.
   const refused = await movedReview(t, 'added\nadded too\n' + reviewedText);
   refused.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? azureError(400, 'InvalidArgumentValueException', 'No.') : undefined;
@@ -1052,7 +1052,7 @@ test('an inline comment whose quoted lines changed, moved apart or cannot be tol
   assert.match(movedPublication({ ...changed.result.moved, changed: [{ findingIds: ['F-7'], path: '/pkg/__init__.py', startLine: 3, endLine: 4, why: 'x' }] }), /F-7 at `\/pkg\/__init__\.py:3-4` \(x\)/);
   const text = renderPublication(changed.review, changed.result);
   assert.match(text, /^Publication \(VERIFIED=2, CHANGED=1\):\n/);
-  assert.match(text, /- F-1 \(\/src\/Main\.java:1\): CHANGED; the lines it quotes changed since the reviewed commit\n/);
+  assert.match(text, /- F-1 \(`\/src\/Main\.java:1`\): CHANGED; the lines it quotes changed since the reviewed commit\n/);
   assert.match(text, /CHANGED entries were not posted: /);
   // A line came in between the lines of a range: it is no longer the quoted text.
   const inside = await outcome('code for F-1\ninserted\ncode for F-2\n', plan => { plan.comments[0].endLine = 2; });
@@ -1150,7 +1150,7 @@ test('where a comment goes is in its attempt record when it is sent, whatever be
   // The next publication finds the comments by their markers and still says where they went.
   const again = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
   assert.deepEqual(['F-1', 'F-2'].map(id => [row(f.review, id).state, row(f.review, id).sentAt?.startLine]), [['ALREADY_PRESENT', 2], ['ALREADY_PRESENT', 3]]);
-  assert.match(renderPublication(f.review, again), /- F-1 \(\/src\/Main\.java:1 → 2 at cccccccccccc\): ALREADY_PRESENT; thread=/);
+  assert.match(renderPublication(f.review, again), /- F-1 \(`\/src\/Main\.java:1` → 2 at cccccccccccc\): ALREADY_PRESENT; thread=/);
   // A thread on the PR that the attempt record does not name is not given its place, also where the record could not
   // be brought up to date with the thread found (its write fails, and nothing is to be sent).
   f.attempts.entries[markerF1] = { ...f.attempts.entries[markerF1], threadId: 999999 };
@@ -1701,7 +1701,7 @@ test('publication knows a comment for several places by its own marker: it is sk
   const result = await publishPlan({ run, review: later, azure: api, attempts });
   assert.deepEqual([result.status, result.counts, azure.callsTo('createThread').length], ['POSTED', { VERIFIED: 1 }, 2]);
   assert.deepEqual(azure.state.threads.map(thread => thread.comments[0].content), [separate.comments[0].content, item.content], 'The earlier comment is as it was; the new one lists the other places.');
-  assert.match(renderPublication(later, result), /^Publication \(VERIFIED=1\):\n- F-1, F-2, F-3 \(\/src\/A\.java:2\): VERIFIED; thread=\d+\n\nPOSTED\/VERIFIED entries/);
+  assert.match(renderPublication(later, result), /^Publication \(VERIFIED=1\):\n- F-1, F-2, F-3 \(`\/src\/A\.java:2`\): VERIFIED; thread=\d+\n\nPOSTED\/VERIFIED entries/);
   // Published again, it is found by its own marker, which no other comment has; its record is under that marker alone.
   const again = await publishPlan({ run, review: only(shared.comments), azure: api, attempts });
   assert.deepEqual([again.counts, azure.callsTo('createThread').length], [{ ALREADY_PRESENT: 1 }, 2]);

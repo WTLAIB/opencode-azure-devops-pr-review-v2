@@ -31,7 +31,7 @@ import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy, unfit } from './since.mjs';
 import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
-import { stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
+import { literalPath, stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
 const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
 const text = v => typeof v === 'string' && v.trim().length > 0;
@@ -2007,7 +2007,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // in the preview only, and is no part of what is posted.
     const standing = wrapUp(review), wrapped = standing ? `Wrap-up note: ${wrapUpLine(standing)}\n\n` : '';
     // A combined comment lists every finding it covers and why (preview only; Azure DevOps gets the content).
-    const comments = plan.comments.map(c => `### ${(c.findingIds ?? [c.findingId]).join(', ')} — ${c.path}:${c.startLine}-${c.endLine}${c.mergeReason ? `\n\nCombined: ${c.mergeReason}` : ''}\n\n${c.content}`).join('\n\n') || 'No inline comments are proposed.';
+    const comments = plan.comments.map(c => `### ${(c.findingIds ?? [c.findingId]).join(', ')} — ${literalPath(`${c.path}:${c.startLine}-${c.endLine}`)}${c.mergeReason ? `\n\nCombined: ${c.mergeReason}` : ''}\n\n${c.content}`).join('\n\n') || 'No inline comments are proposed.';
     // A person's adjustments are stated in the preview only.
     const adjusted = describeAdjustments(review);
     return `${moved}${wrapped}${adjusted ? `${adjusted}\n\n` : ''}${plan.summary?.content ?? ''}\n\nInline comments prepared: ${plan.comments.length}\n\n${comments}\n\nSkipped findings:\n${plan.skipped.map(s => `- ${s.findingId}: ${s.reason}`).join('\n') || '- None.'}`;

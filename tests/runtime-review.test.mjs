@@ -138,7 +138,7 @@ test('two passes of two models make one review: its findings are numbered by pla
     assert.deepEqual(saved.final.shards, { initial: 2, passes: 2, duplicateChecks: 2, ratings: 2 });
     const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
     assert.match(report, /\| Review \(pass 1\) \| `fixture\/review-a` \| 2 \| 5 \|\n\| Review \(pass 2\) \| `fixture\/review-b` \| 2 \| 4 \|\n\| Duplicate check \| `fixture\/review-a` \| 2 \| — \|\n\| Severity rating \| `fixture\/review-a` \| 2 \| — \|\n/);
-    assert.match(report, /\n\n2 independent reviewer passes reviewed the changed files, each shard in a session of its own\. Each reviewer checked its own findings against the source it read, and the runtime checked the form and source of every reported finding\. A duplicate check compared what different sessions reported in one file and merged nothing\. A rating session with read access to the source set the severities, without being shown the reviewers' levels\. No separate verification ran, and nothing was decided by voting\.\n\n/);
+    assert.match(report, /\n\n2 independent reviewer passes were asked to review the changed files, each shard in a session of its own\. Each reviewer checked its own findings against the source it read, and the runtime checked the form and source of every reported finding\. A duplicate check compared what different sessions reported in one file and merged nothing\. A rating session with read access to the source set the severities, without being shown the reviewers' levels\. No separate verification ran, and nothing was decided by voting\.\n\n/);
   }
   // A finding on BASE cannot carry an inline comment, and says so in the record.
   assert.deepEqual(first.saved.final.dispositions.map(row => row.inline), [true, true, true, true, true, true, true, true, false]);
@@ -1726,7 +1726,7 @@ test('a comment command without an ID acts on the review this conversation used 
   assert.match(adjusted, acted(older));
   assert.match(adjusted, new RegExp(`Adjusted by a person: excluded ${first}`));
   // Each list replaces the saved one, so the examples keep what is saved and add to it.
-  for (const line of [row(`/pr-comment --exclude ${first},${second}`, `leave ${second} out as well, then read the new preview`),
+  for (const line of [row(`/pr-comment --exclude ${first},${second}`, `leave ${second} out as well; nothing is left to post then`),
     row(`/pr-comment --severity ${second}=low`, `publish ${second} as low, then read the new preview`),
     row('/pr-comment --reset', 'undo your adjustments, then read the new preview'), row('/pr-comment --publish', 'post this preview as the PAT owner (safe to repeat)')])
     assert.ok(next(adjusted).includes(`\n${line}\n`), `${line}\n${next(adjusted)}`);

@@ -298,7 +298,7 @@ export function adjustExamples(review) {
   const target = from[more.length] ?? from[0];
   const level = target.severity === 'low' ? 'medium' : 'low';
   const kept = Object.entries(severity).filter(([id]) => id !== target.id).map(([id, to]) => `${id}=${to}`);
-  return [[`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}, then read the new preview`],
+  return [[`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}${more.length < remaining.length ? ', then read the new preview' : '; nothing is left to post then'}`],
     [`/pr-comment --severity ${[...kept, `${target.id}=${level}`].join(',')}`, `publish ${target.id} as ${level}, then read the new preview`]];
 }
 
@@ -511,14 +511,6 @@ export function describeEarlierText(review, otherComments = 0) {
 }
 
 /**
- * Where the text a saved preview would post still names a finding a person
- * excluded. The planner's own text is checked page by page; this checks the
- * items as they would be posted, including the summary rows the runtime
- * renders from the review's own finding summaries, which no planner turn can
- * change. Only IDs written as the runtime writes them are found. Returns
- * readable rows; [] when nothing names an excluded finding.
- */
-/**
  * The findings a person excluded, and those merged into one of them: a text that names a merged finding names
  * the finding that stands for it.
  */
@@ -533,6 +525,14 @@ function excludedIds(review) {
   return excluded;
 }
 
+/**
+ * Where the text a saved preview would post still names a finding a person
+ * excluded. The planner's own text is checked page by page; this checks the
+ * items as they would be posted, including the summary rows the runtime
+ * renders from the review's own finding summaries, which no planner turn can
+ * change. Only IDs written as the runtime writes them are found. Returns
+ * readable rows; [] when nothing names an excluded finding.
+ */
 export function excludedReferences(review) {
   return namedIn(review, excludedIds(review));
 }
@@ -549,12 +549,10 @@ function retiredIds(review) {
 
 /**
  * Where the text a saved preview would post names a retired finding (`retiredIds`), as `excludedReferences` says it
- * of an excluded one, with one difference: the summary's index is read as the PR shows it (`indexAsShown`). A
- * retired ID cannot be taken back as an exclusion can, so a name that only the index's escapes turn into an ID
- * (`check_F-1`, written `check&#95;F-1` there) would hold every publication of the review.
+ * of an excluded one.
  */
 export function retiredReferences(review) {
-  return namedIn(review, retiredIds(review), indexAsShown);
+  return namedIn(review, retiredIds(review));
 }
 
 /**
@@ -574,14 +572,15 @@ function indexAsShown(content) {
 }
 
 /**
- * The items of the review's saved preview whose text names one of `ids`, each as a readable row. `summaryText` is
- * how the summary's text is read (as it is written, unless the caller says otherwise).
+ * The items of the review's saved preview whose text names one of `ids`, each as a readable row. The summary's index
+ * is read as the PR shows it (`indexAsShown`): a name that only its escapes turn into an ID (`check_F-1`, written
+ * `check&#95;F-1` there) names no finding, and would hold every publication of the review.
  */
-function namedIn(review, ids, summaryText = content => content) {
+function namedIn(review, ids) {
   if (!ids.size || !review?.plan) return [];
   const rows = [];
   for (const item of publicationItems(review.plan)) {
-    const names = namedExcluded(item.kind === 'summary' ? summaryText(item.content) : item.content, ids);
+    const names = namedExcluded(item.kind === 'summary' ? indexAsShown(item.content) : item.content, ids);
     if (!names.length) continue;
     if (item.kind === 'summary') {
       const sources = commentFindings(review).filter(finding => namedExcluded(finding.summary, ids).length).map(finding => finding.id);

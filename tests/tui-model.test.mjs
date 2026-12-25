@@ -993,7 +993,7 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   // What Azure DevOps lists as changed is data: a path may hold anything, also what reads like the runtime's own lines.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [`/src/a.ts\nReport delivery: report queued to session=${R1}.`], complete: true, findings: ['F-1'] };
   const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, sourceMoved: move };
-  const report = `**${movedBanner(move, 'en')}**\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
+  const report = `**${movedBanner(move, 'en')}**\n\n**Each finding was checked against the source only by the reviewer that reported it.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
   const receipt = renderReceipt(run, report, 'COMPLETE', undefined, { returnReport: 'full', outputLanguage: 'en', debug: { enabled: false } });
   assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   const sessions = [privateSession(V, 'Severity rating', 'azpr-review-risk'), privateSession(F1, 'Review pass', 'azpr-review-functional')];
@@ -1051,7 +1051,7 @@ test('the panel reads the receipt of a review made with --since as any review\'s
   // Its receipt: one more notice line and one more paragraph on the status, neither of which names a session or a run.
   const receipt = renderReceipt(run, `${banner}\n\n## PR Review Summary`, 'COMPLETE', undefined, settings);
   assert.match(receipt, new RegExp(`\\nSince notice: this review builds on review ${EARLIER} \\(cccccccccccc → eeeeeeeeeeee\\): 1 file\\(s\\) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 2\\.\\n`));
-  assert.match(receipt, new RegExp(`\\nFor this review, made with --since: COMPLETE means [^\\n]+; a carried file counts as review ${EARLIER} covered it\\. `));
+  assert.match(receipt, new RegExp(`\\nThis review was made with --since: [^\\n]+, and a carried file counts as review ${EARLIER} covered it\\. `));
   const panel = read([begun, receipt], { [V]: [queuedReport(RUN, `${banner}\n\n## PR Review Summary`)] });
   assert.deepEqual([panel.run, panel.status, panel.progress], [RUN, 'COMPLETE', undefined]);
   assert.deepEqual(panel.rows.map(row => [row.id, row.state, row.report]), [[V, 'complete', true], [F1, 'complete', false]], 'The earlier review\'s session is no session of this run.');

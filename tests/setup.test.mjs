@@ -617,7 +617,7 @@ test('SETUP REQUIRED and /pr-setup --help name the problem, never a setting valu
     try { return [await f.invoke('pr-review', f.azure.prUrl()), await f.invoke('pr-setup', '--help')]; } finally { await cleanup(); }
   };
   const [blocked, help] = await shown();
-  assert.match(blocked, /^\[AZPR\] SETUP REQUIRED\nNo review or Azure request was started\. Settings at .+ could not be used when OpenCode loaded AZPR: there is no settings file yet\. Run \/pr-setup \(in the terminal UI it asks in dialogs; --help shows the options\)/);
+  assert.match(blocked, /^\[AZPR\] SETUP REQUIRED\nNo review or Azure request was started\. Settings at .+ cannot be used: there is no settings file yet\. Run \/pr-setup \(in the terminal UI it asks in dialogs; --help shows the options\)/);
   assert.match(help, /^\[AZPR\] SETUP REQUIRED\nSettings: .+\nProblem when OpenCode loaded AZPR: there is no settings file yet\.\n\nIn OpenCode's terminal UI, \/pr-setup alone asks [^\n]+\n\n1\. /);
   await saveSetup(f.context, f.path, f.args);
   const valid = JSON.parse(await readFile(f.path, 'utf8'));
@@ -650,7 +650,7 @@ test('SETUP REQUIRED and /pr-setup --help name the problem, never a setting valu
   // a fault as well, the message is the same: the file is not read any further.
   await writeFile(f.path, JSON.stringify({ ...legacyMinimal(f), models: { review: { functional: 'fixture/model', risk: 'fixture/model#high', verifier: 'PRIVATE_VALUE' }, quick: { reviewer: 'fixture/model' } } }));
   const [refused, guide] = await shown();
-  assert.equal(refused, `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} could not be used when OpenCode loaded AZPR: ${EARLIER_SETTINGS} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
+  assert.equal(refused, `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} cannot be used: ${EARLIER_SETTINGS} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
   assert.ok(guide.startsWith(`[AZPR] SETUP REQUIRED\nSettings: ${f.path}\nProblem when OpenCode loaded AZPR: ${EARLIER_SETTINGS}\n\nIn OpenCode's terminal UI, /pr-setup alone asks `), guide);
   assert.doesNotMatch(guide, /SETTINGS UPDATE|--migrate/);
   for (const text of [refused, guide]) assert.doesNotMatch(text, /PRIVATE_|fixture-pat/, 'No setting value or PAT is shown.');
@@ -1642,7 +1642,10 @@ test('a process that found no usable settings loads nothing by itself: settings 
   // Settings that still cannot be used are named with their problem of now, not the one found at load.
   await mkdir(join(f.root, 'private config'), { recursive: true, mode: 0o700 });
   await writeFile(f.path, '{"version":3,"models":{"review":{"reviewers":["fixture/model","fixture/model"]}},"azure":{"organization":"fixture","pat":"","patFile":""}}', { mode: 0o600 });
-  assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*could not be used when OpenCode loaded AZPR: azure\.pat must be an Azure DevOps personal access token/);
+  assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*cannot be used: azure\.pat must be an Azure DevOps personal access token/);
+  // Settings that are switched off are said to be, not that there is no file.
+  await writeFile(f.path, JSON.stringify({ ...minimalSettings(f), enabled: false }), { mode: 0o600 });
+  assert.ok((await f.invoke('pr-review', f.azure.prUrl())).startsWith(`[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} cannot be used: AZPR is switched off in them (enabled: false). Run /pr-setup `));
   // So are settings of 0.4.x that someone puts there meanwhile: they are not what was found at load either, and this version refuses them.
   await writeFile(f.path, JSON.stringify(legacyMinimal(f)), { mode: 0o600 });
   // /pr-setup alone and --help say what the file is now beside what was found at load: every option they list would answer with it.
@@ -1650,7 +1653,7 @@ test('a process that found no usable settings loads nothing by itself: settings 
     assert.ok((await f.invoke('pr-setup', text)).startsWith(`[AZPR] SETUP REQUIRED\nSettings: ${f.path}\nProblem when OpenCode loaded AZPR: there is no settings file yet.\nProblem now: ${EARLIER_SETTINGS}\n\nIn OpenCode's terminal UI, `), text);
   }
   assert.equal(await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}" --replace`), `[AZPR] ${EARLIER_SETTINGS}`);
-  assert.equal(await f.invoke('pr-review', f.azure.prUrl()), `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} could not be used when OpenCode loaded AZPR: ${EARLIER_SETTINGS} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
+  assert.equal(await f.invoke('pr-review', f.azure.prUrl()), `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} cannot be used: ${EARLIER_SETTINGS} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).`);
   await rm(f.path);
   // Another OpenCode process (or the same one, for another project directory) completes a first setup, or
   // someone writes the file: this process read no settings and reads none now. A restart loads them, as always.
@@ -2025,7 +2028,7 @@ const LEGACY_EXAMPLE = Object.freeze({ $schema: './settings.schema.json', versio
   azure: { organization: '', pat: '', patFile: '', concurrency: 6, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
   workflow: { shardFiles: 25, shardFindings: 15, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 } });
 /** What every review command says while such settings are there and none were usable at load: the one message, as for any file that cannot be used. */
-const REFUSED = f => `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} could not be used when OpenCode loaded AZPR: ${EARLIER_SETTINGS} ` +
+const REFUSED = f => `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} cannot be used: ${EARLIER_SETTINGS} ` +
   'Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).';
 /** What /pr-setup alone and --help say of them: the guide of a setup, with the message as the problem. */
 const REFUSED_GUIDE = f => `[AZPR] SETUP REQUIRED\nSettings: ${f.path}\nProblem when OpenCode loaded AZPR: ${EARLIER_SETTINGS}\n\nIn OpenCode's terminal UI, /pr-setup alone asks `;

@@ -427,6 +427,14 @@ test('a moved source changes no status: the review stays one of the reviewed com
   assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2. Publication posts an inline comment only where the lines it quotes did not change.');
   // The comparison is between the two iterations, named on its request.
   assert.deepEqual(changed.azure.state.calls.filter(call => call.query.$compareTo).map(call => [call.path.split('/').slice(-2).join('/'), call.query.$compareTo]), [['2/changes', '1']]);
+  // A finding on a file that was renamed meanwhile is among those named, whichever of two entries of the new path says so.
+  for (const delta of [[{ path: '/src/new.ts', originalPath: '/src/a.ts', changeType: 'rename' }, '/src/new.ts'], ['/src/new.ts', { path: '/src/new.ts', originalPath: '/src/a.ts', changeType: 'rename' }]]) {
+    const renamed = await context(t, { files: ['/src/a.ts', '/src/b.ts'], behave });
+    renamed.azure.state.delta = delta;
+    renamed.azure.state.afterVersions = { head: 'c'.repeat(40) };
+    const { sourceMoved } = await runReview(renamed.ctx, renamed.run, renamed.request);
+    assert.deepEqual([sourceMoved.files, sourceMoved.findings], [['/src/new.ts'], ['F-1']]);
+  }
   // A list that cannot be read is said so, and the move stays on record; the status does not change.
   const unlisted = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/a.ts:1')]) });
   unlisted.azure.state.fail.changes = call => call.query.$compareTo ? azureError(503, 'ServiceUnavailableException', 'Busy.') : undefined;

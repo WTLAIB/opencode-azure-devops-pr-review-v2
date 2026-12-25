@@ -180,7 +180,7 @@ async function describeMove(ctx, run, snapshot, freshness, reported) {
   const move = { reviewed: snapshot.head, current: freshness.head, reviewedIteration: snapshot.iteration ?? null, currentIteration: freshness.iteration ?? null, checkedAt: freshness.checkedAt };
   try {
     const listed = await ctx.azure.changesBetween(run, snapshot, move.reviewedIteration, move.currentIteration);
-    const paths = new Set(listed.files.flatMap(file => [file.path, ...(file.originalPath ? [file.originalPath] : [])]));
+    const paths = new Set(listed.named);
     Object.assign(move, { files: listed.files.map(file => file.path), complete: listed.complete,
       findings: reported.filter(row => paths.has(locationPath(row.finding?.location))).map(row => row.id) });
   } catch (error) {

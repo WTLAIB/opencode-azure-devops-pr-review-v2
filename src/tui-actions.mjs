@@ -188,8 +188,8 @@ export function createActions(host) {
   /** Posting is asked once more, with "no" first: a key pressed twice, or more often, posts nothing. */
   async function publish(next, sessionID, still) {
     const answer = await dialog.select({ title: 'Post these comments on the pull request?', search: byBeginning, options: [
-      { title: 'No, post nothing', value: 'keep', description: next.target || undefined },
-      { title: `Yes, post ${plural(next.posts, 'comment')}`, value: 'post', description: 'As the PAT owner; what is on the PR already is skipped' }] });
+      { title: 'No, post nothing', value: 'keep', description: next.target.replace(/^review \S+ \(\S+\) of /, '') || undefined },
+      { title: `Yes, post ${plural(next.posts, 'comment')}`, value: 'post', description: 'As the PAT owner' }] });
     if (answer !== 'post' || stopped) return;
     await dispatch(sessionID, publishCommand(next), still);
   }

@@ -1145,6 +1145,7 @@ test('the examples of adjusting a review name findings that can be adjusted, kee
   assert.deepEqual(examples(rows.slice(0, 2)), ['/pr-comment --exclude F-3', '/pr-comment --severity F-4=low']);
   assert.deepEqual(examples(rows.slice(0, 2), { severity: { 'F-3': 'low' } }), ['/pr-comment --exclude F-4', '/pr-comment --severity F-3=low,F-4=low']);
   assert.deepEqual(examples([finding('F-9', 'low')]), ['/pr-comment --exclude F-9', '/pr-comment --severity F-9=medium']);
+  assert.deepEqual(adjustExamples(review([finding('F-9', 'low')]))[0], ['/pr-comment --exclude F-9', 'leave F-9 out; nothing is left to post then']);
   assert.deepEqual(examples(rows, { excluded: ['F-3'], severity: { 'F-4': 'high' } }), ['/pr-comment --exclude F-3,F-7', '/pr-comment --severity F-4=high,F-7=medium']);
   for (const [findings, adjustments] of [[[]], [[finding('F-3')], { excluded: ['F-3'] }]]) assert.deepEqual(examples(findings, adjustments), []);
   // A report that was merged and a finding that needs more information are never named: a command that does is refused.
@@ -1166,11 +1167,13 @@ test('typed as they are printed, one after the other and in either order, the ex
     if (saved.excluded.length === count) { cases.none++; assert.deepEqual(examples, []); continue; }
     const [[exclude, leaves], [severity, publishes]] = examples;
     // Each does what the text beside it says and keeps the rest of what is saved; a finding that is left out has no changed level any more.
-    const added = /^leave (.+?) out(?: as well)?, then read the new preview$/.exec(leaves)[1].split(' and '), [, id, to] = /^publish (\S+) as (\w+), then read the new preview$/.exec(publishes);
+    const [, named, end] = /^leave (.+?) out(?: as well)?([,;].+)$/.exec(leaves), added = named.split(' and '), [, id, to] = /^publish (\S+) as (\w+), then read the new preview$/.exec(publishes);
     const out = { excluded: ids.filter(one => saved.excluded.includes(one) || added.includes(one)), severity: pick(saved.severity, one => !added.includes(one)) };
     const level = { excluded: saved.excluded, severity: pick({ ...saved.severity, [id]: to }, (one, now) => now !== own[one]) };
     assert.deepEqual([run(saved, exclude), run(saved, severity)], [out, level], at);
     assert.notEqual(to, saved.severity[id] ?? own[id], at);
+    // The example that leaves out everything there is to post says so.
+    assert.equal(end, out.excluded.length < count ? ', then read the new preview' : '; nothing is left to post then', at);
     // With two findings whose level nobody changed, both hold after both. With one, or none, both are of one finding.
     const untouched = are(0);
     if (untouched.length > 1) {
@@ -1535,15 +1538,15 @@ test('text that names a finding an earlier review held and this one does not get
   assert.deepEqual(retiredReferences({ ...r, plan: { ...r.plan, comments: [naming] } }), ['the comment of F-2 at /src/a.ts:2 names F-8']);
   // The summary's index is read as the PR shows it. A name that holds a retired ID after an underscore, in a
   // finding's summary or in its path, is written there with a reference in place of the underscore, and names no
-  // finding: such a preview is not held (a retired ID cannot be taken back, so it would be held for good). The
-  // check of excluded findings reads the index as it is written, as it did before.
+  // finding: such a preview is not held (a retired ID cannot be taken back, so it would be held for good), and
+  // neither is one of a review whose excluded finding has that ID.
   const names = [finding('F-1', 'high', { summary: 'Log check_F-7 on timeout' }), finding('F-2', 'low', { location: 'head:/src/check_F-7.js:3', summary: 'A list [of_F-8] & more' })];
   const named = sinceReview(names, { carried: ['F-1', 'F-2'], since: { retired } });
   named.plan = assemblePlan(named, [page()]);
   assert.ok(named.plan.summary.content.includes('| F-1 — Log check&#95;F-7 on timeout |') && named.plan.summary.content.includes('/src/check&#95;F-7.js:3 |')
     && named.plan.summary.content.includes('A list &#91;of&#95;F-8&#93; &#38; more'), named.plan.summary.content);
   assert.deepEqual(retiredReferences(named), []);
-  assert.deepEqual(excludedReferences({ ...named, adjustments: { excluded: ['F-7'], severity: {} } }), ['the PR summary names F-7']);
+  assert.deepEqual(excludedReferences({ ...named, adjustments: { excluded: ['F-7', 'F-8'], severity: {} } }), []);
   // A reference is one all the same: in a cell, also where the cell's own text held what reads like a reference to
   // a character (it is written with its ampersand escaped, and read back as that text); and in every line of the
   // summary that is no row of the index, which is read as it is written.
@@ -1551,6 +1554,7 @@ test('text that names a finding an earlier review held and this one does not get
     const cell = sinceReview([finding('F-1', 'high', { summary })], { carried: ['F-1'], since: { retired } });
     cell.plan = assemblePlan(cell, [page()]);
     assert.deepEqual(retiredReferences(cell), [`the PR summary names ${found.join(', ')} (in the summary row of F-1)`], summary);
+    assert.deepEqual(excludedReferences({ ...cell, adjustments: { excluded: found, severity: {} } }), retiredReferences(cell), summary);
   }
   for (const other of ['A note of check&#95;F-7.', '| Part | Note |\n| --- | --- |\n| a | check&#95;F-7 |', '| Severity | Summary | Location |\n\n| --- | --- | --- |\n| a | b | check&#95;F-7 |']) {
     const noted = { ...named, plan: { ...named.plan, summary: { ...named.plan.summary, content: named.plan.summary.content.replace('\n\nReviewed source commit', `\n\n${other}\n\nReviewed source commit`) } } };
