@@ -2739,8 +2739,10 @@ token on OpenCode 2.0.32 with `e673889` installed.
   review the same in every directory: the environment names the directory,
   and a reviewer can read local files on purpose. For `claude-agent` models
   it is established for what OpenCode hands the Claude Code program, with a
-  stand-in for that program: whether the real one reads an instruction file
-  of the working directory by itself (`CLAUDE.md`) was not tried.
+  stand-in for that program. OpenCode turns that program's own instruction
+  files off (`claude/query-options.ts`), and one session with the real one
+  held none; what it adds instead is in [the team
+  guide](ENTERPRISE.md#what-the-selected-model-receives).
 - **With shell allowed, a command that ends after the session went idle.**
   A command that ends after the answer and before OpenCode's idle marker is
   still part of the turn: the model is told, and what it answers then is the

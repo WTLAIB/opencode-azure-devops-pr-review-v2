@@ -324,16 +324,17 @@ written, and write a new one there, not here.
   not say that there is no run. When OpenCode says that a person's undo took
   messages away (`session.revert.committed`), drop what was read and read
   again, as after a reconnection, and after both ask again for the sessions of
-  the conversation on screen. From the moment a session's
-  notices are asked for, every notice the host reports for it is kept,
-  whatever becomes of the requests; what the inbox answered is kept when the
-  messages cannot be read; a session is not let go, however many others are
-  read meanwhile, while a read of it is under way, and such a session takes
-  no place among the ones read last, so that what was read stays held while
-  other reads wait; one lookup of a session, or its wait for the next
-  attempt, exists at a time however often the panel asks. What was asked before a reconnection is dropped when it answers. This reading lives in
-  `createReader` (`tui-model.mjs`), not in the view, so that its order and
-  its races are tested with delayed answers; keep it there.
+  the conversation on screen. From the moment a session's notices are asked
+  for, every notice the host reports for it is kept, whatever becomes of the
+  requests; what the inbox answered is kept when the messages cannot be read; a
+  session is not let go, however many others are read meanwhile, while a read
+  of it is under way, and such a session takes no place among the ones read
+  last, so that what was read stays held while other reads wait; one lookup of
+  a session, or its wait for the next attempt, exists at a time however often
+  the panel asks. What was asked before a reconnection is dropped when it
+  answers. This reading lives in `createReader` (`tui-model.mjs`), not in the
+  view, so that its order and its races are tested with delayed answers; keep
+  it there.
 - The Markdown shown is the Markdown saved: only the cells of the summary
   table are decoded, each character escaped so that it stays literal as on
   the PR, and only AZPR's marker lines are left out. Both only where the

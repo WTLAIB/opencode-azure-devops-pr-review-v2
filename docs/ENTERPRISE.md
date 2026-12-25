@@ -116,10 +116,14 @@ as model context.
 
 AZPR's six repository tools are read-only and bound to the review's repository.
 Private sessions, except those of the severity rating, also have native `read`,
-`glob` and `grep` for local files and AZPR's private data. Keep sensitive
-unrelated files out of the active project.
+`glob` and `grep` for local files. Keep sensitive unrelated files out of the
+active project.
 With `permission.hook`, AZPR refuses native access outside that project except
-to its own state directory. Without the hook, `/pr-check` shows **Project
+to the private data of the review the session works for: other saved reviews,
+of this pull request or another, are out of its reach (unless the active
+project itself contains AZPR's state directory, as your home directory does,
+or a symbolic link that leads there).
+Without the hook, `/pr-check` shows **Project
 boundary WARNING** while keeping reviews available; the host's permission
 rules then decide which paths native tools can reach. A READY result does not
 remove that warning.
@@ -139,10 +143,12 @@ instructions and OpenCode's date and environment (your own conversations are
 not touched), and it also keeps from the
 model the instruction files OpenCode loads when a reviewer's native `read`
 reads a file beside one. With a `claude-agent` model this holds for what
-OpenCode hands the Claude Code program: the date and the environment are
-then Claude Code's own, and what that program reads from the
-working directory by itself (it has instruction files of its own, such as
-`CLAUDE.md`) is outside AZPR, and was not tried with the real program. A reviewer can
+OpenCode hands the Claude Code program, which it starts with that program's
+own instruction files (`CLAUDE.md`) turned off. The date and the environment
+are then Claude Code's own, and it adds what AZPR neither sees nor takes out:
+the branch, the changed files and the latest commits of the Git repository in
+the conversation's directory, and the e-mail address of the signed-in Claude
+account (seen with Claude Code 2.1.337 on 2026-12-05). A reviewer can
 still read the instruction files of the PR's repository with AZPR's tools, at
 the reviewed commit, and such a local file on purpose, like any other file of
 the active project. This relies on a field of
@@ -358,8 +364,9 @@ AZPR stores reviews, previews, publication ledgers and observed source under
 `${XDG_STATE_HOME:-~/.local/state}/opencode/azpr-v2/`, with owner-only permissions
 on the files and directories it creates. A relative `XDG_STATE_HOME` is ignored
 in favor of `~/.local/state`. If the normal state directory cannot be created,
-AZPR falls back to `azpr-v2-state-<uid>` in the system temporary directory;
-include that location when locating or removing records.
+AZPR falls back to `azpr-v2-state-<uid>` in the system temporary directory, and
+`/pr-check` says so in the row **Saved reviews** with the reason; include that
+location when locating or removing records.
 The newest **20 completed reviews** are retained across restarts. This is a
 count limit, not an expiry period; a quiet installation can retain them
 indefinitely. Unreferenced scratch data becomes eligible for cleanup after

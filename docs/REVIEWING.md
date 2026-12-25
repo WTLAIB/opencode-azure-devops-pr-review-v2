@@ -104,13 +104,18 @@ reviews those as well.
 Where it cannot build on the earlier review, AZPR reviews nothing and names
 the command that reviews the whole PR. That happens above all when this
 OpenCode process holds no saved review of the PR made with the current models,
-rating and language; after a rebase or a force push that left the reviewed
-commit out of the history; when the PR's target branch changed; when a file of
-that review's changed files is no longer among the PR's, as when its change
-was taken back or the file was renamed; and when nothing was pushed since that
-review, no file is left to review and no finding is left to check. (A PR that
-has no changed file left ends as it does for any review: there is nothing to
-review.) A review of the whole PR is always the command without the flag.
+rating and language; when the PR's target branch changed; when a file that
+review listed, or has a finding on, was renamed since; and when nothing was
+pushed since that review, no file is left to review and no finding is left to
+check. (A PR that has no changed file left ends as it does for any review:
+there is nothing to review.) A review of the whole PR is always the command
+without the flag.
+
+A rebase, an amended commit or any other force push is a push like any other,
+as long as Azure DevOps still has the commit that was reviewed. Where a file
+of that review left the PR (its change was taken back, or an added file was
+deleted again), every file of the PR is reviewed again, since what left can
+break the others; the round, the earlier findings and what you left out go on.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>

@@ -208,8 +208,8 @@ of that review's findings are fixed, partly fixed or still there, then what is
 new; files that did not change are not reviewed again. "Fixed" is a model's
 reading of the code and closes nothing on the PR: look at the lines the report
 names. A finding whose comment is already on the PR gets no second one. Where
-AZPR cannot build on that review (after a rebase, say), it reviews nothing and
-names the command for the whole PR. See
+AZPR cannot build on that review (made with other models, say), it reviews
+nothing and names the command for the whole PR. See
 [reviews](REVIEWING.md#after-a-push-review-what-changed---since).
 
 Each review opens with whether the PR can be wrapped up and what is in the

@@ -35,11 +35,10 @@ and are not planned; see
 Left out of 0.6.0 on purpose; each would need a measurement or a design of
 its own.
 
-- **After a rebase or a force push.** Where the reviewed commit is no longer
-  in the source's history, nothing shows which lines a finding's file kept;
-  `--since` refuses, reviews nothing and names the command that reviews the
-  whole PR. Mapping findings across a rewritten history would have to
-  compare contents without Azure DevOps' word on what moved.
+- **After a renamed file.** The same problem would be reported at the new path
+  while what is known of it stands at the old one, and the duplicate check
+  compares the reports of one file; `--since` refuses, reviews nothing and
+  names the command that reviews the whole PR.
 - **Reviewing changed hunks only.** A changed file is reviewed whole, as in
   a full review: a reviewer that sees only the changed lines of a file
   misses what the change does to the rest of it.

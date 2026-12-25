@@ -57,19 +57,17 @@ does what it did.**
   commit with the source's, as where a force push replaced R's commit and
   Azure DevOps no longer has it; a list of R's iteration that gives a path in
   two entries or is not the one R saved; an incomplete comparison of the two
-  iterations; a file of R's list, or one that a finding of R's is on, that
-  was renamed since; the PR at R's commit,
-  no file left to review and no finding left to check). A request that
-  `--since` needs to decide these and that fails is none of them: the run
-  fails like any Azure DevOps failure before the sessions, and can be run
-  again. A rebase or a force push is a push like any other: R's commit need
-  not be in the source's history, since what is decided here rests on the
-  lists of the two iterations and on the bytes at the two commits, never on
-  history. A stated limit:
-  the PR and its iterations are two requests, and a change of the target
-  branch between them is not seen by that run; its files are still decided by
-  the two witnesses below, its record names the target it read, and the next
-  `--since` refuses.
+  iterations; a file of R's list, or one that a finding of R's is on, that was
+  renamed since; the PR at R's commit, no file left to review and no finding
+  left to check). A request that `--since` needs to decide these and that fails
+  is none of them: the run fails like any Azure DevOps failure before the
+  sessions, and can be run again. A rebase or a force push is a push like any
+  other: R's commit need not be in the source's history, since what is decided
+  here rests on the lists of the two iterations and on the bytes at the two
+  commits, never on history. A stated limit: the PR and its iterations are two
+  requests, and a change of the target branch between them is not seen by that
+  run; its files are still decided by the two witnesses below, its record names
+  the target it read, and the next `--since` refuses.
 - A file is carried only where two witnesses call it unchanged and R covered
   it in every pass (`reviewScope`): its entries in the change lists of both
   iterations have the same fingerprint (`sameFingerprint`: path, change types,
@@ -130,16 +128,15 @@ does what it did.**
   wherever it stood since: the same commit has the same lines. One that was
   reported on the target's side stands there only where the base is known to be
   the one the PR had then, and is followed like any other where it is not. A
-  finding without known lines takes a place the check
-  names for what is left, held to the rule for any finding's location, or else
-  its file without lines: it then gets no inline comment and stays in the
-  summary. A read that fails ends the run: no place is given up because a read
-  failed, so a file counts as gone at a commit only where Azure DevOps says
-  that no item is at that path there (`noSuchFile` in `azure.mjs`, the word
-  `--since` gives the mapper), never for a 404 of the commit or the
-  repository. A row of R that needed information is retired, as is one whose
-  location names no file, which no review saves, and a merged one goes with
-  the finding it was merged into.
+  finding without known lines takes a place the check names for what is left,
+  held to the rule for any finding's location, or else its file without lines:
+  it then gets no inline comment and stays in the summary. A read that fails
+  ends the run: no place is given up because a read failed, so a file counts as
+  gone at a commit only where Azure DevOps says that no item is at that path
+  there (`noSuchFile` in `azure.mjs`, the word `--since` gives the mapper),
+  never for a 404 of the commit or the repository. A row of R that needed
+  information is retired, as is one whose location names no file, which no
+  review saves, and a merged one goes with the finding it was merged into.
 - The fix check is a stage of its own, in the one pool of the reviewers'
   sessions, with the mode's first reviewer model. A session holds findings of
   one origin, at most 20 and at most 60,000 characters of their texts (a

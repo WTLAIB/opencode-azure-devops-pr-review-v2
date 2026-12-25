@@ -572,17 +572,16 @@ section says how it runs.
    comparison of X and Y at Azure DevOps, which may no longer have an X that a
    force push replaced; a change list of R's iteration that is incomplete now,
    gives a path in two entries or is not the one R saved; an incomplete
-   comparison of the two iterations; a file of R's list, or one that a
-   finding of R's is on, that was renamed since; and Y equal to X with no file
-   left to review and no finding left to
-   check. X need not be an ancestor of Y: after a rebase or a force push the
-   steps below ask the same questions of the same two commits. A request that
-   `--since` needs to decide these and that fails is none of them and fails
-   the run as any Azure DevOps failure before the sessions does. One limit:
-   the PR and its iterations are two requests, and a change of the PR's target
-   branch between them is not seen by this run. Its files are still decided by
-   the two witnesses of step 4, its record names the target it read, and the
-   next `--since` finds another target and refuses.
+   comparison of the two iterations; a file of R's list, or one that a finding
+   of R's is on, that was renamed since; and Y equal to X with no file left to
+   review and no finding left to check. X need not be an ancestor of Y: after a
+   rebase or a force push the steps below ask the same questions of the same
+   two commits. A request that `--since` needs to decide these and that fails
+   is none of them and fails the run as any Azure DevOps failure before the
+   sessions does. One limit: the PR and its iterations are two requests, and a
+   change of the PR's target branch between them is not seen by this run. Its
+   files are still decided by the two witnesses of step 4, its record names the
+   target it read, and the next `--since` finds another target and refuses.
 4. **Which files are reviewed now** (`reviewScope`): a file is carried where
    its entries in both lists have the same fingerprint (`sameFingerprint`),
    Azure DevOps' comparison of the two iterations names it in neither path
@@ -1364,17 +1363,16 @@ Hooks enforce the grant:
   allows a native read, glob or grep outside the project only in the data
   directory of the run that the session works for (a comment run's is its
   review's), which holds the pages that run hands its models and no other
-  review (what OpenCode does not ask about it does not decide: the limits
-  are in [the rule](rules/private-sessions.md)), and refuses at once any
-  other request that would wait for an approval (nobody watches a private
-  session to answer one); of what this hook decides, only shell under
-  `shell: "ask"` or `"inherit"` may wait. The host decides after the hook
-  where an organization manages its policies: from OpenCode 2.4.4 a managed
-  `experimental.tool.auto` deny turns a request the hook did not refuse into
-  a question, which waits as such a shell request does
-  ([team guide](ENTERPRISE.md#what-the-selected-model-receives)). A
-  native read, glob or grep on a repository path is refused with a pointer to
-  the azpr tools.
+  review (what OpenCode does not ask about it does not decide: the limits are
+  in [the rule](rules/private-sessions.md)), and refuses at once any other
+  request that would wait for an approval (nobody watches a private session to
+  answer one); of what this hook decides, only shell under `shell: "ask"` or
+  `"inherit"` may wait. The host decides after the hook where an organization
+  manages its policies: from OpenCode 2.4.4 a managed `experimental.tool.auto`
+  deny turns a request the hook did not refuse into a question, which waits as
+  such a shell request does ([team
+  guide](ENTERPRISE.md#what-the-selected-model-receives)). A native read, glob
+  or grep on a repository path is refused with a pointer to the azpr tools.
 - `tool.execute.before`: refuses any tool outside the allowlist and delegation,
   and any tool call in a private session without an active grant, whatever
   agent the host names.
@@ -2003,20 +2001,19 @@ report, a check's table), which is what happened last and offers nothing.
   has them only of the conversation on screen, of open tabs and of the few
   used last, and then only those among its newest 20 messages, which a model
   that fixes what a review found pushes out within one turn, since each of its
-  steps is a message. Read are what waits in its inbox and what was delivered since (a
-  notice is delivered once the conversation's model runs): of its messages the
-  synthetic ones, the kind AZPR writes, newest first and page by page to the
-  first one, also from before a compaction. The inbox is read
-  first and the messages after it, so that a notice delivered between the
-  two reads is in one of them, and what the inbox answered is kept when the
-  messages cannot be read. Until that read has ended a panel that knows no run
-  says that it is loading. From the moment a session's notices are asked
-  for, each notice the host reports for it is kept: while the requests are
-  under way, after they failed, and afterwards. A read that was asked before
-  the server reconnected is dropped when it answers, and everything is read
-  again. The session's own report is shown only for the review shown, or
-  while nothing is known of any run yet: a status never stands above another
-  review's report.
+  steps is a message. Read are what waits in its inbox and what was delivered
+  since (a notice is delivered once the conversation's model runs): of its
+  messages the synthetic ones, the kind AZPR writes, newest first and page by
+  page to the first one, also from before a compaction. The inbox is read first
+  and the messages after it, so that a notice delivered between the two reads
+  is in one of them, and what the inbox answered is kept when the messages
+  cannot be read. Until that read has ended a panel that knows no run says that
+  it is loading. From the moment a session's notices are asked for, each notice
+  the host reports for it is kept: while the requests are under way, after they
+  failed, and afterwards. A read that was asked before the server reconnected
+  is dropped when it answers, and everything is read again. The session's own
+  report is shown only for the review shown, or while nothing is known of any
+  run yet: a status never stands above another review's report.
 - The Markdown shown is the saved Markdown. The cells of the summary table,
   which the runtime writes with numeric character references for Azure
   DevOps, are decoded, each character escaped so that Markdown reads none of
@@ -2133,32 +2130,30 @@ decided several things in it:
 - **What the panel reads itself.** The host keeps the newest messages and the
   inbox of the session on screen, of open tabs and of the few used last, and
   drops those of other sessions again. The panel therefore reads the inbox of
-  the report session
-  (`client.session.inbox.list`) and the notices of the conversation (its inbox
-  and `client.message.list`) from the server itself and keeps what it read,
-  with each notice that the host's events tell of since (an event names the
-  notice beside the item, as `inboxID`). When a person undoes a prompt and
-  writes on, OpenCode takes the messages after it away and says so
+  the report session (`client.session.inbox.list`) and the notices of the
+  conversation (its inbox and `client.message.list`) from the server itself and
+  keeps what it read, with each notice that the host's events tell of since (an
+  event names the notice beside the item, as `inboxID`). When a person undoes a
+  prompt and writes on, OpenCode takes the messages after it away and says so
   (`session.revert.committed`): what was read is dropped and read again, so
-  that no notice that is gone stays with its steps. Of an inbox only what is
-  of the kind AZPR writes is kept: a prompt that waits there comes with its
-  attachments. A session the
-  server no longer has is counted as deleted, not listed, whatever the host
-  still holds of it and whatever a lookup under way answers later. Only the
-  server's answer establishes that: a not-found error, a lookup that
-  succeeded and found nothing, or the host's report of a deletion. A request
-  that failed on the way says nothing about the session and is tried again,
-  three more times and further apart; while a lookup waits for its next
-  attempt it stands for its session, so the panel's asking again whenever
-  something changes starts no attempt and uses none up. The panel
+  that no notice that is gone stays with its steps. Of an inbox only what is of
+  the kind AZPR writes is kept: a prompt that waits there comes with its
+  attachments. A session the server no longer has is counted as deleted, not
+  listed, whatever the host still holds of it and whatever a lookup under way
+  answers later. Only the server's answer establishes that: a not-found error,
+  a lookup that succeeded and found nothing, or the host's report of a
+  deletion. A request that failed on the way says nothing about the session and
+  is tried again, three more times and further apart; while a lookup waits for
+  its next attempt it stands for its session, so the panel's asking again
+  whenever something changes starts no attempt and uses none up. The panel
   keeps the inboxes of the 24 sessions it read last; one it let go is read
-  again when it is needed. A session with a read under way is held beside
-  those 24 and is not let go, however many others are read meanwhile: what
-  a read's requests answer one after the other, and what the host reports
-  in between, are held together, and the read is marked as done only with
-  all of it. It takes none of the 24 places either, so what the panel shows
-  stays held, and is not read again, while other reads wait for answers. A
-  session whose read has ended is the one read last.
+  again when it is needed. A session with a read under way is held beside those
+  24 and is not let go, however many others are read meanwhile: what a read's
+  requests answer one after the other, and what the host reports in between,
+  are held together, and the read is marked as done only with all of it. It
+  takes none of the 24 places either, so what the panel shows stays held, and
+  is not read again, while other reads wait for answers. A session whose read
+  has ended is the one read last.
 - **Leaving and returning.** The host closes a panel when the screen leaves
   its session, which a click on a session row does. The panel is opened again
   when the screen returns to a session in which it was open and which the user
@@ -2191,16 +2186,16 @@ ended with no preview saved for its review (a planning that failed, was
 stopped or timed out). The next round of the review is offered
 by the same notices, but for the last of them, and alone by the receipt of a
 run that posted its comments or had nothing to post (below). An offer says
-which review and PR it
-is, in the runtime's words; whether a preview is still to be planned; whether
-the preview can be posted (not while it is held, nor when every finding is
-left out) and how many items it holds; whether the findings can still be
-adjusted (not once publication has started); and each finding the review can
-publish, with the level it is published at, the review's own level where a
-person changed it, whether it is left out, and its summary. No model reads a
-notice's metadata, and every other notice is sent as before. A review with
-more than 200 findings offers nothing: half a list would let a person replace
-adjustments they cannot see. The next round is offered there all the same.
+which review and PR it is, in the runtime's words; whether a preview is still
+to be planned; whether the preview can be posted (not while it is held, nor
+when every finding is left out) and how many items it holds; whether the
+findings can still be adjusted (not once publication has started); and each
+finding the review can publish, with the level it is published at, the review's
+own level where a person changed it, whether it is left out, and its summary.
+No model reads a notice's metadata, and every other notice is sent as before. A
+review with more than 200 findings offers nothing: half a list would let a
+person replace adjustments they cannot see. The next round is offered there all
+the same.
 
 An offer goes with the document its notice encloses: it is true of the review
 as that document was rendered. A review's receipt encloses a report: it offers
