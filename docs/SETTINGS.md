@@ -190,7 +190,7 @@ check and plans the comments.
 | `rater` | Who rates |
 | --- | --- |
 | `""` (the default) | The mode's first reviewer model. |
-| `"provider/model"` | That model. It reads only the findings' text, so it needs no tool support. |
+| `"provider/model"` | That model. It reads the code like a reviewer: it needs tool support, and its provider receives the PR's source. |
 | `false` | Nobody: the reviewers' own levels stay. |
 
 Name the model that should do the work. AZPR binds every private session to
@@ -284,7 +284,7 @@ restart the OpenCode service.
 | `models.review.reviewers` | Required: the review passes of `/pr-review`, in order, as a list of 1 to 4 models (`provider/model` or `provider/model#variant`; an entry may repeat). Each needs tool support. The first entry also checks duplicates, says with `--since` what became of earlier findings, and plans the comments. See [setup with options](#setup-with-options). |
 | `models.deep.reviewers` | `[]`: `/pr-deep` is off. Otherwise its passes, as for `/pr-review`: stronger models, a higher variant or more passes. |
 | `models.quick.reviewers` | `[]`: `/pr-quick` is off. Otherwise its passes, usually one fast model. |
-| `models.review.rater` / `.deep.rater` / `.quick.rater` | Which model rates the severities of that mode's findings; `""` each.<br>`""`: the mode's first reviewer model.<br>`"provider/model"`: that model (it needs no tool support).<br>`false`: no rating; the reviewers' own levels stay. |
+| `models.review.rater` / `.deep.rater` / `.quick.rater` | Which model rates the severities of that mode's findings; `""` each.<br>`""`: the mode's first reviewer model.<br>`"provider/model"`: that model (it needs tool support and receives source code).<br>`false`: no rating; the reviewers' own levels stay. |
 | `enabled` | `true`; `false` registers nothing. |
 | `returnReport` | `receipt`; `full` also encloses the rendered report in the receipt. |
 | `outputLanguage` | `en`; used by reviews, the report and comments. `zh-TW` for Traditional Chinese. |

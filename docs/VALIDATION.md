@@ -184,6 +184,72 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.10.0 release candidate acceptance (2026-12-25)
+
+Commit `fdf6606` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents and the
+version number. The change from `cb15992` lets the severity rating read the code
+before it sets a level.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,084 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both the rating's requests listed AZPR's five tools for the repository and no other, a file it read was that of the reviewed commit, and its calls of the host's `read`, of the PR's discussions and of a shell were refused. |
+| What the other stages are given, compared with 0.9.2 | The same bytes for every role but the rating: system prompts, tools and inputs. |
+| A review saved by this version, read by 0.9.2 | Listed, planned as a preview, and built on with `--since`. |
+| Deliberately broken copies | 63 single faults in the change, one at a time: each failed a unit test. |
+| The levels, in the product itself | Better than from the texts alone; see below. |
+
+### The levels, before and after
+
+On OpenCode 2.6.7, `/pr-review` rated the same findings with 0.9.2 and with
+this change. Local services stood in for Azure DevOps and for the reviewers,
+who filed stored findings; the rating was a real model that read the
+repositories with AZPR's tools. The conditions for passing were written down
+before the first run.
+
+The findings are 689 from 172 public pull requests that no earlier work on AZPR
+had used, written by Claude Opus 5.5 at medium effort; 675 reached the rating.
+The standard is AZPR's own Severity rules, applied with the code at hand and
+without any level shown: two or three separate labels by Opus 5.5 for every
+finding that some run called high and for a sample of the others. Where they
+disagreed on high or not, Claude Fable 5.2 read the code and decided. So the
+standard is a model's too.
+
+| Rated by Opus 5.5, medium effort | Rated high | Of these right | Too high | High, rated lower | Wrong in all |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.9.2, from the texts | 88 | 38 (43%) | 50 | 2 | 52 |
+| 0.10.0, first run | 57 | 34 (60%) | 23 | 6 | 29 |
+| 0.10.0, second run | 51 | 31 (61%) | 20 | 9 | 29 |
+
+Against 0.9.2 the first run corrected 30 levels and spoiled 7, the second 34 and
+11 (sign test, p = 0.0002 and 0.0008). Reading misses more: of the 13 findings
+whose labels found no other level nearly as good as high, 0.9.2 rated none
+lower, the first run none and the second one. The two runs agree on high or not
+for 659 of the 675 findings.
+
+GPT-6.1 Terra rated the findings that it had written itself, 172 from 24 other
+pull requests, one run each: 34 levels were wrong instead of 42 (10 corrected,
+2 spoiled, p = 0.039), and of the findings it rated high 43% were right instead
+of 38%.
+
+A rating took 16 to 17 seconds in the median session instead of 7, and a review
+10 seconds longer in the median. In the study that came before, with Claude
+Code instead of OpenCode, the same reading cost about US$0.06 more per pull
+request at API prices, with Opus 5.5. A second stage that checks only the
+findings called high was measured there too: it was not clearly better, so the
+rating stays one stage. Two other wordings of the Severity rules left readers
+disagreeing no less than before, so the rules stay as they were.
+
+### Not verified
+
+- The findings were rated on a stand-in for Azure DevOps. The levels that a live
+  review gives its findings were not compared with labels.
+- That the levels suit the person who reads them: the standard is AZPR's rules
+  as two models read them.
+- Other models as the rater than the two named here.
+
 ## 0.9.2 after publication (2026-12-24)
 
 The annotated [`v0.9.2` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.9.2)
@@ -2541,10 +2607,11 @@ token on OpenCode 2.0.32 with `e673889` installed.
   provider error, another failure of its execution: these decide as for any
   turn). Where a turn fails as
   `output-limit` and an earlier answer of that session is usable, that answer
-  stands. Where none is, AZPR splits a reviewer shard of several files, and
-  the halves run instead; a shard of one file, a duplicate check, a rating or
-  a planning page fails then, without a new session, and degrades as any of
-  its failures does (the file stays unreviewed in that pass, findings are
+  stands. Where none is, AZPR splits a reviewer shard of several files, a fix
+  check or (since 0.10.0) a rating of several findings, and the halves run
+  instead; one file or finding alone, a duplicate check or a planning page
+  fails then, without a new session, and degrades as any of its failures
+  does (the file stays unreviewed in that pass, findings are
   kept, levels kept, a planning page failed). Usually the answer was longer
   than the model allows; some providers end a response the same way when the
   prompt fills the model's context window. Where a reviewer's shard has
@@ -2560,9 +2627,10 @@ token on OpenCode 2.0.32 with `e673889` installed.
   reached AZPR with its status before, this changes what follows (for a bare
   HTTP 413 nothing changes: it was an `overflow` by its status already). In
   short: no stage is given a new session for such a rejection any more, and
-  a reviewer's shard of several files is split, also where its session
-  already had a usable answer. [The comparison](#a-limitation) says what
-  changes for each stage and turn. Where a stage fails with such a rejection,
+  a reviewer's shard of several files, like a fix check or a rating of several
+  findings, is split, also where its session already had a usable answer.
+  [The comparison](#a-limitation) says what changes for each stage and turn.
+  Where a stage fails with such a rejection,
   its line of the receipt says `failure=overflow`, and its error says that
   OpenCode tried to compact the session and names no HTTP status; where a
   correction or follow-up turn fails with one and the answer before it stands,

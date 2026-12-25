@@ -204,8 +204,9 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   other tools except native read/glob/grep (and shell when the `shell` setting
   allows it). The duplicate check and the comment planner have the same tools
   as the reviewers; the check of earlier findings (`--since`) has them without
-  the PR's discussions and without a shell; the severity rating's sessions
-  have none. There are no write tools for models.
+  the PR's discussions and without a shell; the severity rating has AZPR's
+  tools without the PR's discussions, and none of the native ones. There are
+  no write tools for models.
 
 ## Snapshot semantics
 

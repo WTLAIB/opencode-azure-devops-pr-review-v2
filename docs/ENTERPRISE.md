@@ -100,10 +100,11 @@ With `--since` it also receives the earlier review's open findings and reads
 the source at both commits to say what became of them.
 
 The severity rating runs unless `models.<mode>.rater` is `false`, with the
-first reviewer model or with the model `rater` names. It
-receives only the reported findings' text and the PR title and description; it
-has no tools, so it reads nothing else. A finding's text quotes the source it
-is about.
+first reviewer model or with the model `rater` names. It receives the reported
+findings' text, the PR title and description and the changed paths, and it
+reads the PR's repository with AZPR's tools. So the provider of a named
+`rater` receives the PR's source like a reviewer's; before 0.10.0 it received
+the findings' text alone. The rating has no access to the PR's discussions.
 
 Reviewers can follow definitions, callers and tests outside the changed files.
 Content search downloads a repository archive into runtime memory, searches it
@@ -113,8 +114,9 @@ discussion text are not automatically scrubbed for secrets before being used
 as model context.
 
 AZPR's six repository tools are read-only and bound to the review's repository.
-Private sessions also have native `read`, `glob` and `grep` for local files and
-AZPR's private data. Keep sensitive unrelated files out of the active project.
+Private sessions, except those of the severity rating, also have native `read`,
+`glob` and `grep` for local files and AZPR's private data. Keep sensitive
+unrelated files out of the active project.
 With `permission.hook`, AZPR refuses native access outside that project except
 to its own state directory. Without the hook, `/pr-check` shows **Project
 boundary WARNING** while keeping reviews available; the host's permission

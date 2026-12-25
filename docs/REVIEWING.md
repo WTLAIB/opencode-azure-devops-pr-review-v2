@@ -19,8 +19,8 @@ A review starts these private sessions:
 - **Duplicate check:** one session for each file (and side, HEAD or BASE) in
   which different reviewer sessions reported findings. None when no file has
   findings of more than one session, as with one pass over one shard.
-- **Severity rating:** one session without tools per 25 reported findings.
-  None when nothing was reported or `rater` is `false`.
+- **Severity rating:** one session per 8 reported findings, which reads the
+  code they are about. None when nothing was reported or `rater` is `false`.
 - **Fix check**, only with [`--since`](#after-a-push-review-what-changed---since):
   one session for up to 20 of the earlier review's findings.
 - **Comment planning** (the preview): one session per page of about four
@@ -249,9 +249,12 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
    them and merges repeated reports of one defect: the same root cause and
    the same correction. It never merges two findings of one session, and a
    check that fails keeps every finding.
-5. **Severity rating.** Sessions without tools rate the reported findings
-   from their text alone, without the level their reviewer gave them, so that
-   the findings of different reviewers stand on one scale.
+5. **Severity rating.** Sessions that read the PR's repository set the level
+   of each reported finding by what the code shows: what reaches the defect,
+   and what follows from it. AZPR does not tell them the level a reviewer
+   gave, or how many reviewers reported the finding, so that the findings of
+   different reviewers stand on one scale. A finding whose defect the rating
+   does not see in the code gets the level low and stays in the report.
    `models.<mode>.rater` says which model rates: the first reviewer model
    (`""`, the default), a model you name, or none (`false`: the reviewers'
    levels stay). A finding without a usable rating keeps its reviewer's
@@ -269,8 +272,9 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
    ([automatic comments](COMMENTING.md#automatic-comments-after-a-review)).
 
 **No stage verifies a finding.** Nothing re-checks a finding after its
-reviewer. The report says so in its first lines, the receipt says
-`verification none`, and the disclosure line of every posted comment reads
+reviewer; the rating reads the code for the level alone. The report says so in
+its first lines, the receipt says `verification none`, and the disclosure line
+of every posted comment reads
 `Review method: findings checked by their reviewer against the source, no
 separate verification`. More passes find more defects; a finding that two
 passes reported is not confirmed by that.
@@ -336,12 +340,12 @@ reviewer looks for a statement of that intent in the tests, the comments and
 documents beside the code, the PR description and the commit messages.
 An easy fix and an effect the reviewer could not confirm are not reasons for a
 lower level. The reviewer sets a first level; the severity rating then sets
-the final one from the finding's text, without seeing the reviewer's level,
-and the report shows both where they differ. With `rater: false` the
-reviewer's level stays. Concrete gaps the change leaves are findings too, rated
-by their effect: a changed behavior no test would catch where the project
-already tests comparable code, a test that cannot fail, a comment or document
-that now contradicts the code, and duplicated or dead code the change adds. A
+the final one from the code, without being told the reviewer's level, and the
+report shows both where they differ. With `rater: false` the reviewer's level
+stays. Concrete gaps the change leaves are findings too, rated by their
+effect: a changed behavior no test would catch where the project already tests
+comparable code, a test that cannot fail, a comment or document that now
+contradicts the code, and duplicated or dead code the change adds. A
 missing test is low unless the test is what the change delivers, and a
 document is rated by what following it does; documented steps that worked
 before the change and fail after it are a regression (medium) even though the
