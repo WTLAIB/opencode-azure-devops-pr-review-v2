@@ -159,18 +159,20 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
   };
 }
 
+/** The name of a session that works on a batch of findings, or on a part of one that was split; '' for the only one. */
+export const batchLabel = task => (task.count > 1 || task.part ? `batch ${task.index + 1}${task.part ?? ''} of ${task.count}` : '');
 /**
- * One session per task (`checkTasks`), for the pool the reviewers run in: `{ task, result }`, `{ task, error }` where
- * it failed, which costs these findings' check and nothing else, or `{ children }`: its findings in two halves, where
- * they filled the session's context or its answer reached the output limit. `locate(finding, reads)` is the review
- * check's rule for a location.
+ * One session per batch of findings (`task.rows`), for the pool the reviewers run in: `{ task, result }`,
+ * `{ task, error }` where it failed, which costs these findings that stage's work and nothing else, or `{ children }`:
+ * its findings in two halves, where they filled the session's context or its answer reached the output limit.
+ * `prepare(task)` gives the session's input and its handler.
  */
-export function checkRunner({ azure, runStage, progress, settings }, run, { snapshot, store, placed, locate }) {
+export function batchRunner({ runStage, progress }, run, prepare) {
   return async task => {
-    const label = task.count > 1 || task.part ? `batch ${task.index + 1}${task.part ?? ''} of ${task.count}` : '';
+    const label = batchLabel(task);
     try {
-      const payload = await checkPayload(task, { snapshot, store, outputLanguage: settings.outputLanguage });
-      return { task, result: await runStage(run, task.role, payload, checkHandler(task, { snapshot, placed, azure, run, locate }), { label }) };
+      const { payload, handler } = await prepare(task);
+      return { task, result: await runStage(run, task.role, payload, handler, { label }) };
     } catch (error) {
       if (!run.active) throw error;
       if (!splitsWork(error?.failureClass) || task.rows.length < 2) return { task, error };
@@ -180,6 +182,11 @@ export function checkRunner({ azure, runStage, progress, settings }, run, { snap
     }
   };
 }
+
+/** The sessions that check earlier findings (`checkTasks`). `locate(finding, reads)` is the review check's rule for a location. */
+export const checkRunner = (ctx, run, { snapshot, store, placed, locate }) => batchRunner(ctx, run, async task => ({
+  payload: await checkPayload(task, { snapshot, store, outputLanguage: ctx.settings.outputLanguage }),
+  handler: checkHandler(task, { snapshot, placed, azure: ctx.azure, run, locate }) }));
 
 /** Whether a location names lines, and not its file alone. */
 export const hasLines = location => Boolean(LOCATION.exec(String(location ?? '').trim())?.[3]);

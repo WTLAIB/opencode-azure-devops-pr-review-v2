@@ -349,8 +349,9 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
   // the quick reviewer of 0.4.x with one reviewer prompt for every pass of every mode: the reviewer checks
   // each finding against the source itself, since no later stage does; the duplicate check compares the
   // findings that different sessions reported in one file on one side of the change, and learned that the
-  // same kind of mistake at several places is several findings; the rating reads findings that their own
-  // reviewer checked. The shared rules lost the passages that described the verifier. The comment planner
+  // same kind of mistake at several places is several findings; the rating reads the code of each finding and
+  // sets its level by what the code shows (since 0.10.0; before, by the finding's text alone). The shared rules
+  // lost the passages that described the verifier. The comment planner
   // says that the findings come from this review's reviewers.
   // Changing a review prompt is a deliberate change: update these together with the validation notes.
   // Every reviewer position, and every mode, runs the same prompts with other models.
@@ -358,12 +359,12 @@ test('prompts: the review roles stay byte-identical; every mode runs them and di
     'deny/en/azpr-review-fix-check': '92a59e06c680c948979308aa56008f97a4e70b194ff74659bb1284199c3b1e4d',
     'deny/en/azpr-review-reviewer': '8fff0584f54187d55b8ba1e337009e91807ff45d9436d544bc53421ae0ae3a75',
     'deny/en/azpr-review-dedupe': 'b61aa336297c11362a7b5f558d116dcdd630b9c3c83578186fc2debb808f1444',
-    'deny/en/azpr-review-rating': '8ae16562ad909c05da4f9bc5e1645b6dadf4d7b50c7c3004045a6708b9e5f33a',
+    'deny/en/azpr-review-rating': '0b152c92fe1fdd67a809a85a2dee2064f30ff31c0744b7d4bb11f828c4c7cda5',
     'deny/en/azpr-review-comment-plan': '3f1ed96428f9d81c051540771ab8aa0ead219c917270847d667b7fc87407aa6f',
     'ask/zh-TW/azpr-review-fix-check': '6c3cd82016217ea7f65b944fd9daf7def896f91e62caede5e513ef3cd47ccec7',
     'ask/zh-TW/azpr-review-reviewer': '2ab429cb47a2af7320ac64fd7de338fb01a3e58447b104ad6cf10efc81ca7fd5',
     'ask/zh-TW/azpr-review-dedupe': '030d6480e943afbdc752c011a9131b7a8d8ff58fceeddcacb19abd7434d4008c',
-    'ask/zh-TW/azpr-review-rating': 'cc2d48da260a15d65df77d24f283f0cc31b280aaab29e261c73c8ff4ab9d70a8',
+    'ask/zh-TW/azpr-review-rating': '1822f5605e7f20c8eeb846246fe70504fc887015f74e2e635deba15c26b9a181',
     'ask/zh-TW/azpr-review-comment-plan': 'a5614d5b7b902d31141466b755403e33de7b641bbccf851b83b4640d7beb2387',
   };
   const models = { review: { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'], rater: 'p/x' }, deep: { reviewers: ['p/da', 'p/db', 'p/dc', 'p/dd'], rater: 'p/dx' },
@@ -487,16 +488,18 @@ test('tools: an explicit allowlist of AZPR and read tools; denied natives and sh
   assert.ok(allowedTools('azpr-deep-comment-plan', 'ask').includes('shell'));
   assert.deepEqual(allowedTools('build', 'inherit'), [], 'Ordinary agents are not governed by AZPR.');
   for (const name of [...BLOCKED_NATIVE_TOOLS, 'ado_repo_file', 'repo_pull_request_thread_write']) assert.equal(allowedTools('azpr-review-reviewerb', 'inherit').includes(name), false, name);
-  // The rating role reads only the finding text in its input: no tool at all, whatever the shell setting.
-  assert.deepEqual(Object.keys(ROLES).filter(role => ROLES[role].tools === false).sort(), ['azpr-deep-rating', 'azpr-quick-rating', 'azpr-review-rating']);
+  // The rating reads the PR's repository and nothing that names a level: not the PR's discussions, and none of the
+  // host's own read tools, which reach AZPR's private files. No shell either, whatever the setting.
+  const repository = ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files'];
+  assert.deepEqual(Object.keys(ROLES).filter(role => ROLES[role].tools === 'repository').sort(), ['azpr-deep-rating', 'azpr-quick-rating', 'azpr-review-rating']);
   for (const shell of ['deny', 'ask', 'inherit']) {
     for (const mode of MODES) {
-      assert.deepEqual(allowedTools(`azpr-${mode}-rating`, shell), [], `${mode} ${shell}`);
+      assert.deepEqual(allowedTools(`azpr-${mode}-rating`, shell), repository, `${mode} ${shell}`);
       assert.equal(nativeToolPermissions(`azpr-${mode}-rating`, shell).shell, 'deny', `${mode} ${shell}`);
       assert.equal(roleShell(`azpr-${mode}-rating`, shell), 'deny');
       assert.equal(roleShell(`azpr-${mode}-reviewer`, shell), shell);
       // The check of earlier findings reads source only: never the PR's discussions, and no shell whatever the setting.
-      assert.deepEqual(allowedTools(`azpr-${mode}-fix-check`, shell), ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files', 'read', 'glob', 'grep'], `${mode} ${shell}`);
+      assert.deepEqual(allowedTools(`azpr-${mode}-fix-check`, shell), [...repository, 'read', 'glob', 'grep'], `${mode} ${shell}`);
       assert.equal(nativeToolPermissions(`azpr-${mode}-fix-check`, shell).shell, 'deny', `${mode} ${shell}`);
       assert.equal(roleShell(`azpr-${mode}-fix-check`, shell), 'deny');
     }
@@ -518,11 +521,11 @@ test('prompts: one JSON transport, shared tool policy, shell guidance and langua
     assert.doesNotMatch(agent.system, /MCP|repo_file|repo_pull_request/);
     assert.match(agent.system, /outputLanguage: zh-TW/);
     assert.doesNotMatch(agent.system, /currentHead|currentBase|StructuredOutput/);
-    if (ROLES[role].tools === false) {
-      // A role without tools gets its own text and the severity rules: nothing about tools, reading source or filing findings.
+    if (ROLES[role].format === 'rating') {
+      // The rating gets its own text, the guidance for the tools it has and the severity rules: nothing about tools it does not have, or about filing findings.
       assert.match(agent.system, /^# Role: severity rating\n/, role);
-      assert.match(agent.system, /\n## Severity\n[\s\S]*Take the first level that fits:[\s\S]*\n# Configured output language\n/, role);
-      assert.doesNotMatch(agent.system, /azpr_|# Tools|# Local commands|Reading source|File every concrete defect/, role);
+      assert.match(agent.system, /\n# Tools\nRead the PR repository with AZPR's tools \(azpr_\*\)[\s\S]*\nYou have no other tools\. [\s\S]*the runtime alone posts comments\.\n\n## Severity\n[\s\S]*Take the first level that fits:[\s\S]*\n# Configured output language\n/, role);
+      assert.doesNotMatch(agent.system, /[Nn]ative|[Ss]hell|# Local commands|azpr_pr_threads|azprData|Reading source|File every concrete defect/, role);
       assert.doesNotMatch(agent.system, /\n## Output\n|Return the useful review/, `${role}: the Severity section alone, not the sections after it`);
       assert.match(agent.system, /Write each reason and the report in this language\./, role);
       continue;
@@ -561,7 +564,7 @@ test('trimmed role instructions stay compact', () => {
   const agents = buildAgents(validateSettings(all), prompts);
   assert.equal(Object.keys(agents).length, Object.keys(ROLES).length);
   for (const [role, agent] of Object.entries(agents)) assert.ok(agent.system.length < 18500, `${role}: ${agent.system.length}`);
-  for (const mode of MODES) assert.ok(agents[`azpr-${mode}-rating`].system.length < 6000, 'The rating role carries only its own text and the severity rules.');
+  for (const mode of MODES) assert.ok(agents[`azpr-${mode}-rating`].system.length < 7600, 'The rating role carries only its own text, the guidance for its tools and the severity rules.');
 });
 
 test('azure.patFile: an absolute path in place of azure.pat, never both; PAT problems never echo the value', () => {

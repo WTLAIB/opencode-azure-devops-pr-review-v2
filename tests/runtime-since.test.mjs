@@ -121,7 +121,8 @@ test('--since builds on a review that AZPR 0.7.2 saved, one made with --since as
   const [R, S] = [records.first, records.since], LAST = '9'.repeat(40);
   assert.deepEqual([R.method.version, S.method.version, S.method.since.review, R.snapshot.head, S.snapshot.head], [1, 2, R.id, 'b'.repeat(40), SINCE_HEAD]);
   for (const record of [R, S]) await store.save(deserializeReview(record));
-  const f = await fixture(t, { directory: first.directory, azure: first.azure, answer: laterReviewers({ later: 'none', checks: { 'F-1': CORRECTED, 'F-3': CORRECTED } }) });
+  const state = { later: 'none', checks: { 'F-1': CORRECTED, 'F-3': CORRECTED } };
+  const f = await fixture(t, { directory: first.directory, azure: first.azure, answer: laterReviewers(state) });
   const url = f.azure.prUrl();
   f.azure.push({ head: SINCE_HEAD, sources: { '/src/B.java': 'a changed first line\n' } });
   // This version lists both as what they are, and builds on the later one.
@@ -143,6 +144,15 @@ test('--since builds on a review that AZPR 0.7.2 saved, one made with --since as
     [['F-2', 'open', R.id, 'b'.repeat(40)], ['F-3', 'unclear', S.id, SINCE_HEAD], ['F-4', 'open', S.id, SINCE_HEAD]]);
   assert.deepEqual(N.method.since.retired.map(entry => [entry.id, entry.reason, entry.origin.commit]), [['F-1', 'fixed', 'b'.repeat(40)]]);
   assert.deepEqual([N.method.since.review, N.method.since.findings, N.method.since.lastId], [S.id, { open: 2, partly: 0, unclear: 1, fixed: 1, new: 0 }, 4]);
+  // The records of 0.7.2 do not say how their ratings judged: from the texts alone. The next round has a finding of its
+  // own, rated from the code: its report says that of this run's findings, and that the earlier ones keep their level.
+  Object.assign(state, { later: 'one', checks: {} });
+  f.azure.push({ head: '8'.repeat(40), sources: { '/src/A.java': 'one more change\n' } });
+  const last = await savedReview(f, reviewId(await f.command('pr-review', `${url} --since`)));
+  assert.deepEqual([R, S, last].map(record => record.method.rating.basis), [undefined, undefined, 'source']);
+  assert.deepEqual([last.method.since.findings.new, last.method.rating.rated], [1, 1]);
+  const report = f.notices.find(notice => notice.text.startsWith(`# AZPR ${last.id} — COMPLETE\n`)).text;
+  assert.ok(report.includes(' A rating session with read access to the source set the severities of the findings this run reported, without being shown the reviewers\' levels; an earlier finding keeps the level it had. '), report);
 });
 
 test('--since that cannot build on a review reviews nothing: the run ends INCOMPLETE with the reason and the command for the whole PR, and saves nothing', async t => {

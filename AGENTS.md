@@ -104,11 +104,11 @@ file that implements it, say so here.
   connection; never show proxy credentials.
 - Models read the repository only through the read-only tools in
   `review-tools.mjs`, registered with `codemode: false`; private roles see an
-  explicit tool allowlist (empty for the `rating` role, without discussions
-  and shell for the `fix-check` role) and ordinary sessions never see AZPR's
-  tools: also not in the requests the host builds outside a turn, a summary or
-  a generation, which pass the `compaction` and `generate` hooks instead of
-  `context`.
+  explicit tool allowlist (AZPR's five repository tools alone for the `rating`
+  role, without discussions and shell for the `fix-check` role) and ordinary
+  sessions never see AZPR's tools: also not in the requests the host builds
+  outside a turn, a summary or a generation, which pass the `compaction` and
+  `generate` hooks instead of `context`.
 - Models review, compare, rate, judge whether an earlier finding was fixed and
   plan comment text. They never echo identity or SHAs and never write to Azure
   DevOps.
@@ -220,11 +220,16 @@ file that implements it, say so here.
 
 **A blind rating sets the final severity.**
 - After the duplicate check, the `rating` stage sets the severity of every
-  reported finding from its text alone, with no tools and no earlier level,
-  so that the findings of different reviewers stand on one scale. It runs
-  with `models.<mode>.rater`, or with the first reviewer model where that is
+  reported finding by what the code shows, and is told no earlier level, so
+  that the findings of different reviewers stand on one scale. It runs with
+  `models.<mode>.rater`, or with the first reviewer model where that is
   empty. `rater: false` turns it off: its role is not registered and the
   reviewers' levels stay.
+- It reads the code because a text says little of what reaches a defect and
+  what follows: rated from the text alone, about half of the findings called
+  high were not (docs/VALIDATION.md). That verifies no finding: its answer is
+  one model's level, and a finding whose defect it does not see stays reported
+  as low.
 - It is on by default because the measured models scaled severity very
   differently, and a rating that does not see the earlier level corrected a
   model that underrated its own findings while changing nothing for one that
@@ -236,9 +241,12 @@ file that implements it, say so here.
   finding of a failed rating session, keeps its reviewer's severity with a
   warning. It never drops, adds or rewrites a finding, and the reviewer's own
   level stays on record beside it (`reviewerSeverity`).
-- Its input is finding text (`RATED_FIELDS` in `review-work.mjs`) plus the PR
-  title and description: no PR identity, commits, file list, tool data,
-  earlier level, session or count of reports.
+- AZPR tells it no level, session or count of reports, and gives it no way to
+  them. Its input is finding text (`RATED_FIELDS` in `review-work.mjs`), the
+  PR title and description and the changed files by path, all in the message
+  itself. Its tools are AZPR's five for the PR's repository: not the PR's
+  discussions, where AZPR's own comments name levels, and not the host's
+  `read`, `glob` and `grep`, which reach AZPR's private files.
 
 **Keep useful work; degrade per item.**
 - Answers that break the output contract get a correction turn in the same
@@ -263,17 +271,17 @@ file that implements it, say so here.
   not usable; the items it would have repaired stay degraded, and the stage
   record names the turn (`repairFailure`, or the follow-up's outcome). Only a
   stopped run, and a context that overflowed where the handler can split its
-  work (`splittable`: a reviewer shard of several files, a fix check of
-  several findings), keep their rules.
+  work (`splittable`: a reviewer shard of several files, a fix check or a
+  rating of several findings), keep their rules.
 - A reviewer whose usable answer is PARTIAL with named unfinished work
   gets one follow-up turn in the same session, within the same budget; a
   follow-up that fails or gives no usable answer never replaces the answer it
   followed.
 - Transient execution failures retry once in a new session; overflow splits
-  the shard, or the findings of a fix check, and so does a turn that fails as
-  `output-limit` where the session has no usable answer. A stage of either
-  class is not tried again in a new session as it was, and permanent failures
-  and cancellations are not retried.
+  the shard, or the findings of a fix check or a rating, and so does a turn
+  that fails as `output-limit` where the session has no usable answer. A stage
+  of either class is not tried again in a new session as it was, and permanent
+  failures and cancellations are not retried.
 - An interrupted stream that OpenCode recovered by itself, by retrying the
   step, costs no new session. Accept an errored assistant message only as a
   failure that the `context` hook saw marked for retry (`retryEvidence`, its

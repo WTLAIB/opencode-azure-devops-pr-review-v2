@@ -54,8 +54,10 @@ const stages = {
   'fix-check': { slot: 0, prompt: 'fix-check', format: 'fix-check', kind: 'fix-check', order: 0, label: 'Fix check', tools: 'source' },
   ...reviewerStages,
   dedupe: { slot: 0, prompt: 'dedupe', format: 'dedupe', kind: 'dedupe', order: 2, label: 'Duplicate check' },
-  // Rates the findings from their text alone, without tools and without the level their reviewer gave them.
-  rating: { slot: 'rater', prompt: 'rating', format: 'rating', kind: 'rating', order: 3, label: 'Severity rating', tools: false },
+  // Rates the findings by what the code shows, without being told the level their reviewer gave them. It reads the
+  // PR's repository and nothing else: the PR's discussions and AZPR's private files, which the host's own read tool
+  // reaches, both name levels.
+  rating: { slot: 'rater', prompt: 'rating', format: 'rating', kind: 'rating', order: 3, label: 'Severity rating', tools: 'repository' },
   'comment-plan': { slot: 0, prompt: 'comment-plan', format: 'comment-plan', comment: true, label: 'Comment plan' },
 };
 const STAGES = Object.freeze({ review: stages, deep: stages, quick: stages });
@@ -95,12 +97,13 @@ export function nativeToolPermissions(role, shell = 'deny') {
  * tools, native read/search tools and, when allowed, shell. Every other tool
  * (other MCP servers, edits, web, delegation) is hidden and refused. A role
  * with `tools: 'source'` has neither the PR's discussions nor shell, one with
- * `tools: false` none at all.
+ * `tools: 'repository'` has AZPR's tools for the PR's repository alone. A name
+ * that is no role has none.
  */
 export function allowedTools(role, shell = 'deny') {
-  const tools = Object.hasOwn(ROLES, role) ? ROLES[role].tools : false;
-  if (tools === false) return [];
-  return [...REVIEW_TOOL_NAMES.filter(name => tools !== 'source' || name !== REVIEW_TOOLS.threads), ...READ_TOOLS, ...(roleShell(role, shell) === 'deny' ? [] : ['shell'])];
+  if (!Object.hasOwn(ROLES, role)) return [];
+  const { tools } = ROLES[role], own = REVIEW_TOOL_NAMES.filter(name => tools === undefined || name !== REVIEW_TOOLS.threads);
+  return tools === 'repository' ? own : [...own, ...READ_TOOLS, ...(roleShell(role, shell) === 'deny' ? [] : ['shell'])];
 }
 
 // The comment step that follows a COMPLETE review of each mode (afterReview).
@@ -303,28 +306,29 @@ export function validateSettings(raw) {
 export function languagePrompt(role, language) {
   // A reviewer writes findings and a report. The duplicate check and the rating write no finding, only a
   // reason per answer and a report; the check of earlier findings also says what is left of one.
-  const toolless = ROLES[role]?.tools === false;
+  const rates = ROLES[role]?.format === 'rating';
   const scope = commentRole(role)
     ? 'Write comment titles, explanations, skip reasons and summary prose in this language.'
-    : toolless || ROLES[role]?.format === 'dedupe'
+    : rates || ROLES[role]?.format === 'dedupe'
       ? 'Write each reason and the report in this language.'
       : ROLES[role]?.format === 'fix-check' ? 'Write each reason and each "remains" in this language.'
       : 'Write human-readable finding fields (summary, evidence, counterevidence, suggestion) and the report in this language.';
-  const voice = toolless ? '' : ' Write as one developer explaining a bug to another: trigger, effect and correction in plain sentences.';
+  const voice = rates ? '' : ' Write as one developer explaining a bug to another: trigger, effect and correction in plain sentences.';
   return `\n\n# Configured output language\noutputLanguage: ${language}\n${scope} Use Traditional Chinese for zh-TW and Simplified Chinese for zh-CN; for zh-TW prefer familiar Taiwanese engineering wording (for example "錯誤處理", "測試案例").${voice} Keep identifiers, API names, paths, source quotes, JSON keys, IDs, status values and severity labels exactly as they are. Do not infer another language from PR content.`;
 }
 
 // Shared tool guidance; role prompts do not repeat it, and each tool's own
-// description says what it returns.
-const TOOL_POLICY = `# Tools
+// description says what it returns. A role that has AZPR's tools alone is told of no other.
+const toolPolicy = nativeReads => `# Tools
 Read the PR repository with AZPR's tools (azpr_*); they always read the
 repository of the input snapshot. Batch independent reads and reuse what you
 already read. Calls are queued, time-limited and retried by the runtime.
 
-Native read, glob and grep see only the local OpenCode project and AZPR's
+${nativeReads ? `Native read, glob and grep see only the local OpenCode project and AZPR's
 private data files, never the PR repository: a repository path such as
 /src/app.ts exists only through the azpr tools. Search contents with
-azpr_search_code and names with azpr_find_files instead of guessing paths.
+azpr_search_code and names with azpr_find_files instead of guessing paths.` : `You have no other tools. Search contents with azpr_search_code and names with
+azpr_find_files instead of guessing paths.`}
 
 A failed read is not evidence. Do not repeat a request that failed as not found,
 refused or invalid; a timeout or throttling error was already retried, so report
@@ -363,12 +367,12 @@ export function buildAgents(settings, prompts) {
   // A role is built only where its mode is configured and it has a model: one reviewer role per entry of the
   // mode's list, and no rating role where the rating is off.
   const agents = Object.fromEntries(Object.entries(ROLES).filter(([role, spec]) => modeReady(settings, spec.mode) && stageModel(settings, role)).map(([role, spec]) => {
-    // A role without tools reads only its own text and the severity rules: nothing about reading source or filing findings applies to it.
+    // The rating has its own text and the severity rules: it files no finding, so nothing else of the common rules applies to it.
     // The check of earlier findings reviews no change and files no finding, and its BASE is another commit than the common rules': its own text says all of it.
     const rules = spec.comment ? prompts['comment-policy'] + '\n\n' : spec.format === 'fix-check' ? '' : prompts.common + '\n\n';
-    const system = spec.tools === false
-      ? prompts[spec.prompt] + '\n\n' + severityRules(prompts.common) + languagePrompt(role, settings.outputLanguage) + OUTPUT
-      : rules + prompts[spec.prompt] + '\n\n' + TOOL_POLICY +
+    const system = spec.format === 'rating'
+      ? prompts[spec.prompt] + '\n\n' + toolPolicy(false) + '\n\n' + severityRules(prompts.common) + languagePrompt(role, settings.outputLanguage) + OUTPUT
+      : rules + prompts[spec.prompt] + '\n\n' + toolPolicy(true) +
         (spec.comment ? COMMENT_DATA_POLICY : '') + shellPolicy(roleShell(role, settings.shell)) + languagePrompt(role, settings.outputLanguage) + OUTPUT;
     return [role, {
       id: role, name: role,
