@@ -762,7 +762,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
      */
     async fileBytes(run, snapshot, path, version) {
       const normalized = normalizePath(path);
-      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12), bytes: true },
+      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12) },
         query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
       if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
       if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };

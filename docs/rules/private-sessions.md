@@ -38,8 +38,9 @@ written, and write a new one there, not here.
   that option holds exactly what they give (`claudeInstructions`), and empty
   it with them; where it holds anything else, or is missing, the parts and
   the option stay as they are. That is a rule for what OpenCode hands the
-  Claude Code program, and no more is claimed: what that program reads of
-  the working directory by itself was not tried with the real one. An option of that name on another provider's
+  Claude Code program, and no more is claimed: what that program adds by
+  itself is in [the team
+  guide](../ENTERPRISE.md#what-the-selected-model-receives). An option of that name on another provider's
   request decides nothing. The messages below are taken out either way.
   The conditions: [What a private session is not
   told](../ARCHITECTURE.md#what-a-private-session-is-not-told).

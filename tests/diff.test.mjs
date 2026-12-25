@@ -200,6 +200,24 @@ test('a range mapper maps the lines of a file at one commit to the other, readin
   assert.deepEqual(await back('/a', 1, 1), { problem: 'changed' });
 });
 
+test('a range mapper that was asked for other ranges of a file answers of each what a comparison of its own answers', async () => {
+  let seed = 23;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const text = () => Array.from({ length: 1 + Math.floor(random() * 12) }, () => `${'abcd'[Math.floor(random() * 4)]}\n`).join('');
+  const seen = { start: 0, changed: 0, repeated: 0, range: 0 };
+  for (let round = 0; round < 300; round++) {
+    const files = { 'x /a': text(), 'y /a': text(), 'x /b': text(), 'y /b': text() }, { read, calls } = reader(files), map = rangeMapper(read, 'x', 'y');
+    for (let ask = 0; ask < 8; ask++) {
+      const path = random() < 0.5 ? '/a' : '/b', start = 1 + Math.floor(random() * 6), end = start + Math.floor(random() * 3), at = JSON.stringify([files, path, start, end]);
+      const before = splitLines(files[`x ${path}`]), after = splitLines(files[`y ${path}`]), answer = await map(path, start, end);
+      assert.deepEqual(answer, mapRange(before, after, start, end), at);
+      seen[answer.problem ?? 'start']++;
+    }
+    assert.ok(calls.length === new Set(calls).size, 'Each file is read once per commit.');
+  }
+  assert.ok(Object.values(seen).every(count => count > 100), JSON.stringify(seen));
+});
+
 test('ranges asked at the same moment share one read of each file', async () => {
   const { read, calls } = reader({ 'x /a': 'one\ntwo\n', 'y /a': 'zero\none\ntwo\n' });
   const map = rangeMapper(read, 'x', 'y');

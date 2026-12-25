@@ -61,7 +61,7 @@ const published = native && process.argv[4] === '--package' ? process.argv[5] : 
 assert.ok(binary?.startsWith('/'));
 assert.ok(native || process.argv[3] === undefined, 'The only option is --native.');
 assert.ok(process.argv.length <= 4 || (published && process.argv.length === 6), 'Only --native accepts a following --package SPEC.');
-assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
+assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
 await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-tui-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
@@ -285,8 +285,9 @@ async function spot(text) {
 async function dragInPanel(from, to) {
   await dragAt(await spot(from), await spot(to));
 }
-/** A mouse report as the terminal sends it (SGR): `code` 0 the left button, 32 a movement with it held, 64 and 65 a
- * notch of the wheel up and down; `action` M a press or a movement, m a release. Columns and rows count from 1. */
+/** A mouse report as the terminal sends it (SGR): `code` 0 the left button, 32 a movement with it held, 35 one with no
+ * button held, 64 and 65 a notch of the wheel up and down; `action` M a press or a movement, m a release. Columns and
+ * rows count from 1. */
 const mouse = (code, column, row, action = 'M') => tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<${code};${column};${row}${action}`);
 /** The left button pressed at one place, moved in a few steps to another and let go there. */
 async function dragAt([fromColumn, fromRow], [toColumn, toRow]) {
@@ -404,6 +405,22 @@ async function steadyShot(ready, what) {
 }
 /** The size of the terminal, in cells: [columns, rows]. */
 const paneSize = () => ['pane_width', 'pane_height'].map(name => Number(tmux('display-message', '-p', '-t', 'azpr', `#{${name}}`).stdout.trim()));
+/**
+ * A click on a step of a panel that has just opened. On a busy machine OpenCode can draw a panel and not hand on the
+ * mouse events of the next moment: neither the press nor the release reaches it. So the pointer is moved onto the step
+ * first, as a person's is, and again until the step is drawn on the ground it has under the pointer; only then it is
+ * clicked. A movement changes nothing and can be made again; a second click could count twice.
+ */
+async function clickOpened(step) {
+  const [column, row] = await spot(step), fromEdge = column - paneSize()[0] - 1;
+  await see(() => {
+    const cells = capture()[row - 1] ?? [], ground = cells.at(fromEdge)?.bg;
+    if (ground !== undefined && ground !== cells.at(-1)?.bg) return true;
+    mouse(35, column, row);
+    return false;
+  }, `"${step}" was not drawn as the step under the pointer.`);
+  await click(step);
+}
 /**
  * What the scroll bar of an open panel must look like: drawn in its last column, over the content's right margin,
  * so that the column before it is blank and the text keeps its width; `close` two columns from the edge; the
@@ -1140,7 +1157,7 @@ try {
   await see(/\[r\] Review new commits…/, 'In the conversation the saved preview does not offer the next round.');
   // It asks first, with "no" first: Enter alone reviews nothing.
   const toldInOrigin = (await inbox()).length;
-  await click('Review new commits…');
+  await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'A click on the step did not ask before a review.');
   await see(/No, not now\s+If your fixes are not pushed yet/, 'Declining is not the first row, or does not say when to take it.');
   await see(/Yes, review it\s+No comments are prepared or posted/, 'The question does not say what becomes of the comments, which is this review\'s setting (afterReview: none).');
@@ -1284,7 +1301,7 @@ try {
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'In the fork the panel is not about what was said last.');
   assert.match(screen(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
-  await click('Review new commits…');
+  await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
   type('Yes');
   await sleep(400);
@@ -1317,7 +1334,7 @@ try {
   // The one step that is sent at once: it posts nothing and loses nothing. The planner's answer waits until the place
   // of the run's own step is known.
   holdThePlan();
-  await click('Preview comments');
+  await clickOpened('Preview comments');
   const planning = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
   await steadyShot(shot => shot.dump.includes('[s] Stop this run…'), 'The comment run under way does not offer to be stopped.');
   const stopAt = await spot('Stop this run…');

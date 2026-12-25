@@ -1540,7 +1540,7 @@ test('planning payloads inline source excerpts and the discussion digest; tools 
 // A finding that names the session that reported it.
 const sessionFinding = (id, shard, location) => ({ id, shard, location, severity: 'medium', summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', suggestion: 's' });
 
-test('candidate pages keep a group of one defect at several places on one page and plan an oversized group separately', () => {
+test('candidate pages keep a group of one defect at several places on one page', () => {
   // A group of repeats as a review of this pipeline has them: one severity, other files.
   const at = (id, file) => ({ ...finding(id, 'medium'), location: `head:/${file}.ts:1` });
   const a = at('F-1', 'a'), x = at('F-2', 'b'), y = at('F-3', 'c'), z = at('F-4', 'd'), b = at('F-5', 'e');
@@ -1549,10 +1549,6 @@ test('candidate pages keep a group of one defect at several places on one page a
   assert.deepEqual(ids(grouped.pages), [['F-1', 'F-5', 'F-2', 'F-3'], ['F-4']]);
   assert.deepEqual(grouped.offered, [['F-1', 'F-5']]);
   assert.deepEqual(ids(candidatePages([a, x, y, z, b], []).pages), [['F-1', 'F-2', 'F-3', 'F-4'], ['F-5']], 'Without candidates paging is unchanged.');
-  const big = 'x'.repeat(7000);
-  const split = candidatePages([{ ...a, evidence: big }, { ...b, evidence: big }], [['F-1', 'F-5']]);
-  assert.deepEqual(split.offered, [], 'A group that does not fit one page is not offered, and its evidence is not cut.');
-  assert.deepEqual(ids(split.pages), [['F-1'], ['F-5']]);
 });
 
 // ------------------------------------------------------------ one defect at several places

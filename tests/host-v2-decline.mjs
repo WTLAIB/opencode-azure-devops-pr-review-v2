@@ -23,9 +23,10 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  *   finish reason OpenCode does not know. That error comes first, so the step's
  *   message keeps it instead of "Step interrupted", and the declined call says
  *   what ended the step: the turn ends there all the same.
- * - message: the first shell request is declined with a message. OpenCode gives
- *   the model the message as the command's result and the turn goes on: the
- *   review is COMPLETE.
+ * - message: as background, but the request is declined with a message.
+ *   OpenCode gives the model the message as the command's result, and the turn
+ *   goes on with the notice in it, the late result of the session's own
+ *   command: the review is COMPLETE.
  * - stop: as background, but the request is not answered: once the notice
  *   waits in the inbox, a person stops the session as the terminal UI's Esc
  *   does (an interrupt that resumes what waits). The step ends as interrupted,
@@ -78,7 +79,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 const files = ['/src/app.ts'];
 const SCENARIOS = ['plain', 'background', 'mixed', 'message', 'stop', 'failed', 'late'];
 // The scenarios whose reviewer starts a background command first.
-const DELAYED = ['background', 'mixed', 'stop', 'failed', 'late'];
+const DELAYED = ['background', 'mixed', 'message', 'stop', 'failed', 'late'];
 const DECLINE = 'The user declined this tool call';
 const MESSAGE = 'Not this command; review without it.';
 const marker = join(dirs.work, 'background-done.txt'), gate = join(dirs.work, 'gate.txt');
@@ -201,7 +202,7 @@ try {
           // The request waits for a person: the background command may end now. The person answers once that command
           // has ended and its notice waits in the session's inbox, having rung for it, so that the notice waits as the
           // step ends.
-          if (scenario === 'background' || scenario === 'mixed' || scenario === 'stop') await noticeWaits(item.sessionID);
+          if (['background', 'mixed', 'message', 'stop'].includes(scenario)) await noticeWaits(item.sessionID);
           answeredAt[scenario] = Date.now();
           if (scenario === 'stop') {
             // As the terminal UI's Esc: the session is interrupted, and what waits in its inbox is taken up.
@@ -313,14 +314,17 @@ try {
   assert.ok(mixedRun.waiting, 'The notice stays in the session\'s inbox, undelivered.');
   assert.deepEqual(answers('mixed'), [[0, false], [1, false]], 'No request reached the provider after the decline.');
 
-  // message: the model received the message as the command's result and answered.
+  // message: the model received the message as the command's result, and the notice that waited before its next request:
+  // the turn went on with both, and its answer stands.
   const message = outcomes.message;
   assert.match(message.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, message.receipt);
   assert.match(message.receipt, /^- azpr-review-reviewer: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture\/first; observed-tool-errors=1$/m, message.receipt);
-  assert.deepEqual(shapes(message.messages), ['user', 'assistant:tool-calls', 'assistant:stop', 'idle:succeeded']);
+  assert.deepEqual(shapes(message.messages), ['user', 'assistant:tool-calls', 'assistant:tool-calls', 'synthetic', 'assistant:stop', 'idle:succeeded']);
+  assert.match(String(message.messages[3].text ?? ''), /^<background-result kind="shell"/, 'The notice is that of the background command.');
+  assert.equal(message.result.stages[0].shellNotices, 1, 'AZPR took the notice for the late result of the session\'s own command.');
   const answered2 = of('message');
-  assert.deepEqual(answered2.map(entry => [entry.results, entry.afterAnswer]), [[0, false], [1, true]]);
-  assert.ok(answered2[1].lastTool.includes('permission.rejected') && answered2[1].lastTool.includes(MESSAGE), answered2[1].lastTool);
+  assert.deepEqual(answered2.map(entry => [entry.results, entry.afterAnswer]), [[0, false], [1, false], [2, true]]);
+  assert.ok(answered2[2].lastTool.includes('permission.rejected') && answered2[2].lastTool.includes(MESSAGE), answered2[2].lastTool);
 
   // stop: the stopped step and the marker of the stop, the notice that the stop took up, and the end of the execution
   // OpenCode started for it. Its request was refused: by AZPR's turn check where that execution began while AZPR still
@@ -374,7 +378,7 @@ try {
   console.log(JSON.stringify({ status: 'PASS', host, plain: 'FAILED permanent at the declined step; idle:interrupted after it; one request',
     background: 'FAILED permanent; the notice that waited started no execution; two requests authorized, none after the decline',
     mixed: `FAILED permanent; the declined step carries ${mixedStep.error.type}, its call the decline; no execution after it`,
-    message: 'COMPLETE; the model received the message as the command\'s result',
+    message: 'COMPLETE; the model received the message as the command\'s result, and the notice of its background command in the same turn',
     stop: `FAILED permanent; the execution OpenCode started for the notice was refused by ${stopRoute}; no request after the stop`,
     failed: 'FAILED permanent at the provider\'s refusal; the execution OpenCode started for the notice was refused by the turn check (1); no request after the refusal',
     late: 'FAILED permanent; the notice after the run woke the session, and its request was refused: no command under way', providerRequests: requests.length }, null, 2));

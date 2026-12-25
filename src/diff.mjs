@@ -67,16 +67,14 @@ export function changedLines(before, after) {
  * `before`), `changed` (the comparison keeps no line for one of them, as for a line that changed or moved, or the
  * lines it keeps are no longer consecutive), `limit` (the diff stopped at its limit of
  * edits, so the middle of the file cannot be mapped) or `repeated` (the occurrences of its text changed).
+ * `compared` is the comparison of the two where one was made before, as for another range of the file.
  */
-export function mapRange(before, after, start, end) {
+export function mapRange(before, after, start, end, compared = comparison(before, after)) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end > before.length) return { problem: 'range' };
-  const { ops, capped } = diffScript(before, after);
-  const to = new Map();
-  for (const op of ops) if (op.kind === '=') to.set(op.a, op.b);
-  const first = to.get(start - 1);
+  const { to, capped } = compared, first = to[start - 1];
   for (let line = start - 1; line < end; line++) {
-    const mapped = to.get(line);
-    if (mapped === undefined) {
+    const mapped = to[line];
+    if (mapped < 0) {
       // A capped diff marks its whole middle as replaced: that says nothing about whether these lines changed.
       return { problem: capped ? 'limit' : 'changed' };
     }
@@ -95,6 +93,13 @@ export function mapRange(before, after, start, end) {
   return { start: first + 1, end: first + 1 + (end - start) };
 }
 
+/** Two versions of a file compared, for `mapRange`: where each unchanged line of `before` is in `after` (-1 for the others), and whether the diff stopped at its limit. */
+function comparison(before, after) {
+  const { ops, capped } = diffScript(before, after), to = new Int32Array(before.length).fill(-1);
+  for (const op of ops) if (op.kind === '=') to[op.a] = op.b;
+  return { to, capped };
+}
+
 /**
  * Where line ranges of files at one commit (`from`) are at another (`to`): a function of a path and a range of that
  * file's lines at `from` that answers what `mapRange` answers, or `{ problem }` for a file whose lines cannot be read.
@@ -109,7 +114,7 @@ export function mapRange(before, after, start, end) {
  * decided, and whoever asks can try again with a new mapper.
  */
 export function rangeMapper(read, from, to, { missing = error => error?.kind === 'not-found' } = {}) {
-  const files = new Map();
+  const files = new Map(), compared = new Map();
   const lines = (path, version, absent) => {
     const key = `${version}\n${path}`;
     if (!files.has(key)) {
@@ -129,7 +134,9 @@ export function rangeMapper(read, from, to, { missing = error => error?.kind ===
     const before = await lines(path, from, 'unreadable');
     if (before.problem) return before;
     const after = await lines(path, to, 'gone');
-    return after.problem ? after : mapRange(before, after, start, end);
+    if (after.problem) return after;
+    if (!compared.has(path)) compared.set(path, comparison(before, after));
+    return mapRange(before, after, start, end, compared.get(path));
   };
 }
 

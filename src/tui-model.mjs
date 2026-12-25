@@ -720,7 +720,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     }
     // A session says itself whose it is: one of another conversation or run is not listed, whatever named it.
     const azpr = info.metadata?.azpr;
-    if (!belongs(info, conversation) || (azpr && !runs.has(azpr.run))) continue;
+    if (!belongs(info, conversation) || !runs.has(azpr.run)) continue;
     if (info.title) titles.set(id, short(info.title));
     const stage = stages.get(id);
     rows.push({

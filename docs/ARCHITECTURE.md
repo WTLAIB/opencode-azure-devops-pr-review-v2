@@ -289,7 +289,7 @@ never whether a defect is real.
    which can end the turn by its marker alone, a later response that ended
    the turn otherwise (a provider's error, a broken stream) and a failure
    that the turn's marker records other than OpenCode's own for the limit
-   (`OUTPUT_LIMIT_ERROR`: a request after the cut response that was refused,
+   (`OUTPUT_LIMIT_ERROR`; a request after the cut response that was refused,
    say) decide as before; the error names the cut response either way. Where a turn fails as
    `output-limit` and no earlier answer of the session is usable, the runtime
    splits a shard of several files in half as for an overflow. The sessions of
@@ -341,7 +341,8 @@ never whether a defect is real.
      or a correction turn whose answer is not usable, leaves the latest
      usable answer standing (the follow-up's, where it had one), with the
      items it would have repaired degraded; the stage record names the turn
-     (`repairFailure`, `repair=failed:<class>` in the receipt). What is
+     (`repairFailure`, `repair=failed:<class>` in the receipt; for a
+     follow-up its own outcome, `follow-up=failed:<class>`). What is
      usable is the stage's own word: a reviewer answer that reviewed a file
      or holds a usable finding, a duplicate check that returned its list of
      merges, a rating that rated a finding, a grouping or planning page that
@@ -777,7 +778,8 @@ ends the refusal beside a Go plan but another model, so that one names no
 time, whatever wait its answer carries.
 
 A **stage inactivity watchdog** (`workflow.stageIdleSeconds`, default 600, 0
-turns it off) covers a model stream, a tool or the host that stops responding.
+turns it off) covers a stage that shows no activity while it waits for the
+model stream, a tool, an approval or the host.
 While a stage waits on OpenCode, prompt admissions, model requests, streamed
 output, tool starts and ends, approval requests and announced host retries are
 activity (an announced retry wait is added to the window), and a running AZPR
@@ -962,7 +964,7 @@ person starts looks at the markers on the PR and the earlier attempts first,
 as always, and then places each inline item that is still to be sent on that
 head (`placeComments`: unchanged lines
 (`rangeMapper` in `diff.mjs`, which reads a file once per commit, the reviewed
-one first, and maps a range with `mapRange`; lines are compared as the bytes
+one first, compares the two once and maps a range with `mapRange`; lines are compared as the bytes
 the file holds, `fileBytes` in `azure.mjs`, a byte order mark and bytes that
 are no UTF-8 among them)
 only, else `CHANGED`; see
@@ -2060,7 +2062,7 @@ decided several things in it:
   release to the element that was pressed; and a press ends with any other
   press or release the panel sees, so that a gesture that was given up does
   not make a later release a click. A session's row and `close` are clicked
-  the same way, each pressed as a thing of its own, and a press on a row is
+  the same way, each pressed as a thing of its own, and a press on either is
   stopped like a step's, so it leaves the keyboard where it was: OpenTUI
   sends the release of a drag to what was pressed and then, unmarked, to
   what lies under the pointer, so until 0.5.7 a drag from a step to `close`

@@ -140,8 +140,7 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
 }
 
 /**
- * Planning pages that keep each candidate group on one page. A group that does
- * not fit a page by itself is planned as separate findings, never truncated.
+ * Planning pages that keep each candidate group on one page (`boundedGroups` has made each fit one).
  * @returns {{pages: object[][], offered: string[][]}}
  */
 export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, maxItems = PLANNING_FINDINGS_PER_PAGE) {
@@ -153,10 +152,7 @@ export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, max
     if (placed.has(finding.id)) continue;
     const ids = groupOf.get(finding.id) ?? [finding.id];
     for (const id of ids) placed.add(id);
-    const members = ids.map(id => byId.get(id));
-    const length = members.reduce((sum, member) => sum + JSON.stringify(member).length, 0);
-    if (members.length > 1 && length > size) units.push(...members.map(member => [member]));
-    else units.push(members);
+    units.push(ids.map(id => byId.get(id)));
   }
   const pages = [], offered = units.filter(unit => unit.length > 1).map(unit => unit.map(member => member.id));
   let page = [], characters = 0;
@@ -348,8 +344,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
   }
   const { pages: groups, offered } = paged;
   // On one page the findings of equal severity are offered as they are; otherwise the groups that a page keeps whole.
-  const kept = list => offered.filter(ids => list.some(group => group.length === ids.length && group.every(id => ids.includes(id))));
-  const offeredRepeats = groups.length <= 1 ? repeats : kept(repeats);
+  const offeredRepeats = groups.length <= 1 ? repeats : offered;
   const reports = textPages(review.final.report ?? '');
   const count = Math.max(groups.length, reports.length, 1);
   async function excerpts(findings) {
