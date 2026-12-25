@@ -104,7 +104,8 @@ first reviewer model or with the model `rater` names. It receives the reported
 findings' text, the PR title and description and the changed paths, and it
 reads the PR's repository with AZPR's tools. So the provider of a named
 `rater` receives the PR's source like a reviewer's; before 0.10.0 it received
-the findings' text alone. The rating has no access to the PR's discussions.
+the findings' text and the PR title and description, and could read nothing.
+The rating has no access to the PR's discussions.
 
 Reviewers can follow definitions, callers and tests outside the changed files.
 Content search downloads a repository archive into runtime memory, searches it

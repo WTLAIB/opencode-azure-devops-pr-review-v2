@@ -48,10 +48,9 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.9.0 candidate and gpt-6.1-terra, three rounds on the
-  test PR with a push before the second and the third, which showed what was
-  fixed, what was left and what was in the way each time; nothing was posted
-  ([0.9.0 acceptance](#090-release-candidate-acceptance-2026-12-24)).
+  The latest: with the 0.10.0 candidate and gpt-6.1-terra, a review of the same
+  test PR with its preview; the rating read the code with AZPR's tools, and
+  nothing was posted ([0.10.0 acceptance](#0100-release-candidate-acceptance-2026-12-25)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -188,9 +187,9 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 Commit `92ea83e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.0. The commits after it in the pull request change documents and the
-version number. The change from `cb15992` lets the severity rating read the code
-before it sets a level.
+on 2.5.0. The commits after it in the pull request change documents only. The
+change from `cb15992` lets the severity rating read the code before it sets a
+level.
 
 | Check | Result |
 | --- | --- |
@@ -200,6 +199,7 @@ before it sets a level.
 | A review saved by this version, read by 0.9.2 | Listed, planned as a preview, and built on with `--since`. |
 | Deliberately broken copies | 67 single faults in the change, one at a time: each failed a unit test. |
 | The levels, in the product itself | Better than from the texts alone; see below. |
+| A live review on Azure DevOps Services | `aa89361`, the same code: `/pr-review --preview` with gpt-6.1-terra on a test PR of 9 files, complete in 57 seconds. The rating made six calls of AZPR's tools. Nothing was posted: the PR's threads were the same before and after. |
 
 ### The levels, before and after
 
@@ -207,7 +207,8 @@ On OpenCode 2.6.7, `/pr-review` rated the same findings with 0.9.2 and with
 this change. Local services stood in for Azure DevOps and for the reviewers,
 who filed stored findings; the rating was a real model that read the
 repositories with AZPR's tools. The conditions for passing were written down
-before the first run.
+before the first run. The runs were made with `3cadc61`; the corrections after
+it change nothing that the rating of these pull requests is given.
 
 The findings are 689 from 172 public pull requests that no earlier work on AZPR
 had used, written by Claude Opus 5.5 at medium effort; 675 reached the rating.
@@ -215,7 +216,10 @@ The standard is AZPR's own Severity rules, applied with the code at hand and
 without any level shown: two or three separate labels by Opus 5.5 for every
 finding that some run called high and for a sample of the others. Where they
 disagreed on high or not, Claude Fable 5.2 read the code and decided. So the
-standard is a model's too.
+standard is a model's too. It covers 182 of the 675 findings: the 94 that one of
+these runs called high, and 88 others. The last two columns count those 182 only:
+a high finding that every run rated lower shows there if it is one of the 88, as
+two are.
 
 | Rated by Opus 5.5, medium effort | Rated high | Of these right | Too high | High, rated lower | Wrong in all |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -230,9 +234,14 @@ lower, the first run none and the second one. The two runs agree on high or not
 for 659 of the 675 findings.
 
 GPT-6.1 Terra rated the findings that it had written itself, 172 from 24 other
-pull requests, one run each: 34 levels were wrong instead of 42 (10 corrected,
-2 spoiled, p = 0.039), and of the findings it rated high 43% were right instead
-of 38%.
+pull requests, one run each. Of the 102 with a label, 34 levels were wrong
+instead of 42 (10 corrected, 2 spoiled, p = 0.039), and of the findings it rated
+high 43% were right instead of 38%. With Opus 5.5 as the rater of the same
+findings 12 were wrong, and 76% of those it rated high were right; that flatters
+it, since the labels of these findings are its own, all but one. In the live
+review Terra rated a missing lock high in a class that nothing there uses
+concurrently. Given the same input in Claude Code, Opus 5.5 rated it low three
+times.
 
 A rating took 16 to 17 seconds in the median session instead of 7, and a review
 10 seconds longer in the median. In the study that came before, with Claude
@@ -241,6 +250,17 @@ request at API prices, with Opus 5.5. A second stage that checks only the
 findings called high was measured there too: it was not clearly better, so the
 rating stays one stage. Two other wordings of the Severity rules left readers
 disagreeing no less than before, so the rules stay as they were.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code was finished, and then [#124](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/124)
+in three rounds. Two separate sessions on `3cadc61` found that a correction
+which filled the session was missing from the record, that the rating did not
+know where BASE is no merge base, and two tests that held less than they said.
+The corrections went too far in three places, which the round on `fdf6606` found
+and `92ea83e` corrects. The full review of `aa89361` found nothing to change in
+the code, and three statements of the documents that were corrected after it.
 
 ### Not verified
 
