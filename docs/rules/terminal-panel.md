@@ -46,7 +46,8 @@ written, and write a new one there, not here.
 - What can be picked is the runtime's word, never worked out from a document:
   `previewActions` (`comments.mjs`) writes it into the metadata of the notice
   that offers it (a preview's receipt, the saved preview shown again, the
-  receipt of a COMPLETE review that no preview follows by itself), and
+  receipt of a COMPLETE review that no preview follows by itself, and that of
+  a comment run that ended with no preview saved for its review), and
   `nextOf` (`tui-model.mjs`) checks every value before a command is made of
   it: IDs by their form, levels by name, the review against the one shown.
   Anything unexpected offers nothing, and only the notice that happened last
@@ -99,7 +100,10 @@ written, and write a new one there, not here.
   offer: whatever is saved then is saved after them.
   Under a report a preview is planned, never posted,
   and only while nothing has acted on that review since; a preview offers
-  what is done with that preview. The command locks are released before a
+  what is done with that preview. A planning that failed or was stopped and
+  left no preview encloses none: its receipt offers what the review's did, and
+  nothing where an earlier preview is still saved, which its receipt does not
+  show. The command locks are released before a
   run's sessions are cleaned up: a preview that another command adjusted,
   planned again or posted before its receipt is neither enclosed nor
   offered. Its run ends with a receipt of a status of its own (`REPLACED`),

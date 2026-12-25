@@ -2171,9 +2171,11 @@ document a receipt encloses, not its closing lines, and a person who reads the
 panel would have to look for them in the conversation. A notice that offers a
 next step therefore carries it as data as well, in its metadata (`azpr.next`,
 made by `previewActions` in `comments.mjs`): the receipt of a preview, the
-saved preview shown again, and the receipt of a COMPLETE review that no
+saved preview shown again, the receipt of a COMPLETE review that no
 preview follows by itself (`afterReview: none`, a review that was stopped, or
-one without findings to comment on). The next round of the review is offered
+one without findings to comment on), and the receipt of a comment run that
+ended with no preview saved for its review (a planning that failed, was
+stopped or timed out). The next round of the review is offered
 by the same notices, and alone by the receipt of a run that posted its
 comments or had nothing to post (below). An offer says which review and PR it
 is, in the runtime's words; whether a preview is still to be planned; whether
@@ -2191,7 +2193,10 @@ as that document was rendered. A review's receipt encloses a report: it offers
 planning a preview and adjusting the findings before it, never posting, and
 only for a review that nothing has acted on since (a command can name the
 review from its STARTED notice while its sessions are still cleaned up). A
-preview's receipt offers what is done with that preview. The command locks
+preview's receipt offers what is done with that preview. A planning that left
+no preview offers what the review's receipt did, under the report that stays
+in view; where an earlier preview is still saved, its receipt offers nothing,
+since that preview is not what it encloses. The command locks
 are released before a run's sessions are cleaned up, so another `/pr-comment`
 command may have adjusted the review, planned its preview again or posted it
 by the time the receipt is written (`previewState` in `runtime.mjs`: the plan

@@ -627,9 +627,9 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     ?? notices.findLast(notice => notice.kind === 'RECEIPT' && notice.status === INTERRUPTED && remains(notice)) ?? last;
   const answered = subject?.kind === 'ANSWER' ? SAVED_PREVIEW.exec(subject.text)[1] : undefined;
   // What can be done next is said by the notice that happened last: the receipt of a preview, the saved preview
-  // shown again, or the receipt of a review that no preview follows by itself. Once anything follows it (a run
-  // that starts, another receipt) it is offered no more, unless what followed is passed over.
-  const offering = subject?.kind === 'ANSWER' || (subject?.kind === 'RECEIPT' && ['PREVIEW', 'COMPLETE'].includes(subject.status)) ? subject : undefined;
+  // shown again, the receipt of a review that no preview follows by itself, or that of a planning that left none. Once
+  // anything follows it (a run that starts, another receipt) it is offered no more, unless what followed is passed over.
+  const offering = ['ANSWER', 'RECEIPT'].includes(subject?.kind) ? subject : undefined;
   // A saved preview shown again is about its review: that review's status, sessions and report session.
   const run = answered ?? subject?.run;
   const ofRun = notesOf(run);
@@ -692,11 +692,12 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
     const azpr = session?.metadata?.azpr;
     if (azpr?.conversation === conversation && azpr.run !== undefined && runs.has(azpr.run)) candidates.add(session.id);
   }
-  // What a notice offers goes with the document it encloses: a review's receipt encloses a report and offers a
-  // preview of it, a preview's receipt and a saved preview shown again offer what is done with that preview.
+  // What a notice offers goes with the document it encloses: a preview's receipt and a saved preview shown again offer
+  // what is done with that preview, and a receipt without one (a review's, or that of a planning that failed or was
+  // stopped) offers to plan one. So nothing is ever posted from under a report.
   // `offer` names the notice, so that a row that was picked is acted on only while that notice still offers.
   const checked = offering ? nextOf(offering.metadata, answered ?? reviewRun) : undefined;
-  const steps = checked && checked.plan === (offering.kind === 'RECEIPT' && offering.status === 'COMPLETE') ? checked : undefined;
+  const steps = checked && checked.plan === (blockIn(offering.text)?.[1] !== 'comment') ? checked : undefined;
   // The next round of the review: offered by the same notices, and by the receipt of a run that posted its comments or
   // had nothing to post. Only in the conversation: a review command is refused in one of AZPR's own sessions.
   const round = conversation === sessionID && (subject?.kind === 'ANSWER' || (subject?.kind === 'RECEIPT' && ENDED.includes(subject.status))) ? againOf(subject.metadata, answered ?? reviewRun) : undefined;

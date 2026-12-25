@@ -311,6 +311,13 @@ test('the steps are offered by the preview that happened last, for the review sh
   // and a preview offers what is done with it. A notice that says otherwise offers nothing at all.
   assert.equal(Object.hasOwn(buildPanel(host({ notices: [started(RUN, 'pr-review'), { ...complete, metadata: offer({ plan: false, publish: true }) }], sessions }), CONVERSATION), 'next'), false, 'Nothing is posted from under a report.');
   assert.equal(Object.hasOwn(buildPanel(host({ notices: [...before, { ...preview, metadata: offer({ plan: true, publish: false }) }], sessions }), CONVERSATION), 'next'), false, 'A preview is there already.');
+  // So it is with a comment run that failed or was stopped before it had a preview: planning one is offered again under
+  // the review's report, never posting an earlier one; and planning is not offered beside a preview.
+  for (const status of ['INCOMPLETE', 'CANCELLED']) for (const [body, plan, publish, expected] of [['', true, false, [true, false]], ['', false, true, undefined], ['## The preview', true, false, undefined]]) {
+    const ended = { text: `[AZPR ${COMMENT_RUN}] ${status}; source review=${RUN}\nReason: The provider refused the request.\n<azpr_comment_data>\n${body}\n</azpr_comment_data>`, metadata: offer({ plan, publish }) };
+    const next = buildPanel(host({ notices: [...before, ended], sessions }), CONVERSATION).next;
+    assert.deepEqual(next && [next.plan, next.publish], expected, `${status}, ${body || 'no preview'}, plan ${plan}`);
+  }
   // An offer names the notice that makes it: the same steps offered by a later notice are another offer, so a
   // step that was picked for the earlier one is not taken for the later one.
   const twice = buildPanel(host({ notices: [...before, preview, started(publishing, 'pr-comment'), { ...preview, text: previewReceipt('## PR Review Summary', publishing) }], sessions }), CONVERSATION);

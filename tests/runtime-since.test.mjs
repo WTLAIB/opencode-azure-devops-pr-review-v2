@@ -1305,7 +1305,7 @@ test('a --since review that was given rows of comments plans nothing where the P
   state.later = true;
   const N = reviewId(await f.command('pr-review', `${url} --since`));
   assert.equal((await savedReview(f, N)).method.since.comments.length, 2, 'N was given the rows of R\'s two comments.');
-  // A person's command: the run fails with that reason, no planner is asked, and nothing is offered.
+  // A person's command: the run fails with that reason, no planner is asked, and the panel offers the planning again.
   f.azure.state.fail.threads = refusal;
   let prompts = f.prompts().length;
   const creates = f.azure.callsTo('createThread').length;
@@ -1314,8 +1314,7 @@ test('a --since review that was given rows of comments plans nothing where the P
   assert.deepEqual([parts.document, parts.tail], ['', GRANTS_REVOKED]);
   assert.deepEqual(plannedSince(f, prompts), []);
   assert.equal((await savedReview(f, N)).plan, null);
-  assert.ok(offersNothing(f, failed));
-  assert.deepEqual(panelOf(f), [run, 'INCOMPLETE', []]);
+  assert.deepEqual(panelOf(f), [run, 'INCOMPLETE', ['Preview comments', 'Adjust findings…']]);
   // Run again once the threads can be read: planned around the two comments.
   delete f.azure.state.fail.threads;
   assert.match(await f.command('pr-comment', ''), new RegExp(`\\] PREVIEW; source review=${N}\\n`));
