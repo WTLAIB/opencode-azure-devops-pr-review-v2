@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.1 — 2026-12-25
+
+Where the severity rating changed a finding's level, the report now says why.
+
+- The reason stands under the finding. It can say what the finding does not:
+  that another file handles the case, or that there is no such defect. So a
+  false alarm is easier to see before you post comments.
+- The commands that a review lists as examples for leaving findings out or
+  changing a level name findings of that review. They said `F-1,F-2` and `F-3`
+  whatever it had. A preview lists none once comments of the review are posted.
+- An Azure DevOps URL right after `--since` is refused as before, and the
+  message says what to type instead.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.10.1) ·
+[How reviews work](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.10.1/docs/REVIEWING.md#how-reviews-work)
+
 ## 0.10.0 — 2026-12-25
 
 The severity rating reads the code before it sets a level, so fewer findings

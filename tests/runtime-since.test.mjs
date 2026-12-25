@@ -10,7 +10,7 @@ import { buildPanel } from '../src/tui-model.mjs';
 import { planCommand, publishCommand } from '../src/tui-actions.mjs';
 import { azureError } from './fake-azure.mjs';
 import {
-  AUTOMATIC_PUBLICATION, COMMAND_LIST, COMPLETE, CORRECTED, FIRST_LINE, GRANTS_REVOKED, NEXT_ROUND, RECEIPT, SECOND_LINE, SINCE_DISCLOSURE,
+  AUTOMATIC_PUBLICATION, commandList, COMPLETE, CORRECTED, FIRST_LINE, GRANTS_REVOKED, NEXT_ROUND, RECEIPT, SECOND_LINE, SINCE_DISCLOSURE,
   SINCE_HEAD, byMarker, carriesAdjustments, commentCommands, commentStep, defaultAnswer, defect, describedAs,
   finding, fixture, holding, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextRound, nextSteps,
   notAttempted, offer, offersNothing, offersRound, panelAt, panelOf, panelSource, plannedSince, receiptParts, reportSession,
@@ -363,9 +363,9 @@ test('/pr-review --since without a URL reviews the PR of the conversation\'s cur
   await refused('pr-review', '--since', 'ordinary', /^Error: \[AZPR\] --since without a PR URL reviews the PR of this conversation's current review, and this conversation has none\. Usage: \/pr-review <Azure PR URL> \[--since\] \[--preview\|--publish\|--no-comment\] \[your context\]$/);
   const R = reviewId(await f.command());
   await refused('pr-review', '--since', 'another conversation', /this conversation has none/);
-  // A URL after --since would only be context, and is refused; /pr-check takes no option.
-  await refused('pr-review', `--since ${url}`, 'ordinary', /Put the PR URL first, then --since\. --since without a URL before it reviews the PR of this conversation's current review, and a URL after it would only be context\./);
-  await refused('pr-review', `--since --preview ${url}`, 'ordinary', /Put the PR URL first, then --since\./);
+  // An Azure DevOps URL after --since is refused, whatever it names, with both ways on; /pr-check takes no option.
+  const both = /^Error: \[AZPR\] What follows --since must not begin with an Azure DevOps URL\. To review the PR that a URL names, put the URL first, then --since\. To give the URL as context, begin the context with a word, and put --preview, --publish or --no-comment before that word: "--since see <URL>" or "--since --no-comment see <URL>"\. --since without a URL before it reviews the PR of this conversation's current review\.$/;
+  for (const text of [`--since ${url}`, `--since --preview ${url}`, '--since https://dev.azure.com/org/proj/_workitems/edit/7', '--since --no-comment https://org.visualstudio.com/proj/_workitems/edit/7 is what it is for']) await refused('pr-review', text, 'ordinary', both);
   await refused('pr-review', `${url} --since --since`, 'ordinary', /--since was given twice/);
   await refused('pr-check', `${url} --since`, 'ordinary', /makes no comments and takes no option after the PR URL/);
   await refused('pr-check', '--since', 'ordinary', /Put the PR URL first\./);
@@ -608,10 +608,13 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   const findings = [{ id: 'F-1', severity: 'high', excluded: true, summary: defect(1) }, { id: 'F-2', severity: 'low', original: 'high', summary: defect(2) },
     { id: 'F-3', severity: 'high', summary: 'Later defect (pass 1)' }, { id: 'F-4', severity: 'high', summary: 'Later defect (pass 2)' }];
   const carried = R => `Adjustments carried from review ${R} (not stated on the PR):\n- Excluded from publication: F-1\n- F-2: severity high → low\n\n`;
+  // What the receipt and the report give as examples keeps what was carried, as each list replaces the saved one, and adds one finding.
+  // Neither names F-2, whose level the person changed, as one more: typed one after the other they take nothing back.
+  const commands = commandList('/pr-comment --exclude F-1,F-3', '/pr-comment --severity F-2=low,F-4=low');
   const index = '\n\nhigh: 2 · medium: 0 · low: 1\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| 🔴 high | F-3 — Later defect (pass 1) | head:/src/A.java:1 |\n| 🔴 high | F-4 — Later defect (pass 2) | head:/src/A.java:1 |\n' +
     '| 🔵 low | F-2 — Fixture defect (pass 2, shard 1/1) | head:/src/A.java:1 |\n\nReviewed source commit: `eeeeeeeeeeee`\n\nReported new since the review of `bbbbbbbbbbbb`: F-3, F-4\n\n';
-  const steps = (N, typed) => nextSteps(N, '/pr-comment --publish                   post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2           leave F-2 out as well, then read the new preview',
-    '/pr-comment --severity F-2=low,F-3=low  publish F-3 as low, then read the new preview', '/pr-comment --reset                     undo your adjustments, then read the new preview', '/pr-comment --show                      show this preview again (no model)',
+  const steps = (N, typed) => nextSteps(N, '/pr-comment --publish                   post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-3           leave F-3 out as well, then read the new preview',
+    '/pr-comment --severity F-2=low,F-4=low  publish F-4 as low, then read the new preview', '/pr-comment --reset                     undo your adjustments, then read the new preview', '/pr-comment --show                      show this preview again (no model)',
     `${typed.padEnd(38)}  ${NEXT_ROUND}`);
   // What is in the way as those findings are adjusted: the one left out and the lowered one are not.
   const standing = 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 2 high (F-3, F-4). Not in the way: 1 low (F-2); 1 left out by a person (F-1).';
@@ -639,7 +642,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   {
     const made = await carrying(''), { f, R, N, receipt } = made;
     const report = f.notices.find(notice => notice.sessionID === reportSession(receipt) && notice.text.startsWith(`# AZPR ${N} `)).text;
-    for (const text of [receipt, report]) assert.equal(commentCommands(text), `${COMMAND_LIST}\n\n${carriesAdjustments(R)}`);
+    for (const text of [receipt, report]) assert.equal(commentCommands(text), `${commands}\n\n${carriesAdjustments(R)}`);
     await sleep(100);
     assert.equal(f.notices.filter(notice => notice.sessionID === 'ordinary').at(-1).text, receipt, 'No step follows the receipt.');
     assert.deepEqual(nextIn(f, receipt), offer(N, { plan: true, publish: false, posts: 0, adjust: true, again: roundSent('--no-comment'), findings }));
@@ -658,10 +661,24 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.ok(f.azure.state.threads.every(thread => !thread.comments[0].content.includes('F-1')), 'The finding a person left out is nowhere on the PR.');
   }
 
+  // The commands that the receipt gives as examples are taken as they are printed, one after the other and in either
+  // order, each time on a review of its own: what was carried stays, one finding more is left out and one is lowered.
+  for (const order of [[0, 1], [1, 0]]) {
+    const { f, N, receipt } = await carrying('');
+    const typed = [...commentCommands(receipt).matchAll(/`\/pr-comment (--(?:exclude|severity) [^`]+)`/g)].map(match => match[1]);
+    assert.equal(typed.length, 2);
+    for (const index of order) {
+      const preview = await f.command('pr-comment', typed[index]);
+      assert.ok(preview.includes(`] PREVIEW; source review=${N}\n`) && preview.includes(`\nAdjusted by a person: ${['excluded F-3', 'F-4 severity high → low'][index]}. `), preview);
+    }
+    const { excluded, severity } = (await savedReview(f, N)).adjustments;
+    assert.deepEqual([excluded, severity], [['F-1', 'F-3'], { 'F-2': 'low', 'F-4': 'low' }]);
+  }
+
   // Case 4: a preview, by the flag or by the setting. It is planned with the adjustments, in a run of its own.
   for (const [flag, source, settings] of [[' --preview', '--preview'], ['', 'afterReview.review: preview', s => { s.afterReview.review = 'preview'; }]]) {
     const made = await carrying(flag, { settings }), { f, R, N, receipt } = made;
-    assert.equal(commentCommands(receipt), `**Automatic preview** (\`${source}\`): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.\n\n${COMMAND_LIST}\n\n${carriesAdjustments(R)}`);
+    assert.equal(commentCommands(receipt), `**Automatic preview** (\`${source}\`): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.\n\n${commands}\n\n${carriesAdjustments(R)}`);
     assert.ok(offersNothing(f, receipt), 'The preview that follows is what happens next.');
     const step = await commentStep(f, receipt);
     assert.equal(step.started, stepStarted(step.run, N, 'preview', source));
@@ -672,7 +689,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   // why the preview waits and names the command that posts it.
   {
     const made = await carrying(' --publish'), { f, R, N, receipt } = made;
-    assert.equal(commentCommands(receipt), `**Automatic publication** (\`--publish\`): this review carries a person's adjustments from review ${R}, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person's.\n\n${COMMAND_LIST}\n\n${carriesAdjustments(R)}`);
+    assert.equal(commentCommands(receipt), `**Automatic publication** (\`--publish\`): this review carries a person's adjustments from review ${R}, so nothing is posted automatically. AZPR now plans a comment preview with them, as a separate command with its own receipt; posting that preview is a person's.\n\n${commands}\n\n${carriesAdjustments(R)}`);
     assert.ok(offersNothing(f, receipt));
     const step = await commentStep(f, receipt);
     assert.equal(step.started, stepStarted(step.run, N, 'publication', '--publish'));
@@ -834,7 +851,8 @@ test('a --since review with no finding to publish gets the notice of a skipped s
     const prompts = f.prompts().length;
     const receipt = await f.command('pr-review', `${url} --since --publish`), N = reviewId(receipt);
     assert.ok(receipt.includes(`\nSince notice: this review builds on review ${R} (bbbbbbbbbbbb → eeeeeeeeeeee): 1 file(s) reviewed now, 1 carried; earlier findings: 0 still there, 0 partly fixed, 0 cannot tell, 2 fixed; new findings: 0.\n`), receipt);
-    assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${COMMAND_LIST}`);
+    // No finding is left, so there is none to adjust, and no row says how.
+    assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${commandList()}`);
     // The one notice under the review's ID is the run's last word in the conversation: no comment run started,
     // no planner was asked and nothing was written.
     const step = await commentStep(f, receipt);
@@ -903,7 +921,7 @@ test('a --since review that no person adjusted is posted by itself under --publi
   state.later = 'one';
   let before = new Set(f.azure.state.threads.map(thread => thread.id)), prompts = f.prompts().length;
   const receipt = await f.command('pr-review', `${url} --since --publish`), N = reviewId(receipt);
-  assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${COMMAND_LIST}`);
+  assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${commandList('/pr-comment --exclude F-1,F-2', '/pr-comment --severity F-3=low')}`);
   assert.ok(offersNothing(f, receipt));
   let step = await commentStep(f, receipt), parts = receiptParts(step.receipt);
   assert.equal(step.started, stepStarted(step.run, N, 'publication', '--publish'));
@@ -1125,10 +1143,12 @@ test('whether a person adjusted a --since review is asked when its step takes th
     f.context.model.list = async () => { lookups++; return variant === 'no model' ? { data: [] } : list(); };
     release();
     const receipt = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${N}] COMPLETE`)))).text;
+    // The section of comment commands is of the moment the review completed: four findings, none adjusted.
+    const commands = commandList('/pr-comment --exclude F-1,F-2', '/pr-comment --severity F-3=low');
     // The review's receipt offers nothing once a command acted on the review, whatever follows it.
     assert.ok(offersNothing(f, receipt), variant);
     if (variant === 'no step') {
-      assert.equal(commentCommands(receipt), COMMAND_LIST);
+      assert.equal(commentCommands(receipt), commands);
       // F-3 is left out by now, and every such list replaces the saved one: what the review says about leaving a finding out gives none.
       assert.match(receipt, /\nWrap-up notice: cannot be wrapped up yet; [^\n]* A finding you will not fix can be left out, [^\n]*, or the comment commands below\.\n/);
       assert.doesNotMatch(/\nWrap-up notice: [^\n]*/.exec(receipt)[0], /--exclude/);
@@ -1139,7 +1159,7 @@ test('whether a person adjusted a --since review is asked when its step takes th
     }
     // Its text was rendered with the report, before the adjustment: it announces the publication. What came of
     // that is the step's to say.
-    if (flag === '--publish') assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${COMMAND_LIST}`, variant);
+    if (flag === '--publish') assert.equal(commentCommands(receipt), `${AUTOMATIC_PUBLICATION}\n\n${commands}`, variant);
     const step = await commentStep(f, receipt), parts = receiptParts(step.receipt);
     assert.equal(step.started, stepStarted(step.run, N, flag === '--publish' ? 'publication' : 'preview', flag), variant);
     assert.equal(lookups, 1, variant);
@@ -1203,8 +1223,8 @@ test('whether a person adjusted a --since review is asked when its step takes th
     // The summary names what it lists of the findings reported new: not one a person left out.
     assert.ok(parts.document.includes(`\n\nReviewed source commit: \`eeeeeeeeeeee\`\n\nReported new since the review of \`bbbbbbbbbbbb\`: ${reset ? 'F-3, F-4' : 'F-4'}\n\n`), parts.document);
     assert.equal(parts.tail, reset
-      ? nextSteps(N, '/pr-comment --publish           post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2   leave F-1 and F-2 out, then read the new preview', '/pr-comment --severity F-1=low  publish F-1 as low, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`)
-      : nextSteps(N, '/pr-comment --publish           post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-3,F-1   leave F-1 out as well, then read the new preview', '/pr-comment --severity F-1=low  publish F-1 as low, then read the new preview',
+      ? nextSteps(N, '/pr-comment --publish           post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-1,F-2   leave F-1 and F-2 out, then read the new preview', '/pr-comment --severity F-3=low  publish F-3 as low, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`)
+      : nextSteps(N, '/pr-comment --publish           post this preview as the PAT owner (safe to repeat)', '/pr-comment --exclude F-3,F-1   leave F-1 out as well, then read the new preview', '/pr-comment --severity F-2=low  publish F-2 as low, then read the new preview',
         '/pr-comment --reset             undo your adjustments, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`), variant);
     const next = nextIn(f, step.receipt);
     assert.deepEqual([next.plan, next.publish, next.posts, next.adjust, next.findings.map(finding => [finding.id, Boolean(finding.excluded)])], [false, true, reset ? 5 : 4, true, [['F-1', false], ['F-2', false], ['F-3', !reset], ['F-4', false]]], variant);
@@ -1287,7 +1307,7 @@ test('text that names a finding a carried adjustment excludes, or one the review
     assert.equal(parts.head, `${stepHead(step.run, 'PREVIEW', N, '--publish')}${notAttempted(N, R)}\n`);
     assert.ok(parts.document.startsWith(`Adjustments carried from review ${R} (not stated on the PR):\n- Excluded from publication: F-2\n\n🤖 AI-generated review; not human review or approval.`), parts.document);
     assert.ok(parts.document.endsWith('\n\nNothing was posted. Publication is held because text it would post names a finding you excluded: the PR summary names F-2 (in the summary row of F-3). Exclude those findings as well or restore the excluded ones, then read the new preview.'), parts.document);
-    assert.equal(parts.tail, nextSteps(N, '/pr-comment --exclude F-2,F-1   leave F-1 out as well, then read the new preview', '/pr-comment --severity F-1=low  publish F-1 as low, then read the new preview',
+    assert.equal(parts.tail, nextSteps(N, '/pr-comment --exclude F-2,F-1   leave F-1 out as well, then read the new preview', '/pr-comment --severity F-3=low  publish F-3 as low, then read the new preview',
       '/pr-comment --reset             undo your adjustments, then read the new preview', '/pr-comment --show              show this preview again (no model)', `/pr-review --since --publish    ${NEXT_ROUND}`));
     assert.doesNotMatch(step.receipt, POSTS);
     const next = nextIn(f, step.receipt);

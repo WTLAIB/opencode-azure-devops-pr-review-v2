@@ -172,7 +172,9 @@ does what it did.**
   before can later stand for its correction. What an earlier review's check
   said of it is dropped: no check of N said it. It takes the new finding's
   text and place where the check had called it fixed or its own lines are not
-  known. One that is partly fixed stays that, with its text and origin. And
+  known; its level stays, and the rating's reason for that level goes with the
+  text it was given for. One that is partly fixed stays that, with its text
+  and origin. And
   where the comparison did not settle whether it was reported again (it
   failed, or a merge that was not applied names the finding or one of its
   group, or does not name two findings at all), a fixed one is "cannot tell",

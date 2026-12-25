@@ -463,7 +463,8 @@ function filesForRating({ changes, filesComplete }) {
  * models.<mode>.rater, or with the first reviewer model where that is empty;
  * rater: false switches it off. A finding the rating does not cover, and every
  * finding of a failed session, keeps its reviewer's severity, which the record
- * keeps in any case (`reviewerSeverity`). Returns what the method description
+ * keeps in any case (`reviewerSeverity`), with the rating's reason where the
+ * level changed (`ratingReason`). Returns what the method description
  * says of the rating; `basis` tells it from one that knew the texts alone, as
  * reviews saved before 0.10.0 have.
  */
@@ -520,6 +521,9 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
       outcome.rated++;
       item.finding = { ...item.finding, severity: row.severity };
       item.ratedSeverity = row.severity;
+      // Why the level is another than the reviewer's, for the report alone: on the row and never in the finding,
+      // whose fields the duplicate check, the fix check and comment planning are handed.
+      if (row.severity !== item.reviewerSeverity && row.reason) item.ratingReason = row.reason;
     }
     warnings.push(...result.warnings.map(message => `${stageName('Severity rating', batch)}: ${message}`));
   }

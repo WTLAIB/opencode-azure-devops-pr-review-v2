@@ -153,9 +153,11 @@ export function namesEarlier(since) {
 /**
  * The PR comments section of a COMPLETE review. `after` ({ mode, source }) is
  * the comment step that follows this review automatically (afterReview or the
- * command's flag); the manual commands stay valid either way.
+ * command's flag); the manual commands stay valid either way. `examples` are
+ * the commands that adjust this review's findings (`adjustExamples` in
+ * comments.mjs): without one there is nothing to adjust, and no row says how.
  */
-export function renderCommentActions(id, language, after, { unsaved = false, carried = '' } = {}) {
+export function renderCommentActions(id, language, after, { unsaved = false, carried = '', examples = [] } = {}) {
   const source = after ? `\`${after.source}\`` : '';
   // A review made with `--since` that took over a person's adjustments (`carried`: the review they were taken over from) is
   // posted only from a preview planned with them: the publication that would follow it by itself plans that preview.
@@ -195,7 +197,7 @@ export function renderCommentActions(id, language, after, { unsaved = false, car
     `This review carries a person's adjustments from review ${from} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n\n`,
     `本審查含有自審查 ${from} 帶入的人工調整（預覽會列出）：請先預覽留言，再從該預覽發布；沒有預覽時，\`/pr-comment --publish\` 會被拒絕。\`/pr-comment --reset\` 可取消這些調整。\n\n`,
     `本审查含有自审查 ${from} 带入的人工调整（预览会列出）：请先预览留言，再从该预览发布；没有预览时，\`/pr-comment --publish\` 会被拒绝。\`/pr-comment --reset\` 可取消这些调整。\n\n`);
-  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n- ${adjust}: \`/pr-comment --exclude F-1,F-2\`, \`/pr-comment --severity F-3=low\`\n- ${publish}: \`/pr-comment --publish\`\n\n${adjusted}${current}\n\n${kept}`;
+  return `## ${heading}\n\n${automatic ? `${automatic}\n\n` : ''}- ${preview}: \`/pr-comment\`\n${examples.length ? `- ${adjust}: ${examples.map(command => `\`${command}\``).join(', ')}\n` : ''}- ${publish}: \`/pr-comment --publish\`\n\n${adjusted}${current}\n\n${kept}`;
 }
 
 /**
@@ -355,7 +357,7 @@ const reportVocabulary = {
     once: (x, y) => `${x}/${y} changed file(s) reviewed`, every: (z, y, n) => `${z}/${y} in all ${n} passes`, findings: 'Reported findings',
     left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
-    reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer',
+    reported: 'passed the runtime\'s format and source checks; no separate verification ran.', needsInfo: 'Findings that need more information (not eligible for comments)', reviewer: 'reviewer', rated: 'Severity rating\'s reason',
     since: { states: { open: 'still there', partly: 'partly fixed', unclear: 'cannot tell', fixed: 'fixed' }, join: ', ', list: ', ',
       heading: 'Earlier findings', groups: { open: 'Still there', partly: 'Partly fixed', unclear: 'Cannot tell (counts as not fixed)', fixed: 'Fixed' }, group: (name, n) => `${name}: ${n}`,
       judged: 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.',
@@ -377,7 +379,7 @@ const reportVocabulary = {
     once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查中皆已審查`, findings: '回報的問題',
     left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `已審查，但並非每次審查皆涵蓋（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
-    reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者',
+    reported: '通過 runtime 的形式與來源檢查；沒有另外的驗證。', needsInfo: '需要更多資訊的發現（不能用於留言）', reviewer: '審查者', rated: '嚴重度評定的理由',
     since: { states: { open: '未修正', partly: '部分修正', unclear: '無法判斷', fixed: '已修正' }, join: '，', list: '、',
       heading: '先前的發現', groups: { open: '未修正', partly: '部分修正', unclear: '無法判斷（視為未修正）', fixed: '已修正' }, group: (name, n) => `${name}：${n} 則`,
       judged: '這些狀態為模型閱讀程式碼後的判斷：此項檢查未執行程式，也沒有另外的驗證。對於修正，AZPR 僅確認其指出的行確實有變動。',
@@ -399,7 +401,7 @@ const reportVocabulary = {
     once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查中均已审查`, findings: '报告的问题',
     left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `已审查，但并非每次审查均涵盖（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
-    reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者',
+    reported: '通过 runtime 的形式与来源检查；没有另外的验证。', needsInfo: '需要更多信息的发现（不能用于留言）', reviewer: '审查者', rated: '严重度评定的理由',
     since: { states: { open: '未修复', partly: '部分修复', unclear: '无法判断', fixed: '已修复' }, join: '，', list: '、',
       heading: '先前的发现', groups: { open: '未修复', partly: '部分修复', unclear: '无法判断（视为未修复）', fixed: '已修复' }, group: (name, n) => `${name}：${n} 则`,
       judged: '这些状态为模型阅读代码后的判断：此项检查未运行代码，也没有另外的验证。对于修复，AZPR 仅确认其指出的行确实有变动。',
@@ -617,9 +619,10 @@ const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ')
  * builds on, and is the caller's word (`renderFinalReport`): nothing of it is read from the finding, whose fields a
  * model wrote (a field named `carried` or `check` there is one more field the report prints as it is, like any it
  * does not know). Its line says the finding's state, where it was reported, each part by its form and the place as
- * literal text, and of a partly fixed one what is left.
+ * literal text, and of a partly fixed one what is left. `reason` is why the severity rating set another level than the
+ * reviewer gave (`ratingReason` of the finding's row, in any review): the caller's word too, and one line.
  */
-function renderFinding(finding = {}, w, row = null) {
+function renderFinding(finding = {}, w, row = null, reason = '') {
   finding ??= {};
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
@@ -632,7 +635,7 @@ function renderFinding(finding = {}, w, row = null) {
     const left = check.state === 'partly' ? oneLine(check.remains) : '';
     earlier = `\n\n**${v.label}:** ${[v.states[check.state], from].filter(Boolean).join(v.join)}${v.sentence}${left ? `${v.left}${v.colon}${left}` : ''}`.trimEnd();
   }
-  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${earlier}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
+  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${earlier}${oneLine(reason) ? `\n\n**${w.rated}:** ${oneLine(reason)}` : ''}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
 }
 
 function renderSnapshot(final) {
@@ -761,7 +764,8 @@ function renderRetired(shown, since, w) {
 /**
  * The report of a review: status, coverage and method stated separately at the
  * top, then the findings that are still reported, with the level in effect
- * (and the reviewer's own where the rating changed it). `opening` is what the
+ * (and, where the rating changed it, the reviewer's own and the rating's
+ * reason). `opening` is what the
  * report of a COMPLETE review says first: whether the PR can be wrapped up
  * (`renderWrapUp` in wrap-up.mjs).
  */
@@ -786,6 +790,7 @@ export function renderFinalReport(final, language, opening = '') {
   const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
   // Which findings are the earlier review's is the word of their rows, and only in a review made with `--since`.
   const earlierRows = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d]) : []);
+  const reasons = new Map(final.dispositions.filter(d => d.status === 'REPORTED').map(d => [d.id, d.ratingReason]));
   // What this run reported passed this run's checks; an earlier finding was checked in the review that reported it.
   const carriedIds = reported.filter(f => earlierRows.has(f.id)).map(f => f.id);
   const reportedIds = reported.filter(f => !carriedIds.includes(f.id)).map(f => f.id);
@@ -796,7 +801,7 @@ export function renderFinalReport(final, language, opening = '') {
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
   // The report in two parts, around the section of what else a review made with `--since` does not hold: that
   // section lists what the rest of the report names, so it is given the rest as it is shown.
-  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, earlierRows.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
+  const before = `${banner}${final.status === 'COMPLETE' ? renderReviewSummary(reported, language) + '\n\n' : ''}## ${w.overview}\n\n${final.report || w.none}${limitations ? '\n\n' + limitations : ''}${renderCoverage(final, w)}\n\n## ${w.findings}\n\n${reported.map(f => renderFinding(f, w, earlierRows.get(f.id), reasons.get(f.id))).join('\n\n') || w.none}${pendingInfo.length && final.status === 'COMPLETE' ? `\n\n## ${w.needsInfo}\n\n${pendingInfo.map(f => renderFinding(f, w)).join('\n\n')}` : ''}`;
   const after = `\n\n## ${w.scope}\n\n${renderSnapshot(final)}\n\n## ${w.decisions}\n\n${decisions || w.none}${reference ? '\n\n## ' + referenceTitle + '\n\n' + reference : ''}`;
   return `${before}${since ? renderRetired(`${before}${after}`, since, w) : ''}${after}`;
 }
@@ -1070,7 +1075,7 @@ export function renderReceipt(run, report, status, error, settings) {
       body += `\nReport data:\n<azpr_report_data>\n${enclose('report', report)}\n</azpr_report_data>\n`;
     }
   }
-  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview, { unsaved: Boolean(run.unsaved?.has('review')), carried: run.carriedFrom ?? '' }) + '\n';
+  if (['review', 'deep', 'quick'].includes(run.mode) && status === 'COMPLETE' && settings.returnReport !== 'full') body += '\n' + renderCommentActions(run.id, settings.outputLanguage, run.afterReview, { unsaved: Boolean(run.unsaved?.has('review')), carried: run.carriedFrom ?? '', examples: run.adjustExamples }) + '\n';
   body += `\nThis command has ended and all reviewer grants have been revoked. outputLanguage=${settings.outputLanguage}.`;
   return body;
 }

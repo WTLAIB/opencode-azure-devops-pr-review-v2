@@ -864,11 +864,15 @@ const rated = (rate, extra = {}) => ({ files: ['/src/a.ts', '/src/b.ts'], models
   behave: reviewer((payload, pass) => pass === 0 ? [finding('F-1', 'head:/src/a.ts:1', 'A core path fails', { severity: 'low' }), finding('F-2', 'head:/src/b.ts:1', 'A label is misspelled', { severity: 'low' })]
     : [finding('F-1', 'head:/src/b.ts:2', 'Stored data is lost', { severity: 'high' })]) });
 
+/** The rows that hold the rating's reason, and what it says. */
+const reasons = final => final.dispositions.filter(row => Object.hasOwn(row, 'ratingReason')).map(row => `${row.id}: ${row.ratingReason}`);
+
 test('rater false: no rating session runs and every finding keeps the level its reviewer gave it', async t => {
   const f = await context(t, rated(async () => { throw new Error('must not run'); }, { models: { reviewers: ['p/a', 'p/b'], rater: false } }));
   const final = await runReview(f.ctx, f.run, f.request);
   assert.equal(f.of('rating').length, 0);
   assert.deepEqual(final.dispositions.map(d => `${d.id}:${d.finding.severity}:${d.reviewerSeverity}:${d.ratedSeverity}`), ['F-1:low:low:undefined', 'F-2:low:low:undefined', 'F-3:high:high:undefined']);
+  assert.deepEqual(reasons(final), []);
   assert.deepEqual(final.method.rating, { state: 'off', sessions: 0, failed: 0, rated: 0, kept: 0 });
   assert.equal(final.shards.ratings, 0);
   assert.equal(final.status, 'COMPLETE');
@@ -901,6 +905,9 @@ test('severity rating: a session that reads the code and is told no earlier leve
   // The rating is the final level; the reviewer's own stays on record beside it.
   assert.deepEqual(final.dispositions.map(d => `${d.id}:${d.status}:${d.finding.severity}:${d.reviewerSeverity}:${d.ratedSeverity}`),
     ['F-1:REPORTED:high:low:high', 'F-2:REPORTED:low:low:low', 'F-3:REPORTED:medium:high:medium']);
+  // Why, where the level is another than the reviewer's: on the finding's row, and in no field of the finding.
+  assert.deepEqual(reasons(final), ['F-1: A core path fails.', 'F-3: Recoverable.']);
+  assert.ok(final.dispositions.every(row => !Object.hasOwn(row.finding, 'ratingReason')));
   // Without a named rater, the first reviewer's model rates.
   assert.deepEqual(final.method.rating, { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 3, kept: 0 });
   assert.equal(final.shards.ratings, 1);
@@ -910,6 +917,12 @@ test('severity rating: a session that reads the code and is told no earlier leve
   // A named rater is recorded as such.
   const named = await context(t, rated(answerRating, { models: { reviewers: ['p/a', 'p/b'], rater: 'p/x#high' } }));
   assert.deepEqual((await runReview(named.ctx, named.run, named.request)).method.rating, { state: 'named', model: 'p/x#high', basis: 'source', sessions: 1, failed: 0, rated: 3, kept: 0 });
+  // A level that came with no reason, or with none that is a text, is the level all the same.
+  for (const reason of [undefined, '', '  \n', null]) {
+    const silent = await context(t, rated(async () => JSON.stringify({ status: 'COMPLETE', report: '', ratings: [{ id: 'F-1', severity: 'high', reason }, { id: 'F-2', severity: 'low', reason }, { id: 'F-3', severity: 'medium', reason: ' Recoverable. ' }] })));
+    const unsaid = await runReview(silent.ctx, silent.run, silent.request);
+    assert.deepEqual([unsaid.dispositions.map(d => d.finding.severity), reasons(unsaid)], [['high', 'low', 'medium'], ['F-3: Recoverable.']], String(reason));
+  }
   // A long description is cut; the title is not part of what a model may be told to do.
   const long = await context(t, rated(answerRating));
   const snapshot = long.ctx.azure.snapshot;
@@ -952,6 +965,7 @@ test('severity rating degrades per finding: an unrated finding and a failed sess
   const partial = await context(t, rated(async () => JSON.stringify({ status: 'COMPLETE', report: '', ratings: [{ id: 'F-1', severity: 'high', reason: 'A core path fails.' }, { id: 'F-9', severity: 'low', reason: 'Not assigned.' }] })));
   const kept = await runReview(partial.ctx, partial.run, partial.request);
   assert.deepEqual(kept.dispositions.map(d => `${d.id}:${d.finding.severity}:${d.ratedSeverity}`), ['F-1:high:high', 'F-2:low:undefined', 'F-3:high:undefined']);
+  assert.deepEqual(reasons(kept), ['F-1: A core path fails.']);
   assert.deepEqual(kept.reviewWarnings, ['Severity rating: 2 finding(s) got no usable rating and keep their reviewer\'s severity.']);
   assert.deepEqual(partial.of('rating').map(call => call.repairs.length), [2], 'Corrections stay in the rating session.');
   assert.deepEqual(kept.method.rating, { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 1, kept: 2 });
@@ -969,6 +983,7 @@ test('severity rating degrades per finding: an unrated finding and a failed sess
   assert.deepEqual(unrated.dispositions.map(d => d.finding.severity), ['low', 'low', 'high']);
   assert.deepEqual(unrated.reviewWarnings, ['Severity rating: The severity rating gave no usable answer; its 3 finding(s) keep their reviewer\'s severity.']);
   assert.deepEqual(unrated.method.rating, { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 0, kept: 3 });
+  assert.deepEqual([reasons(same), reasons(unrated)], [[], []]);
   // Nothing reported, nothing to rate.
   const none = await context(t, { files: ['/a.ts'], rate: async () => { throw new Error('must not run'); }, behave: reviewer(() => []) });
   const empty = await runReview(none.ctx, none.run, none.request);
@@ -1523,6 +1538,8 @@ test('--since reviews the files that changed, checks every earlier finding, keep
   // Only the new findings are rated: a carried finding keeps the level the earlier review gave it.
   assert.deepEqual(kind('rating').map(call => call.payload.assignment.findingIds), [['F-4', 'F-5']]);
   assert.deepEqual(['F-1', 'F-4'].map(id => [byId[id].finding.severity, byId[id].reviewerSeverity]), [[was['F-1'].finding.severity, was['F-1'].reviewerSeverity], ['high', 'medium']]);
+  // With its level and its text it keeps the reason the earlier review's rating gave for that level.
+  assert.deepEqual([reasons(first).length, reasons(final)], [3, ['F-1', 'F-2', 'F-3', 'F-4', 'F-5'].map(id => `${id}: Fixture rating.`)]);
   // The record: version 3, what it builds on, what became of the earlier findings, and the person's adjustments of them.
   assert.equal(final.method.version, 3);
   assert.deepEqual(final.method.since, { review: '1234abcd', commit: X, iteration: 1, round: 2, files: { reviewed: 1, carried: 2 }, findings: became({ open: 3, new: 2 }), check: { findings: 3, sessions: 1, failed: 0, undecided: 0 }, lastId: 5, retired: [], models: ['p/a', 'p/b'], comments: [] });
@@ -2247,6 +2264,8 @@ test('--since: a finding called fixed leaves the findings only where the compari
   assert.deepEqual(final.method.since.retired.map(row => [row.id, row.reason, row.location, row.check.evidence]), [['F-4', 'fixed', '/src/a.ts:12', ['head:/src/a.ts:15']]]);
   // It is the earlier finding with its ID and level, in the words of the new report and from this commit on.
   assert.deepEqual([byId['F-1'].finding, byId['F-1'].reviewerSeverity], [{ ...byId['F-5'].mergedFinding, severity: 'high' }, 'medium']);
+  // The reason for that level was given for the words that are gone, and goes with them; the new finding has its own.
+  assert.deepEqual([reasons(first), reasons(final)], [['F-1', 'F-2', 'F-3', 'F-4'].map(id => `${id}: Fixture rating.`), ['F-8: Fixture rating.']]);
   assert.equal(byId['F-1'].finding.summary, 'One in other words');
   assert.deepEqual([byId['F-1'].origin, byId['F-1'].carried], [{ review: 'run67890', commit: NEXT, location: place(0) }, { review: '1234abcd', commit: X }]);
   assert.deepEqual(f.of('rating').at(-1).payload.assignment.findingIds, ['F-8'], 'It is not rated again.');

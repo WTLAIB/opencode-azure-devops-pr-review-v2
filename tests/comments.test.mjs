@@ -5,11 +5,12 @@ import {
   publishableFindings, reviewMethod, repeatProblems, placeOf, evaluateGrouping, groupingRepairPrompt,
   automaticPublicationProblems, automaticPublicationRepeats,
   INLINE_SOFT_LIMIT, INLINE_HARD_LIMIT, commentFindings, adjustmentInput, describeAdjustments, hasAdjustments, resolveAdjustments, ownFile,
-  everyFindingExcluded, publicationStarted, describeEarlierText, excludedReferences, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
+  everyFindingExcluded, publicationStarted, describeEarlierText, excludedReferences, adjustExamples, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
   sinceOf, givenRows, postedRows, postedCover, retiredReferences, automaticPublicationNothingNew, everAdjusted, adjustedByCommand,
 } from '../src/comments.mjs';
 import { commentAttribution } from '../src/attribution.mjs';
 import { parsePullRequestUrl } from '../src/azure.mjs';
+import { parseCommentRequest } from '../src/output.mjs';
 import { readable } from '../src/tui-model.mjs';
 
 const target = parsePullRequestUrl('https://dev.azure.com/org/proj/_git/repo/pullrequest/7');
@@ -1110,11 +1111,11 @@ test('next steps after a preview need no review ID, use the finding IDs of the r
   const plain = previewNextSteps(three);
   assert.match(plain, /^Next \(no review ID is needed while abcdef12 is this conversation's current review\):\n/);
   assert.match(plain, /\nEach --exclude or --severity list replaces the saved one\. For another review add its ID; \/pr-comment --list shows them\.$/);
-  assert.deepEqual(commands(plain), ['/pr-comment --publish', '/pr-comment --exclude F-1,R-2', '/pr-comment --severity F-1=low', '/pr-comment --show']);
+  assert.deepEqual(commands(plain), ['/pr-comment --publish', '/pr-comment --exclude F-1,R-2', '/pr-comment --severity F-3=medium', '/pr-comment --show']);
   // An example list keeps what is saved: running it must not undo an earlier adjustment.
   const adjusted = { ...three, adjustments: { excluded: ['F-1'], severity: { 'R-2': 'low' } } };
-  assert.deepEqual(commands(previewNextSteps(adjusted)), ['/pr-comment --publish', '/pr-comment --exclude F-1,R-2', '/pr-comment --severity R-2=low,F-3=medium', '/pr-comment --reset', '/pr-comment --show']);
-  assert.match(previewNextSteps(adjusted), /leave R-2 out as well, then read the new preview/);
+  assert.deepEqual(commands(previewNextSteps(adjusted)), ['/pr-comment --publish', '/pr-comment --exclude F-1,F-3', '/pr-comment --severity R-2=low,F-3=medium', '/pr-comment --reset', '/pr-comment --show']);
+  assert.match(previewNextSteps(adjusted), /leave F-3 out as well, then read the new preview/);
   assert.match(previewNextSteps(adjusted), /publish F-3 as medium, then read the new preview/, 'A low finding is offered the next level up.');
   // Every remaining finding already has a changed level: the example changes the first again and keeps the other.
   const both = { ...review([finding('F-1'), finding('R-2')]), adjustments: { excluded: [], severity: { 'F-1': 'low', 'R-2': 'medium' } } };
@@ -1125,6 +1126,63 @@ test('next steps after a preview need no review ID, use the finding IDs of the r
   assert.deepEqual(commands(previewNextSteps(none)), ['/pr-comment --reset', '/pr-comment --show']);
   // A review without findings previews a summary only.
   assert.deepEqual(commands(previewNextSteps(review([]))), ['/pr-comment --publish', '/pr-comment --show']);
+  // Once publication has begun every adjustment is refused, lifting one too: none is listed, and the last line says
+  // so instead of how the lists work. A definite failure created nothing, so nothing has begun.
+  const posting = state => ({ ...adjusted, publication: new Map([['s', { state }]]) });
+  for (const state of ['SENDING', 'POSTED', 'UNCERTAIN', 'VERIFIED']) {
+    const text = previewNextSteps(posting(state), { again: '/pr-review --since' });
+    assert.deepEqual(commands(text), ['/pr-comment --publish', '/pr-comment --show', '/pr-review --since'], state);
+    assert.match(text, /\nPublication of this review's comments has started, so its findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.$/);
+    assert.doesNotMatch(text, /--exclude|--severity|--reset/, state);
+  }
+  assert.equal(previewNextSteps(posting('FAILED')), previewNextSteps(adjusted));
+});
+
+test('the examples of adjusting a review name findings that can be adjusted, keep what is saved, and are none where no finding is left', () => {
+  const rows = [finding('F-3'), finding('F-4', 'medium'), finding('F-7', 'low')];
+  const examples = (findings, adjustments) => adjustExamples({ ...review(findings), ...(adjustments ? { adjustments: { excluded: [], severity: {}, ...adjustments } } : {}) }).map(([command]) => command);
+  assert.deepEqual(examples(rows), ['/pr-comment --exclude F-3,F-4', '/pr-comment --severity F-7=medium']);
+  assert.deepEqual(examples(rows.slice(0, 2)), ['/pr-comment --exclude F-3', '/pr-comment --severity F-4=low']);
+  assert.deepEqual(examples(rows.slice(0, 2), { severity: { 'F-3': 'low' } }), ['/pr-comment --exclude F-4', '/pr-comment --severity F-3=low,F-4=low']);
+  assert.deepEqual(examples([finding('F-9', 'low')]), ['/pr-comment --exclude F-9', '/pr-comment --severity F-9=medium']);
+  assert.deepEqual(examples(rows, { excluded: ['F-3'], severity: { 'F-4': 'high' } }), ['/pr-comment --exclude F-3,F-7', '/pr-comment --severity F-4=high,F-7=medium']);
+  for (const [findings, adjustments] of [[[]], [[finding('F-3')], { excluded: ['F-3'] }]]) assert.deepEqual(examples(findings, adjustments), []);
+  // A report that was merged and a finding that needs more information are never named: a command that does is refused.
+  const mixed = review([finding('F-2')]);
+  mixed.final.dispositions.push({ id: 'F-1', status: 'MERGED', mergedInto: 'F-2', reason: 'The same.' }, { id: 'F-3', status: 'NEEDS_INFO', reason: 'No location.' });
+  assert.deepEqual(adjustExamples(mixed).map(([command]) => command), ['/pr-comment --exclude F-2', '/pr-comment --severity F-2=low']);
+});
+
+test('typed as they are printed, one after the other and in either order, the examples of adjusting a review take back neither what a person saved nor what the other did', () => {
+  // Every review of one to five findings, each of them as the review reported it, with a level a person changed, or left out.
+  const own = { 'F-1': 'high', 'F-2': 'medium', 'F-3': 'low', 'F-4': 'high', 'F-5': 'medium' }, other = { high: 'low', medium: 'high', low: 'medium' };
+  const pick = (levels, keep) => Object.fromEntries(Object.entries(levels).filter(([id, level]) => keep(id, level)));
+  const cases = { none: 0, one: 0, more: 0 };
+  for (let count = 1; count <= 5; count++) for (let code = 0; code < 3 ** count; code++) {
+    const ids = Object.keys(own).slice(0, count), are = state => ids.filter((_, index) => Math.floor(code / 3 ** index) % 3 === state);
+    const saved = { excluded: are(2), severity: Object.fromEntries(are(1).map(id => [id, other[own[id]]])) }, r = { ...review(ids.map(id => finding(id, own[id]))), adjustments: saved };
+    const run = (adjustments, command) => resolveAdjustments({ ...r, adjustments }, parseCommentRequest(command.replace('/pr-comment ', '')).adjust).next;
+    const examples = adjustExamples(r), at = JSON.stringify([saved, examples]);
+    if (saved.excluded.length === count) { cases.none++; assert.deepEqual(examples, []); continue; }
+    const [[exclude, leaves], [severity, publishes]] = examples;
+    // Each does what the text beside it says and keeps the rest of what is saved; a finding that is left out has no changed level any more.
+    const added = /^leave (.+?) out(?: as well)?, then read the new preview$/.exec(leaves)[1].split(' and '), [, id, to] = /^publish (\S+) as (\w+), then read the new preview$/.exec(publishes);
+    const out = { excluded: ids.filter(one => saved.excluded.includes(one) || added.includes(one)), severity: pick(saved.severity, one => !added.includes(one)) };
+    const level = { excluded: saved.excluded, severity: pick({ ...saved.severity, [id]: to }, (one, now) => now !== own[one]) };
+    assert.deepEqual([run(saved, exclude), run(saved, severity)], [out, level], at);
+    assert.notEqual(to, saved.severity[id] ?? own[id], at);
+    // With two findings whose level nobody changed, both hold after both. With one, or none, both are of one finding.
+    const untouched = are(0);
+    if (untouched.length > 1) {
+      cases.more++;
+      assert.ok([...added, id].every(one => untouched.includes(one)) && added.length === (saved.excluded.length || untouched.length === 2 ? 1 : 2), at);
+      for (const [first, second] of [[exclude, severity], [severity, exclude]]) assert.deepEqual(run(run(saved, first), second), { excluded: out.excluded, severity: level.severity }, at);
+    } else {
+      cases.one++;
+      assert.deepEqual([added, id], [[id], untouched[0] ?? ids.find(one => !saved.excluded.includes(one))], at);
+    }
+  }
+  assert.deepEqual(cases, { none: 5, one: 186, more: 172 });
 });
 
 test('the same next steps travel as data for the terminal panel: what can be posted, and each finding as it is adjusted', () => {

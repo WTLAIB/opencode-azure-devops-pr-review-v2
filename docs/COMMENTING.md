@@ -507,7 +507,8 @@ change their severity, and plan the preview again:
   the adjustment applies to the conversation's current review, and the
   receipt names it. Every review has its own F-1, so a finding ID that the
   current review does not have refuses the command and names that review.
-  IDs are those of the review report and the preview (`f1` reads as F-1). Only findings the review can publish
+  IDs are those of the review report and the preview (`f1` reads as F-1); both
+  give example commands with IDs of that review. Only findings the review can publish
   are accepted: its reported findings. A merged duplicate names the finding it was
   merged into; any other ID refuses the whole command and changes nothing.
 - Each list is complete and replaces the saved one (`none` empties it): after
@@ -560,7 +561,9 @@ change their severity, and plan the preview again:
 - Once publication of an adjusted preview has started (an item was sent, may
   have landed or was found on the PR), the review is neither adjusted nor
   planned again: `--publish` retries the same preview and `--show` shows it;
-  run a new review to change what is posted.
+  run a new review to change what is posted. A review that nobody adjusted can
+  still be planned again then, and its preview says that its findings can no
+  longer be adjusted.
 - Adjustments shape only what a publication adds; AZPR never changes or
   replaces a posted comment. An item the PR already has (the same marker, from
   an earlier publication; inline markers follow the anchored lines, not the

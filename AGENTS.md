@@ -226,8 +226,9 @@ file that implements it, say so here.
   empty. `rater: false` turns it off: its role is not registered and the
   reviewers' levels stay.
 - It reads the code because a text says little of what reaches a defect and
-  what follows: rated from the text alone, about half of the findings called
-  high were not (docs/VALIDATION.md). That verifies no finding: its answer is
+  what follows: rated from the text alone, a third to three fifths of the
+  findings called high were not, depending on whose labels decide
+  (docs/VALIDATION.md). That verifies no finding: its answer is
   one model's level, and a finding whose defect it does not see stays reported
   as low.
 - It is on by default because the measured models scaled severity very
@@ -240,7 +241,10 @@ file that implements it, say so here.
 - The rating only sets levels: a finding without a usable rating, and every
   finding of a failed rating session, keeps its reviewer's severity with a
   warning. It never drops, adds or rewrites a finding, and the reviewer's own
-  level stays on record beside it (`reviewerSeverity`).
+  level stays on record beside it (`reviewerSeverity`). Where the two differ,
+  the rating's reason stays there as well (`ratingReason`, on the finding's
+  row and not in the finding): the report prints it, and AZPR hands it to no
+  later stage and puts it in no preview or comment.
 - AZPR tells it no level, session or count of reports, and gives it no way to
   them. Its input is finding text (`RATED_FIELDS` in `review-work.mjs`), the
   PR title and description and the changed files by path, all in the message
