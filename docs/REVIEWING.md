@@ -254,7 +254,10 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
    and what follows from it. AZPR does not tell them the level a reviewer
    gave, or how many reviewers reported the finding, so that the findings of
    different reviewers stand on one scale. A finding whose defect the rating
-   does not see in the code gets the level low and stays in the report.
+   does not see in the code gets the level low and stays in the report. Where
+   the level is another than the reviewer's, the report gives the rating's
+   reason under the finding: read it before you post the comments, since it can
+   say that the case is handled elsewhere or that there is no such defect.
    `models.<mode>.rater` says which model rates: the first reviewer model
    (`""`, the default), a model you name, or none (`false`: the reviewers'
    levels stay). A finding without a usable rating keeps its reviewer's
@@ -341,8 +344,9 @@ documents beside the code, the PR description and the commit messages.
 An easy fix and an effect the reviewer could not confirm are not reasons for a
 lower level. The reviewer sets a first level; the severity rating then sets
 the final one from the code, without being told the reviewer's level, and the
-report shows both where they differ. With `rater: false` the reviewer's level
-stays. Concrete gaps the change leaves are findings too, rated by their
+report shows both where they differ, with the rating's reason. With
+`rater: false` the reviewer's level stays.
+Concrete gaps the change leaves are findings too, rated by their
 effect: a changed behavior no test would catch where the project already tests
 comparable code, a test that cannot fail, a comment or document that now
 contradicts the code, and duplicated or dead code the change adds. A

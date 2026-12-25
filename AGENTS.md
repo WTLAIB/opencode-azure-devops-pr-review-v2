@@ -226,8 +226,9 @@ file that implements it, say so here.
   empty. `rater: false` turns it off: its role is not registered and the
   reviewers' levels stay.
 - It reads the code because a text says little of what reaches a defect and
-  what follows: rated from the text alone, about half of the findings called
-  high were not (docs/VALIDATION.md). That verifies no finding: its answer is
+  what follows: rated from the text alone, a third to three fifths of the
+  findings called high were not, depending on whose labels decide
+  (docs/VALIDATION.md). That verifies no finding: its answer is
   one model's level, and a finding whose defect it does not see stays reported
   as low.
 - It is on by default because the measured models scaled severity very

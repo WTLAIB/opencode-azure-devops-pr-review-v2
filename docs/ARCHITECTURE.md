@@ -439,8 +439,9 @@ never whether a defect is real.
    With `rater: false` the stage does not run and its role is not registered.
    Nothing runs when nothing is reported. The stage is on by default because
    the models measured scaled severity very differently, and it reads the code
-   because about half of what it called high from the texts alone was not
-   (both in [validation](VALIDATION.md)). A model that underrates lowers other
+   because a third to three fifths of what it called high from the texts
+   alone was not, depending on whose labels decide (both in
+   [validation](VALIDATION.md)). A model that underrates lowers other
    models' findings too, so the first reviewer model, or the named rater,
    should be one whose scale is sound.
 8. **Recheck** — a fresh PR and iteration read compares versions. A changed

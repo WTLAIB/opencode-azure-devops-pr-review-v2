@@ -183,6 +183,86 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.10.1 release candidate acceptance (2026-12-25)
+
+Commit `0363233` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents only. The
+change from `0d956a8` shows the severity rating's reason where it set another
+level than the reviewer, and corrects texts that named a command which AZPR
+then refused.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,089 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| What the stages are given and what is posted, compared with 0.10.0 | The same bytes: system prompts, tools, inputs and comments. |
+| Commands given as examples of adjusting findings | Taken as printed from a review's receipt, its report and the previews after it, and run: each was accepted. |
+| A review saved by this version, read by 0.10.0, and the other way round | Listed, planned as a preview, adjusted, posted and built on with `--since`. |
+| Deliberately broken copies | 55 single faults in the change, one at a time: each failed a unit test. |
+| The report with real reasons | Written by this version from the stored answers of a measured run of 0.10.0: 24 public pull requests, 172 findings, GPT-6.1 Terra as reviewer and rater. 40 findings had another level than their reviewer's, and each shows its reason once, on one line of 189 to 422 characters. |
+
+### What the reasons add
+
+The 40 reasons were read against their findings' own text, by the model that
+made this change. Each of the 14 for a level that became low gives a fact the
+text does not have: another file handles the case, for example, or there is no
+such defect. Of the 13 from high to medium about eight say why, and most of the
+13 for a raised level repeat the finding. Where the level stayed, 24 of 132 were
+read, and nearly all repeat the finding: those are not shown.
+
+A reason is no verification. GPT-6.3 Astra, which read the same code for
+[the comparison below](#the-levels-of-0100-by-another-models-answers-2026-12-25),
+called 11 of the 172 findings wrong in fact, 8 of them in part. The reasons say
+so of 5.
+
+### Not verified
+
+- No real model ran for this release: no request to a model changed. The reasons
+  are those of the run named above.
+- That a reason helps the person who decides which findings become comments.
+
+## The levels of 0.10.0 by another model's answers (2026-12-25)
+
+The labels that [the levels of 0.10.0](#the-levels-before-and-after) were held
+against are nearly all Claude Opus 5.5's own, with Claude Fable 5.2 deciding
+where they differed. GPT-6.3 Astra, at its highest effort, labelled the same
+findings again: the same instructions, the code at hand, no level shown, one
+label each. How the result would be read was written down before it was there.
+
+Levels that are wrong on high or not, of the findings with both labels:
+
+| Rated by | With | Findings | Labels of 0.10.0 | Astra's labels | Fable 5.2 decides where the two differ |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Opus 5.5 | 0.9.2 | 182 | 52 | 52 | 54 |
+| Opus 5.5 | 0.10.0, two runs | 182 | 29, 29 | 55, 57 | 31, 29 |
+| GPT-6.1 Terra | 0.9.2 | 102 | 42 | 27 | 35 |
+| GPT-6.1 Terra | 0.10.0 | 102 | 34 | 21 | 27 |
+| Opus 5.5, on Terra's findings | 0.10.0 | 102 | 12 | 33 | 17 |
+
+- **All three agree on one thing**: with the code read, fewer findings are rated
+  high that are not. For Opus 5.5 that is 50 before and 23 or 20 now, by Astra
+  31 and 17 or 15; for Terra 38 and 30, by Astra 19 and 12.
+  Terra's levels are also better in all by each of the three (p = 0.04 by the
+  first labels and by Fable's decisions, 0.15 by Astra's).
+- **They do not agree on what is missed.** Astra calls 128 of the 284 findings
+  high, the first labels 67. By its labels Opus 5.5 now rates 38 or 42 findings
+  too low instead of 21, all but one of them medium, and is no better in all.
+  That it is better holds by the first labels and by Fable's decisions only.
+- The two sets of labels agree on high or not for 219 of the 284 findings. Of
+  the 65 others Astra alone calls 63 high. Fable had decided 14 of the 65
+  before; of the other 51 it sided with Astra in 9.
+- **No rater comes out ahead.** On Terra's findings Terra's own levels are wrong
+  less often than Opus 5.5's by Astra's labels (24 and 36 of all 172, p = 0.07),
+  and more often by the others. Each maker's model agrees most with its own
+  maker's labels.
+
+The rules leave room there: high is a failure of a core function in ordinary
+use, medium one that people notice and recover from, and a failure that meets
+only some of them fits both. These findings were chosen near that line, so 77%
+is not how often two models agree on findings in general. Astra labelled once,
+and Opus and Fable have the same maker.
+
 ## 0.10.0 after publication (2026-12-25)
 
 The annotated [`v0.10.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.10.0)
