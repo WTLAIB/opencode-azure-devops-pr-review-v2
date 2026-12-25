@@ -121,7 +121,9 @@ written, and write a new one there, not here.
 - A command that a text of AZPR's gives as an example of adjusting findings is
   one that AZPR takes: a review's receipt and report and a preview give those
   of `adjustExamples`, which name findings that this review can publish and
-  keep what is saved. Where no finding is left, and in a preview once the
+  repeat what is saved, since each list replaces the saved one (a finding that
+  an example leaves out loses a changed level, as with any such command).
+  Where no finding is left, and in a preview once the
   review's publication has started, none is given. An example is of the moment
   its text was made: a command that saves or posts something afterwards is not
   known to it.
