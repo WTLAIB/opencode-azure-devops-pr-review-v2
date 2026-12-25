@@ -1385,6 +1385,21 @@ try {
 
   result.longConversation = 'the panel names the review and offers its steps in a conversation whose newest 20 messages hold no notice of AZPR\'s';
 
+  // 14. A person takes a prompt back and writes on: OpenCode removes that prompt and every message after it, here the
+  // notices of both previews too, and says so. The panel is about the review again, with its steps.
+  const undone = requests.length, lastPrompt = (await api(`/api/session/${origin}/message?type=user&limit=1`)).data[0];
+  await api(`/api/session/${origin}/prompt`, { text: 'And one last thing.' });
+  await api(`/api/experimental/session/${origin}/wait`, {});
+  turns.push(...requests.slice(undone));
+  const noticesKept = async () => (await api(`/api/session/${origin}/message?type=synthetic&limit=200`)).data.map(message => message.text ?? '');
+  assert.ok((await noticesKept()).some(text => text.startsWith(`[AZPR ${resetRun}] PREVIEW;`)), 'The notice of the last preview was not delivered, so this does not show what it is for.');
+  await see(shown => new RegExp(`AZPR ${resetRun} · PREVIEW +close`).test(shown), 'The panel does not show the last preview before the prompt is taken back.');
+  await api(`/api/session/${origin}/revert/stage`, { messageID: lastPrompt.id });
+  await api(`/api/session/${origin}/revert/commit`, {});
+  assert.ok(!(await noticesKept()).some(text => text.includes(`[AZPR ${resetRun}]`) || text.includes(`[AZPR ${planning}]`)), 'Taking the prompt back left notices of the previews.');
+  await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'After a prompt was taken back the panel still shows a run whose notices are gone.');
+  result.undo = 'a prompt taken back with the notices after it: the panel is about the review before them again, with its steps';
+
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
