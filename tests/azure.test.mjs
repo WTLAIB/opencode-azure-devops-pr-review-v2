@@ -427,6 +427,27 @@ test('proxy, TLS and connection failures are classified with what to change', as
   for (const probe of [tls, viaProxy, auth, blocked, gateway, tunnelAuth, tunnelBlocked, tunnelGateway, tunnelUnknown, portal]) assert.ok(!JSON.stringify(probe.records).includes('secret-word'), 'Proxy credentials never reach call records.');
 });
 
+test('a page that a proxy sends in place of a download is no file and no archive; an HTML page that Azure DevOps sends is the PR\'s own', async () => {
+  const own = '<html>\n<p>The page this PR changes</p>\n', path = '/site/index.html', azure = fakeAzure({ files: [path], sources: { [path]: own } });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
+  const reads = [() => c.readFile(r, snapshot, path, snapshot.head), () => c.fileBytes(r, snapshot, path, snapshot.head), () => c.archive(r, snapshot, snapshot.head)];
+  for (const type of ['text/html', 'Text/HTML; charset=utf-8', 'application/xhtml+xml']) {
+    azure.state.fail.items = () => ({ status: 200, headers: { 'content-type': type }, body: '<html>Blocked by the company proxy</html>' });
+    for (const read of reads) {
+      const before = azure.callsTo('items').length;
+      await assert.rejects(read(), error => error.name === 'AzureError' && error.kind === 'proxy' && error.transient === false && /with HTTP 200 instead of Azure DevOps \(no Azure DevOps response headers\)/.test(error.message), type);
+      assert.equal(azure.callsTo('items').length, before + 1, 'It is not asked for again.');
+    }
+  }
+  // Azure DevOps marks what it serves: a page of that type is the file. A download of another type is read without the mark.
+  const page = headers => () => ({ status: 200, headers, body: own });
+  azure.state.fail.items = page({ 'content-type': 'text/html', ...AZURE_HEADERS });
+  assert.equal((await client(azure).readFile(run(), snapshot, path, snapshot.head)).text, own);
+  assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own);
+  azure.state.fail.items = page({ 'content-type': 'application/octet-stream' });
+  assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own);
+});
+
 // ------------------------------------------------------------------ what a review of the changes since an earlier one asks of the lists
 
 test('listed files keep the blob IDs as written, mark a path that two entries give and keep what the further entries name', () => {

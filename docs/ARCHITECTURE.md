@@ -406,8 +406,8 @@ never whether a defect is real.
      level, no session and no count of reports is in its input. Its tools are
      AZPR's five for the PR's repository. It has none for the PR's
      discussions, where AZPR's own comments name levels, and not the host's
-     `read`, `glob` and `grep`, which reach AZPR's private directory with the
-     reviewers' answers and earlier reviews. What it does see: the tools name
+     `read`, `glob` and `grep`, which read files of this machine. What it does
+     see: the tools name
      commits and take any commit of the repository, a finding's text stands as
      its reviewer wrote it, also where that names a level, and a finding's ID
      is the review's, so that a gap in the numbers can come from a report that
@@ -1356,7 +1356,10 @@ Hooks enforce the grant:
   wait does not count as inactivity. OpenCode prepares the resend again
   (`context`, then `model.request`), so it passes the primary-request check.
 - `permission` `evaluate`: enforces the `shell` setting for private roles,
-  allows reads of AZPR's own private data directory and refuses at once any
+  allows a native read, glob or grep outside the project only in the data
+  directory of the run that the session works for (a comment run's is its
+  review's), which holds the pages that run hands its models and no other
+  review, and refuses at once any
   other request that would wait for an approval (nobody watches a private
   session to answer one); of what this hook decides, only shell under
   `shell: "ask"` or `"inherit"` may wait. The host decides after the hook

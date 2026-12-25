@@ -250,7 +250,7 @@ file that implements it, say so here.
   PR title and description and the changed files by path, all in the message
   itself. Its tools are AZPR's five for the PR's repository: not the PR's
   discussions, where AZPR's own comments name levels, and not the host's
-  `read`, `glob` and `grep`, which reach AZPR's private files.
+  `read`, `glob` and `grep`, which read files of this machine.
 
 **Keep useful work; degrade per item.**
 - Answers that break the output contract get a correction turn in the same

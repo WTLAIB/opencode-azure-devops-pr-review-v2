@@ -1581,6 +1581,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const route = [network.proxy ? `proxy ${network.proxy}${network.proxyCredentials ? ' with credentials' : ''}` : '',
       network.extraCaCertificates ? `${network.extraCaCertificates} extra CA certificate(s) from azure.caFile` : '',
       network.patSource === 'azure.patFile' ? 'PAT from azure.patFile' : 'PAT from azure.pat in settings.json'].filter(Boolean);
+    // The state directory could not be used when AZPR loaded: a person who looks for an earlier review finds none.
+    if (storeFallback) {
+      checks.push({ name: 'Saved reviews', ok: true, warning: true,
+        detail: `Kept in ${store.root}, where they may be lost at a restart; reviews saved before are not shown. The normal state directory cannot be used: ${storeFallback}` });
+    }
     checks.push({ name: 'Azure DevOps REST', ok: true, detail: `organization ${settings.azure.organization}, api-version ${API_VERSION}${route.map(part => `; ${part}`).join('')}` });
     if (network.verifyTls === false) {
       checks.push({ name: 'TLS verification', ok: true, warning: true,
@@ -2869,8 +2874,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           else if (shell === 'ask' && event.effect === 'allow') event.effect = 'ask';
         }
         if (event.action === 'external_directory') {
-          const own = Array.isArray(event.resources) && event.resources.length > 0 &&
-            event.resources.every(resource => typeof resource === 'string' && resource.replace(/[*?].*$/, '').startsWith(store.root + '/'));
+          // Of AZPR's own files a session reads the pages its run hands it, which are in that run's data directory (a
+          // comment run's are in its review's), and no other review's.
+          const run = grants.get(event.sessionID)?.run, directory = (run?.review ?? run)?.dataDirectory;
+          const own = Boolean(directory) && Array.isArray(event.resources) && event.resources.length > 0 &&
+            event.resources.every(resource => typeof resource === 'string' && resource.replace(/[*?].*$/, '').startsWith(directory + '/'));
           event.effect = own ? 'allow' : 'deny';
           // OpenCode 2.4.0 and later ask for every directory ("*") on behalf of a shell command they cannot analyze.
           const everywhere = Array.isArray(event.resources) && event.resources.length === 1 && event.resources[0] === '*';
