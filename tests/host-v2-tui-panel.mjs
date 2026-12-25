@@ -1417,7 +1417,7 @@ try {
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
-  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s two prompts the conversation\'s: the panel asked none.');
+  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s own prompts the conversation\'s: the panel asked none.');
   // Which model each stage asked: the second reviewer model only reviews; the first one also checks the
   // duplicates and the earlier findings, rates and plans the comments.
   assert.deepEqual([...new Set(requests.filter(request => request.model === SECOND).map(request => request.stage))], ['review']);

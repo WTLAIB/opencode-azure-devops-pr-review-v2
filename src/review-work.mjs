@@ -541,9 +541,9 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
  * a usable review never makes a commentable COMPLETE, zero findings never hide
  * files that were not reviewed, and a pass that fails leaves the others' work.
  *
- * A review of what changed since an earlier one (`request.since`) runs the same stages on fewer files
- * (`prepareSince` in since.mjs settles which, or why no review is made): its reviewers are given the files whose
- * diff is not the one the earlier review reviewed, as any reviewer is given files. What became of the earlier
+ * A review of what changed since an earlier one (`request.since`) runs the same stages on the files that
+ * `prepareSince` in since.mjs settles (or it says why no review is made): those whose diff is not the one the earlier
+ * review reviewed, or all where one left the PR, given to its reviewers as any files are. What became of the earlier
  * review's findings is checked in sessions of its own in the same pool (fix-check.mjs). An earlier finding keeps its
  * ID and level; new findings are numbered after the highest number the chain of reviews has used. All earlier
  * findings, also those the check calls fixed, take part in the duplicate check as findings of one source, where the

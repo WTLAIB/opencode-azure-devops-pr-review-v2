@@ -154,8 +154,8 @@ does what it did.**
   that a review was made with `--since`, what R is, which findings are R's or
   what the check said; of a partly fixed finding the comment planner is given
   what is left as its text (below). A stated limit: what is not given is not
-  locked away. The session may read AZPR's private directory, where like most
-  private sessions it finds what a run hands it by reference.
+  locked away. The session may read its own run's data directory, where like
+  most private sessions it finds what the run hands it by reference.
 - "Fixed" and "partly fixed" are the model's judgment, and the program holds
   each to one thing it can show (`citedChange`): at least one range of lines
   the check names holds a line with text that is new at N's commit (`head:`)

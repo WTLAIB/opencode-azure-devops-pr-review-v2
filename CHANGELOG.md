@@ -15,9 +15,10 @@ conversation. No setting, command or flag is new.
 - After a comment planning that failed or was stopped, the panel offers
   **Preview comments** again.
 - The question before comments are posted shows which pull request they go to.
-- The models of a review can no longer open AZPR's other saved reviews, unless
-  they lie in the directory you open OpenCode in, as they do in your home
-  directory, or a symbolic link there leads to them.
+- The models of a review can no longer open AZPR's other saved reviews with
+  OpenCode's file tools, unless the project holds them, as your home directory
+  does, or a symbolic link in it leads to them. Of a Git repository the project
+  is all of it, not only the directory you open OpenCode in.
 - A page that a company proxy sends in place of a file is no longer reviewed
   as that file.
 

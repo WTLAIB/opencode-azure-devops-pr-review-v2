@@ -205,7 +205,8 @@ When the PR gets new commits, add `--since` to the review command:
 
 AZPR builds on the latest saved review of that PR. The report says first which
 of that review's findings are fixed, partly fixed or still there, then what is
-new; files that did not change are not reviewed again. "Fixed" is a model's
+new; files that did not change are not reviewed again, unless a file left the
+PR: then every file is. "Fixed" is a model's
 reading of the code and closes nothing on the PR: look at the lines the report
 names. A finding whose comment is already on the PR gets no second one. Where
 AZPR cannot build on that review (made with other models, say), it reviews

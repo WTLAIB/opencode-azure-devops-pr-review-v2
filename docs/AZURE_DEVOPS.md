@@ -263,8 +263,11 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   nothing was sent. An error answer without Azure DevOps' `X-TFS-ProcessId`
   response header (which Azure DevOps puts on every answer) is reported as the
   answer of a proxy or gateway, not as a PAT or permission problem. So is an
-  HTML page without that header where a file or the repository archive was
-  asked for: it is never taken for the file.
+  HTML page with status 200 and without that header where a file or the
+  repository archive was asked for: it is never taken for the file. A 203
+  answer, with which Azure DevOps refuses a PAT, and a redirect are read as a
+  refused PAT whoever sent them, so also a proxy's own sign-in page that comes
+  as either.
 - The text of a file is read once per run and cached; binary files (a NUL byte
   in the first 8,000 bytes) and files over 10 MB are reported, not shown. A
   publication to a PR that moved reads the bytes of each file it places
@@ -275,7 +278,7 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 
 | Message | Meaning |
 | --- | --- |
-| `Azure DevOps rejected the PAT for organization "x" (HTTP 203)` (or 401) | The PAT is invalid, expired, revoked or not valid for this organization. Azure answers with a sign-in page (HTTP 203) instead of 401. |
+| `Azure DevOps rejected the PAT for organization "x" (HTTP 203)` (or 401) | The PAT is invalid, expired, revoked or not valid for this organization. Azure answers with a sign-in page (HTTP 203) instead of 401. Where the PAT is in order, look at the proxy: its own sign-in page, sent as HTTP 203 or as a redirect, is reported the same way. |
 | `Azure DevOps refused … (HTTP 403 …)` | The PAT lacks a scope or the user lacks access to the project or repository. |
 | `azure.patFile could not be used (…)` | The file is missing, a symbolic link, not a regular file, owned by another user, accessible by group or others (`chmod 600` it) or larger than 4 KB. |
 | `azure.patFile must hold only the Azure DevOps PAT (…)` | The file is empty, holds more than one token or still a placeholder. |

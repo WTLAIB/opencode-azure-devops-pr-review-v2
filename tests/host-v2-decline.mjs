@@ -98,7 +98,8 @@ const provider = createServer(async (request, response) => {
     const tools = input.messages.filter(m => m.role === 'tool');
     const scenario = /\bdecline-(plain|background|mixed|message|stop|failed|late)\b/.exec(payload?.userContext ?? '')?.[1];
     const entry = { scenario: scenario ?? null, reviewer: Boolean(payload?.assignment), results: tools.length,
-      afterAnswer: Boolean(scenario && answeredAt[scenario] !== undefined), lastTool: textOf(tools.at(-1)?.content).slice(0, 200) };
+      afterAnswer: Boolean(scenario && answeredAt[scenario] !== undefined), lastTool: textOf(tools.at(-1)?.content).slice(0, 200),
+      notices: input.messages.filter(m => m.role !== 'tool' && textOf(m.content).includes('<background-result kind="shell"')).length };
     requests.push(entry);
     let call, final, finish;
     const delayed = DELAYED.includes(scenario);
@@ -325,6 +326,7 @@ try {
   const answered2 = of('message');
   assert.deepEqual(answered2.map(entry => [entry.results, entry.afterAnswer]), [[0, false], [1, false], [2, true]]);
   assert.ok(answered2[2].lastTool.includes('permission.rejected') && answered2[2].lastTool.includes(MESSAGE), answered2[2].lastTool);
+  assert.deepEqual(answered2.map(entry => entry.notices), [0, 0, 1], 'The request after the message holds the notice, so the model received it.');
 
   // stop: the stopped step and the marker of the stop, the notice that the stop took up, and the end of the execution
   // OpenCode started for it. Its request was refused: by AZPR's turn check where that execution began while AZPR still

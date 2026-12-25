@@ -80,7 +80,8 @@ fixed ([measured on this project's own reviews](VALIDATION.md#the-fix-check-on-t
 
 What else to know:
 
-- **Files that did not change are not reviewed again.** A file counts as
+- **Files that did not change are not reviewed again**, unless a file of that
+  review left the PR: then every file is (see below). A file counts as
   unchanged only where Azure DevOps lists it the same way for both commits
   (the same kind of change, earlier path and content), its own comparison of
   the two pushes does not name the file, and every pass of the earlier review
@@ -115,15 +116,16 @@ A rebase, an amended commit or any other force push is a push like any other,
 as long as Azure DevOps still has the commit that was reviewed. Where a file
 of that review left the PR (its change was taken back, or an added file was
 deleted again), every file of the PR is reviewed again, since what left can
-break the others; the round, the earlier findings and what you left out go on.
+break the others. That costs what a new review of the PR costs; the round, the
+earlier findings and what you left out go on.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>
 
 - It does not prove that a finding is fixed. A line that only moved counts as
   changed, as in any diff, and a correction that the check and the reviewers
-  misjudge alike is called fixed. A finding on a file that did not change is
-  judged by the check alone: no reviewer is given that file again.
+  misjudge alike is called fixed. A finding on a file that is not reviewed
+  again is judged by the check alone.
 - It does not judge whether a finding was right. One you disagree with stays
   "still there" until you leave it out with `/pr-comment --exclude`, and so
   does a corrected one that a reviewer wrongly reported again.
