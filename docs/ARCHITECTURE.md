@@ -347,8 +347,9 @@ never whether a defect is real.
      merges, a rating that rated a finding, a grouping or planning page that
      parsed. Cancellation keeps its handling, and so does an overflow where
      the work can be split (a reviewer shard of several files, a fix check or a
-     rating of several findings). A correction or follow-up that fails as `output-limit` leaves the latest usable answer
-     standing like any later turn that fails (`repair=failed:output-limit`, or
+     rating of several findings). A correction or follow-up that fails as
+     `output-limit` leaves the latest usable answer standing like any later
+     turn that fails (`repair=failed:output-limit`, or
      `follow-up=failed:output-limit` for a follow-up): the answer before it
      fit.
 5. **The review's finding IDs** — once every session has answered, the runtime
@@ -391,23 +392,26 @@ never whether a defect is real.
    - A session reads the code of up to 8 findings (`RATING_BATCH`), in the
      review's order: what reaches each defect and what follows from it. It
      applies the Severity rules to what the code shows; where the code shows
-     no such defect, the level is low. How many sessions read before they
-     rated is on record in the debug files and nothing asks for it.
+     no such defect, the level is low. Nothing asks whether a session read
+     before it rated, or whether the host's configuration left the role its
+     tools; the debug files record each session's calls.
    - Its input is the finding text (`RATED_FIELDS`: summary, location,
      evidence, counterevidence and suggestion), the PR title, the first 4,000
      characters of its description and the changed files, each by path and
      kind of change, up to 12,000 characters of them (`filesForRating` says
-     how many it leaves out). The input is one message and names no private
-     file, since the role can open none.
+     how many it leaves out); where Azure DevOps reported no merge base, also
+     that BASE is the target branch's tip. The input is one message and names
+     no private file, since the role can open none.
    - It is blind by what AZPR hands it: no PR identity, no commit, no earlier
      level, no session and no count of reports is in its input. Its tools are
      AZPR's five for the PR's repository. It has none for the PR's
      discussions, where AZPR's own comments name levels, and not the host's
      `read`, `glob` and `grep`, which reach AZPR's private directory with the
      reviewers' answers and earlier reviews. What it does see: the tools name
-     commits in short form and take any commit of the repository, and a
-     finding's text stands as its reviewer wrote it, also where that names a
-     level.
+     commits and take any commit of the repository, a finding's text stands as
+     its reviewer wrote it, also where that names a level, and a finding's ID
+     is the review's, so that a gap in the numbers can come from a report that
+     was merged.
    - An unusable answer gets a correction turn. A session that overflows or
      reaches the output limit is split in halves in the same pool (step 3). A
      finding without a usable rating, and every finding of a failed session,

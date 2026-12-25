@@ -519,7 +519,7 @@ test('the severity rating is a private session that reads the PR\'s repository a
   // With shell inherited the reviewers may see it; the rating session sees and runs AZPR's tools for the repository alone.
   assert.ok(f.sessionsFor('azpr-review-reviewer')[0].visibleTools.includes('shell'));
   assert.deepEqual([...rater.visibleTools].sort(), ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code']);
-  assert.match(asked.azpr_read_file, /1 \| /, 'The file as it is at the reviewed commit.');
+  assert.match(asked.azpr_read_file, /^\/src\/Main\.java at HEAD \(PR source\) b{12} — lines 1-/, 'The file as it is at the reviewed commit.');
   for (const name of ['read', 'glob', 'grep', 'azpr_pr_threads', 'shell']) assert.match(asked[name], new RegExp(`${name} is not available to this private reviewer`), name);
   assert.deepEqual(rater.model, { providerID: 'fixture', id: 'review-rater', variant: 'default' });
   assert.match(rater.title, /^\[AZPR [a-f0-9]{8}\] Severity rating$/);
@@ -1140,6 +1140,8 @@ test('a correction or a follow-up that reaches the output limit leaves the answe
   const partial = await g.command('pr-quick');
   assert.equal(g.sessionsFor('azpr-quick-reviewer').length, 1, 'Neither split nor tried again after a cut follow-up.');
   assert.match(partial, /\n- azpr-quick-reviewer: PARTIAL; [^\n]*follow-up=failed:output-limit\n/);
+  assert.deepEqual([await responsesOf(receipt, '01-azpr-quick-reviewer'), await responsesOf(partial, '01-azpr-quick-reviewer')],
+    ['repair1', 'follow-up1'].map(turn => [`01-azpr-quick-reviewer.response-${turn}.json`, '01-azpr-quick-reviewer.response.json']), 'The debug file of a cut turn says which turn it was.');
   assert.deepEqual((await savedReview(g, reviewId(partial))).final.dispositions.map(row => [row.id, row.status]), [['F-1', 'REPORTED']]);
 });
 
@@ -1153,21 +1155,35 @@ test('a correction that reaches the output limit after an answer that was not us
   const receipt = await f.command('pr-quick');
   assert.deepEqual(f.sessionsFor('azpr-quick-reviewer').map(s => s.packet.assignment.files.length), [2, 1, 1]);
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
-  assert.match(receipt, /\n- azpr-quick-reviewer: FAILED; [^\n]*failure=output-limit/);
+  assert.match(receipt, /\n- azpr-quick-reviewer: FAILED; session=[^;\n]+; model=[^;\n]+; repair-turns=1; [^\n]*failure=output-limit/, 'The session that was given up had been asked for a correction.');
+  assert.doesNotMatch(receipt, /Repair notice/, 'Nothing of its answers stands, so nothing was downgraded.');
+  assert.deepEqual(await responsesOf(receipt, '01-azpr-quick-reviewer'), ['01-azpr-quick-reviewer.response-repair1.json', '01-azpr-quick-reviewer.response.json'], 'Each turn\'s response has a file of its own.');
   assert.match(receipt, /\n- azpr-quick-reviewer \[part 1a of 1\]: COMPLETE; [^\n]*\n- azpr-quick-reviewer \[part 1b of 1\]: COMPLETE; /);
   assert.ok(f.notices.some(n => /PROGRESS — [^\n]* reached the model's output limit in its answer on 2 files; splitting that part in two\./.test(n.text)));
 });
 
+// The debug files with the responses of one session, once every response of the run could be saved.
+async function responsesOf(receipt, session) {
+  const directory = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
+  assert.deepEqual(JSON.parse(await readFile(join(directory, 'result.json'), 'utf8')).warnings, []);
+  return (await readdir(directory)).filter(name => name.startsWith(`${session}.response`)).sort();
+}
+
 test('a rating whose correction turn fills the context: several findings are split, and one alone keeps the rating it was given', async t => {
-  // The reviewers file one finding each. The first answer rates F-1 alone, so a correction is asked for, and that turn fills the context.
+  // The reviewers file one finding each. The first answer rates F-1 alone, so a correction is asked for, and that turn reads once more and fills the context.
   const correcting = (reviewers, extra = []) => fixture(t, { settings: settings => { settings.models.review.reviewers = reviewers; },
-    async during({ role, packet, turn, compact }) { if (role === 'azpr-review-rating' && turn && packet.assignment.findingIds.length === reviewers.length) await compact(); },
+    async during({ session, role, packet, turn, invoke, compact }) {
+      if (role !== 'azpr-review-rating' || !turn || packet.assignment.findingIds.length !== reviewers.length) return;
+      await invoke(session, 'azpr_read_file', { path: '/src/Main.java' });
+      await compact();
+    },
     answer: ({ role, packet }) => ROLES[role].format !== 'rating' ? undefined
       : { status: 'COMPLETE', report: '', ratings: [...packet.assignment.findingIds.slice(0, 1), ...extra].map(id => ({ id, severity: 'low', reason: 'Fixture rating.' })) } });
   const several = await correcting(['fixture/review-a', 'fixture/review-b']), receipt = await several.command();
   assert.match(receipt, COMPLETE);
   assert.deepEqual(several.sessionsFor('azpr-review-rating').map(session => session.packet.assignment.findingIds), [['F-1', 'F-2'], ['F-1'], ['F-2']]);
-  assert.match(receipt, /\n- azpr-review-rating: FAILED; [^\n]*failure=overflow/);
+  assert.match(receipt, /\n- azpr-review-rating: FAILED; session=[^;\n]+; model=[^;\n]+; repair-turns=1; [^\n]*failure=overflow/);
+  assert.deepEqual(await responsesOf(receipt, '04-azpr-review-rating'), ['04-azpr-review-rating.response-repair1.json', '04-azpr-review-rating.response.json']);
   const both = (await savedReview(several, reviewId(receipt))).final;
   assert.deepEqual([both.dispositions.map(row => row.ratedSeverity), both.method.rating.sessions, both.method.rating.rated], [['low', 'low'], 2, 2]);
   // One finding: the answer rated it and named another that is not assigned. There is nothing to split, so the rating stands.

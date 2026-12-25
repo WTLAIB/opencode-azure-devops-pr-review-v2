@@ -431,6 +431,7 @@ function adjustmentsOf({ excluded, severity, carried }, ids) {
 /** Findings one severity-rating session receives: it reads the code of each. */
 const RATING_BATCH = 8;
 const RATING_DESCRIPTION_CHARACTERS = 4000;
+const RATING_TARGET_BASE = 'Azure DevOps reported no merge base, so BASE is the tip of the target branch: what only the target branch has is no change of this pull request.';
 // How much of the list of changed files a rating session is given, in characters of its JSON.
 const RATING_FILES_CHARACTERS = 12000;
 // What a rating session sees of a finding: its text and its place, never a level, a count or where it came from.
@@ -479,7 +480,9 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
   progress(run, `Severity rating: ${rated.length} finding(s) in ${count} session(s).`);
   const description = text(snapshot.description) ? snapshot.description : '';
   const change = { title: snapshot.title ?? '', description: description.length > RATING_DESCRIPTION_CHARACTERS
-    ? `${description.slice(0, RATING_DESCRIPTION_CHARACTERS)} […]` : description };
+    ? `${description.slice(0, RATING_DESCRIPTION_CHARACTERS)} […]` : description,
+  // The reviewers know this from their snapshot; without it, code that only the target branch has reads as removed.
+  ...(snapshot.baseKind === 'target' ? { base: RATING_TARGET_BASE } : {}) };
   const files = filesForRating(snapshot);
   const outcomes = await runSplittingPool(run, batches, settings.workflow.parallelSessions, batchRunner(ctx, run, ({ rows }) => {
     const ids = rows.map(row => row.id);

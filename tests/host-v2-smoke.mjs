@@ -786,7 +786,7 @@ try {
   assert.ok(ratingRequests.every(request => request.kind === 'rating'));
   for (const request of ratingRequests) assert.deepEqual([...request.tools].sort(), REPOSITORY_TOOLS, 'A rating session is offered AZPR\'s tools for the PR\'s repository alone.');
   const rated = RATER_CALLS.map((_, index) => ratingRequests.find(request => request.toolResults === index + 1).lastTool);
-  assert.match(rated[0], /1 \| fixture code\n/, 'The rating read the file.');
+  assert.match(rated[0], /^\/src\/fixture\.js at HEAD \(PR source\) b{12} — lines 1-2 of 2\.\n[^\n]*\n\n1 \| fixture code\n/, 'The rating read the file as it is at the reviewed commit.');
   for (const [index, [name]] of RATER_CALLS.entries()) if (index) assert.match(rated[index], new RegExp(`${name} is not available to this private reviewer`), `${name}: ${rated[index]}`);
   assert.ok(!/"severity"/.test(ratingRequests[0].first) && /"kind":"rating"/.test(ratingRequests[0].first), 'The rating input carries finding text without a level.');
   assert.ok(/"findingIds":\["F-1"\]/.test(ratingRequests[0].first) && !/prUrl|userContext|"snapshot"|pass 1|pass 2/.test(ratingRequests[0].first), 'The rating input names the one finding, and neither the PR nor where the finding came from.');

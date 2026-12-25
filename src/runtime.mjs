@@ -1224,6 +1224,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (payload.commentWork) record.commentWork = payload.commentWork;
     run.stages.push(record);
     const stem = `${String(run.stages.length).padStart(2, '0')}-${role}`;
+    // The debug file of the response of the turn under way, also where that turn ends the session.
+    let responseFile = `${stem}.response.json`;
     try {
       // On the run's record before its prompt, so that a process that ends from here on leaves a session that a
       // later load finds. A run stopped while that write was under way sends no prompt (`ask` sends none on a
@@ -1238,6 +1240,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // What the handler may know about this session: the contents its own tools showed.
       const session = { reads: g.reads };
       for (let turn = 0; ; turn++) {
+        if (turn) responseFile = `${stem}.response-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}.json`;
         let answer;
         try { answer = await ask(g, made.id, prompt, signal); }
         catch (error) {
@@ -1250,7 +1253,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           const kept = turn > 0 && failureClass !== 'cancelled' && !(failureClass === 'overflow' && handler.splittable === true);
           if (!kept || !lastUsable) throw error;
           const failure = { failureClass, error: errorText(watch.error ?? error).slice(0, 300) };
-          if (error?.response && settings.debug.enabled) await run.debug.write(`${stem}.response-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}.json`, diagnosticResponse(error.response));
+          if (error?.response && settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(error.response));
           await abortSession(run, made.id);
           // The turn that failed is named: the follow-up itself, or a correction turn (also one after a follow-up).
           if (followUp?.turn === turn) Object.assign(followUp, { outcome: 'failed', ...failure });
@@ -1259,7 +1262,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           break;
         }
         answerText = visibleText(answer);
-        if (settings.debug.enabled) await run.debug.write(`${stem}.response${turn ? `-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}` : ''}.json`, diagnosticResponse(answer));
+        if (settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(answer));
         if (answer.retriedSteps) record.hostStepRetries = (record.hostStepRetries ?? 0) + answer.retriedSteps;
         evaluation = await handler.evaluate(answerText, evaluation?.result, session);
         // What a handler can still use of an answer, whatever its items need: kept if a later turn fails or is unusable.
@@ -1270,6 +1273,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         const budget = turn < settings.workflow.repairAttempts && handler.abandoned?.() !== true;
         if (evaluation.issues?.length && evaluation.repairPrompt && budget) {
           repairs.push({ issues: evaluation.issues.slice(0, 25) });
+          // On record from here on: that a correction was asked for holds also where its turn ends the session.
+          record.repairs = repairs;
           prompt = evaluation.repairPrompt;
           continue;
         }
@@ -1304,7 +1309,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!run.active || runSignal.aborted || (signal.aborted && followUp?.outcome !== 'failed' && !record.repairFailure)) throw abortError(signal);
       const result = evaluation.issues?.length && handler.finalize ? await handler.finalize(answerText, evaluation.result, session) : evaluation.result;
       if (!result) throw new Error('The stage produced no usable result.');
-      if (repairs.length) record.repairs = repairs;
       if (evaluation.issues?.length) record.unresolvedIssues = evaluation.issues.slice(0, 25);
       if (result.warnings?.length) record.reviewWarnings = result.warnings;
       if (result.corrections?.length) record.corrections = result.corrections;
@@ -1330,7 +1334,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // what it gives up for that (comment planning asks no other page for a correction) is given up while this
       // session is still being cleaned up, not only once the failure has been handed on.
       if (!retried(failureClass)) handler.failed?.(error);
-      if (response && settings.debug.enabled) await run.debug.write(`${stem}.response.json`, diagnosticResponse(response));
+      if (response && settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(response));
       if (!runSignal.aborted) await abortSession(run, made.id);
       throw error;
     } finally {

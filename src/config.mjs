@@ -36,7 +36,7 @@ export const NATIVE_TOOL_PERMISSIONS = Object.freeze({
 });
 export const BLOCKED_NATIVE_TOOLS = Object.freeze(Object.keys(NATIVE_TOOL_PERMISSIONS));
 export const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
-// Native tools every private role may use besides AZPR's own Azure DevOps tools.
+// Native tools the private roles may use besides AZPR's own Azure DevOps tools; the severity rating may not.
 export const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
 
 // One pipeline for every mode: reviewer passes, a duplicate check, a severity rating, comment planning; with
