@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { CONTEXT_LIMITS } from '../src/attribution.mjs';
 import { ROLES } from '../src/config.mjs';
@@ -1289,19 +1289,19 @@ test('shell and foreign tools are hidden and refused; shell is forced to deny th
 });
 
 test('of AZPR\'s own files a private session reaches the data directory of the run it works for, and no other review\'s', async t => {
-  const seen = [], state = { first: '' };
+  // What was asked in a turn is looked at after it: a turn would take a failed assertion for a failure of its session.
+  const seen = [], others = [], state = { first: '' };
   const ask = async (emit, session, role, resources, effect = 'ask') => (await emit('permission', 'evaluate', { ...(session ? { sessionID: session.id } : {}), agent: role, action: 'external_directory', resources, effect })).effect;
   const f = await fixture(t, { async during({ session, role, emit }) {
     if (!state.first) return;
     // The run's own directory is the one that is there now and was not made by the review before; a review's sessions
     // may be asked before their run has one.
     const own = (await readdir(join(f.stateDirectory, 'data'))).map(name => join(f.stateDirectory, 'data', name)).filter(path => path !== state.first);
-    assert.ok(own.length <= 1);
-    const one = own[0] ? await ask(emit, session, role, [join(own[0], '*')]) : 'none yet';
+    const one = own.length === 1 ? await ask(emit, session, role, [join(own[0], '*')]) : own.length ? 'several' : 'none yet';
     seen.push([role, one]);
     for (const effect of ['ask', 'allow']) for (const [what, resources] of [['another review\'s data', [join(state.first, '*')]], ['all data', [join(f.stateDirectory, 'data', '*')]], ['the saved reviews', [join(f.stateDirectory, 'reviews', '*')]],
       ['the state directory', [join(f.stateDirectory, '*')]], ['a name that begins like it', [`${own[0] ?? state.first}x/*`]], ['its own and another', [join(own[0] ?? state.first, '*'), join(state.first, '*')]],
-      ['its own and a private file', [join(own[0] ?? state.first, '*'), '/home/user/.ssh/*']]]) assert.equal(await ask(emit, session, role, resources, effect), 'deny', `${role}: ${what} (${effect})`);
+      ['its own and a private file', [join(own[0] ?? state.first, '*'), '/home/user/.ssh/*']]]) others.push([`${role}: ${what} (${effect})`, await ask(emit, session, role, resources, effect)]);
   } });
   const R = await savedReview(f, reviewId(await f.command()));
   state.first = R.dataDirectory;
@@ -1311,7 +1311,8 @@ test('of AZPR\'s own files a private session reaches the data directory of the r
   assert.notEqual(S.dataDirectory, state.first);
   assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
   const asked = role => seen.filter(([asking]) => asking === role).map(([, effect]) => effect);
-  for (const role of ['azpr-review-reviewer', 'azpr-review-reviewerb', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-comment-plan']) assert.ok(asked(role).length && asked(role).every(effect => effect !== 'deny'), `${role}: ${asked(role)}`);
+  for (const role of ['azpr-review-reviewer', 'azpr-review-reviewerb', 'azpr-review-dedupe', 'azpr-review-rating', 'azpr-review-comment-plan']) assert.ok(asked(role).length && asked(role).every(effect => ['allow', 'none yet'].includes(effect)), `${role}: ${asked(role)}`);
+  assert.deepEqual([others.length, others.filter(([, effect]) => effect !== 'deny')], [14 * seen.length, []], 'Whatever else of AZPR\'s or of this machine it asks for is refused.');
   assert.deepEqual(asked('azpr-review-comment-plan'), ['allow']);
   assert.ok(asked('azpr-review-rating').every(effect => effect === 'allow'));
   // Without a command under way there is no run whose files they are: a session that ended, and one nothing names.
@@ -2253,8 +2254,9 @@ test('/pr-check is deterministic and needs no model session', async t => {
 
 test('/pr-check warns where the saved reviews are kept in the temporary directory, because the normal state directory cannot be used', async t => {
   // A file stands where the state directory should be; the directory for temporary files is this test's own.
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-')), temporary = await mkdtemp(join(tmpdir(), 'azpr-v2-tmp-')), before = process.env.TMPDIR;
-  t.after(() => Promise.all([directory, temporary].map(path => rm(path, { recursive: true, force: true }))));
+  const directory = join(await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-')), 'd'.repeat(200)), temporary = await mkdtemp(join(tmpdir(), 'azpr-v2-tmp-')), before = process.env.TMPDIR;
+  await mkdir(directory);
+  t.after(() => Promise.all([dirname(directory), temporary].map(path => rm(path, { recursive: true, force: true }))));
   await writeFile(join(directory, 'state'), 'not a directory');
   process.env.TMPDIR = temporary;
   t.after(() => { if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before; });
@@ -2262,8 +2264,9 @@ test('/pr-check warns where the saved reviews are kept in the temporary director
   const receipt = await f.command('pr-check'), kept = join(temporary, `azpr-v2-state-${process.getuid()}`);
   assert.match(receipt, /\] READY/, 'It is a warning, not a failure.');
   const row = receipt.split('\n').find(line => line.startsWith('| Saved reviews |'));
-  assert.ok(row?.startsWith(`| Saved reviews | WARNING | Kept in ${kept}, where they may be lost at a restart; reviews saved before are not shown. The normal state directory cannot be used: `), receipt);
-  assert.match(row, /EEXIST|ENOTDIR|not a directory/);
+  assert.ok(row?.startsWith(`| Saved reviews | WARNING | Kept in ${kept}, where they may be lost at a restart. Those in ${f.stateDirectory}, where AZPR keeps them otherwise, are not shown, as that directory cannot be used: `), receipt);
+  // It is whole, however long the paths are, and the reason stands at its end.
+  assert.ok(row.length > 700 && /(?:EEXIST|ENOTDIR|not a directory)[^|]* \|$/.test(row), row);
   // What it says is so: a review is saved there.
   const review = reviewId(await f.command());
   assert.deepEqual(await readdir(join(kept, 'reviews')), [`${review}.json`]);

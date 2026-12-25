@@ -351,7 +351,7 @@ const numbered = (count, change = {}) => Array.from({ length: count }, (_, index
 const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.`, ...more.finding } });
 
 /** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y (against B then, `base` now); `reads` names every file read. */
-async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', method, head = Y, base = commit('B2') }) {
+async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', method, head = Y, base = commit('B2'), baseThen }) {
   const reads = [];
   const read = async (path, version) => {
     const where = version === X ? 'X' : version === Y ? 'Y' : version;
@@ -361,7 +361,7 @@ async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', metho
     if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
     return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
   };
-  const result = await carryFindings({ earlier: { id, snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
+  const result = await carryFindings({ earlier: { id, snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, baseThen, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
     changes: [...changedFiles(y).values()], map: rangeMapper(read, X, Y) });
   return { ...result, reads };
 }
@@ -592,6 +592,34 @@ test('where a finding was reported is the word of the record that has it: of a r
   // What is not of that form is none: the finding is compared from the earlier review.
   for (const odd of [null, 'F-1', from('99999999'), from('review', V), from('88888888', 'main'), from(88888888, V)]) assert.deepEqual(await originsOf(madeWith(3), [reported('F-1', '/a.js:2', { origin: odd })]), { 'F-1': here('/a.js:2') }, JSON.stringify(odd));
   assert.deepEqual(await originsOf(madeWith(3), [reported('F-1', '/a.js:2', { origin: from('88888888', V, 7) })]), { 'F-1': { review: '88888888', commit: V, location: '/a.js:2' } });
+});
+
+test('a finding that was reported at the commit the PR is back at stands where it was reported, wherever it stood since', async () => {
+  // The earlier review is of X, and a push took the PR back to Y.
+  const text = lines(...numbered(9)), there = location => ({ review: '88888888', commit: Y, location });
+  const rows = [
+    reported('F-1', '/moved.js:7', { origin: there('/a.js:3-4') }), // a check found it in a file that Y does not have
+    reported('F-2', '/a.js', { inline: false, origin: there('head:/a.js:5') }), // its lines were not known at X
+    reported('F-3', '/a.js:6', { origin: there('/other.js:2') }), // reported on a file that is not in the PR
+    reported('F-4', '/a.js:6', { origin: there('/a.js') }), // reported without lines
+    reported('F-5', '/a.js:8', { origin: there('base:/a.js:2') }), // reported at the merge base
+    reported('F-6', '/a.js:1', { origin: { review: '88888888', commit: V, location: '/a.js:9' } }), // reported at another commit: its lines are followed
+    reported('F-7', '/a.js:2', { origin: there('in the parser') }), // no review saves such a place: it is not the finding's
+  ];
+  const world = { x: [entry('/a.js'), entry('/moved.js', { type: 'add' })], y: [entry('/a.js', { head: 'then' })], method: madeWith(3), rows, at: { X: { '/a.js': text }, Y: { '/a.js': `zero\n${text}` } } };
+  const back = await carry({ ...world, baseThen: commit('B2') });
+  const now = { 'F-1': 'carried /a.js:3-4, was /moved.js:7', 'F-2': 'carried head:/a.js:5, was /a.js', 'F-3': 'carried /other.js:2, was /a.js:6', 'F-4': 'file only /a.js, was /a.js:6',
+    'F-5': 'carried base:/a.js:2, was /a.js:8', 'F-6': 'carried /a.js:2, was /a.js:1', 'F-7': 'carried /a.js:3, was /a.js:2' };
+  assert.deepEqual(fates(back), now);
+  assert.deepEqual(back.rows.map(row => row.inline), [true, true, false, false, false, true, true], 'On a file of the PR, at HEAD and with lines.');
+  assert.deepEqual(back.rows.map(row => row.check), rows.map(row => (row.id === 'F-6' ? undefined : { state: 'open', code: 'same-commit' })));
+  assert.deepEqual(back.rows.map(row => row.origin), rows.map(row => row.origin));
+  assert.deepEqual(back.reads, ['X /a.js', 'Y /a.js'], 'Only the lines of findings that were reported elsewhere are looked for.');
+  // The lines of a finding at the merge base are the ones reported only where the base is the one the PR had then.
+  for (const baseThen of [commit('B'), null, undefined]) assert.deepEqual(fates(await carry({ ...world, baseThen })), { ...now, 'F-5': 'file only base:/a.js, was /a.js:8' });
+  // Without a push the place the earlier review gives stands, on either side.
+  const same = [reported('F-1', '/a.js:3', { origin: { review: '88888888', commit: X, location: '/a.js:9' } }), reported('F-2', 'base:/a.js:2', { inline: false })];
+  assert.deepEqual(fates(await carry({ ...world, y: world.x, head: X, base: commit('B'), rows: same })), { 'F-1': 'carried /a.js:3', 'F-2': 'carried base:/a.js:2' });
 });
 
 test('without a push the state an earlier review holds stands, and a finding reported at this commit is still there; only a check of the finding settles the rest', async () => {
@@ -955,9 +983,13 @@ test('each case in which --since reviews nothing is told apart, names the earlie
   // 9. A file was renamed: by the PR's list now, or, for a file that the PR added, by the comparison alone.
   const MOVED = entry('/moved.js', { type: 'rename', from: '/c.js' }), ADDED = entry('/b2.js', { type: 'add' });
   const renamed = (what, entries, between, words) => { const all = [first, second(entries)]; expect('renamed', what, service(all, { between }), { snapshot: snapshotOf(all), earlier: good() }, words); };
-  renamed('a file renamed since', [A, BB, MOVED], [], /: 1 of the changed files of review aaaaaaaa was renamed since\. Review/);
-  renamed('an added file renamed since', [A, ADDED, C], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 1 of the changed files of review aaaaaaaa was renamed since\. Review/);
-  renamed('two files renamed, and one that left', [ADDED, MOVED], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 2 of the changed files of review aaaaaaaa were renamed since\. Review/);
+  renamed('a file renamed since', [A, BB, MOVED], [], /: 1 file that review aaaaaaaa reviewed or has a finding on was renamed since\. Review/);
+  renamed('an added file renamed since', [A, ADDED, C], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 1 file that review aaaaaaaa reviewed or has a finding on was renamed since\. Review/);
+  renamed('two files renamed, and one that left', [ADDED, MOVED], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 2 files that review aaaaaaaa reviewed or has a finding on were renamed since\. Review/);
+  // So is one that is not among that review's files and that a finding of it is on, as where it left in an earlier round.
+  const held = [first, second([...second().entries, entry('/new.js', { type: 'rename', from: '/old.js' })])];
+  expect('renamed', 'a file that left before and has a finding still, renamed since', service(held), { snapshot: snapshotOf(held), earlier: reviewOf(then, { rows: [reported('F-1', '/old.js:2'), reported('F-2', '/old.js'), reported('F-3', '/a.js:1')] }) },
+    /: 1 file that review aaaaaaaa reviewed or has a finding on was renamed since\. Review/);
   // 10. Nothing to review at the same commit.
   expect('nothing', 'the same commit, every file covered', service([first]), { snapshot: snapshotOf([first]), earlier: good() }, new RegExp(`nothing changed since review aaaaaaaa \\(the PR is still at ${X.slice(0, 12)}\\), and that review reviewed every file in every pass\\.`));
 
@@ -1054,6 +1086,33 @@ test('where a file of the earlier review left the PR without being renamed, ever
   assert.deepEqual([beside.reviewed, beside.carried, beside.left], [['/a.js', '/b.js'], [], 1]);
   const over = [first, second([A, entry('/b.js', { type: 'add', head: 'what /c.js held' })])];
   assert.equal((await refusal(service(over, { between: swapped }), { snapshot: snapshotOf(over), earlier: earlier() })).since, 'renamed', 'The other file changed: what left may stand there now.');
+});
+
+test('a rename of a file outside the earlier review\'s list refuses only where a finding reported there stood on it, at HEAD, and only once it was renamed since', async () => {
+  const MOVED = entry('/new.js', { type: 'rename', from: '/old.js' }), then = snapshotOf([first]);
+  const goesOn = async (what, iterations, earlier, more) => { const result = await prepare(service(iterations, more), { snapshot: snapshotOf(iterations), earlier }); assert.equal(result.review, 'aaaaaaaa', what); return result; };
+  const renamed = [first, second([...second().entries, MOVED])];
+  await goesOn('nothing is known of that file', renamed, reviewOf(then, { rows: [reported('F-1', '/a.js:1')] }));
+  // What was found at the merge base stands on the file as it is there, whatever its name is now.
+  assert.deepEqual(fatesNow(await goesOn('a finding at the merge base', renamed, reviewOf(then, { rows: [reported('F-1', 'base:/old.js:2', { inline: false })] }))), { 'F-1': 'carried base:/old.js:2' });
+  await goesOn('a row that is no finding of the review', renamed, reviewOf(then, { rows: [{ ...reported('F-1', '/old.js:2'), status: 'NEEDS_INFO' }] }));
+  // It had its name when that review was made, and nothing took over since.
+  const before = { ...first, entries: [...first.entries, MOVED] };
+  await goesOn('renamed before', [before, second([...second().entries, MOVED])], reviewOf(snapshotOf([before]), { rows: [reported('F-1', '/old.js')] }));
+  // The file is back in the PR under its own name, beside one that Azure DevOps pairs with it.
+  await goesOn('it is in the PR again', [first, second([...second().entries, MOVED, entry('/old.js')])], reviewOf(then, { rows: [reported('F-1', '/old.js')] }));
+});
+
+test('a push that took the PR back to the commit where findings were reported gives them their places there: at the merge base only where the PR has the base it had then', async () => {
+  const rows = [reported('F-1', '/b.js:7', { origin: { review: '88888888', commit: Y, location: '/a.js:3' } }), reported('F-2', '/a.js:8', { origin: { review: '88888888', commit: Y, location: 'base:/a.js:2' } })];
+  const was = { ...second([A, C]), id: 1 }, rebased = { ...first, id: 2, common: commit('B2') }, again = common => ({ ...second([A, C]), id: 3, common });
+  for (const [common, place] of [[B, 'carried base:/a.js:2, was /a.js:8'], [commit('B2'), 'file only base:/a.js, was /a.js:8']]) {
+    const world = service([was, rebased, again(common)]), earlier = reviewOf(snapshotOf([was, rebased]), { method: madeWith(3), rows });
+    const result = await prepare(world, { snapshot: snapshotOf([was, rebased, again(common)]), earlier });
+    assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:3, was /b.js:7', 'F-2': place });
+    assert.deepEqual([result.rows.map(row => row.check), [...result.origins]], [rows.map(() => ({ state: 'open', code: 'same-commit' })), []], 'Known without a check.');
+    assert.deepEqual(world.calls, ['commits', 'list 2', 'between 2..3']);
+  }
 });
 
 test('a request that fails is none of the cases: the run fails with that failure and can be run again', async () => {

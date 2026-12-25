@@ -311,6 +311,8 @@ export function createReader({ inbox, delivered, lookup, present, list, changed 
   const reading = new Set();    // `<session>:<token>` reads under way
   const discovered = new Set(); // conversations whose sessions were asked for from the server
   const listOf = result => (Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : []);
+  // Of what a session holds the kind AZPR writes: a prompt that waits in an inbox comes with its attachments, whole.
+  const writtenIn = result => listOf(result).filter(entry => entry?.type === 'synthetic');
   const gone = sessionID => known[sessionID] === 'missing';
   /** Let go of what was read of a session, and of the marks that it was read. */
   const forget = sessionID => {
@@ -355,13 +357,13 @@ export function createReader({ inbox, delivered, lookup, present, list, changed 
     const pending = await inbox(sessionID);
     if (stale()) return;
     // With what is held of this session already: what was read before, and what the host reported meanwhile.
-    keep(sessionID, mergeEntries(fetched.get(sessionID) ?? [], listOf(pending)));
+    keep(sessionID, mergeEntries(fetched.get(sessionID) ?? [], writtenIn(pending)));
     if (!messages || !delivered) return;
     // All of them, page by page: the review shown can be older than the last notices of a long conversation.
     for (let cursor; ;) {
       const told = await delivered(sessionID, { limit: NOTICE_PAGE, ...(cursor === undefined ? {} : { cursor }) });
       if (stale()) return;
-      keep(sessionID, mergeEntries(listOf(told).filter(entry => entry?.type === 'synthetic'), fetched.get(sessionID) ?? []));
+      keep(sessionID, mergeEntries(writtenIn(told), fetched.get(sessionID) ?? []));
       const next = told?.cursor?.next;
       if (listOf(told).length < NOTICE_PAGE || typeof next !== 'string' || next === cursor) return;
       cursor = next;
@@ -455,7 +457,8 @@ export function createReader({ inbox, delivered, lookup, present, list, changed 
       const result = await list(cursor);
       if (asked !== connection || disposed) return;
       for (const session of listOf(result)) if (conversationOf(session) === conversation && typeof session.id === 'string') void lookupSession(session.id);
-      if (result?.cursor && result.cursor !== cursor && left > 1) return page(result.cursor, left - 1);
+      const next = result?.cursor?.next;
+      if (typeof next === 'string' && next !== cursor && left > 1) return page(next, left - 1);
     };
     // A list that could not be read is asked for again the next time the panel is shown.
     return page(undefined, 5).catch(() => { if (asked === connection) discovered.delete(conversation); });
@@ -568,9 +571,9 @@ export const toneOf = state => state === 'running' ? 'running' : state === 'fail
  *
  * The result lists in `needs` the sessions to look up before more can be shown,
  * in `inbox` the report session whose inbox holds the document, and in
- * `notices` the conversation whose notices are to be read when the session on
- * screen is one of AZPR's own. Only a session that proved to be this
- * conversation's is named in `inbox`.
+ * `notices` the conversation whose notices are to be read, until they were,
+ * whichever of its sessions is on screen. Only a session that proved to be
+ * this conversation's is named in `inbox`.
  */
 export function buildPanel(source, sessionID, { known = {}, read = {}, titles = new Map() } = {}) {
   const needs = new Set();
@@ -580,7 +583,7 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // of commands typed in this session, which the runtime answers here (IDs sort by creation time across sessions).
   const conversation = conversationOf(self) ?? sessionID;
   if (conversation !== sessionID && !source.session(conversation) && known[conversation] !== 'missing') needs.add(conversation);
-  // Of the session on screen and of open tabs the host holds the newest messages, and every step of a model is one:
+  // Even of the session on screen the host holds only the newest messages, and every step of a model is one:
   // the conversation's notices are read from the server, once, wherever the panel is and whatever the host holds.
   const notes = known[conversation] !== 'missing' && !read[`${conversation}:notices`] ? { sessionID: conversation, token: 'notices' } : undefined;
   const entries = conversation === sessionID ? entriesOf(conversation)
@@ -731,10 +734,10 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
       // a receipt does not name stays "finished": one of a comment run, kept by debug.enabled.)
       state: source.status(id) === 'running' ? 'running' : stage ? stage.state.toLowerCase() : 'finished',
       report: id === reportSession && belongs(info, conversation, reviewRun),
-      current: azpr?.run === run,
+      current: status === 'RUNNING' && azpr.run === run,
     });
   }
-  // The report first, then the run under way or last ended, then by name (sessionOrder).
+  // The report first, then the run under way, then in the order the stages run (sessionOrder).
   rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || sessionOrder(a.label, b.label));
   return {
     conversation,

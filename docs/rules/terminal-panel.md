@@ -313,16 +313,18 @@ written, and write a new one there, not here.
 - The panel in a review's own session reads the conversation's notices and
   those of commands typed in that session, which the runtime answers there.
   Wherever it is shown, read the conversation's notices from the server, once:
-  the host has them only while the conversation is on screen or in a tab, and
-  then only those among its newest messages, of which every step of a model is
-  one. Read the inbox first and then the delivered messages of the kind AZPR
-  writes, all of them, page by page (a notice is delivered once its
-  conversation's model runs, and one delivered between the two reads must be
-  in one of them), and keep with the answer what arrives while it is under
-  way. Until that read ends the panel does not say that there is no run. When
-  OpenCode says that a person's undo took messages away
-  (`session.revert.committed`), drop what was read and read again, as after a
-  reconnection. From the moment a session's
+  the host has them only of the conversation on screen, of open tabs and of
+  the few used last, and then only those among its newest messages, of which
+  every step of a model is one. Read the inbox first and then the delivered
+  messages of the kind AZPR writes, all of them, page by page (a notice is
+  delivered once its conversation's model runs, and one delivered between the
+  two reads must be in one of them), and keep with the answer what arrives
+  while it is under way. Of an inbox, too, hold only that kind: a prompt that
+  waits there comes with its attachments. Until that read ends the panel does
+  not say that there is no run. When OpenCode says that a person's undo took
+  messages away (`session.revert.committed`), drop what was read and read
+  again, as after a reconnection, and after both ask again for the sessions of
+  the conversation on screen. From the moment a session's
   notices are asked for, every notice the host reports for it is kept,
   whatever becomes of the requests; what the inbox answered is kept when the
   messages cannot be read; a session is not let go, however many others are

@@ -265,7 +265,7 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   // a usable review's findings were checked, or that no session gave one.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, files: ['/src/a.ts', '/docs/x.md'], complete: true, findings: ['F-1'] };
   const movedOpening = '**The PR source moved during the review: this report describes `bbbbbbbbbbbb`; when the review ended the PR was at `cccccccccccc`. Changes after `bbbbbbbbbbbb` were not reviewed, and publication posts an inline comment only where the lines it quotes did not change. Azure DevOps lists 2 changed path(s) between the two (see Checks and limitations); reported findings in them: F-1.**';
-  assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Each finding was checked against the source only by the reviewer that reported it.**\n\n**Coverage:**`));
+  assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Each reported finding was checked against the source only by the reviewer that reported it.**\n\n**Coverage:**`));
   const movedUnusable = renderFinalReport({ ...unusable, sourceMoved: move, method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
   assert.ok(movedUnusable.startsWith(`${movedOpening}\n\n**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**\n\n**Coverage:**`), movedUnusable);
   assert.doesNotMatch(movedUnusable, /findings were checked by their reviewer/i);
@@ -340,7 +340,7 @@ test('a report states status, coverage and method separately and keeps items tha
     coverageSummary: coverage({ complete: false, unreviewedFiles: 1, reasons: ['shard-failed'], files: 2, reviewedOnce: 1, reviewedByAll: 1, failedSessions: 1 }) });
   const report = renderFinalReport(review, 'en');
   // First what the findings are, then the coverage: one number for one pass.
-  assert.match(report, /^\*\*Each finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 1\/2 changed file\(s\) reviewed\n\n## PR Review Summary\n/);
+  assert.match(report, /^\*\*Each reported finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 1\/2 changed file\(s\) reviewed\n\n## PR Review Summary\n/);
   assert.match(report, /## Reported findings\n\n### F-1/);
   assert.match(report, /## Findings that need more information \(not eligible for comments\)\n\n### F-2 — Unchecked claim/);
   assert.match(report, /- \*\*F-1 — REPORTED:\*\* passed the runtime's format and source checks; no separate verification ran\./);
@@ -353,7 +353,7 @@ test('a report states status, coverage and method separately and keeps items tha
   assert.match(clean, /\n\n## Finding decisions\n\nNone reported\.$/);
   // What a report opens with, paragraph by paragraph, in each language.
   const opening = (status, language, count) => renderFinalReport({ ...review, status }, language).split('\n\n').slice(0, count);
-  const banner = { en: '**Each finding was checked against the source only by the reviewer that reported it.**', 'zh-TW': '**每則發現僅由提出它的審查者依原始碼查證。**', 'zh-CN': '**每则发现仅由提出它的审查者依源码查证。**' };
+  const banner = { en: '**Each reported finding was checked against the source only by the reviewer that reported it.**', 'zh-TW': '**每則回報的發現僅由提出它的審查者依原始碼查證。**', 'zh-CN': '**每则报告的发现仅由提出它的审查者依源码查证。**' };
   const covered = { en: '**Coverage:** incomplete (1 changed file(s) not reviewed) — 1/2 changed file(s) reviewed', 'zh-TW': '**覆蓋範圍:** 不完整 (1 個變更檔未審查) — 已審查 1/2 個變更檔', 'zh-CN': '**覆盖范围:** 不完整 (1 个变更文件未审查) — 已审查 1/2 个变更文件' };
   const moved = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [], complete: true, findings: [] };
   for (const [language, partial, overview] of [
@@ -503,7 +503,7 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
 
 test('a report shows the level in effect with the reviewer\'s own where the rating changed it, and a merged report as a decision', () => {
   const report = renderFinalReport(twoPasses(), 'en');
-  assert.match(report, /^\*\*Each finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 3\/3 changed file\(s\) reviewed, 2\/3 in all 2 passes\n\n## PR Review Summary\n\nhigh: 1 · medium: 0 · low: 1\n\n/);
+  assert.match(report, /^\*\*Each reported finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 3\/3 changed file\(s\) reviewed, 2\/3 in all 2 passes\n\n## PR Review Summary\n\nhigh: 1 · medium: 0 · low: 1\n\n/);
   // The summary and the heading carry the rating's level; the heading adds the reviewer's own only where it differs.
   assert.match(report, /\n\| 🔴 high \| F-1 — Defect F-1 \| head:\/src\/a\.ts:3 \|\n\| 🔵 low \| F-3 — Defect F-3 \| head:\/src\/a\.ts:3 \|\n/);
   assert.match(report, /\n## Reported findings\n\n### F-1 — Defect F-1 \(high; reviewer: medium\)\n\n\*\*Location:\*\* `head:\/src\/a\.ts:3`\n/);
@@ -664,6 +664,13 @@ test('the provenance says how the findings were produced, in fixed sentences fro
   assert.deepEqual(rows([{ ...reviewer, status: 'FAILED' }, second], passes([1, 1], [1, 0]), 'zh-CN'), ['| 审查（第 2 次） | `p/b` | 1 | 0 |']);
   // A review of one pass names no pass, whatever its sessions did.
   assert.deepEqual(rows([reviewer, { ...reviewer, status: 'FAILED' }], passes([2, 1])), [row]);
+});
+
+test('a check\'s detail is one line of at most 300 characters, but for one that is to be read whole', () => {
+  const row = more => renderCheckReport(null, [{ name: 'A check', ok: true, detail: `two\nlines | and a cell ${'x'.repeat(400)}`, ...more }]).split('\n').find(line => line.startsWith('| A check |'));
+  const shown = `two lines and a cell ${'x'.repeat(400)}`;
+  assert.equal(row(), `| A check | ok | ${shown.slice(0, 300)} |`);
+  assert.equal(row({ whole: true }), `| A check | ok | ${shown} |`);
 });
 
 test('check reports and publication ledgers are deterministic', () => {
@@ -1097,7 +1104,7 @@ test('the report of a --since review has its opening first, marks each earlier f
   const review = (since = {}, extra = {}) => final('COMPLETE', { method: sinceMethod(since), snapshot: { ...final().snapshot, head },
     dispositions: [earlier('F-1'), earlier('F-2', 'medium', { origin: { ...CARRIED, location: 'head:/src/a`b.ts:9' } }), reported('F-8')], findings: [finding('F-1'), finding('F-2', 'medium'), finding('F-8')], ...extra });
   const texts = {
-    en: { checked: '**Each finding was checked against the source only by the reviewer that reported it.**',
+    en: { checked: '**Each reported finding was checked against the source only by the reviewer that reported it.**',
       carried: '**Earlier finding:** still there, reported in review abcd1234 of `cccccccccccc`', was: ', at `` head:/src/a`b.ts:9 ``', end: '.',
       now: '- **F-8 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.',
       decision: '- **F-1, F-2 — REPORTED:** from review abcd1234: each was checked by its reviewer in the review that reported it; its state now is under "Earlier findings". No separate verification ran.',
@@ -1107,7 +1114,7 @@ test('the report of a --since review has its opening first, marks each earlier f
         range: 'its lines are not lines of the file the earlier review read', binary: 'its file is binary and cannot be compared', 'too-large': 'its file is too large to be compared', unreadable: 'its file could not be read at the earlier commit',
         gone: 'its file is gone', renamed: 'Azure DevOps names a rename with its path, and the path is not shown to hold the file the earlier review saw', base: 'it stood on the target side of a file whose entry among the changes of the PR is not shown to be the one the earlier review saw, and lines on that side are not followed', location: 'it named no lines',
         merged: 'it was merged into F-3, which this review does not hold either', 'needs-info': 'it needed more information and was never reported' } },
-    'zh-TW': { checked: '**每則發現僅由提出它的審查者依原始碼查證。**',
+    'zh-TW': { checked: '**每則回報的發現僅由提出它的審查者依原始碼查證。**',
       carried: '**先前的發現:** 未修正，由 `cccccccccccc` 的審查 abcd1234 回報', was: '，當時位於 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通過 runtime 的形式與來源檢查；沒有另外的驗證。',
       decision: '- **F-1, F-2 — REPORTED:** 來自審查 abcd1234：於回報此發現的審查中由審查者自行查證；目前狀態見「先前的發現」。沒有另外的驗證。',
@@ -1117,7 +1124,7 @@ test('the report of a --since review has its opening first, marks each earlier f
         range: '其行號不在先前審查所讀取的檔案範圍內', binary: '檔案為二進位檔，無法比對', 'too-large': '檔案過大，無法比對', unreadable: '無法讀取其檔案在先前 commit 的內容',
         gone: '其檔案已不存在', renamed: 'Azure DevOps 列出涉及其路徑的重新命名，無法確認此路徑上仍為先前審查所見的檔案', base: '位於目標分支側，而此檔案在 PR 變更清單中的項目，無法確認與先前審查所見的相同；該側的行不進行逐行對照', location: '未指出行號',
         merged: '已併入 F-3，而 F-3 也已不在本審查中', 'needs-info': '需要更多資訊，未曾回報' } },
-    'zh-CN': { checked: '**每则发现仅由提出它的审查者依源码查证。**',
+    'zh-CN': { checked: '**每则报告的发现仅由提出它的审查者依源码查证。**',
       carried: '**先前的发现:** 未修复，由 `cccccccccccc` 的审查 abcd1234 报告', was: '，当时位于 `` head:/src/a`b.ts:9 ``', end: '。',
       now: '- **F-8 — REPORTED:** 通过 runtime 的形式与来源检查；没有另外的验证。',
       decision: '- **F-1, F-2 — REPORTED:** 来自审查 abcd1234：于报告此发现的审查中由审查者自行查证；目前状态见“先前的发现”。没有另外的验证。',

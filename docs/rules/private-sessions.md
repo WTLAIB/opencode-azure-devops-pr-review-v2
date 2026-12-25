@@ -231,8 +231,10 @@ written, and write a new one there, not here.
   review's), never the state directory as a whole. That one holds the saved
   reviews of other PRs and the earlier rounds of this one, which no model is
   to know of but by what AZPR tells it. Its limits: a project that holds the
-  state directory itself, as a home directory does, and a shell command that
-  the settings allow.
+  state directory itself, as a home directory does; a symbolic link in the
+  project that leads there, since OpenCode asks about a path as it is written
+  and follows a link without asking; and a shell command that the settings
+  allow.
 - What a session read is what its turns read, by the host's record and not
   by the time of a call: OpenCode names to a tool the assistant message that
   asked for the call, and a read counts for a finding only once the turn of

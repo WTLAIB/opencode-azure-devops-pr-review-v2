@@ -218,6 +218,26 @@ test('a range mapper that was asked for other ranges of a file answers of each w
   assert.ok(Object.values(seen).every(count => count > 100), JSON.stringify(seen));
 });
 
+test('a range mapper compares the two versions of a file once, however many of its ranges are asked, also at the same moment', async t => {
+  // A comparison keeps its numbers in arrays of this type and makes at least one of them.
+  const Original = globalThis.Int32Array;
+  let made = 0;
+  t.after(() => { globalThis.Int32Array = Original; });
+  globalThis.Int32Array = class extends Original { constructor(...given) { super(...given); made++; } };
+  const { read } = reader({ 'x /a': 'one\ntwo\nthree\nfour\n', 'y /a': 'new\none\ntwo\nTHREE\nfour\n', 'x /b': 'same\n', 'y /b': 'other\nsame\n' }), map = rangeMapper(read, 'x', 'y');
+  assert.deepEqual(await Promise.all([map('/a', 1, 1), map('/a', 3, 3)]), [{ start: 2, end: 2 }, { problem: 'changed' }]);
+  const once = made;
+  assert.ok(once > 0);
+  assert.deepEqual([await map('/a', 2, 2), await map('/a', 4, 4), await map('/a', 1, 1)], [{ start: 3, end: 3 }, { start: 5, end: 5 }, { start: 2, end: 2 }]);
+  assert.equal(made, once, 'Another range of the file needs no comparison.');
+  // The two ranges asked at the same moment were answered from one: as many arrays as a single one of them takes.
+  made = 0;
+  await rangeMapper(read, 'x', 'y')('/a', 1, 1);
+  assert.equal(made, once);
+  await map('/b', 1, 1);
+  assert.ok(made > once, 'Another file is another comparison.');
+});
+
 test('ranges asked at the same moment share one read of each file', async () => {
   const { read, calls } = reader({ 'x /a': 'one\ntwo\n', 'y /a': 'zero\none\ntwo\n' });
   const map = rangeMapper(read, 'x', 'y');

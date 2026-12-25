@@ -1331,6 +1331,20 @@ try {
   await openTerminal(120, 46);
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'The panel does not offer the preview of the review made with --since.');
+  // A preview that is stopped while it is planned leaves none. The review's report stays, and the panel offers to plan
+  // the preview again.
+  holdThePlan();
+  await clickOpened('Preview comments');
+  const halted = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
+  await click('Stop this run…');
+  await see(/Stop this run\?/, 'The step did not ask before stopping the comment run.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  await see(new RegExp(`AZPR ${halted} · CANCELLED +close`), 'The comment run that was stopped did not end as CANCELLED.', 60000);
+  await see(shown => shown.includes('[c] Preview comments') && shown.includes('[a] Adjust findings…') && !shown.includes('[s] Stop this run…'), 'After a preview was stopped the panel does not offer to plan it again.');
+  plan();
+  result.halted = 'a preview that was stopped while it was planned is offered again';
   // The one step that is sent at once: it posts nothing and loses nothing. The planner's answer waits until the place
   // of the run's own step is known.
   holdThePlan();

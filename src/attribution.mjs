@@ -347,7 +347,7 @@ export function commentAttribution(provenance, language, commentModel, { coverag
 const reportVocabulary = {
   en: { scope: 'Scope and versions', overview: 'Checks and limitations', decisions: 'Finding decisions', evidence: 'Evidence and impact', counter: 'Counterevidence', suggestion: 'Correction and verification', location: 'Location', none: 'None reported.', draft: 'Incomplete review draft',
     warning: 'AI-generated, unconfirmed review observations. The review did not complete. This is not an approved review or input for PR comments.', failure: 'Failure', candidates: 'Unconfirmed review observations', gaps: 'Coverage gaps', coverage: 'Coverage',
-    banner: 'Each finding was checked against the source only by the reviewer that reported it.', complete: 'complete', incomplete: 'incomplete',
+    banner: 'Each reported finding was checked against the source only by the reviewer that reported it.', complete: 'complete', incomplete: 'incomplete',
     once: (x, y) => `${x}/${y} changed file(s) reviewed`, every: (z, y, n) => `${z}/${y} in all ${n} passes`, findings: 'Reported findings',
     left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
@@ -369,7 +369,7 @@ const reportVocabulary = {
         merged: into => `it was merged into ${into}, which this review does not hold either`, 'needs-info': 'it needed more information and was never reported' } } },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
-    banner: '每則發現僅由提出它的審查者依原始碼查證。', complete: '完整', incomplete: '不完整',
+    banner: '每則回報的發現僅由提出它的審查者依原始碼查證。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查中皆已審查`, findings: '回報的問題',
     left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `已審查，但並非每次審查皆涵蓋（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
@@ -391,7 +391,7 @@ const reportVocabulary = {
         merged: into => `已併入 ${into}，而 ${into} 也已不在本審查中`, 'needs-info': '需要更多資訊，未曾回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
-    banner: '每则发现仅由提出它的审查者依源码查证。', complete: '完整', incomplete: '不完整',
+    banner: '每则报告的发现仅由提出它的审查者依源码查证。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查中均已审查`, findings: '报告的问题',
     left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `已审查，但并非每次审查均涵盖（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
@@ -812,9 +812,10 @@ export function renderIncompleteDraft(unordered, failure, language) {
   return `## ${w.draft}\n\n**${w.warning}**\n\n**${w.failure}:** ${failure}\n\n${ledger}\n\n## ${w.candidates}\n\n${observations}`;
 }
 
-/** Deterministic /pr-check report; no model was involved. */
+/** Deterministic /pr-check report; no model was involved. A check's detail is cut at 300 characters, but where it says `whole`. */
 export function renderCheckReport(snapshot, checks, readiness) {
-  const rows = checks.map(c => `| ${c.name} | ${!c.ok ? 'FAILED' : c.warning ? 'WARNING' : 'ok'} | ${String(c.detail ?? '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').slice(0, 300)} |`).join('\n');
+  const cell = (detail, whole) => { const text = String(detail ?? '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' '); return whole ? text : text.slice(0, 300); };
+  const rows = checks.map(c => `| ${c.name} | ${!c.ok ? 'FAILED' : c.warning ? 'WARNING' : 'ok'} | ${cell(c.detail, c.whole)} |`).join('\n');
   const models = readiness?.checkedModelSlots?.length ? `\n\nModels checked: ${readiness.checkedModelSlots.join(', ')} (profile ${readiness.profile}).${readiness.deep ? ` Also checked for /pr-deep: ${readiness.deep.checkedModelSlots.join(', ')} (profile deep).` : ''}${readiness.quick ? ` Also checked for /pr-quick: ${readiness.quick.checkedModelSlots.join(', ')} (profile quick).` : ''}` : '';
   return `## Source readiness\n\n${snapshot ? `${snapshot.organization}/${snapshot.project}/${snapshot.repository} · PR #${snapshot.prId} · ${snapshot.status}${snapshot.title ? ` · "${snapshot.title}"` : ''}\n\n- head: \`${snapshot.head}\`\n- base: \`${snapshot.base}\`${snapshot.baseKind === 'target' ? ' (target branch tip; no merge base reported)' : ' (merge base)'}\n- changed files: ${snapshot.files.length} (${snapshot.filesComplete ? 'complete list' : 'partial list; reviewers will look for the rest'})\n\n` : ''}| Check | Result | Detail |\n| --- | --- | --- |\n${rows}${models}\n\nREADY means AZPR can read this PR through the Azure DevOps REST API with the configured PAT; it is not a review or an approval.`;
 }

@@ -444,8 +444,10 @@ test('a page that a proxy sends in place of a download is no file and no archive
   azure.state.fail.items = page({ 'content-type': 'text/html', ...AZURE_HEADERS });
   assert.equal((await client(azure).readFile(run(), snapshot, path, snapshot.head)).text, own);
   assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own);
-  azure.state.fail.items = page({ 'content-type': 'application/octet-stream' });
-  assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own);
+  for (const type of ['application/octet-stream', 'application/octet-stream; name=index.html', 'application/x-html-template']) {
+    azure.state.fail.items = page({ 'content-type': type });
+    assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own, type);
+  }
 });
 
 // ------------------------------------------------------------------ what a review of the changes since an earlier one asks of the lists

@@ -37,7 +37,7 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.shard}`), ['F-1:REPORTED:1/2', 'F-2:REPORTED:2/2']);
   assert.deepEqual(saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 1, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 });
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Round 1\*\* · reviewed up to `b{12}`\n\n\*\*Cannot be wrapped up yet\*\*: 2 high \(F-1, F-2\)\.\n\nFix what is in the way, push, then run `\/pr-quick --since`\. [^\n]+\n\n[^\n]+ it is no approval\.\n\n\*\*Each finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
+  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Round 1\*\* · reviewed up to `b{12}`\n\n\*\*Cannot be wrapped up yet\*\*: 2 high \(F-1, F-2\)\.\n\nFix what is in the way, push, then run `\/pr-quick --since`\. [^\n]+\n\n[^\n]+ it is no approval\.\n\n\*\*Each reported finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
   assert.match(report, /One reviewer session per shard was asked to review the changed files\. /);
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW; source review=/);

@@ -572,8 +572,9 @@ section says how it runs.
    comparison of X and Y at Azure DevOps, which may no longer have an X that a
    force push replaced; a change list of R's iteration that is incomplete now,
    gives a path in two entries or is not the one R saved; an incomplete
-   comparison of the two iterations; a file of R's list that was renamed
-   since; and Y equal to X with no file left to review and no finding left to
+   comparison of the two iterations; a file of R's list, or one that a
+   finding of R's is on, that was renamed since; and Y equal to X with no file
+   left to review and no finding left to
    check. X need not be an ancestor of Y: after a rebase or a force push the
    steps below ask the same questions of the same two commits. A request that
    `--since` needs to decide these and that fails is none of them and fails
@@ -600,7 +601,8 @@ section says how it runs.
    and its lines at Y are known (`placed`) where they are shown to be the same
    lines: by its file's fingerprint, or by publication's mapper (`rangeMapper`
    in `diff.mjs`) over the file's bytes at X and at Y. Otherwise its place is
-   its file alone. Where nothing can have changed, its state is known without
+   its file alone. A finding whose O is Y, where X is another commit, stands
+   where it was reported. Where nothing can have changed, its state is known without
    a check (`knownState`). For each O of the findings that are left the run
    asks what Azure DevOps lists as changed between O's iteration and Y's.
 6. **The fix check** (`checkTasks`, `checkRunner`) runs in the reviewers'
@@ -1361,7 +1363,8 @@ Hooks enforce the grant:
   allows a native read, glob or grep outside the project only in the data
   directory of the run that the session works for (a comment run's is its
   review's), which holds the pages that run hands its models and no other
-  review, and refuses at once any
+  review (what OpenCode does not ask about it does not decide: the limits
+  are in [the rule](rules/private-sessions.md)), and refuses at once any
   other request that would wait for an approval (nobody watches a private
   session to answer one); of what this hook decides, only shell under
   `shell: "ask"` or `"inherit"` may wait. The host decides after the hook
@@ -1996,10 +1999,10 @@ report, a check's table), which is what happened last and offers nothing.
   preview planned after the report takes the report's place. The conversation
   is the one the session itself names (its metadata). Wherever the panel is
   shown, the conversation's notices are read from the server, once: the host
-  has them only while the conversation is on screen or in a tab, and then only
-  those among its newest 20 messages, which a model that fixes what a review
-  found pushes out within one turn, since each of its steps is a message. Read
-  are what waits in its inbox and what was delivered since (a
+  has them only of the conversation on screen, of open tabs and of the few
+  used last, and then only those among its newest 20 messages, which a model
+  that fixes what a review found pushes out within one turn, since each of its
+  steps is a message. Read are what waits in its inbox and what was delivered since (a
   notice is delivered once the conversation's model runs): of its messages the
   synthetic ones, the kind AZPR writes, newest first and page by page to the
   first one, also from before a compaction. The inbox is read
@@ -2127,15 +2130,18 @@ decided several things in it:
   whose earlier press lost its release. A press on the track jumps there and
   goes on as a drag of the thumb; it does not page.
 - **What the panel reads itself.** The host keeps the newest messages and the
-  inbox of the session on screen and of open tabs, and drops those of other
-  sessions again. The panel therefore reads the inbox of the report session
+  inbox of the session on screen, of open tabs and of the few used last, and
+  drops those of other sessions again. The panel therefore reads the inbox of
+  the report session
   (`client.session.inbox.list`) and the notices of the conversation (its inbox
   and `client.message.list`) from the server itself and keeps what it read,
   with each notice that the host's events tell of since (an event names the
   notice beside the item, as `inboxID`). When a person undoes a prompt and
   writes on, OpenCode takes the messages after it away and says so
   (`session.revert.committed`): what was read is dropped and read again, so
-  that no notice that is gone stays with its steps. A session the
+  that no notice that is gone stays with its steps. Of an inbox only what is
+  of the kind AZPR writes is kept: a prompt that waits there comes with its
+  attachments. A session the
   server no longer has is counted as deleted, not listed, whatever the host
   still holds of it and whatever a lookup under way answers later. Only the
   server's answer establishes that: a not-found error, a lookup that
@@ -2157,8 +2163,9 @@ decided several things in it:
   when the screen returns to a session in which it was open and which the user
   did not close it in.
 - **After a TUI restart** the host has not loaded a running run's sessions.
-  The panel asks the server for the sessions once per conversation and takes
-  those whose `metadata.azpr.conversation` matches.
+  The panel asks the server for the newest sessions, page by page and five
+  pages at most, when it is opened and again after a reconnection or an undo,
+  and takes those whose `metadata.azpr.conversation` matches.
 
 `/pr-panel` is the panel's only command. Whether it opens by itself is the
 setting `terminalPanel` (`auto` or `manual`). The panel runs in the TUI's
@@ -2181,8 +2188,9 @@ preview follows by itself (`afterReview: none`, a review that was stopped, or
 one without findings to comment on), and the receipt of a comment run that
 ended with no preview saved for its review (a planning that failed, was
 stopped or timed out). The next round of the review is offered
-by the same notices, and alone by the receipt of a run that posted its
-comments or had nothing to post (below). An offer says which review and PR it
+by the same notices, but for the last of them, and alone by the receipt of a
+run that posted its comments or had nothing to post (below). An offer says
+which review and PR it
 is, in the runtime's words; whether a preview is still to be planned; whether
 the preview can be posted (not while it is held, nor when every finding is
 left out) and how many items it holds; whether the findings can still be

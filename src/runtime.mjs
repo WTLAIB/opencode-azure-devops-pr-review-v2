@@ -206,11 +206,12 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     onCall: (run, record) => { void run.debug?.append?.('azure-calls.jsonl', JSON.stringify({ at: new Date().toISOString(), ...record })); } });
   // An unwritable state directory must not disable the plugin: fall back to a
   // per-user directory under the system temporary directory.
+  const stateDirectory = options.stateDirectory ?? stateRoot();
   let storeFallback;
   // An evicted review takes its sessions with it, before its record goes; what cannot be deleted then is recorded
   // as still to be deleted.
   const onRemove = review => discardSessions([...review.reportSessions, ...(review.closingSessions ?? [])], review.id);
-  const store = await createReviewStore({ root: options.stateDirectory ?? stateRoot(), onRemove }).catch(error => {
+  const store = await createReviewStore({ root: stateDirectory, onRemove }).catch(error => {
     storeFallback = errorText(error);
     // A fallback of that name that is not this user's own gives way to a private directory of this process.
     return createReviewStore({ root: join(tmpdir(), `azpr-v2-state-${process.getuid?.() ?? 'user'}`), onRemove, linkedRoot: false })
@@ -1581,10 +1582,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const route = [network.proxy ? `proxy ${network.proxy}${network.proxyCredentials ? ' with credentials' : ''}` : '',
       network.extraCaCertificates ? `${network.extraCaCertificates} extra CA certificate(s) from azure.caFile` : '',
       network.patSource === 'azure.patFile' ? 'PAT from azure.patFile' : 'PAT from azure.pat in settings.json'].filter(Boolean);
-    // The state directory could not be used when AZPR loaded: a person who looks for an earlier review finds none.
+    // The state directory could not be used when AZPR loaded: a person who looks for a review saved there finds none.
+    // The row is never cut, since its paths may be long and the reason stands last.
     if (storeFallback) {
-      checks.push({ name: 'Saved reviews', ok: true, warning: true,
-        detail: `Kept in ${store.root}, where they may be lost at a restart; reviews saved before are not shown. The normal state directory cannot be used: ${storeFallback}` });
+      checks.push({ name: 'Saved reviews', ok: true, warning: true, whole: true,
+        detail: `Kept in ${store.root}, where they may be lost at a restart. Those in ${stateDirectory}, where AZPR keeps them otherwise, are not shown, as that directory cannot be used: ${storeFallback}` });
     }
     checks.push({ name: 'Azure DevOps REST', ok: true, detail: `organization ${settings.azure.organization}, api-version ${API_VERSION}${route.map(part => `; ${part}`).join('')}` });
     if (network.verifyTls === false) {

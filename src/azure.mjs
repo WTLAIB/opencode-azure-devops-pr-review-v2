@@ -545,7 +545,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       catch (error) { throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, cause: error }); }
     }
     // A page that Azure DevOps did not send is no file: a proxy answered the download itself.
-    if (/html/i.test(type) && !fromAzure(response.headers)) {
+    if (/^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i.test(type) && !fromAzure(response.headers)) {
       await response.body?.cancel?.().catch(() => {});
       throw intermediaryFailure(response.status, label, method);
     }

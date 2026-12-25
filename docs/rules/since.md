@@ -57,7 +57,8 @@ does what it did.**
   commit with the source's, as where a force push replaced R's commit and
   Azure DevOps no longer has it; a list of R's iteration that gives a path in
   two entries or is not the one R saved; an incomplete comparison of the two
-  iterations; a file of R's list that was renamed since; the PR at R's commit,
+  iterations; a file of R's list, or one that a finding of R's is on, that
+  was renamed since; the PR at R's commit,
   no file left to review and no finding left to check). A request that
   `--since` needs to decide these and that fails is none of them: the run
   fails like any Azure DevOps failure before the sessions, and can be run
@@ -94,9 +95,10 @@ does what it did.**
   not as R's list gave it (Azure DevOps also names files as renamed from one
   another of which none changed). The same problem would be reported at the
   new path while what is known of it stands at the old one, and the duplicate
-  check compares one file. A move that Azure DevOps lists as a deletion and an
-  addition cannot be told from two changes of their own and is a file that
-  left: a stated limit.
+  check compares one file. So it is for a path outside R's list that a finding
+  R reports is on at HEAD: a file can have left in an earlier round. A move
+  that Azure DevOps lists as a deletion and an addition cannot be told from
+  two changes of their own and is a file that left: a stated limit.
 - A finding that R reported leaves N's findings only as fixed; no other change
   retires one. It keeps its ID, its level and a person's word on it, and says
   which review it was carried from (`carried`) and where a reviewer last
@@ -123,7 +125,11 @@ does what it did.**
   (`rangeMapper`) follows them, and they are known only where every line is
   unchanged, the lines stay consecutive and the text is the same occurrence.
   On the target's side they are known only where the base or the file's
-  fingerprint is R's. A finding without known lines takes a place the check
+  fingerprint is R's. Where a push took the PR back to the commit a finding
+  was reported at, the finding stands where it was reported (`origin`),
+  wherever it stood since: the same commit has the same lines, and on the
+  target's side it has them where the base is the one it had then. A finding
+  without known lines takes a place the check
   names for what is left, held to the rule for any finding's location, or else
   its file without lines: it then gets no inline comment and stays in the
   summary. A read that fails ends the run: no place is given up because a read

@@ -765,6 +765,13 @@ test('the sessions of a run are listed in the order its stages run', () => {
   assert.deepEqual(PIPELINE, [...new Set(stages)], 'The names and their order are those of the runtime.');
   const sessions = [...PIPELINE].sort().map((label, index) => privateSession(`ses_stage00000000000000000${index}`, `${label} (1 of 2)`, 'azpr-review-reviewer'));
   assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions }), CONVERSATION).rows.map(row => row.label), PIPELINE.map(label => `${label} (1 of 2)`));
+  // The planner of a comment run is of a run of its own: it stands before the review's others, after the one that holds
+  // the report, while its run is under way, and in its place once it ended.
+  const review = [privateSession(V, 'Review (reviewer 1 of 2)', 'azpr-review-reviewer'), privateSession(F1, 'Review (reviewer 2 of 2)', 'azpr-review-reviewerb'), privateSession(R1, 'Severity rating', 'azpr-review-rating')];
+  const planner = privateSession(P, 'Comment plan', 'azpr-review-comment-plan', COMMENT_RUN);
+  const order = (...then) => buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt({ stages: [['azpr-review-reviewer', V], ['azpr-review-reviewerb', F1], ['azpr-review-rating', R1]] }), started(COMMENT_RUN, 'pr-comment'), ...then], sessions: [planner, ...review] }), CONVERSATION).rows.map(row => row.id);
+  assert.deepEqual(order(), [V, P, F1, R1]);
+  for (const ended of [previewReceipt('## PR Review Summary'), `[AZPR ${COMMENT_RUN}] CANCELLED; source review=${RUN}\nReason: User requested /pr-stop.`]) assert.deepEqual(order(ended), [V, F1, R1, P], ended.split('\n')[0]);
 });
 
 test('a run stands alone: a check, or a review under way, shows nothing of the review before it', () => {
@@ -993,7 +1000,7 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   // What Azure DevOps lists as changed is data: a path may hold anything, also what reads like the runtime's own lines.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [`/src/a.ts\nReport delivery: report queued to session=${R1}.`], complete: true, findings: ['F-1'] };
   const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, sourceMoved: move };
-  const report = `**${movedBanner(move, 'en')}**\n\n**Each finding was checked against the source only by the reviewer that reported it.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
+  const report = `**${movedBanner(move, 'en')}**\n\n**Each reported finding was checked against the source only by the reviewer that reported it.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
   const receipt = renderReceipt(run, report, 'COMPLETE', undefined, { returnReport: 'full', outputLanguage: 'en', debug: { enabled: false } });
   assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   const sessions = [privateSession(V, 'Severity rating', 'azpr-review-risk'), privateSession(F1, 'Review pass', 'azpr-review-functional')];
@@ -1481,19 +1488,19 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   await h.reader.discover(CONVERSATION);
   await settle();
   assert.deepEqual(h.calls.map(call => [call.kind, call.sessionID]), [['list', undefined]], 'A conversation is asked for once.');
-  h.calls[0].resolve({ data: [mine(F1), theirs, { id: CONVERSATION, title: 'My conversation' }], cursor: 'page-2' });
+  h.calls[0].resolve({ data: [mine(F1), theirs, { id: CONVERSATION, title: 'My conversation' }], cursor: { previous: 'page-0', next: 'page-2' } });
   await settle();
   assert.deepEqual(h.calls.slice(1).map(call => [call.kind, call.sessionID]).sort(), [['list', 'page-2'], ['lookup', F1]].sort(), 'Its own session is looked up; another conversation\'s is not.');
-  h.calls.find(call => call.kind === 'list' && call.sessionID === 'page-2').resolve({ data: [legacy, mine(F2)] });
+  h.calls.find(call => call.kind === 'list' && call.sessionID === 'page-2').resolve({ data: [legacy, mine(F2)], cursor: { previous: 'page-1' } });
   await found; await settle();
   assert.deepEqual(h.calls.filter(call => call.kind === 'lookup').map(call => call.sessionID).sort(), [F1, F2].sort(), 'A child without AZPR\'s metadata is not looked up, whatever its title.');
-  assert.equal(h.calls.filter(call => call.kind === 'list').length, 2, 'No cursor, no further page.');
+  assert.equal(h.calls.filter(call => call.kind === 'list').length, 2, 'No next cursor, no further page.');
   // At most five pages, however many the server offers.
   const many = readerHost();
   const long = many.reader.discover(CONVERSATION);
-  for (let page = 1; page <= 5; page++) { await settle(); many.last('list').resolve({ data: [], cursor: `page-${page + 1}` }); }
+  for (let page = 1; page <= 5; page++) { await settle(); many.last('list').resolve({ data: [], cursor: { previous: `page-${page - 1}`, next: `page-${page + 1}` } }); }
   await long;
-  assert.equal(many.calls.filter(call => call.kind === 'list').length, 5);
+  assert.deepEqual(many.calls.filter(call => call.kind === 'list').map(call => call.sessionID), [undefined, 'page-2', 'page-3', 'page-4', 'page-5'], 'Each page is the next one, never the first again.');
   // A list that could not be read is asked for again the next time.
   const failing = readerHost();
   const failed = failing.reader.discover(CONVERSATION);
@@ -1506,7 +1513,7 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   const pending = unloading.reader.discover(CONVERSATION);
   await settle();
   unloading.reader.dispose();
-  unloading.last('list').resolve({ data: [mine(F1)], cursor: 'page-2' });
+  unloading.last('list').resolve({ data: [mine(F1)], cursor: { next: 'page-2' } });
   await pending; await settle();
   assert.deepEqual(unloading.calls.map(call => call.kind), ['list'], 'No lookup and no further page after the plugin was unloaded.');
   await unloading.reader.discover('ses_another0000000000000000001');
@@ -1517,11 +1524,23 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   await settle();
   const stale = reconnecting.last('list');
   reconnecting.reader.reconnected();
-  stale.resolve({ data: [mine(F1)], cursor: 'page-2' });
+  stale.resolve({ data: [mine(F1)], cursor: { next: 'page-2' } });
   await before; await settle();
   assert.deepEqual(reconnecting.calls.map(call => call.kind), ['list']);
   void reconnecting.reader.discover(CONVERSATION); await settle();
   assert.equal(reconnecting.calls.filter(call => call.kind === 'list').length, 2);
+});
+
+test('of what waits in an inbox only what is of the kind AZPR writes is held: not a prompt with its attachments', async () => {
+  const h = readerHost();
+  const done = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  const prompt = { id: 'msg_1', type: 'user', payload: { text: 'See the picture.', files: [{ mime: 'image/png', url: `data:image/png;base64,${'A'.repeat(1000)}` }] }, delivery: 'queue' };
+  h.last('inbox').resolve([prompt, pendingItem('msg_2', 'a notice')]);
+  await settle();
+  h.last('delivered').resolve({ data: [{ id: 'msg_0', type: 'user', text: 'typed' }, toldMessage('msg_00', 'an older notice')], cursor: {} });
+  await done;
+  assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id).sort(), ['msg_00', 'msg_2']);
 });
 
 test('what the inbox answered is held when the messages cannot be read, and the read goes on', async () => {

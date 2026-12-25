@@ -69,7 +69,7 @@ test('/pr-review <URL> --since says what it builds on when it starts, as it goes
   const report = f.notices.slice(from).find(n => n.sessionID === reportSession(receipt)).text;
   assert.ok(report.startsWith(`# AZPR ${N} — COMPLETE\n\n**Round 2** · reviewed up to \`${SINCE_HEAD.slice(0, 12)}\` (the round before: \`${X.slice(0, 12)}\`, review ${R}) · 1 file(s) reviewed now, 1 carried\n\n**Earlier findings: 2**\n\n- Still there (2): F-1 (high), F-2 (high)\n\n` +
     '**New findings: 2**\n\n- On code changed in this round, or not shown to be unchanged (2): F-3 (high), F-4 (high)\n\n**Cannot be wrapped up yet**: 4 high (F-1, F-2, F-3, F-4).\n\nFix what is in the way, push, then run `/pr-review --since`. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.\n\n' +
-    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.\n\n**Each finding was checked against the source only by the reviewer'), report.slice(0, 1200));
+    'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.\n\n**Each reported finding was checked against the source only by the reviewer'), report.slice(0, 1200));
   assert.ok(report.includes(`\n### Still there: 2\n\n- **F-1** (high, \`head:/src/A.java:1\`) — ${defect()}\n  - The check's reason: F-1 still stands.\n- **F-2** (high, \`head:/src/A.java:1\`) — ${defect(2)}\n  - The check's reason: F-2 still stands.\n\n## PR Review Summary\n`), report.slice(0, 1500));
   assert.equal(report.split(`**Earlier finding:** still there, reported in review ${R} of \`${X.slice(0, 12)}\`.`).length - 1, 2);
 
@@ -197,7 +197,7 @@ test('--since that cannot build on a review reviews nothing: the run ends INCOMP
   f.azure.push({ head: SINCE_HEAD, files: ['/src/A.java', '/src/B2.java'], changes: { '/src/B2.java': { changeType: 'rename', originalPath: '/src/B.java' } } });
   const renamed = await quiet(`${url} --since`);
   assert.match(renamed, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/);
-  assert.ok(renamed.includes(`\nReason (review): --since reviewed nothing: 1 of the changed files of review ${R} was renamed since. Review ${R} stays as it is. To review the whole PR: /pr-review ${url}\n`), renamed);
+  assert.ok(renamed.includes(`\nReason (review): --since reviewed nothing: 1 file that review ${R} reviewed or has a finding on was renamed since. Review ${R} stays as it is. To review the whole PR: /pr-review ${url}\n`), renamed);
   assert.equal(await reviewFile(f, R), earlier);
   assert.deepEqual(await reviews(), [`${R}.json`]);
   // The command for the whole PR does what it names.
