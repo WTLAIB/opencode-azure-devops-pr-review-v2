@@ -427,6 +427,29 @@ test('proxy, TLS and connection failures are classified with what to change', as
   for (const probe of [tls, viaProxy, auth, blocked, gateway, tunnelAuth, tunnelBlocked, tunnelGateway, tunnelUnknown, portal]) assert.ok(!JSON.stringify(probe.records).includes('secret-word'), 'Proxy credentials never reach call records.');
 });
 
+test('a page that a proxy sends in place of a download is no file and no archive; an HTML page that Azure DevOps sends is the PR\'s own', async () => {
+  const own = '<html>\n<p>The page this PR changes</p>\n', path = '/site/index.html', azure = fakeAzure({ files: [path], sources: { [path]: own } });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
+  const reads = [() => c.readFile(r, snapshot, path, snapshot.head), () => c.fileBytes(r, snapshot, path, snapshot.head), () => c.archive(r, snapshot, snapshot.head)];
+  for (const type of ['text/html', 'Text/HTML; charset=utf-8', 'application/xhtml+xml']) {
+    azure.state.fail.items = () => ({ status: 200, headers: { 'content-type': type }, body: '<html>Blocked by the company proxy</html>' });
+    for (const read of reads) {
+      const before = azure.callsTo('items').length;
+      await assert.rejects(read(), error => error.name === 'AzureError' && error.kind === 'proxy' && error.transient === false && /with HTTP 200 instead of Azure DevOps \(no Azure DevOps response headers\)/.test(error.message), type);
+      assert.equal(azure.callsTo('items').length, before + 1, 'It is not asked for again.');
+    }
+  }
+  // Azure DevOps marks what it serves: a page of that type is the file. A download of another type is read without the mark.
+  const page = headers => () => ({ status: 200, headers, body: own });
+  azure.state.fail.items = page({ 'content-type': 'text/html', ...AZURE_HEADERS });
+  assert.equal((await client(azure).readFile(run(), snapshot, path, snapshot.head)).text, own);
+  assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own);
+  for (const type of ['application/octet-stream', 'application/octet-stream; name=index.html', 'application/x-html-template']) {
+    azure.state.fail.items = page({ 'content-type': type });
+    assert.equal((await client(azure).fileBytes(r, snapshot, path, snapshot.head)).latin1, own, type);
+  }
+});
+
 // ------------------------------------------------------------------ what a review of the changes since an earlier one asks of the lists
 
 test('listed files keep the blob IDs as written, mark a path that two entries give and keep what the further entries name', () => {
@@ -644,37 +667,24 @@ test('the fixture service keeps the content a file had at the commit before acro
   assert.deepEqual((await c.changesBetween(r, latest, 1, 2)).named, ['/src/a.ts']);
 });
 
-test('two commits are compared as Azure DevOps compares them: the two ends it names, their common commit and how far the target is behind', async () => {
+test('two commits are compared: the two ends Azure DevOps names, whether or not one is in the other\'s history, or that one of them does not exist', async () => {
   const azure = fakeAzure();
   const first = azure.state.head, second = 'e'.repeat(40), third = '9'.repeat(40);
   azure.push({ head: second });
   const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
-  assert.deepEqual(await c.commitsCompared(r, snapshot, first, second), { base: first, target: second, common: first, behind: 0 });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, second), { base: first, target: second });
   const call = azure.callsTo('compare').at(-1);
   assert.deepEqual([call.path.split('/').slice(-2).join('/'), call.query], ['diffs/commits', { baseVersion: first, baseVersionType: 'commit', targetVersion: second, targetVersionType: 'commit', $top: '1', 'api-version': API_VERSION }]);
-  // The other way round (measured on Azure DevOps Services): the earlier commit is still the common one, now the
-  // target, which is behind by the commits between the two.
-  assert.deepEqual(await c.commitsCompared(r, snapshot, second, first), { base: second, target: first, common: first, behind: 1 }, 'The other way round the target is behind.');
-  assert.deepEqual(await c.commitsCompared(r, snapshot, first, first), { base: first, target: first, common: first, behind: 0 }, 'A commit compared with itself.');
-  // Over several pushes of one history, either way: the earlier commit is the common one, and the distance is the count.
-  const middle = '7'.repeat(40), last = '5'.repeat(40);
-  azure.push({ head: middle });
-  azure.push({ head: last });
-  assert.deepEqual(await c.commitsCompared(r, snapshot, first, last), { base: first, target: last, common: first, behind: 0 });
-  assert.deepEqual(await c.commitsCompared(r, snapshot, last, first), { base: last, target: first, common: first, behind: 3 });
-  assert.deepEqual(await c.commitsCompared(r, snapshot, last, second), { base: last, target: second, common: second, behind: 2 });
-  // A rebase or a force push: the commit pushed before is not in the new one's history, whichever end it is.
+  // The other way round, a commit with itself, and across a rebase or a forced push.
+  assert.deepEqual(await c.commitsCompared(r, snapshot, second, first), { base: second, target: first });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, first), { base: first, target: first });
   azure.push({ head: third, rewrite: true });
-  const rebased = await c.commitsCompared(r, snapshot, second, third);
-  assert.ok(rebased.common !== second && rebased.common !== third && rebased.behind > 0);
-  const back = await c.commitsCompared(r, snapshot, third, last);
-  assert.ok(back.common !== third && back.common !== last && back.behind > 0, 'Across a rewrite no end is the common commit, the other way round either.');
-  // A commit that does not exist is said so; an answer without the fields gives none; commits are compared in lower case.
+  assert.deepEqual(await c.commitsCompared(r, snapshot, second, third), { base: second, target: third });
+  // A commit that does not exist is said so; an end that the answer does not name is null; commits are compared in lower case.
   assert.deepEqual(await c.commitsCompared(r, snapshot, '1'.repeat(40), third), { missing: true });
-  azure.state.fail.compare = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ baseCommit: first, targetCommit: third, changes: [], changeCounts: {} }) });
-  assert.deepEqual(await c.commitsCompared(r, snapshot, first, third), { base: first, target: third, common: null, behind: null }, 'Commits without shared history: no common commit and no counts.');
-  azure.state.fail.compare = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ baseCommit: 'ABCDEF'.padEnd(40, '0'), targetCommit: 'no commit', commonCommit: 7, behindCount: '0' }) });
-  assert.deepEqual(await c.commitsCompared(r, snapshot, first, third), { base: 'abcdef'.padEnd(40, '0'), target: null, common: null, behind: null });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, '1'.repeat(40)), { missing: true });
+  azure.state.fail.compare = () => ({ status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ baseCommit: 'ABCDEF'.padEnd(40, '0'), targetCommit: 'no commit' }) });
+  assert.deepEqual(await c.commitsCompared(r, snapshot, first, third), { base: 'abcdef'.padEnd(40, '0'), target: null });
   // Any other failure is a failure of the request, not an answer.
   azure.state.fail.compare = () => azureError(404, 'GitRepositoryNotFoundException', 'TF401019: The Git repository does not exist.');
   await assert.rejects(c.commitsCompared(r, snapshot, first, third), error => error.kind === 'not-found');

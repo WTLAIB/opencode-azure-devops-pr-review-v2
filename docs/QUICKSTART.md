@@ -36,7 +36,7 @@ opencode models
 ## 2. Install the package (terminal)
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.10.1
+opencode plugin add opencode-azure-devops-pr-review@0.11.0
 ```
 
 This is the host's native package installation; no npm account or separate
@@ -48,7 +48,7 @@ by itself, which ends a review that is running
 ([installation](INSTALLING.md#native-package-npm-or-git)).
 
 To install the same release from Git instead of the npm registry, use
-`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.10.1'`.
+`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.11.0'`.
 Add only one of the two. For a source archive or an existing source
 installation, see [other installation methods](#other-installation-methods).
 
@@ -205,12 +205,12 @@ When the PR gets new commits, add `--since` to the review command:
 
 AZPR builds on the latest saved review of that PR. The report says first which
 of that review's findings are fixed, partly fixed or still there, then what is
-new; files that did not change are not reviewed again. "Fixed" is a model's
-reading of the code and closes nothing on the PR: look at the lines the report
-names. A finding whose comment is already on the PR gets no second one. Where
-AZPR cannot build on that review (after a rebase, say), it reviews nothing and
-names the command for the whole PR. See
-[reviews](REVIEWING.md#after-a-push-review-what-changed---since).
+new; files that did not change are not reviewed again, unless a file left the
+PR: then every file is. "Fixed" is a model's reading of the code and closes
+nothing on the PR: look at the lines the report names. A finding whose comment
+is already on the PR gets no second one. Where AZPR cannot build on that review
+(made with other models, say), it reviews nothing and names the command for the
+whole PR. See [reviews](REVIEWING.md#after-a-push-review-what-changed---since).
 
 Each review opens with whether the PR can be wrapped up and what is in the
 way. Fix, push and pick **Review new commits…** at the foot of the terminal
@@ -378,7 +378,7 @@ The installer refuses a settings file of 0.4.x and replaces nothing.
 Do not load both copies in the same OpenCode profile.
 
 Prefer a source archive? Download and extract the
-[v0.10.1 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.10.1.tar.gz),
+[v0.11.0 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.11.0.tar.gz),
 then run `sh install.sh --config-dir /absolute/path/to/your/opencode-config`
 inside it. That directory must be the one your OpenCode actually loads. The
 source installer creates starter settings: `/pr-setup` in the terminal UI

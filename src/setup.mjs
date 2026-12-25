@@ -1097,7 +1097,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
       const now = await settingsProblem(path);
       const usable = !now.problem && !now.disabled;
       await appendReport(context, { sessionID: event.sessionID, text: !usable
-        ? `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${path} could not be used when OpenCode loaded AZPR: ${now.problem || use.problem} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then ${RESTART}.`
+        ? `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${path} cannot be used: ${now.problem || 'AZPR is switched off in them (enabled: false).'} Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then ${RESTART}.`
         : use.loadProblem
           ? `[AZPR] RESTART REQUIRED\nNo review or Azure request was started. The settings at ${path} are saved, but AZPR could not load them: ${use.loadProblem} Repair that, then ${RESTART}.`
           : `[AZPR] RESTART REQUIRED\nNo review or Azure request was started. The settings at ${path} can be used now, but AZPR found no usable settings when OpenCode loaded it for this project directory, and these were saved elsewhere: by a setup in another project directory or another OpenCode process, or by hand. To load them, ${RESTART}.` });

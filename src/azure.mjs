@@ -544,6 +544,11 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       try { return await response.json(); }
       catch (error) { throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, cause: error }); }
     }
+    // A page that Azure DevOps did not send is no file: a proxy answered the download itself.
+    if (/^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i.test(type) && !fromAzure(response.headers)) {
+      await response.body?.cancel?.().catch(() => {});
+      throw intermediaryFailure(response.status, label, method);
+    }
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > maxBytes) {
       await response.body?.cancel?.().catch(() => {});
@@ -726,10 +731,8 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       return { files: listedFiles(listed.changes), plain: listed.plain };
     },
     /**
-     * How Azure DevOps compares two commits of the repository (`base` to `target`): the two ends its answer names,
-     * their common commit and how many commits the target is behind the base (`base` is an ancestor of `target`
-     * where the common commit is `base` and the target is behind by none). A field the answer lacks is null, as for
-     * commits that share no history; `missing` where Azure DevOps says that a commit does not exist.
+     * Whether Azure DevOps has two commits of the repository to compare (`base` to `target`): the two ends its answer
+     * names, null for one it does not name; `missing` where it says that a commit does not exist.
      */
     async commitsCompared(run, snapshot, base, target) {
       let result;
@@ -741,8 +744,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         throw error;
       }
       const commit = value => (sha(value) ? value.toLowerCase() : null);
-      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit), common: commit(result?.commonCommit),
-        behind: Number.isSafeInteger(result?.behindCount) ? result.behindCount : null };
+      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit) };
     },
     /** Fresh status and versions, used for the final recheck and before posting. */
     async versions(run, snapshot) {
@@ -760,7 +762,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
      */
     async fileBytes(run, snapshot, path, version) {
       const normalized = normalizePath(path);
-      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12), bytes: true },
+      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12) },
         query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
       if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
       if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };

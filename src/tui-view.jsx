@@ -531,7 +531,7 @@ function Panel(props) {
                     ? "The report is in its session: open it above."
                     : model().run
                       ? ended()
-                        ? "This run ended with no report or preview to show."
+                        ? "This run has no report or preview to show here: see its receipt."
                         : "No report or preview yet."
                       : "No AZPR run in this conversation yet."}
               </text>
@@ -577,15 +577,18 @@ function panelPart(context) {
   const data = context.data
   // Set when the TUI unloads the plugin: nothing is asked of the host after that.
   let disposed = false
-  // The host keeps the messages and the inbox of the session on screen and of open tabs, and drops those of
-  // other sessions again. What the panel needs of another session (the report waiting in a review session's
-  // inbox, the notices of the conversation when one of AZPR's own sessions is on screen) is read from the
-  // server by the reader in tui-model.mjs, which also knows which sessions are gone. `version` makes what it
-  // holds reactive.
+  // The host keeps the newest messages and the inbox of the session on screen, of open tabs and of the few used last,
+  // and drops those of other sessions. What the panel needs beyond them (the notices of the conversation, which a few model
+  // steps push out of the newest messages, and the report waiting in a review session's inbox) is read from the
+  // server by the reader in tui-model.mjs, which also knows which sessions are gone. Of the messages it asks for
+  // the kind that AZPR writes. `version` makes what it holds reactive.
   const [version, setVersion] = createSignal(0)
   const reader = createReader({
     inbox: (sessionID) => context.client.session.inbox.list({ sessionID }),
-    context: typeof context.client?.session?.context === "function" ? (sessionID) => context.client.session.context({ sessionID }) : undefined,
+    delivered:
+      typeof context.client?.message?.list === "function"
+        ? (sessionID, page) => context.client.message.list({ sessionID, type: "synthetic", ...page })
+        : undefined,
     lookup: (sessionID) => data.session.sync(sessionID),
     present: (sessionID) => data.session.get(sessionID),
     list: (cursor) => context.client.session.list(cursor ? { cursor } : {}),
@@ -658,6 +661,8 @@ function panelPart(context) {
     const current = context.ui.panel.current()
     return current?.name === PANEL && current.sessionID === sessionID
   }
+  // After a TUI restart the host has not loaded a run's sessions: the reader asks the server for them.
+  const discover = (sessionID) => void reader.discover(conversationOf(data.session.get(sessionID)) ?? sessionID)
   /**
    * Show the panel in the session on screen. `byItself` says why when the user did not ask ("notice": one
    * arrived; "return": the screen came back to a session that had the panel): then neither a dialog nor
@@ -668,8 +673,7 @@ function panelPart(context) {
     const route = context.ui.router.current()
     if (route.type !== "session") return false
     const sessionID = route.sessionID
-    // After a TUI restart the host has not loaded a run's sessions: the reader asks the server for them.
-    void reader.discover(conversationOf(data.session.get(sessionID)) ?? sessionID)
+    discover(sessionID)
     wanted.add(sessionID)
     if (shown(sessionID)) return true
     if (byItself && (occupied === sessionID || context.keymap.mode?.current?.() === "modal")) {
@@ -684,10 +688,13 @@ function panelPart(context) {
     if (disposed) return
     const details = event?.details
     if (details?.type === "session.deleted") return reader.deleted(details.data?.sessionID)
-    if (details?.type === "server.connected") {
-      // What was published while the TUI was away was missed: look everything up again, and let nothing that
-      // was asked before the reconnection answer for now.
+    if (details?.type === "server.connected" || details?.type === "session.revert.committed") {
+      // What was published while the TUI was away was missed, and a prompt that was undone took the messages after
+      // it from the server: look everything up again, and let nothing that was asked before answer for now. The panel
+      // on screen asks again for what it shows; the sessions of its conversation are asked for here, as when it opens.
       reader.reconnected()
+      const route = context.ui.router.current()
+      if (route.type === "session" && shown(route.sessionID)) discover(route.sessionID)
       return
     }
     if (details?.type !== "session.inbox.enqueued") return

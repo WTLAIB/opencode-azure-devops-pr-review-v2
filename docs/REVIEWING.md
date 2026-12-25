@@ -80,11 +80,12 @@ fixed ([measured on this project's own reviews](VALIDATION.md#the-fix-check-on-t
 
 What else to know:
 
-- **Files that did not change are not reviewed again.** A file counts as
-  unchanged only where Azure DevOps lists it the same way for both commits
-  (the same kind of change, earlier path and content), its own comparison of
-  the two pushes does not name the file, and every pass of the earlier review
-  covered it. Every other file is reviewed as in a full review, by every pass.
+- **Files that did not change are not reviewed again**, unless a file of that
+  review left the PR: then every file is (see below). A file counts as
+  unchanged only where Azure DevOps lists it the same way for both commits (the
+  same kind of change, earlier path and content), its own comparison of the two
+  pushes does not name the file, and every pass of the earlier review covered
+  it. Every other file is reviewed as in a full review, by every pass.
 - **New findings take the next IDs**, so an ID names one finding along the
   whole chain of reviews. One that was fixed and is broken again comes back
   under a new ID.
@@ -104,21 +105,27 @@ reviews those as well.
 Where it cannot build on the earlier review, AZPR reviews nothing and names
 the command that reviews the whole PR. That happens above all when this
 OpenCode process holds no saved review of the PR made with the current models,
-rating and language; after a rebase or a force push that left the reviewed
-commit out of the history; when the PR's target branch changed; when a file of
-that review's changed files is no longer among the PR's, as when its change
-was taken back or the file was renamed; and when nothing was pushed since that
-review, no file is left to review and no finding is left to check. (A PR that
-has no changed file left ends as it does for any review: there is nothing to
-review.) A review of the whole PR is always the command without the flag.
+rating and language; when the PR's target branch changed; when a file that
+review listed, or has a finding on, was renamed since; and when nothing was
+pushed since that review, no file is left to review and no finding is left to
+check. (A PR that has no changed file left ends as it does for any review:
+there is nothing to review.) A review of the whole PR is always the command
+without the flag.
+
+A rebase, an amended commit or any other force push is a push like any other,
+as long as Azure DevOps still has the commit that was reviewed. Where a file
+of that review left the PR (its change was taken back, or an added file was
+deleted again), every file of the PR is reviewed again, since what left can
+break the others. That costs what a new review of the PR costs; the round, the
+earlier findings and what you left out go on.
 
 <details>
 <summary>What <code>--since</code> does not do</summary>
 
 - It does not prove that a finding is fixed. A line that only moved counts as
   changed, as in any diff, and a correction that the check and the reviewers
-  misjudge alike is called fixed. A finding on a file that did not change is
-  judged by the check alone: no reviewer is given that file again.
+  misjudge alike is called fixed. A finding on a file that is not reviewed
+  again is judged by the check alone.
 - It does not judge whether a finding was right. One you disagree with stays
   "still there" until you leave it out with `/pr-comment --exclude`, and so
   does a corrected one that a reviewer wrongly reported again.

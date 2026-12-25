@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.11.0 — 2026-12-26
+
+Reviewing a pull request round by round now survives a rebase and a long
+conversation. No setting, command or flag is new.
+
+- `--since` goes on after a rebase, an amended commit or any other force push,
+  and where a file left the PR, as when its change was taken back: every file
+  is reviewed again then, and the round, the earlier findings and what you left
+  out go on. A renamed file still needs a review of the whole PR.
+- When you open a conversation again in which much happened after the review,
+  such as the fixes, the terminal panel shows the review and **Review new
+  commits…**. It used to say that there was no run.
+- After a comment planning that failed or was stopped, the panel offers
+  **Preview comments** again.
+- The question before comments are posted shows which pull request they go to.
+- The models of a review can no longer open AZPR's other saved reviews with
+  OpenCode's file tools, unless the project holds them, as your home directory
+  does, or a symbolic link in it leads to them. Of a Git repository the project
+  is all of it, not only the directory you open OpenCode in.
+- A page that a company proxy sends in place of a file is no longer reviewed
+  as that file.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.0) ·
+[After a push](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.11.0/docs/REVIEWING.md#after-a-push-review-what-changed---since)
+
 ## 0.10.1 — 2026-12-25
 
 Where the severity rating changed a finding's level, the report now says why.

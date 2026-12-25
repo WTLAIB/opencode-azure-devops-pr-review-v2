@@ -38,7 +38,7 @@ const native = installation[0] === '--native';
 const published = native && installation[1] === '--package' ? installation[2] : undefined;
 assert.ok(binary?.startsWith('/'));
 assert.equal(installation.length, native ? (published ? 3 : 1) : 0, 'The option is --native, which alone accepts a following --package SPEC.');
-assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
+assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
 await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-setup-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));

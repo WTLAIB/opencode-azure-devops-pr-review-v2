@@ -53,18 +53,21 @@ does what it did.**
   serve, as with a record without its files and findings, an incomplete file
   list or coverage that is not known per pass and not whole; another target
   branch; a snapshot whose list is incomplete or gives a path in two entries,
-  or that has no merge base; iterations that do not fit; R's commit not shown
-  to be in the source's history, as after a rebase or a force push; a list of
-  R's iteration that gives a path in two entries or is not the one R saved; a
-  file of R's list that the PR's list no longer holds, as one that left the PR
-  or was renamed; an incomplete comparison; the PR at R's commit, no file left
-  to review and no finding left to check). A request that `--since` needs to
-  decide these and that fails is none of them: the run fails like any Azure
-  DevOps failure before the sessions, and can be run again. A stated limit:
-  the PR and its iterations are two requests, and a change of the target
-  branch between them is not seen by that run; its files are still decided by
-  the two witnesses below, its record names the target it read, and the next
-  `--since` refuses.
+  or that has no merge base; iterations that do not fit; no comparison of R's
+  commit with the source's, as where a force push replaced R's commit and
+  Azure DevOps no longer has it; a list of R's iteration that gives a path in
+  two entries or is not the one R saved; an incomplete comparison of the two
+  iterations; a file of R's list, or one that a finding of R's is on, that was
+  renamed since; the PR at R's commit, no file left to review and no finding
+  left to check). A request that `--since` needs to decide these and that fails
+  is none of them: the run fails like any Azure DevOps failure before the
+  sessions, and can be run again. A rebase or a force push is a push like any
+  other: R's commit need not be in the source's history, since what is decided
+  here rests on the lists of the two iterations and on the bytes at the two
+  commits, never on history. A stated limit: the PR and its iterations are two
+  requests, and a change of the target branch between them is not seen by that
+  run; its files are still decided by the two witnesses below, its record names
+  the target it read, and the next `--since` refuses.
 - A file is carried only where two witnesses call it unchanged and R covered
   it in every pass (`reviewScope`): its entries in the change lists of both
   iterations have the same fingerprint (`sameFingerprint`: path, change types,
@@ -77,6 +80,23 @@ does what it did.**
   (`listingOf`), and only a run with the flag is given them (`listing`): a
   run without it builds none. A list that Azure DevOps cut short and still
   ended plainly is taken for whole: a stated limit.
+- Where a file of R's list is not in the PR's now (its change was taken back,
+  or an added file was deleted again), no file is carried, and every one is
+  reviewed again by every pass: what left can break a file that did not
+  change, and no reviewer is given what is not in the PR. Only that changes:
+  R's findings are checked as ever, those on that file too, and new findings
+  on code that did not change are marked as ever (`sameCode` is asked with the
+  coverage R has). The run's progress line says why; the record and the
+  reviewers' input do not. A file that was renamed is the one case that is
+  refused: where the PR's list or the comparison of the iterations names a
+  path that left together with another one that the PR's list has and that is
+  not as R's list gave it (Azure DevOps also names files as renamed from one
+  another of which none changed). The same problem would be reported at the
+  new path while what is known of it stands at the old one, and the duplicate
+  check compares one file. So it is for a path outside R's list that a finding
+  R reports is on at HEAD: a file can have left in an earlier round. A move
+  that Azure DevOps lists as a deletion and an addition cannot be told from
+  two changes of their own and is a file that left: a stated limit.
 - A finding that R reported leaves N's findings only as fixed; no other change
   retires one. It keeps its ID, its level and a person's word on it, and says
   which review it was carried from (`carried`) and where a reviewer last
@@ -103,16 +123,20 @@ does what it did.**
   (`rangeMapper`) follows them, and they are known only where every line is
   unchanged, the lines stay consecutive and the text is the same occurrence.
   On the target's side they are known only where the base or the file's
-  fingerprint is R's. A finding without known lines takes a place the check
-  names for what is left, held to the rule for any finding's location, or else
-  its file without lines: it then gets no inline comment and stays in the
-  summary. A read that fails ends the run: no place is given up because a read
-  failed, so a file counts as gone at a commit only where Azure DevOps says
-  that no item is at that path there (`noSuchFile` in `azure.mjs`, the word
-  `--since` gives the mapper), never for a 404 of the commit or the
-  repository. A row of R that needed information is retired, as is one whose
-  location names no file, which no review saves, and a merged one goes with
-  the finding it was merged into.
+  fingerprint is R's. Where a push took the PR back to the commit a finding
+  was reported at, the finding stands where it was reported (`origin`),
+  wherever it stood since: the same commit has the same lines. One that was
+  reported on the target's side stands there only where the base is known to be
+  the one the PR had then, and is followed like any other where it is not. A
+  finding without known lines takes a place the check names for what is left,
+  held to the rule for any finding's location, or else its file without lines:
+  it then gets no inline comment and stays in the summary. A read that fails
+  ends the run: no place is given up because a read failed, so a file counts as
+  gone at a commit only where Azure DevOps says that no item is at that path
+  there (`noSuchFile` in `azure.mjs`, the word `--since` gives the mapper),
+  never for a 404 of the commit or the repository. A row of R that needed
+  information is retired, as is one whose location names no file, which no
+  review saves, and a merged one goes with the finding it was merged into.
 - The fix check is a stage of its own, in the one pool of the reviewers'
   sessions, with the mode's first reviewer model. A session holds findings of
   one origin, at most 20 and at most 60,000 characters of their texts (a
@@ -130,8 +154,8 @@ does what it did.**
   that a review was made with `--since`, what R is, which findings are R's or
   what the check said; of a partly fixed finding the comment planner is given
   what is left as its text (below). A stated limit: what is not given is not
-  locked away. The session may read AZPR's private directory, where like most
-  private sessions it finds what a run hands it by reference.
+  locked away. The session may read its own run's data directory, where like
+  most private sessions it finds what the run hands it by reference.
 - "Fixed" and "partly fixed" are the model's judgment, and the program holds
   each to one thing it can show (`citedChange`): at least one range of lines
   the check names holds a line with text that is new at N's commit (`head:`)
@@ -285,8 +309,9 @@ does what it did.**
   lasts while a text that names it is in the plan, and such a text goes when
   the finding that wrote it is excluded; where no finding wrote it (a model's
   name in the disclosure, say) there may be nothing to exclude: a stated
-  limit. So it reads the rows of the summary's index as they are shown, the
-  cells' escapes taken off, so that an escape never makes a name.
+  limit. Both kinds of name are looked for in the rows of the summary's index
+  as they are shown, the cells' escapes taken off (`indexAsShown`), so that an
+  escape never makes a name.
 - Say its limits where it is described. A line that only moved counts as
   changed, and a correction that the check and the reviewers misjudge alike is
   called fixed: the lines each fixed finding names are there for a person to

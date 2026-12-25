@@ -6,7 +6,8 @@ import { VIEW, compiledView } from './view-compiled.mjs';
 // The view is compiled in memory as the host compiles it (view-compiled.mjs).
 // The compiled view imports what the host provides (@opentui/solid, @opentui/core, solid-js), which a test has
 // not. Stand-ins take their place: elements are plain objects that keep their properties and children, a
-// signal is a value, an effect runs once, and a component that would be created is noted with its properties.
+// signal is a value, an effect runs once (and again when a test says that what it read changed), and a component that
+// would be created is noted with its properties.
 // That is enough for what draws nothing (the wiring of setup) and for one component a test runs itself: the
 // field a token is typed into.
 const source = compiledView();
@@ -27,7 +28,7 @@ const STAND_INS = {
   use: 'export function use(run, node) { run(node); }',
   createSignal: 'export function createSignal(value) { return [() => value, next => { value = typeof next === "function" ? next(value) : next; }]; }',
   createMemo: 'export function createMemo(read) { return read; }',
-  createEffect: 'export function createEffect(run) { run(); }',
+  createEffect: 'export function createEffect(run) { (globalThis.azprEffects ??= []).push(run); run(); }',
   onMount: 'export function onMount(run) { (globalThis.azprMounted ??= []).push(run); }',
   onCleanup: 'export function onCleanup(run) { (globalThis.azprCleanups ??= []).push(run); }',
   // What the panel takes from the renderer: a button's number, a text attribute, and a style it hands on.
@@ -331,13 +332,15 @@ const startedNotice = { text: `[AZPR ${STARTED_RUN}] STARTED /pr-comment. Work c
  * conversation ("panel") or full screen. With `on` that session is on screen instead: the host then holds nothing of
  * the conversation, and `tell` reports a notice of it as the host does, by an event.
  */
-function panelTui(notices, answers = [], { without, focused = true, theme, sessions = [], statuses = {}, presentation = 'panel', on = CONVERSATION } = {}) {
-  const log = { sent: [], shown: [], toasts: [], opened: [], closed: 0 };
+function panelTui(notices, answers = [], { without, focused = true, theme, sessions = [], statuses = {}, presentation = 'panel', on = CONVERSATION, older = [] } = {}) {
+  const log = { sent: [], shown: [], toasts: [], opened: [], read: [], closed: 0 };
   const queue = [...answers], layers = [], slots = {};
   const entry = (notice, index) => ({ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', delivery: 'steer',
     payload: { text: notice.text, description: notice.text, ...(notice.metadata ? { metadata: notice.metadata } : {}) } });
-  const entries = notices.map(entry);
-  const arrive = notice => { entries.push(entry(notice, entries.length)); };
+  const entries = notices.map((notice, index) => entry(notice, older.length + index));
+  // Delivered messages the host has not loaded: it loads the newest ones, the server has them all.
+  const told = older.map((notice, index) => ({ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', text: notice.text, metadata: notice.metadata }));
+  const arrive = notice => { entries.push(entry(notice, older.length + entries.length)); };
   // The event's form in OpenCode: the notice's ID stands beside the item (`SessionEvent.InboxEnqueued`).
   const listening = [];
   const tell = notice => { arrive(notice); const { id: inboxID, ...item } = entries.at(-1); for (const handler of listening) handler({ details: { type: 'session.inbox.enqueued', data: { sessionID: CONVERSATION, inboxID, item } } }); };
@@ -360,7 +363,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
       } },
     },
     keymap: { layer(factory) { layers.push(factory); }, dispatch() {}, mode: { current: () => 'base' } },
-    client: { session: { inbox: { list: async ({ sessionID }) => (sessionID === CONVERSATION ? [...entries] : []) }, list: async () => ({ data: [] }), command: async input => { log.sent.push(input); } } },
+    client: { message: { list: async input => { log.read.push(input); return { data: input.sessionID === CONVERSATION ? [...told].reverse() : [], cursor: {} }; } }, session: { inbox: { list: async ({ sessionID }) => (sessionID === CONVERSATION ? [...entries] : []) }, list: async () => ({ data: [] }), command: async input => { log.sent.push(input); } } },
     data: {
       listen: handler => { listening.push(handler); return () => {}; },
       // The conversation, and the sessions a test adds with what the host says of their state.
@@ -375,6 +378,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
   const input = { name: 'azpr.panel', sessionID: on, width: 96, presentation, focused, focus() {}, close() { log.closed++; } };
   globalThis.azprMounted = [];
   globalThis.azprCleanups = [];
+  globalThis.azprEffects = [];
   const shown = slots['session.panel'](input).props.children;
   const root = shown.component(shown.props);
   const commands = layers.flatMap(factory => factory().commands ?? []);
@@ -389,8 +393,8 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
   // offered it when this was built.
   const rows = rowLists.flatMap(list => list.each.map(entry => list.draw(entry)).filter(created => created?.props && 'item' in created.props)
     .map(created => ({ item: created.props.item, element: created.component(created.props) })));
-  // What the panel registered for the moment it is no longer drawn.
-  const cleanups = globalThis.azprCleanups;
+  // What the panel registered for the moment it is no longer drawn, and what it does whenever what it reads changes.
+  const cleanups = globalThis.azprCleanups, effects = globalThis.azprEffects;
   // A session's row, drawn for an ID as the list of sessions draws it: that list is under a <Show> that shows
   // nothing while no session is known, so what it would show is looked through here.
   const sessionRow = id => {
@@ -401,7 +405,8 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     const drawn = hidden.filter(node => typeof node.props?.children === 'function' && Array.isArray(node.props.each)).map(node => node.props.children(id)).find(created => created?.props && 'row' in created.props);
     return drawn?.component(drawn.props);
   };
-  return { context, log, stop, command, rows, sessionRow, arrive, tell, screen, root, all: [...all, ...sections], undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  const happens = (type, data) => { for (const handler of listening) handler({ details: { type, data } }); };
+  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, entries, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
 }
 
 test('what a preview offers is one row at the panel\'s foot: each sends /pr-comment for the review shown, to the session on screen, after asking', async t => {
@@ -840,7 +845,7 @@ test('the next round of a review is one more step in the row, with a key of its 
   assert.deepEqual([started.log.sent, started.log.toasts.map(toast => toast.variant)], [[], ['warning']]);
 });
 
-test('in place of a document the panel says whether one is still awaited: not of a run that has ended', t => {
+test('in place of a document the panel says whether one is still awaited: not of a run that has ended', async t => {
   // What the panel shows where the report or preview would be.
   const says = ui => {
     const show = ui.all.find(node => node.component && Object.getOwnPropertyDescriptor(node.props ?? {}, 'fallback')?.get);
@@ -848,7 +853,14 @@ test('in place of a document the panel says whether one is still awaited: not of
   };
   const none = panelTui([]);
   t.after(none.stop);
+  assert.equal(says(none), 'Loading the report…', 'Until the conversation\'s notices were read, nothing is said of its runs.');
+  await settle();
   assert.equal(says(none), 'No AZPR run in this conversation yet.');
+  // A host without the request for a session's messages: its inbox alone is read, and that is an answer.
+  const inboxOnly = panelTui([], [], { without: ['client.message'] });
+  t.after(inboxOnly.stop);
+  await settle();
+  assert.equal(says(inboxOnly), 'No AZPR run in this conversation yet.');
   const running = panelTui([startedNotice, { text: `[AZPR ${STARTED_RUN}] PROGRESS — Planning comments, page 1/1` }]);
   t.after(running.stop);
   assert.equal(says(running), 'No report or preview yet.');
@@ -856,7 +868,7 @@ test('in place of a document the panel says whether one is still awaited: not of
   for (const status of ['CANCELLED', 'INCOMPLETE', 'FAILED']) {
     const ended = panelTui([startedNotice, { text: `[AZPR ${STARTED_RUN}] ${status}; source review=${REVIEW}\nActed on review ${REVIEW} (/pr-review) of PR #4 in Project/Repository.\nReason: User requested /pr-stop.\n\n<azpr_comment_data>\n\n</azpr_comment_data>\nAll grants are revoked.` }]);
     t.after(ended.stop);
-    assert.equal(says(ended), 'This run ended with no report or preview to show.', status);
+    assert.equal(says(ended), 'This run has no report or preview to show here: see its receipt.', status);
   }
 });
 
@@ -898,6 +910,88 @@ test('in one of AZPR\'s own sessions the panel follows the conversation, whose n
   assert.deepEqual(works(), ['stop']);
   ui.tell({ text: `[AZPR ${STARTED_RUN}] POSTED; source review=${REVIEW}\nActed on review ${REVIEW} (/pr-review) of PR #4 in Project/Repository.` });
   assert.deepEqual(works(), []);
+});
+
+test('a conversation whose notices are older than the messages the host has loaded shows them, and an undone prompt takes back what it takes from the conversation', async t => {
+  const ui = panelTui([], [], { older: [previewNotice] });
+  t.after(ui.stop);
+  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
+  assert.deepEqual(works(), []);
+  await settle();
+  assert.deepEqual(works(), ['publish', 'adjust', 'reset']);
+  assert.deepEqual(ui.log.read, [{ sessionID: CONVERSATION, type: 'synthetic', limit: 200 }], 'Read once, and of the messages only the kind AZPR writes.');
+  // A prompt is undone, and the next one makes that final: the server has removed what came after it.
+  ui.told.length = 0;
+  ui.happens('session.revert.committed', { sessionID: CONVERSATION, to: 'msg_000000' });
+  assert.deepEqual(works(), [], 'What was read is let go.');
+});
+
+// The review whose preview `previewNotice` is, as its own notices tell it: two sessions, one of which holds the report.
+const PASS = 'ses_pass000000000000000000001', RATED = 'ses_rated00000000000000000001';
+const reviewNotice = { text: `[AZPR ${REVIEW}] COMPLETE\n- azpr-review-reviewer: COMPLETE; session=${PASS}; model=fixture/a\n- azpr-review-rating: FAILED; session=${RATED}; model=fixture/a\n\nReport delivery: report queued to session=${PASS}.\nThis command has ended and all reviewer grants have been revoked. outputLanguage=en.`,
+  metadata: { azpr: { next: { ...previewNotice.metadata.azpr.next, plan: true, publish: false, posts: 0 } } } };
+const reviewSessions = [[PASS, 'Review', 'azpr-review-reviewer'], [RATED, 'Severity rating', 'azpr-review-rating']].map(([id, title, role]) => ({ id, title: `[AZPR ${REVIEW}] ${title}`, metadata: { azpr: { run: REVIEW, role, conversation: CONVERSATION } } }));
+
+test('the older notices are read also where the terminal still holds the newest one: the preview is shown with what the review\'s own receipt says of its sessions', async t => {
+  const ui = panelTui([previewNotice], [], { older: [reviewNotice], sessions: reviewSessions });
+  t.after(ui.stop);
+  const texts = id => {
+    const found = [];
+    (function walk(node) { if (!node || typeof node !== 'object') return; const text = node.text ?? (typeof node.shows === 'function' ? node.shows() : node.shows); if (typeof text === 'string') found.push(text); for (const child of node.children ?? []) walk(child); if (node.shows && typeof node.shows === 'object') walk(node.shows); })(ui.sessionRow(id));
+    return found.map(text => text.trim());
+  };
+  assert.ok(texts(PASS).includes('finished') && !texts(PASS).includes('(report)'), JSON.stringify(texts(PASS)));
+  await settle();
+  assert.deepEqual(ui.log.read, [{ sessionID: CONVERSATION, type: 'synthetic', limit: 200 }]);
+  assert.deepEqual([texts(PASS).includes('complete'), texts(PASS).includes('(report)'), texts(RATED).includes('failed'), texts(RATED).includes('(report)')], [true, true, true, false], JSON.stringify([texts(PASS), texts(RATED)]));
+  assert.deepEqual(['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled()), ['publish', 'adjust', 'reset'], 'And the steps are the preview\'s.');
+});
+
+test('a prompt that is undone while the notices are read has them read again, and what was asked before answers for nothing', async t => {
+  const ui = panelTui([], [], { older: [reviewNotice, previewNotice] }), pages = [];
+  t.after(ui.stop);
+  ui.context.client.message.list = input => new Promise(answer => { pages.push({ input, answer: count => answer({ data: ui.told.slice(0, count).reverse(), cursor: {} }) }); });
+  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
+  await settle();
+  assert.equal(pages.length, 1);
+  // The undo takes the preview away. The panel reads the notices again, and what is left of them offers what it did.
+  ui.happens('session.revert.committed', { sessionID: CONVERSATION, to: 'msg_000001' });
+  ui.changed();
+  await settle();
+  assert.deepEqual(pages.map(page => page.input), [1, 2].map(() => ({ sessionID: CONVERSATION, type: 'synthetic', limit: 200 })));
+  pages[1].answer(1);
+  await settle();
+  assert.deepEqual(works(), ['plan', 'adjust', 'reset']);
+  // The page that was asked for before the undo comes now, with the preview: it changes nothing.
+  pages[0].answer(2);
+  await settle();
+  ui.changed();
+  await settle();
+  assert.deepEqual([works(), pages.length], [['plan', 'adjust', 'reset'], 2]);
+});
+
+test('the sessions of the conversation on screen are asked for again when what was asked before no longer counts', async t => {
+  for (const event of ['session.revert.committed', 'server.connected']) {
+    const ui = panelTui([previewNotice]), lists = [], synced = [];
+    t.after(ui.stop);
+    ui.context.client.session.list = () => new Promise(answer => { lists.push(answer); });
+    ui.context.data.session.sync = async id => { synced.push(id); };
+    // A run starts: the panel opens, and asks for the sessions of its conversation.
+    ui.tell(startedNotice);
+    assert.equal(lists.length, 1, event);
+    ui.happens(event, { sessionID: CONVERSATION });
+    assert.equal(lists.length, 2, `${event}: the list that is under way answers for nothing any more.`);
+    lists[0]({ data: [reviewSessions[0]], cursor: {} });
+    await settle();
+    assert.deepEqual(synced, [], event);
+    lists[1]({ data: reviewSessions, cursor: {} });
+    await settle();
+    assert.deepEqual(synced, [PASS, RATED], event);
+    // Not where the panel is closed: it asks when it is opened.
+    ui.screen.panel = undefined;
+    ui.happens(event, { sessionID: CONVERSATION });
+    assert.equal(lists.length, 2, event);
+  }
 });
 
 test('nothing is offered for a run or a preview whose notice does not say it, or on a host that cannot send a command', async t => {

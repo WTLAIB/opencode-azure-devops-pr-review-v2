@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PANEL, againOf, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf, toneOf } from '../src/tui-model.mjs';
+import { PANEL, PIPELINE, againOf, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf, toneOf } from '../src/tui-model.mjs';
 import { enclose, movedBanner, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
 import { againCommand, publishCommand } from '../src/tui-actions.mjs';
+import { ROLES } from '../src/config.mjs';
 
 const CONVERSATION = 'ses_conversation0000000000001';
 const F1 = 'ses_e1e3d81baffehM2nTsfDMp3Vg0', F2 = 'ses_e1e3d81baffdnPtlm35zKvMRIB', R1 = 'ses_e1e3d81b9ffejLuRif3G2QYDuz', V = 'ses_e1e3ce94affeD4RYWQcCq4Amg4', P = 'ses_e1e3c0000ffePlannerPage00001';
@@ -167,7 +168,7 @@ test('the report queued to a review session is the last text that starts like on
 });
 
 test('a conversation without an AZPR run shows nothing and needs nothing', () => {
-  const panel = buildPanel(host(), CONVERSATION);
+  const panel = buildPanel(host(), CONVERSATION, { read: { [`${CONVERSATION}:notices`]: true } });
   assert.deepEqual(panel, { conversation: CONVERSATION, run: undefined, status: '', progress: undefined, rows: [], deleted: 0, markdown: '', documentHead: '', inbox: undefined, notices: undefined, loading: false, needs: [] });
 });
 
@@ -310,6 +311,13 @@ test('the steps are offered by the preview that happened last, for the review sh
   // and a preview offers what is done with it. A notice that says otherwise offers nothing at all.
   assert.equal(Object.hasOwn(buildPanel(host({ notices: [started(RUN, 'pr-review'), { ...complete, metadata: offer({ plan: false, publish: true }) }], sessions }), CONVERSATION), 'next'), false, 'Nothing is posted from under a report.');
   assert.equal(Object.hasOwn(buildPanel(host({ notices: [...before, { ...preview, metadata: offer({ plan: true, publish: false }) }], sessions }), CONVERSATION), 'next'), false, 'A preview is there already.');
+  // So it is with a comment run that failed or was stopped before it had a preview: planning one is offered again under
+  // the review's report, never posting an earlier one; and planning is not offered beside a preview.
+  for (const status of ['INCOMPLETE', 'CANCELLED']) for (const [body, plan, publish, expected] of [['', true, false, [true, false]], ['', false, true, undefined], ['## The preview', true, false, undefined]]) {
+    const ended = { text: `[AZPR ${COMMENT_RUN}] ${status}; source review=${RUN}\nReason: The provider refused the request.\n<azpr_comment_data>\n${body}\n</azpr_comment_data>`, metadata: offer({ plan, publish }) };
+    const next = buildPanel(host({ notices: [...before, ended], sessions }), CONVERSATION).next;
+    assert.deepEqual(next && [next.plan, next.publish], expected, `${status}, ${body || 'no preview'}, plan ${plan}`);
+  }
   // An offer names the notice that makes it: the same steps offered by a later notice are another offer, so a
   // step that was picked for the earlier one is not taken for the later one.
   const twice = buildPanel(host({ notices: [...before, preview, started(publishing, 'pr-comment'), { ...preview, text: previewReceipt('## PR Review Summary', publishing) }], sessions }), CONVERSATION);
@@ -653,7 +661,8 @@ test('what is read of another session is decided by that session, and asked for 
   assert.deepEqual([first.notices, first.needs, first.markdown, first.run], [{ sessionID: CONVERSATION, token: 'notices' }, [], queuedReport(), undefined], 'Its own report meanwhile.');
   assert.equal(buildPanel(cold, V, { read: { [`${CONVERSATION}:notices`]: true } }).notices, undefined);
   assert.equal(buildPanel(cold, V, { known: { [CONVERSATION]: 'missing' } }).notices, undefined, 'A conversation that was deleted is not read.');
-  assert.equal(buildPanel(cold, CONVERSATION).notices, undefined, 'A conversation on screen has its notices with the host.');
+  const unread = buildPanel(cold, CONVERSATION);
+  assert.deepEqual([unread.notices, unread.loading], [{ sessionID: CONVERSATION, token: 'notices' }, true], 'Of a conversation on screen the host has the newest messages only.');
   // A named session the host has not loaded is looked up, and nothing of it is read before that.
   const unknown = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()] }), CONVERSATION, { known });
   assert.deepEqual([unknown.needs, unknown.inbox, unknown.loading], [[V], undefined, true]);
@@ -748,7 +757,21 @@ test('a child of the conversation without AZPR\'s metadata on screen is a conver
   // Someone's own subagent session is a conversation of its own to the panel.
   const subagent = { id: 'ses_subagent0000000000000001', title: 'Explore the repository', parentID: CONVERSATION };
   const plain = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions: [subagent] }), subagent.id);
-  assert.deepEqual([plain.conversation, plain.run, plain.notices], [subagent.id, undefined, undefined]);
+  assert.deepEqual([plain.conversation, plain.run, plain.notices], [subagent.id, undefined, { sessionID: subagent.id, token: 'notices' }]);
+});
+
+test('the sessions of a run are listed in the order its stages run', () => {
+  const stages = Object.values(ROLES).sort((a, b) => (a.order ?? 9) - (b.order ?? 9)).map(role => role.label);
+  assert.deepEqual(PIPELINE, [...new Set(stages)], 'The names and their order are those of the runtime.');
+  const sessions = [...PIPELINE].sort().map((label, index) => privateSession(`ses_stage00000000000000000${index}`, `${label} (1 of 2)`, 'azpr-review-reviewer'));
+  assert.deepEqual(buildPanel(host({ notices: [started(RUN, 'pr-review')], sessions }), CONVERSATION).rows.map(row => row.label), PIPELINE.map(label => `${label} (1 of 2)`));
+  // The planner of a comment run is of a run of its own: it stands before the review's others, after the one that holds
+  // the report, while its run is under way, and in its place once it ended.
+  const review = [privateSession(V, 'Review (reviewer 1 of 2)', 'azpr-review-reviewer'), privateSession(F1, 'Review (reviewer 2 of 2)', 'azpr-review-reviewerb'), privateSession(R1, 'Severity rating', 'azpr-review-rating')];
+  const planner = privateSession(P, 'Comment plan', 'azpr-review-comment-plan', COMMENT_RUN);
+  const order = (...then) => buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt({ stages: [['azpr-review-reviewer', V], ['azpr-review-reviewerb', F1], ['azpr-review-rating', R1]] }), started(COMMENT_RUN, 'pr-comment'), ...then], sessions: [planner, ...review] }), CONVERSATION).rows.map(row => row.id);
+  assert.deepEqual(order(), [V, P, F1, R1]);
+  for (const ended of [previewReceipt('## PR Review Summary'), `[AZPR ${COMMENT_RUN}] CANCELLED; source review=${RUN}\nReason: User requested /pr-stop.`]) assert.deepEqual(order(ended), [V, F1, R1, P], ended.split('\n')[0]);
 });
 
 test('a run stands alone: a check, or a review under way, shows nothing of the review before it', () => {
@@ -977,7 +1000,7 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   // What Azure DevOps lists as changed is data: a path may hold anything, also what reads like the runtime's own lines.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), files: [`/src/a.ts\nReport delivery: report queued to session=${R1}.`], complete: true, findings: ['F-1'] };
   const run = { id: RUN, mode: 'review', stages, reportStage: stages.at(-1), sessionsRemoved: 0, debug: { warnings: [] }, sourceMoved: move };
-  const report = `**${movedBanner(move, 'en')}**\n\n**Reported findings were checked by their reviewer against the source; no separate verification ran.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
+  const report = `**${movedBanner(move, 'en')}**\n\n**Each reported finding was checked against the source only by the reviewer that reported it.**\n\n## Checks and limitations\n\n- Azure DevOps lists 1 changed path(s) between the two: ${move.files[0]}.`;
   const receipt = renderReceipt(run, report, 'COMPLETE', undefined, { returnReport: 'full', outputLanguage: 'en', debug: { enabled: false } });
   assert.match(receipt, /\nSource notice: the PR source moved during the review \(bbbbbbbbbbbb → cccccccccccc\); the report describes bbbbbbbbbbbb\.\n/);
   const sessions = [privateSession(V, 'Severity rating', 'azpr-review-risk'), privateSession(F1, 'Review pass', 'azpr-review-functional')];
@@ -985,7 +1008,7 @@ test('the panel shows the warning of a review whose PR moved in the document it 
   assert.deepEqual([panel.run, panel.status], [RUN, 'COMPLETE']);
   assert.equal(panel.markdown, report, 'The document the panel shows opens with the warning.');
   assert.ok(panel.markdown.startsWith('**The PR source moved during the review: this report describes `bbbbbbbbbbbb`'));
-  assert.ok(!panel.rows.some(row => row.id === R1), 'A path in the report names no session.');
+  assert.deepEqual(panel.needs, [], 'A path in the report names no session.');
   assert.equal(opensPanel(receipt), true);
 });
 
@@ -1035,7 +1058,7 @@ test('the panel reads the receipt of a review made with --since as any review\'s
   // Its receipt: one more notice line and one more paragraph on the status, neither of which names a session or a run.
   const receipt = renderReceipt(run, `${banner}\n\n## PR Review Summary`, 'COMPLETE', undefined, settings);
   assert.match(receipt, new RegExp(`\\nSince notice: this review builds on review ${EARLIER} \\(cccccccccccc → eeeeeeeeeeee\\): 1 file\\(s\\) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 2\\.\\n`));
-  assert.match(receipt, new RegExp(`\\nFor this review, made with --since: COMPLETE means [^\\n]+; a carried file counts as review ${EARLIER} covered it\\. `));
+  assert.match(receipt, new RegExp(`\\nThis review was made with --since: [^\\n]+, and a carried file counts as review ${EARLIER} covered it\\. `));
   const panel = read([begun, receipt], { [V]: [queuedReport(RUN, `${banner}\n\n## PR Review Summary`)] });
   assert.deepEqual([panel.run, panel.status, panel.progress], [RUN, 'COMPLETE', undefined]);
   assert.deepEqual(panel.rows.map(row => [row.id, row.state, row.report]), [[V, 'complete', true], [F1, 'complete', false]], 'The earlier review\'s session is no session of this run.');
@@ -1079,13 +1102,13 @@ const toldMessage = (id, text) => ({ id, type: 'synthetic', text });
 const networkError = () => new Error('fetch failed: ECONNRESET');
 const goneError = () => Object.assign(new Error('Session not found'), { name: 'Session.NotFoundError' });
 /** A reader over a host whose answers the test gives: `calls` lists what was asked, in order. */
-function readerHost({ kept, context = true, heldPauses = false } = {}) {
+function readerHost({ kept, delivered = true, heldPauses = false } = {}) {
   const calls = [], present = new Set(), pauses = [];
   let changes = 0;
-  const ask = kind => sessionID => { const call = { kind, sessionID, ...deferred() }; calls.push(call); return call.promise; };
+  const ask = kind => (sessionID, page) => { const call = { kind, sessionID, ...(page ? { page } : {}), ...deferred() }; calls.push(call); return call.promise; };
   // With `heldPauses` a wait between attempts lasts until the test ends it.
   const pause = ms => { if (!heldPauses) return Promise.resolve(); const wait = { ms, ...deferred() }; pauses.push(wait); return wait.promise; };
-  const reader = createReader({ inbox: ask('inbox'), ...(context ? { context: ask('context') } : {}), lookup: ask('lookup'), list: ask('list'), present: id => present.has(id), changed: () => { changes++; }, pause, ...(kept ? { kept } : {}) });
+  const reader = createReader({ inbox: ask('inbox'), ...(delivered ? { delivered: ask('delivered') } : {}), lookup: ask('lookup'), list: ask('list'), present: id => present.has(id), changed: () => { changes++; }, pause, ...(kept ? { kept } : {}) });
   return { reader, calls, present, pauses, changes: () => changes, last: kind => calls.findLast(call => call.kind === kind) };
 }
 
@@ -1131,13 +1154,58 @@ test('the reader reads the inbox before the messages, so that a notice delivered
   // The notice waits in the inbox when it is read; it is delivered before the messages are read.
   h.calls[0].resolve({ data: [pendingItem('msg_2', 'second')] });
   await settle();
-  assert.deepEqual(h.calls.map(call => call.kind), ['inbox', 'context']);
+  assert.deepEqual(h.calls.map(call => call.kind), ['inbox', 'delivered']);
   h.calls[1].resolve({ data: [toldMessage('msg_1', 'first'), { id: 'msg_9', type: 'assistant', text: 'an answer' }, toldMessage('msg_2', 'second')] });
   await done;
   assert.deepEqual(syntheticOf([], h.reader.entries(CONVERSATION)), [{ id: 'msg_1', text: 'first' }, { id: 'msg_2', text: 'second' }], 'Each notice once; only notices are kept.');
   assert.deepEqual(h.reader.read(), { [`${CONVERSATION}:notices`]: true });
   await h.reader.readInbox(CONVERSATION, 'notices', false);
   assert.equal(h.calls.length, 2, 'What was read is not read again.');
+});
+
+test('the reader reads all notices of a session, page by page from the newest on, however many came after the review', async () => {
+  const page = (from, count) => Array.from({ length: count }, (_, index) => toldMessage(`msg_${String(from - index).padStart(4, '0')}`, `notice ${from - index}`));
+  const h = readerHost();
+  const done = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  h.last('inbox').resolve([]);
+  await settle();
+  h.last('delivered').resolve({ data: page(403, 200), cursor: { previous: 'newer', next: 'older-1' } });
+  await settle();
+  assert.equal(h.reader.entries(CONVERSATION).length, 200, 'What was answered is held while the rest is read.');
+  // A page that cannot be read: the read begins again, with the inbox and the newest page.
+  h.last('delivered').reject(networkError());
+  await settle();
+  h.last('inbox').resolve([]);
+  await settle();
+  h.last('delivered').resolve({ data: page(403, 200), cursor: { next: 'older-1' } });
+  await settle();
+  h.last('delivered').resolve({ data: page(203, 200), cursor: { next: 'older-2' } });
+  await settle();
+  h.last('delivered').resolve({ data: page(3, 3), cursor: { next: 'older-3' } });
+  await done;
+  assert.deepEqual(h.calls.map(call => [call.kind, call.page?.limit, call.page?.cursor]), [['inbox', undefined, undefined], ['delivered', 200, undefined], ['delivered', 200, 'older-1'],
+    ['inbox', undefined, undefined], ['delivered', 200, undefined], ['delivered', 200, 'older-1'], ['delivered', 200, 'older-2']], 'A page with fewer than were asked for is the last one, whatever it names.');
+  assert.equal(new Set(h.reader.entries(CONVERSATION).map(entry => entry.id)).size, 403);
+  assert.deepEqual(h.reader.read(), { [`${CONVERSATION}:notices`]: true });
+  // A host that names the same page again, or none, is asked no more.
+  for (const next of ['again', undefined]) {
+    const g = readerHost(), read = g.reader.readInbox(CONVERSATION, 'notices', false);
+    await settle();
+    g.last('inbox').resolve([]);
+    for (let turn = 0; turn < 2; turn++) { await settle(); g.last('delivered').resolve({ data: page(200, 200), cursor: { next } }); }
+    await read;
+    assert.equal(g.calls.filter(call => call.kind === 'delivered').length, next ? 2 : 1);
+  }
+  // After a reconnection the pages of the read before it are asked for no more.
+  const r = readerHost(), stale = r.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  r.last('inbox').resolve([]);
+  await settle();
+  r.reader.reconnected();
+  r.last('delivered').resolve({ data: page(200, 200), cursor: { next: 'older' } });
+  await stale;
+  assert.deepEqual([r.reader.entries(CONVERSATION), r.calls.length], [[], 2]);
 });
 
 test('a notice that arrives while the reader is reading is kept with the answer, and later ones are added', async () => {
@@ -1149,7 +1217,7 @@ test('a notice that arrives while the reader is reading is kept with the answer,
   h.calls[0].resolve([pendingItem('msg_1', started(RUN, 'pr-review'))]);
   await settle();
   h.reader.arrived(CONVERSATION, pendingItem('msg_2', progress(RUN, 'Verifying.')));
-  h.last('context').resolve([]);
+  h.last('delivered').resolve([]);
   await done;
   assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id).sort(), ['msg_1', 'msg_2', 'msg_3']);
   // After the read: each new notice is added, once; one for a session that was never read is not kept.
@@ -1175,13 +1243,13 @@ test('a report is looked for in the inbox, then among the messages; a failed req
   assert.deepEqual(h.calls.map(call => call.kind), ['inbox', 'inbox', 'inbox'], 'A request that failed on the way is made again.');
   h.calls[2].resolve([]);
   await settle();
-  h.last('context').resolve({ data: [toldMessage('msg_5', queuedReport())] });
+  h.last('delivered').resolve({ data: [toldMessage('msg_5', queuedReport())] });
   await done;
   assert.equal(reportIn(syntheticOf([], h.reader.entries(V))), queuedReport());
   assert.deepEqual([h.reader.read(), h.reader.known()], [{ [`${V}:msg_7`]: true }, {}]);
   // Four attempts without a report: the read ends, and the session is not called missing.
   const none = h.reader.readInbox(F1, 'msg_8', true);
-  for (let attempt = 0; attempt < 4; attempt++) { await settle(); h.last('inbox').resolve([]); await settle(); h.calls.filter(call => call.kind === 'context' && call.sessionID === F1).at(-1)?.resolve([]); }
+  for (let attempt = 0; attempt < 4; attempt++) { await settle(); h.last('inbox').resolve([]); await settle(); h.calls.filter(call => call.kind === 'delivered' && call.sessionID === F1).at(-1)?.resolve([]); }
   await none;
   assert.deepEqual([h.reader.read()[`${F1}:msg_8`], h.reader.known()[F1], h.calls.filter(call => call.kind === 'inbox' && call.sessionID === F1).length], [true, undefined, 4]);
   // The server says the session is gone.
@@ -1213,11 +1281,11 @@ test('what was asked before a reconnection is dropped when it answers, and every
   lookupBefore.resolve();
   await stale; await lookedUp; await settle();
   assert.deepEqual([h.reader.entries(CONVERSATION), h.reader.read(), h.reader.known()], [[], {}, {}], 'Nothing of them is kept or marked.');
-  assert.ok(!h.calls.some(call => call.kind === 'context'), 'The outdated read asks for nothing more.');
+  assert.ok(!h.calls.some(call => call.kind === 'delivered'), 'The outdated read asks for nothing more.');
   // The new answers count.
   h.last('inbox').resolve([pendingItem('msg_1', 'before the gap'), pendingItem('msg_2', 'during the gap')]);
   await settle();
-  h.last('context').resolve([]);
+  h.last('delivered').resolve([]);
   h.last('lookup').resolve();
   await fresh; await again;
   assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id), ['msg_1', 'msg_2']);
@@ -1234,12 +1302,12 @@ test('what was asked before a reconnection is dropped when it answers, and every
 });
 
 test('the reader holds what it read of the sessions read last, and reads one it let go again; unloaded, it asks nothing', async () => {
-  const h = readerHost({ kept: 2, context: false });
+  const h = readerHost({ kept: 2, delivered: false });
   const readOf = async (sessionID, token) => { const done = h.reader.readInbox(sessionID, token, false); await settle(); h.last('inbox').resolve([pendingItem(`msg_${sessionID}`, sessionID)]); await done; };
   await readOf(F1, 'notices');
   await readOf(F2, 'notices');
   assert.deepEqual([h.reader.entries(F1).length, h.reader.entries(F2).length], [1, 1]);
-  assert.ok(!h.calls.some(call => call.kind === 'context'), 'A host without the messages request is asked for the inbox alone.');
+  assert.ok(!h.calls.some(call => call.kind === 'delivered'), 'A host without the messages request is asked for the inbox alone.');
   // A notice for the first keeps it among the last ones; a third session then lets the second go.
   h.reader.arrived(F1, pendingItem('msg_x', 'more'));
   await readOf(R1, 'notices');
@@ -1286,7 +1354,7 @@ test('a session the server reported as deleted stays gone when a lookup of it an
 });
 
 test('an inbox that was let go while its own read ended is not marked as read, and is read again', async () => {
-  const h = readerHost({ kept: 2, context: false });
+  const h = readerHost({ kept: 2, delivered: false });
   // Three reads end together; only two sessions are kept.
   const reads = [F1, F2, R1].map(sessionID => h.reader.readInbox(sessionID, 'notices', false));
   await settle();
@@ -1316,7 +1384,7 @@ test('a session is not let go while a read of it is under way: what its requests
   await settle();
   h.last('inbox').resolve([pendingItem('msg_2', `[AZPR ${RUN}] COMPLETE`)]);
   await settle();
-  const messages = h.last('context');
+  const messages = h.last('delivered');
   assert.equal(messages.sessionID, CONVERSATION);
   // Meanwhile more other sessions are read than are kept, each to its end.
   const others = Array.from({ length: 30 }, (unused, index) => `ses_other${String(index).padStart(2, '0')}`);
@@ -1325,7 +1393,7 @@ test('a session is not let go while a read of it is under way: what its requests
     await settle();
     h.last('inbox').resolve([pendingItem(`msg_${sessionID}`, sessionID)]);
     await settle();
-    h.last('context').resolve([]);
+    h.last('delivered').resolve([]);
     await read;
   }
   assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id), ['msg_2'], 'The receipt is still held: its read has not ended.');
@@ -1352,12 +1420,12 @@ test('a session is not let go while a read of it is under way: what its requests
   await settle();
   g.last('inbox').resolve([pendingItem('msg_6', 'another')]);
   await settle();
-  g.last('context').resolve([]);
+  g.last('delivered').resolve([]);
   await other;
   assert.deepEqual([g.reader.entries(V).length, g.reader.entries(F1).length, g.reader.read()[`${F1}:notices`]], [1, 1, true]);
   first.resolve([pendingItem('msg_4', `[AZPR ${RUN}] COMPLETE`)]);
   await settle();
-  g.calls.findLast(call => call.kind === 'context' && call.sessionID === V).resolve([]);
+  g.calls.findLast(call => call.kind === 'delivered' && call.sessionID === V).resolve([]);
   await notices;
   assert.deepEqual([g.reader.entries(V).map(entry => entry.id).sort(), g.reader.read(), g.reader.entries(F1)], [['msg_4', 'msg_5'], { [`${V}:msg_receipt`]: true, [`${V}:notices`]: true }, []],
     'Both reads have ended: it is the one read last, and the other one was let go.');
@@ -1385,7 +1453,7 @@ test('what was read last stays held while other reads wait for their answers: th
   const report = '## PR Review Summary\n\nNo findings.';
   h.calls.findLast(call => call.kind === 'inbox' && call.sessionID === CONVERSATION).resolve([pendingItem('msg_2', reviewReceipt({ report }))]);
   await settle();
-  h.calls.findLast(call => call.kind === 'context' && call.sessionID === CONVERSATION).resolve([toldMessage('msg_1', started(RUN, 'pr-review'))]);
+  h.calls.findLast(call => call.kind === 'delivered' && call.sessionID === CONVERSATION).resolve([toldMessage('msg_1', started(RUN, 'pr-review'))]);
   await settle();
   assert.equal(requests(), 26, 'The 24 reads that wait, and the conversation\'s inbox and messages.');
   for (let turn = 0; turn < 5; turn++) {
@@ -1404,7 +1472,7 @@ test('what was read last stays held while other reads wait for their answers: th
     await settle();
     g.calls.findLast(call => call.kind === 'inbox' && call.sessionID === sessionID).resolve([pendingItem(`msg_${sessionID}`, sessionID)]);
     await settle();
-    g.calls.findLast(call => call.kind === 'context' && call.sessionID === sessionID).resolve([]);
+    g.calls.findLast(call => call.kind === 'delivered' && call.sessionID === sessionID).resolve([]);
     await read;
     assert.deepEqual([g.reader.entries(sessionID).length, g.reader.read()], [1, { [`${sessionID}:notices`]: true }]);
   }
@@ -1420,19 +1488,19 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   await h.reader.discover(CONVERSATION);
   await settle();
   assert.deepEqual(h.calls.map(call => [call.kind, call.sessionID]), [['list', undefined]], 'A conversation is asked for once.');
-  h.calls[0].resolve({ data: [mine(F1), theirs, { id: CONVERSATION, title: 'My conversation' }], cursor: 'page-2' });
+  h.calls[0].resolve({ data: [mine(F1), theirs, { id: CONVERSATION, title: 'My conversation' }], cursor: { previous: 'page-0', next: 'page-2' } });
   await settle();
   assert.deepEqual(h.calls.slice(1).map(call => [call.kind, call.sessionID]).sort(), [['list', 'page-2'], ['lookup', F1]].sort(), 'Its own session is looked up; another conversation\'s is not.');
-  h.calls.find(call => call.kind === 'list' && call.sessionID === 'page-2').resolve({ data: [legacy, mine(F2)] });
+  h.calls.find(call => call.kind === 'list' && call.sessionID === 'page-2').resolve({ data: [legacy, mine(F2)], cursor: { previous: 'page-1' } });
   await found; await settle();
   assert.deepEqual(h.calls.filter(call => call.kind === 'lookup').map(call => call.sessionID).sort(), [F1, F2].sort(), 'A child without AZPR\'s metadata is not looked up, whatever its title.');
-  assert.equal(h.calls.filter(call => call.kind === 'list').length, 2, 'No cursor, no further page.');
+  assert.equal(h.calls.filter(call => call.kind === 'list').length, 2, 'No next cursor, no further page.');
   // At most five pages, however many the server offers.
   const many = readerHost();
   const long = many.reader.discover(CONVERSATION);
-  for (let page = 1; page <= 5; page++) { await settle(); many.last('list').resolve({ data: [], cursor: `page-${page + 1}` }); }
+  for (let page = 1; page <= 5; page++) { await settle(); many.last('list').resolve({ data: [], cursor: { previous: `page-${page - 1}`, next: `page-${page + 1}` } }); }
   await long;
-  assert.equal(many.calls.filter(call => call.kind === 'list').length, 5);
+  assert.deepEqual(many.calls.filter(call => call.kind === 'list').map(call => call.sessionID), [undefined, 'page-2', 'page-3', 'page-4', 'page-5'], 'Each page is the next one, never the first again.');
   // A list that could not be read is asked for again the next time.
   const failing = readerHost();
   const failed = failing.reader.discover(CONVERSATION);
@@ -1445,7 +1513,7 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   const pending = unloading.reader.discover(CONVERSATION);
   await settle();
   unloading.reader.dispose();
-  unloading.last('list').resolve({ data: [mine(F1)], cursor: 'page-2' });
+  unloading.last('list').resolve({ data: [mine(F1)], cursor: { next: 'page-2' } });
   await pending; await settle();
   assert.deepEqual(unloading.calls.map(call => call.kind), ['list'], 'No lookup and no further page after the plugin was unloaded.');
   await unloading.reader.discover('ses_another0000000000000000001');
@@ -1456,11 +1524,23 @@ test('the reader asks the server for a conversation\'s sessions once, page by pa
   await settle();
   const stale = reconnecting.last('list');
   reconnecting.reader.reconnected();
-  stale.resolve({ data: [mine(F1)], cursor: 'page-2' });
+  stale.resolve({ data: [mine(F1)], cursor: { next: 'page-2' } });
   await before; await settle();
   assert.deepEqual(reconnecting.calls.map(call => call.kind), ['list']);
   void reconnecting.reader.discover(CONVERSATION); await settle();
   assert.equal(reconnecting.calls.filter(call => call.kind === 'list').length, 2);
+});
+
+test('of what waits in an inbox only what is of the kind AZPR writes is held: not a prompt with its attachments', async () => {
+  const h = readerHost();
+  const done = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  const prompt = { id: 'msg_1', type: 'user', payload: { text: 'See the picture.', files: [{ mime: 'image/png', url: `data:image/png;base64,${'A'.repeat(1000)}` }] }, delivery: 'queue' };
+  h.last('inbox').resolve([prompt, pendingItem('msg_2', 'a notice')]);
+  await settle();
+  h.last('delivered').resolve({ data: [{ id: 'msg_0', type: 'user', text: 'typed' }, toldMessage('msg_00', 'an older notice')], cursor: {} });
+  await done;
+  assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id).sort(), ['msg_00', 'msg_2']);
 });
 
 test('what the inbox answered is held when the messages cannot be read, and the read goes on', async () => {
@@ -1471,19 +1551,19 @@ test('what the inbox answered is held when the messages cannot be read, and the 
   await settle();
   assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id), ['msg_1'], 'Held as soon as the inbox answered.');
   // The messages cannot be read: the receipt stays, and both are asked for again.
-  h.last('context').reject(networkError());
+  h.last('delivered').reject(networkError());
   await settle();
   assert.deepEqual([h.reader.entries(CONVERSATION).map(entry => entry.id), h.reader.read()], [['msg_1'], {}]);
   h.last('inbox').resolve([pendingItem('msg_1', `[AZPR ${RUN}] COMPLETE`)]);
   await settle();
-  h.last('context').resolve([toldMessage('msg_0', started(RUN, 'pr-review'))]);
+  h.last('delivered').resolve([toldMessage('msg_0', started(RUN, 'pr-review'))]);
   await done;
   assert.deepEqual(h.reader.entries(CONVERSATION).map(entry => entry.id).sort(), ['msg_0', 'msg_1']);
   assert.deepEqual(h.reader.read(), { [`${CONVERSATION}:notices`]: true });
   // The messages never readable: after four attempts the read ends with what the inbox gave.
   const g = readerHost();
   const never = g.reader.readInbox(CONVERSATION, 'notices', false);
-  for (let attempt = 0; attempt < 4; attempt++) { await settle(); g.last('inbox').resolve([pendingItem('msg_1', 'kept')]); await settle(); g.last('context').reject(networkError()); }
+  for (let attempt = 0; attempt < 4; attempt++) { await settle(); g.last('inbox').resolve([pendingItem('msg_1', 'kept')]); await settle(); g.last('delivered').reject(networkError()); }
   await never;
   assert.deepEqual([g.reader.entries(CONVERSATION).map(entry => entry.id), g.reader.read()[`${CONVERSATION}:notices`], g.calls.filter(call => call.kind === 'inbox').length], [['msg_1'], true, 4]);
 });
@@ -1566,7 +1646,7 @@ async function interleaving(seed, { kept, failures }) {
   let connection = 0, sequence = 0;
   const ask = kind => sessionID => { const request = { kind, sessionID, connection, ...deferred() }; requests.push(request); return request.promise; };
   // The host still holds a deleted session, and answers that were on their way, until the server reconnects.
-  const reader = createReader({ inbox: ask('inbox'), context: ask('context'), lookup: ask('lookup'), list: ask('list'), present: id => !server.get(id).deleted || Boolean(server.get(id).before),
+  const reader = createReader({ inbox: ask('inbox'), delivered: ask('delivered'), lookup: ask('lookup'), list: ask('list'), present: id => !server.get(id).deleted || Boolean(server.get(id).before),
     pause: () => { const wait = deferred(); waits.push(wait); return wait.promise; }, kept });
   // What the reader was told of a session since the read that holds it began: the answers to its requests and
   // the notices the host reported. And the sessions the reader knows to be gone.

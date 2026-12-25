@@ -9,8 +9,7 @@ const vocabulary = {
   en: { title: 'AI review provenance', disclaimer: 'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.',
     roles: { 'fix-check': 'Fix check', review: 'Review', dedupe: 'Duplicate check', rating: 'Severity rating' }, pass: n => ` (pass ${n})`, stage: 'Stage', model: 'Selected provider/model ID', sessions: 'Sessions', count: 'Findings reported', dispositions: 'Finding dispositions', finding: 'Finding', result: 'Result', merged: 'Merged into',
     note: 'IDs identify the models selected in OpenCode, not independently verified provider backend identities. Host auxiliary models and the original chat model are not part of this ledger.', comment: 'AI-generated review; not human review or approval. Models:',
-    method: { one: 'One reviewer session per shard reviewed the changed files.', several: n => `${n} independent reviewer passes reviewed the changed files, each shard in a session of its own.`,
-      oneAsked: 'One reviewer session per shard was asked to review the changed files.', severalAsked: n => `${n} independent reviewer passes were asked to review the changed files, each shard in a session of its own.`,
+    method: { one: 'One reviewer session per shard was asked to review the changed files.', several: n => `${n} independent reviewer passes were asked to review the changed files, each shard in a session of its own.`,
       failed: (count, of) => `${count} of the ${of} reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed.`,
       checks: 'Each reviewer checked its own findings against the source it read, and the runtime checked the form and source of every reported finding.',
       unchecked: 'No reviewer session gave a usable review, so the findings on record are observations that nothing checked.',
@@ -23,8 +22,7 @@ const vocabulary = {
         none: (review, commit, carried) => `This review builds on review ${review} of commit ${commit}. No file had to be reviewed now, so no reviewer ran: ${carried} changed file(s) are carried from that review as it covered them.`,
         checked: (findings, sessions) => `${findings} finding(s) of that review were checked in ${sessions} session(s) of their own, which were asked to compare the source at the commit each was reported at with the source at this one. The check ran no code, and nothing verified it: for a correction, the runtime confirmed only that lines it names changed.`,
         checkFailed: count => `${count} of those sessions failed or gave no usable answer; their findings count as not fixed.`,
-        one: 'One reviewer session per shard reviewed the files reviewed now.', several: n => `${n} independent reviewer passes reviewed the files reviewed now, each shard in a session of its own.`,
-        oneAsked: 'One reviewer session per shard was asked to review the files reviewed now.', severalAsked: n => `${n} independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.`,
+        one: 'One reviewer session per shard was asked to review the files reviewed now.', several: n => `${n} independent reviewer passes were asked to review the files reviewed now, each shard in a session of its own.`,
         checks: 'Each reviewer of this run checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
         checksSome: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
         rated: 'A rating session with read access to the source set the severities of the findings this run reported, without being shown the reviewers\' levels; an earlier finding keeps the level it had.',
@@ -36,8 +34,7 @@ const vocabulary = {
   tw: { title: 'AI 審查來源', disclaimer: '本報告由 AI 產生，不代表人工核准。使用個人帳號發布，不表示該使用者已驗證這些結論。',
     roles: { 'fix-check': '修正檢查', review: '審查', dedupe: '重複檢查', rating: '嚴重度評定' }, pass: n => `（第 ${n} 次）`, stage: '階段', model: '實際選用的 provider/model ID', sessions: '工作階段數', count: '回報問題數', dispositions: '問題處置', finding: '問題', result: '結果', merged: '合併至',
     note: '此處記錄 OpenCode 實際選用的模型 ID，不是對供應商後端模型身分的獨立驗證；不包含主對話及宿主的輔助模型。', comment: 'AI 審查，非人工審查或核准。模型：',
-    method: { one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
-      oneAsked: '每個分片的變更檔交由一個審查工作階段審查。', severalAsked: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+    method: { one: '每個分片的變更檔交由一個審查工作階段審查。', several: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
       failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
       checks: '審查者依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
       unchecked: '沒有任何審查工作階段提供可用的審查結果，紀錄中的發現僅為未經查證的觀察。',
@@ -50,8 +47,7 @@ const vocabulary = {
         none: (review, commit, carried) => `本審查沿用 commit ${commit} 的審查 ${review}。本次沒有需要審查的檔案，因此未啟動審查者：${carried} 個變更檔沿用該審查的覆蓋結果。`,
         checked: (findings, sessions) => `該審查的 ${findings} 則發現由 ${sessions} 個獨立的工作階段檢查，並要求其比對回報當時與目前這兩個 commit 的原始碼。此項檢查未執行程式，也沒有另外的驗證：對於修正，runtime 僅確認其指出的行確實有變動。`,
         checkFailed: count => `其中 ${count} 個工作階段失敗或沒有可用的答案；相關發現視為未修正。`,
-        one: '本次審查的檔案，每個分片由一個審查工作階段審查。', several: n => `本次審查的檔案經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
-        oneAsked: '本次審查的檔案，每個分片交由一個審查工作階段審查。', severalAsked: n => `本次審查的檔案已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
+        one: '本次審查的檔案，每個分片交由一個審查工作階段審查。', several: n => `本次審查的檔案已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
         checks: '本次的審查者依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
         checksSome: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
         rated: '本次回報的發現，嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。先前的發現維持原等級。',
@@ -63,8 +59,7 @@ const vocabulary = {
   cn: { title: 'AI 审查来源', disclaimer: '本报告由 AI 产生，不代表人工批准。使用个人账号发布，不表示该用户已验证这些结论。',
     roles: { 'fix-check': '修正检查', review: '审查', dedupe: '重复检查', rating: '严重度评定' }, pass: n => `（第 ${n} 次）`, stage: '阶段', model: '实际选用的 provider/model ID', sessions: '会话数', count: '报告问题数', dispositions: '问题处置', finding: '问题', result: '结果', merged: '合并至',
     note: '此处记录 OpenCode 实际选用的模型 ID，不是对供应商后端模型身份的独立验证；不包含主对话及宿主的辅助模型。', comment: 'AI 审查，非人工审查或批准。模型：',
-    method: { one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
-      oneAsked: '每个分片的变更文件交由一个审查会话审查。', severalAsked: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+    method: { one: '每个分片的变更文件交由一个审查会话审查。', several: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
       failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
       checks: '审查者依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
       unchecked: '没有任何审查会话提供可用的审查结果，记录中的发现仅为未经查证的观察。',
@@ -77,8 +72,7 @@ const vocabulary = {
         none: (review, commit, carried) => `本审查沿用 commit ${commit} 的审查 ${review}。本次没有需要审查的文件，因此未启动审查者：${carried} 个变更文件沿用该审查的覆盖结果。`,
         checked: (findings, sessions) => `该审查的 ${findings} 则发现由 ${sessions} 个独立的会话检查，并要求其比对报告当时与目前这两个 commit 的源码。此项检查未运行代码，也没有另外的验证：对于修复，runtime 仅确认其指出的行确实有变动。`,
         checkFailed: count => `其中 ${count} 个会话失败或没有可用的答案；相关发现视为未修复。`,
-        one: '本次审查的文件，每个分片由一个审查会话审查。', several: n => `本次审查的文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
-        oneAsked: '本次审查的文件，每个分片交由一个审查会话审查。', severalAsked: n => `本次审查的文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
+        one: '本次审查的文件，每个分片交由一个审查会话审查。', several: n => `本次审查的文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
         checks: '本次的审查者依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
         checksSome: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
         rated: '本次报告的发现，严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。先前的发现维持原等级。',
@@ -284,8 +278,8 @@ export function methodText(method, language) {
   const checked = (check.groups ?? 0) - (check.failed ?? 0);
   // How the rating judged is on record too (`basis`): one of a version before 0.10.0 knew the findings' texts alone.
   const rated = rating.state && rating.state !== 'off' && rating.rated > 0, ratedAs = rating.basis === 'source' ? 'rated' : 'ratedFromText';
-  // The passes reviewed the files where every session gave a usable review; otherwise they were asked to, and
-  // only the sessions that gave one checked their findings (none, where no session did).
+  // The passes were asked to review the files: what an answer left out is the coverage's to say. Only the sessions
+  // that gave a usable review checked their findings (none, where no session did).
   const ok = answered({ method }), all = ok && !failed;
   // A review that builds on an earlier one says so first, and says of this run only what this run did: how many of
   // the earlier findings were checked, and that its reviewers reviewed the files reviewed now and checked and rated
@@ -296,11 +290,11 @@ export function methodText(method, language) {
     const earlier = [...(asked ? [v.checked(findings, asked)] : []), ...(lost ? [v.checkFailed(lost)] : [])];
     if (!sessions) return [v.none(since.review, since.short, since.files.carried), ...earlier, v.level, m.end].join(pick(language, ' ', '', ''));
     return [v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier,
-      passes.length > 1 ? (all ? v.several : v.severalAsked)(passes.length) : all ? v.one : v.oneAsked, ...(failed ? [m.failed(failed, sessions)] : []), all ? v.checks : v.checksSome,
+      passes.length > 1 ? v.several(passes.length) : v.one, ...(failed ? [m.failed(failed, sessions)] : []), all ? v.checks : v.checksSome,
       ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
       rated ? v[ratedAs] : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
   }
-  return [passes.length > 1 ? (all ? m.several : m.severalAsked)(passes.length) : all ? m.one : m.oneAsked, ...(failed ? [m.failed(failed, sessions)] : []), !ok ? m.unchecked : all ? m.checks : m.checksSome,
+  return [passes.length > 1 ? m.several(passes.length) : m.one, ...(failed ? [m.failed(failed, sessions)] : []), !ok ? m.unchecked : all ? m.checks : m.checksSome,
     ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
     rated ? m[ratedAs] : m.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
 }
@@ -353,7 +347,7 @@ export function commentAttribution(provenance, language, commentModel, { coverag
 const reportVocabulary = {
   en: { scope: 'Scope and versions', overview: 'Checks and limitations', decisions: 'Finding decisions', evidence: 'Evidence and impact', counter: 'Counterevidence', suggestion: 'Correction and verification', location: 'Location', none: 'None reported.', draft: 'Incomplete review draft',
     warning: 'AI-generated, unconfirmed review observations. The review did not complete. This is not an approved review or input for PR comments.', failure: 'Failure', candidates: 'Unconfirmed review observations', gaps: 'Coverage gaps', coverage: 'Coverage',
-    banner: 'Reported findings were checked by their reviewer against the source; no separate verification ran.', complete: 'complete', incomplete: 'incomplete',
+    banner: 'Each reported finding was checked against the source only by the reviewer that reported it.', complete: 'complete', incomplete: 'incomplete',
     once: (x, y) => `${x}/${y} changed file(s) reviewed`, every: (z, y, n) => `${z}/${y} in all ${n} passes`, findings: 'Reported findings',
     left: { none: (n, paths) => `Not reviewed (${n}): ${paths}`, some: (n, paths) => `Reviewed, but not in every pass (${n}): ${paths}`, more: n => `, … (${n} more)`, join: ', ' },
     partial: 'No review session produced a usable result. These claims are provisional and cannot be used for PR comments.',
@@ -375,7 +369,7 @@ const reportVocabulary = {
         merged: into => `it was merged into ${into}, which this review does not hold either`, 'needs-info': 'it needed more information and was never reported' } } },
   tw: { scope: '範圍與版本', overview: '查證與限制', decisions: '問題裁決理由', evidence: '證據與影響', counter: '反證檢查', suggestion: '修正與驗證建議', location: '位置', none: '未列出。', draft: '未完成審查草稿',
     warning: 'AI 產生的審查觀察，審查沒有完成，不能視為已確認結論或用於 PR 留言。', failure: '失敗原因', candidates: '尚未確認的審查觀察', gaps: '覆蓋缺口', coverage: '覆蓋範圍',
-    banner: '回報的發現由審查者依原始碼自行查證；沒有另外的驗證。', complete: '完整', incomplete: '不完整',
+    banner: '每則回報的發現僅由提出它的審查者依原始碼查證。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已審查 ${x}/${y} 個變更檔`, every: (z, y, n) => `${z}/${y} 個在全部 ${n} 次審查中皆已審查`, findings: '回報的問題',
     left: { none: (n, paths) => `未審查（${n} 個）：${paths}`, some: (n, paths) => `已審查，但並非每次審查皆涵蓋（${n} 個）：${paths}`, more: n => `、…（另有 ${n} 個）`, join: '、' },
     partial: '沒有任何審查工作階段產生可用結果，下列結論僅供檢視，不能用於 PR 留言。',
@@ -397,7 +391,7 @@ const reportVocabulary = {
         merged: into => `已併入 ${into}，而 ${into} 也已不在本審查中`, 'needs-info': '需要更多資訊，未曾回報' } } },
   cn: { scope: '范围与版本', overview: '查证与限制', decisions: '问题裁决理由', evidence: '证据与影响', counter: '反证检查', suggestion: '修正与验证建议', location: '位置', none: '未列出。', draft: '未完成审查草稿',
     warning: 'AI 产生的审查观察，审查没有完成，不能视为已确认结论或用于 PR 留言。', failure: '失败原因', candidates: '尚未确认的审查观察', gaps: '覆盖缺口', coverage: '覆盖范围',
-    banner: '报告的发现由审查者依源码自行查证；没有另外的验证。', complete: '完整', incomplete: '不完整',
+    banner: '每则报告的发现仅由提出它的审查者依源码查证。', complete: '完整', incomplete: '不完整',
     once: (x, y) => `已审查 ${x}/${y} 个变更文件`, every: (z, y, n) => `${z}/${y} 个在全部 ${n} 次审查中均已审查`, findings: '报告的问题',
     left: { none: (n, paths) => `未审查（${n} 个）：${paths}`, some: (n, paths) => `已审查，但并非每次审查均涵盖（${n} 个）：${paths}`, more: n => `、…（另有 ${n} 个）`, join: '、' },
     partial: '没有任何审查会话产生可用结果，下列结论仅供查看，不能用于 PR 留言。',
@@ -626,6 +620,7 @@ function renderFinding(finding = {}, w, row = null, reason = '') {
   finding ??= {};
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
+  const place = displayLocation(finding.location);
   let earlier = '';
   if (row) {
     const v = w.since, check = checkOf(row), origin = namesEarlier(row.origin) ? row.origin : null;
@@ -635,7 +630,7 @@ function renderFinding(finding = {}, w, row = null, reason = '') {
     const left = check.state === 'partly' ? oneLine(check.remains) : '';
     earlier = `\n\n**${v.label}:** ${[v.states[check.state], from].filter(Boolean).join(v.join)}${v.sentence}${left ? `${v.left}${v.colon}${left}` : ''}`.trimEnd();
   }
-  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${displayLocation(finding.location) || '—'}${earlier}${oneLine(reason) ? `\n\n**${w.rated}:** ${oneLine(reason)}` : ''}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
+  return `### ${finding.id || '—'} — ${finding.summary || w.none} (${level})\n\n**${w.location}:** ${place ? literalPath(place) : '—'}${earlier}${oneLine(reason) ? `\n\n**${w.rated}:** ${oneLine(reason)}` : ''}\n\n**${w.evidence}**\n\n${finding.evidence || w.none}\n\n**${w.counter}**\n\n${finding.counterevidence || w.none}\n\n**${w.suggestion}**\n\n${finding.suggestion || w.none}${extraOutput(finding, findingFields)}`;
 }
 
 function renderSnapshot(final) {
@@ -817,9 +812,10 @@ export function renderIncompleteDraft(unordered, failure, language) {
   return `## ${w.draft}\n\n**${w.warning}**\n\n**${w.failure}:** ${failure}\n\n${ledger}\n\n## ${w.candidates}\n\n${observations}`;
 }
 
-/** Deterministic /pr-check report; no model was involved. */
+/** Deterministic /pr-check report; no model was involved. A check's detail is cut at 300 characters, but where it says `whole`. */
 export function renderCheckReport(snapshot, checks, readiness) {
-  const rows = checks.map(c => `| ${c.name} | ${!c.ok ? 'FAILED' : c.warning ? 'WARNING' : 'ok'} | ${String(c.detail ?? '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').slice(0, 300)} |`).join('\n');
+  const cell = (detail, whole) => { const text = String(detail ?? '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' '); return whole ? text : text.slice(0, 300); };
+  const rows = checks.map(c => `| ${c.name} | ${!c.ok ? 'FAILED' : c.warning ? 'WARNING' : 'ok'} | ${cell(c.detail, c.whole)} |`).join('\n');
   const models = readiness?.checkedModelSlots?.length ? `\n\nModels checked: ${readiness.checkedModelSlots.join(', ')} (profile ${readiness.profile}).${readiness.deep ? ` Also checked for /pr-deep: ${readiness.deep.checkedModelSlots.join(', ')} (profile deep).` : ''}${readiness.quick ? ` Also checked for /pr-quick: ${readiness.quick.checkedModelSlots.join(', ')} (profile quick).` : ''}` : '';
   return `## Source readiness\n\n${snapshot ? `${snapshot.organization}/${snapshot.project}/${snapshot.repository} · PR #${snapshot.prId} · ${snapshot.status}${snapshot.title ? ` · "${snapshot.title}"` : ''}\n\n- head: \`${snapshot.head}\`\n- base: \`${snapshot.base}\`${snapshot.baseKind === 'target' ? ' (target branch tip; no merge base reported)' : ' (merge base)'}\n- changed files: ${snapshot.files.length} (${snapshot.filesComplete ? 'complete list' : 'partial list; reviewers will look for the rest'})\n\n` : ''}| Check | Result | Detail |\n| --- | --- | --- |\n${rows}${models}\n\nREADY means AZPR can read this PR through the Azure DevOps REST API with the configured PAT; it is not a review or an approval.`;
 }
@@ -853,7 +849,7 @@ export function publicationEntries(review) {
 export function renderPublication(review, result) {
   // An item sent on other lines than the plan's (the PR's source had moved) shows both: the reviewed commit's
   // lines, and those it was sent on at the commit the publication read.
-  const at = entry => `${entry.path}:${entry.startLine}${entry.sentAt ? ` → ${entry.sentAt.startLine} at ${String(entry.sentAt.head).slice(0, 12)}` : ''}`;
+  const at = entry => `${literalPath(`${entry.path}:${entry.startLine}`)}${entry.sentAt ? ` → ${entry.sentAt.startLine} at ${String(entry.sentAt.head).slice(0, 12)}` : ''}`;
   const rows = publicationEntries(review).map(entry =>
     `- ${entry.kind === 'summary' ? 'PR summary' : `${(entry.findingIds ?? [entry.findingId]).join(', ')} (${at(entry)})`}: ${entry.state}${entry.threadId ? `; thread=${entry.threadId}` : ''}${entry.reason ? `; ${entry.reason}` : ''}${entry.error ? `; error=${entry.error}` : ''}${entry.contentMismatch ? '; returned text differs' : ''}${entry.earlierText ? '; the PR keeps its earlier text' : ''}`).join('\n');
   const counts = result?.counts ? Object.entries(result.counts).map(([state, count]) => `${state}=${count}`).join(', ') : '';
@@ -1061,7 +1057,7 @@ export function renderReceipt(run, report, status, error, settings) {
     : run.mode === 'comment'
       ? ''
       : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
-  if (since && head) body += `For this review, made with --since: COMPLETE means that a reviewer session of this run produced a usable result for the files reviewed now, or that no file had to be reviewed; a carried file counts as review ${since.review} covered it. ` +
+  if (since && head) body += `This review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review ${since.review} covered it. ` +
     'That an earlier finding is fixed is a model\'s reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n';
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';
   if (report) {
@@ -1105,7 +1101,7 @@ export function renderDiagnosticNotices(run, settings) {
   if (failures) notices.push(`\nTool error notice: ${failures} tool call(s) failed. A completed review does not erase these; inspect the original tool results.\n`);
   if (timeouts) notices.push(`\nTool timeout notice: ${timeouts} Azure DevOps read(s) exceeded the per-call timeout after retries and were abandoned.\n`);
   const idle = stagesInOrder(run.stages).filter(stage => stage.failureClass === 'idle');
-  if (idle.length) notices.push(`\nInactivity notice: the stage inactivity watchdog stopped ${idle.length} stage(s) (failure=idle) after ${idle[0].idleStop?.idleSeconds ?? 'workflow.stageIdleSeconds'} s without activity: ${idle.map(stage => `${stage.role}${stage.label ? ` [${stage.label}]` : ''} after ${stage.idleStop?.lastActivity ?? 'an unknown activity'}`).join('; ')}. The model stream, a tool or OpenCode stopped responding; a stopped stage runs again in a new session while workflow.stageRetries allows.\n`);
+  if (idle.length) notices.push(`\nInactivity notice: the stage inactivity watchdog stopped ${idle.length} stage(s) (failure=idle) after ${idle[0].idleStop?.idleSeconds ?? 'workflow.stageIdleSeconds'} s without activity: ${idle.map(stage => `${stage.role}${stage.label ? ` [${stage.label}]` : ''} after ${stage.idleStop?.lastActivity ?? 'an unknown activity'}`).join('; ')}. A stopped stage runs again in a new session while workflow.stageRetries allows.\n`);
   const search = searchLimitation(run, settings);
   if (search) notices.push(`\nContent search notice: ${search}\n`);
   if (run.abortUnconfirmed) notices.push('\nCancellation warning: OpenCode did not confirm session settlement. Requests already sent may still be running or billed.\n');

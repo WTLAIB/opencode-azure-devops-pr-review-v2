@@ -84,13 +84,14 @@ terminal UI, not by the service, and only when the terminal UI starts.
   conversation still names it, and `/pr-comment --show` shows a saved preview
   again.
 - **Nothing to pick at the foot of the panel.** The steps are offered by the
-  notice that happened last, and only by a comment preview, a publication or a
-  review that no preview follows: once a run starts or another receipt
+  notice that happened last, and only by a comment preview, a publication, a
+  review that no preview follows, or a planning that ended without a preview:
+  once a run starts or another receipt
   arrives, they are gone, and a run under way offers only **Stop this run…**.
   They are back after a review or a check that ended without a report, which a
   line under the panel's header says; not after a `/pr-comment` command that
-  failed or was stopped, since it may have changed the review: `/pr-comment
-  --show` shows the preview as it is now.
+  failed or was stopped while an earlier preview was saved: `/pr-comment
+  --show` shows that preview as it is now.
   **Review new commits…** is missing where its command would be refused ([when
   `--since` refuses](REVIEWING.md#after-a-push-review-what-changed---since)),
   where the whole PR has to be reviewed again, and in a notice that a version
@@ -102,9 +103,10 @@ terminal UI, not by the service, and only when the terminal UI starts.
   from the panel; type the `/pr-stop` command its STARTED notice shows.
 - **The panel says RUNNING, and stopping answers "No active review in this
   conversation matches that request".** The OpenCode process that ran the
-  run was restarted, so the run ended without a receipt and the panel has
-  nothing that says so. Nothing is running; the next run that ends with
-  something to show replaces it.
+  run was restarted, so the run ended without a receipt. Nothing is running.
+  Its receipt (`INTERRUPTED`) comes when OpenCode loads AZPR in that folder
+  again, as when you open a conversation there or type a command, and the
+  panel then says so.
 - **Their keys are dim and do nothing.** The prompt has the keyboard, so `p`
   would type a letter. Click one of them, or click into the panel's text (or
   use OpenCode's "Focus right pane") to give the panel the keyboard.
@@ -277,7 +279,7 @@ session credit for another session's reads.
    - `idle` means the stage inactivity watchdog stopped the stage after
      `workflow.stageIdleSeconds` without activity; it was retried once in a new
      session. Its error and `idleStop` name the last activity and when it
-     happened: after `model request N was sent` the model never answered,
+     happened: after `model request N was sent` nothing of its answer arrived,
      after `model output was streamed` (or reasoning, or a tool call) the stream
      stopped mid-answer, after `tool X started` a tool did not return, after
      `tool X ended` no next model request came, after `shell asked for
@@ -422,7 +424,7 @@ Common receipts:
 | `Unknown option after the PR URL` / `Use at most one of --preview, --publish or --no-comment` | After the URL come at most `--since` and one of these three flags, in either order; start your context with a word. Nothing was started. |
 | `What follows --since must not begin with an Azure DevOps URL. …` | An Azure DevOps URL came right after `--since` (or after the comment flag that followed it), as in `/pr-review --since <URL>`. Without a URL before it, `--since` takes the PR of the conversation's current review, and an Azure DevOps URL right after it is never taken as context, also not that of a work item. Nothing was started. To review the PR that the URL names, put it first: `/pr-review <URL> --since`. To give the URL as context for the PR of the current review, begin the context with a word: `/pr-review --since see <URL>`. A comment flag goes before that word (`/pr-review --since --no-comment see <URL>`): after it, the flag is part of the context, and what `afterReview` says is done. |
 | The command list describes the review commands as `AZPR is not ready here; run /pr-setup to see what it needs` | This OpenCode process found no usable settings for this project directory when it loaded AZPR: none yet, settings it cannot use (settings of 0.4.x among them), or settings that were saved from another project directory since. `/pr-setup` says which, and running a review command answers with one of the next rows. |
-| `SETUP REQUIRED` … `could not be used when OpenCode loaded AZPR: …` | The reason names the problem (no file yet, an unreadable file, invalid JSON, a setting that fails validation or an unusable PAT file) without its value. Fix it, then restart the OpenCode service. |
+| `SETUP REQUIRED` … `Settings at … cannot be used: …` | The reason names the problem the settings have now (no file yet, an unreadable file, invalid JSON, a setting that fails validation, an unusable PAT file or `enabled: false`) without its value. Fix it, then restart the OpenCode service. |
 | `SETUP REQUIRED` … `settings.json is from AZPR 0.4.x (settings version 2), which this version does not read or change` | This version neither uses nor changes a settings file of 0.4.x, and `/pr-setup` answers the same. Update the file with AZPR 0.6.1, or move it away and run `/pr-setup` to set AZPR up anew (see [upgrading from 0.4.x](INSTALLING.md#upgrading-from-04x)). |
 | `This version of AZPR does not update settings of AZPR 0.4.x.` | The terminal part of an earlier AZPR asked this version to update settings of 0.4.x; nothing was saved. See the row above. |
 | `No --pat-file was given, and the default PAT file … could not be used` | `/pr-setup` looked for the PAT in `${XDG_CONFIG_HOME:-~/.config}/azpr/pat` (or, with `--replace`, the PAT file already set). Create it as the [quickstart](QUICKSTART.md#save-the-pat-in-a-private-file-terminal) shows, or name your file with `--pat-file`. Nothing was saved. |
@@ -445,4 +447,4 @@ Common receipts:
 | `PROGRESS — Planning comments: N findings are too many to look through for one defect at several places; planning goes on without grouping them.` | The pass reads its findings inline, and their summaries and suggestions alone are longer than it takes (60,000 characters). No pass ran; the comments are planned one per place. |
 | Skipped finding: `… the PR already has a comment of AZPR's on these quoted lines (thread N), and a second one is not put on them` (for a combined comment: `A combined comment for … did not meet the combination rules (…)`) | A comment for several places and a comment for one place do not find each other on the pull request, so neither is planned onto quoted lines that carry the other kind. The planner kept the comment there also after the correction turns. The finding stays in the summary index. `/pr-comment` plans again; where the existing thread covers the finding, the planner should skip it as discussed. |
 | Skipped finding: `The comment planner repeated a checkpoint without progress` or `did not finish the page in 4 sessions` | The planner kept asking for more reading on that page; the finding has no inline comment but stays in the summary index, and the other comments were planned as usual. Inspect the page's planning stages; `/pr-comment <id>` (a preview) plans again. |
-| `Stage inactivity watchdog stopped this stage: no activity for … s after …` (`failure=idle`, plus an inactivity notice) | The model stream, a tool or OpenCode stopped responding for `workflow.stageIdleSeconds`; the stage ran again in a new session. Repeated stops after `model request N was sent` point at the provider. Raise the setting only if a model really needs longer for one answer (the live stages recorded before 0.5.0 stayed under 151 s without any event). |
+| `Stage inactivity watchdog stopped this stage: no activity for … s after …` (`failure=idle`, plus an inactivity notice) | AZPR saw no activity for `workflow.stageIdleSeconds` while the stage waited for the model stream, a tool, an approval or OpenCode; it ran again in a new session. Repeated stops after `model request N was sent` point at the provider. Raise the setting only if a model really needs longer for one answer (the live stages recorded before 0.5.0 stayed under 151 s without any event). |

@@ -46,6 +46,20 @@ await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-scale-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
+/**
+ * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
+ * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
+ */
+function gitIn(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+// The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
+// private session may read of them is asked of AZPR's permission hook.
+gitIn(dirs.work, 'init', '-q');
+gitIn(dirs.work, 'commit', '-q', '--allow-empty', '-m', 'Fixture project');
 const files = Array.from({ length: 120 }, (_, i) => `/src/module-${String(Math.floor(i / 10)).padStart(2, '0')}/file-${String(i).padStart(3, '0')}.ts`);
 const requests = [], receipts = [];
 // The level the rating gives a finding follows the place of its file in its shard of 24 files: every third one is low.
@@ -346,7 +360,7 @@ try {
     assert.match(shared[0].comments[0].content, new RegExp('^' + escaped('🔴 high: State lost where the guard was dropped\n\nTrigger, evidence and correction.\n\n' +
       '**📍 Also at** (the same defect; fix these places with it):\n' + grouped.slice(1).map(({ id, location }) => `- \`${location.replace(/^head:/, '')}\` (${id})`).join('\n') +
       `\n\n---\n${DISCLOSURE}\n\n`) + '<!-- azpr-comment:[a-f0-9]{32} -->\n\n<!-- azpr-comment:[a-f0-9]{32} -->$'), shared[0].comments[0].content);
-    assert.match(posted, new RegExp(`^- ${grouped.map(f => f.id).join(', ')} \\(${escaped(files[0])}:1\\): VERIFIED; thread=\\d+$`, 'm'), 'The receipt names the findings of the shared comment.');
+    assert.match(posted, new RegExp(`^- ${grouped.map(f => f.id).join(', ')} \\(\`${escaped(files[0])}:1\`\\): VERIFIED; thread=\\d+$`, 'm'), 'The receipt names the findings of the shared comment.');
     assert.match(summary, /^high: 20 · medium: 0 · low: 10$/m, 'The summary counts the rated levels.');
     for (const { id } of grouped) assert.match(summary, new RegExp(`\\| 🔴 high \\| ${id} — `), `${id} keeps its row in the summary index.`);
     assert.equal(planningMost, 2, 'Two planning pages were in flight at once, never more.');

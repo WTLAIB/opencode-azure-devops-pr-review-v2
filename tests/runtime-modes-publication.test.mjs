@@ -11,7 +11,7 @@ import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustment
 import { azureError } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
-  deferred, duplicateFixture, finding, findingPerFile, fixture, noCommentStep, offer, ownFinding, panelSource,
+  deferred, duplicateFixture, finding, findingPerFile, fixture, noCommentStep, offer, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
   savedReviews, sleep, stageRecords, twoPullRequests, until, within
 } from './runtime-fixture.mjs';
@@ -37,8 +37,8 @@ test('/pr-quick is the same review with its own models: one pass per shard, the 
   assert.deepEqual(saved.final.dispositions.map(d => `${d.id}:${d.status}:${d.shard}`), ['F-1:REPORTED:1/2', 'F-2:REPORTED:2/2']);
   assert.deepEqual(saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 1, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 });
   const report = f.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text;
-  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Round 1\*\* · reviewed up to `b{12}`\n\n\*\*Cannot be wrapped up yet\*\*: 2 high \(F-1, F-2\)\.\n\nFix what is in the way, push, then run `\/pr-quick --since`\. [^\n]+\n\n[^\n]+ it is no approval\.\n\n\*\*Reported findings were checked by their reviewer against the source; no separate verification ran\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
-  assert.match(report, /One reviewer session per shard reviewed the changed files\. /);
+  assert.match(report, /^# AZPR [a-f0-9]{8} — COMPLETE\n\n\*\*Round 1\*\* · reviewed up to `b{12}`\n\n\*\*Cannot be wrapped up yet\*\*: 2 high \(F-1, F-2\)\.\n\nFix what is in the way, push, then run `\/pr-quick --since`\. [^\n]+\n\n[^\n]+ it is no approval\.\n\n\*\*Each reported finding was checked against the source only by the reviewer that reported it\.\*\*\n\n\*\*Coverage:\*\* complete — 2\/2 changed file\(s\) reviewed\n\n/);
+  assert.match(report, /One reviewer session per shard was asked to review the changed files\. /);
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW; source review=/);
   assert.equal(f.sessionsFor('azpr-quick-comment-plan').length, 1, 'The quick reviewer model plans the comments.');
@@ -253,7 +253,7 @@ test('reviews of the same head: a comment whose marker is on the PR is not poste
   await f.command('pr-review');
   const same = await f.command('pr-comment', '--publish');
   assert.match(same, /PR summary: ALREADY_PRESENT/);
-  assert.match(same, /F-1 \(\/src\/Main\.java:1\): ALREADY_PRESENT/);
+  assert.match(same, /F-1 \(`\/src\/Main\.java:1`\): ALREADY_PRESENT/);
   assert.equal(f.azure.state.threads.length, 2, 'The quick comments stay; nothing is reposted or relabelled.');
   // 2. Another defect on the same anchor has ordinal 1: a new inline comment and a new summary.
   const g = await fixture(t, { settings: quickSettings });
@@ -261,8 +261,8 @@ test('reviews of the same head: a comment whose marker is on the PR is not poste
   await g.command('pr-comment', '--publish');
   await g.command('pr-review');
   const more = await g.command('pr-comment', '--publish');
-  assert.match(more, /F-1 \(\/src\/Main\.java:1\): ALREADY_PRESENT/);
-  assert.match(more, /F-2 \(\/src\/Main\.java:1\): VERIFIED/);
+  assert.match(more, /F-1 \(`\/src\/Main\.java:1`\): ALREADY_PRESENT/);
+  assert.match(more, /F-2 \(`\/src\/Main\.java:1`\): VERIFIED/);
   assert.match(more, /PR summary: VERIFIED/);
   assert.equal(g.azure.state.threads.length, 4);
   // 3. The same head reviewed once more with the same findings: every comment of the second review is one the PR
@@ -272,7 +272,7 @@ test('reviews of the same head: a comment whose marker is on the PR is not poste
   const repeated = await g.command('pr-comment', `${second} --publish`);
   assert.match(repeated, new RegExp(`\\] POSTED; source review=${second}\\n`));
   assert.match(repeated, /\nPublication \(ALREADY_PRESENT=3\):\n/);
-  for (const item of ['PR summary', 'F-1 \\(/src/Main\\.java:1\\)', 'F-2 \\(/src/Main\\.java:1\\)']) assert.match(repeated, new RegExp(`\\n- ${item}: ALREADY_PRESENT; thread=\\d+\\n`));
+  for (const item of ['PR summary', 'F-1 \\(`/src/Main\\.java:1`\\)', 'F-2 \\(`/src/Main\\.java:1`\\)']) assert.match(repeated, new RegExp(`\\n- ${item}: ALREADY_PRESENT; thread=\\d+\\n`));
   assert.equal(g.azure.callsTo('createThread').length, writes, 'Nothing was written.');
   assert.equal(g.azure.state.threads.length, 4);
 });
@@ -402,7 +402,7 @@ test('every stage keeps its usable items when a correction turn fails: ratings, 
   const [planner] = (await stageRecords(plan)).filter(stage => stage.role === 'azpr-quick-comment-plan');
   assert.deepEqual([planner.repairs.length, planner.repairFailure.failureClass], [1, 'permanent']);
   assert.match(plan, /^\[AZPR [a-f0-9]{8}\] PREVIEW; source review=/);
-  assert.match(plan, /\nInline comments prepared: 1\n\n### F-1 — \/a\.ts:1-1\n/);
+  assert.match(plan, /\nInline comments prepared: 1\n\n### F-1 — `\/a\.ts:1-1`\n/);
   assert.match(plan, /\n- F-2: No inline comment: the anchor text was not found in the HEAD source;/);
 });
 
@@ -626,7 +626,7 @@ test('one defect that two shards reported is one finding once the duplicate chec
   assert.match(preview, /Inline comments prepared: 1\n/);
   assert.match(preview, /high: 1 · medium: 0 · low: 0/);
   assert.equal(Object.hasOwn(f.sessionsFor('azpr-quick-comment-plan')[0].packet, 'mergeCandidates'), false);
-  assert.match(await f.command('pr-comment', '--publish'), /F-1 \(\/src\/A\.java:1\): VERIFIED/);
+  assert.match(await f.command('pr-comment', '--publish'), /F-1 \(`\/src\/A\.java:1`\): VERIFIED/);
   assert.equal(f.azure.state.threads.length, 2, 'One summary and one inline comment.');
 
   // The check found no duplicate: the two findings stay two, each with its comment, and the planner of a review of
@@ -952,6 +952,7 @@ test('/pr-stop cancels an automatic comment step like any run; no preview is kep
   assert.match(await f.command('pr-stop', ''), new RegExp(`\\[AZPR ${reviewId(started)}\\] Authorization revoked and cancellation requested`));
   const step = await commentStep(f, receipt);
   assert.match(step.receipt, /\] CANCELLED; source review=/);
+  assert.deepEqual(panelOf(f), [reviewId(started), 'CANCELLED', ['Preview comments', 'Adjust findings…']], 'The panel offers to plan again.');
   release.resolve();
   const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${reviewId(receipt)}.json`), 'utf8')).body);
   assert.equal(saved.plan, null);

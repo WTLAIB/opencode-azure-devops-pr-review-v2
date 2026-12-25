@@ -389,8 +389,8 @@ comment means that this comment, with these places, is there.
 It follows that a shared comment and a comment for one place do not find
 each other by marker, and one could be posted next to the other on the same
 lines. Planning avoids that, with the comments the pull request had when
-planning began. A shared comment carries a second hidden marker, made of its
-file and quoted lines only, which says "a comment for several places stands
+planning began. A shared comment carries a second hidden marker, made of the
+PR, its file and its quoted lines only, which says "a comment for several places stands
 here" and which nothing but this rule reads:
 
 - A **shared comment** on quoted lines that already carry a comment of
@@ -696,8 +696,8 @@ Each item ends with `<!-- azpr-comment:<32 hex> -->`:
 - A comment for one defect at several places: hash of PR identity, file
   path, normalized anchor text, the other places it lists, and an ordinal
   for two such comments that are alike in all of these (two defects at the
-  same places). Before it stands a second marker, of the file path and
-  anchor text only, which planning reads and publication does not (see
+  same places). Before it stands a second marker, of the PR, the file path
+  and the anchor text only, which planning reads and publication does not (see
   [one defect at several places](#one-defect-at-several-places)).
 - Summary: hash of PR identity, reviewed head and the inline markers (for a
   comment at several places, its own), so a new review of the same commit

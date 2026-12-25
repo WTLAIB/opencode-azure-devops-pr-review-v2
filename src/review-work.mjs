@@ -180,7 +180,7 @@ async function describeMove(ctx, run, snapshot, freshness, reported) {
   const move = { reviewed: snapshot.head, current: freshness.head, reviewedIteration: snapshot.iteration ?? null, currentIteration: freshness.iteration ?? null, checkedAt: freshness.checkedAt };
   try {
     const listed = await ctx.azure.changesBetween(run, snapshot, move.reviewedIteration, move.currentIteration);
-    const paths = new Set(listed.files.flatMap(file => [file.path, ...(file.originalPath ? [file.originalPath] : [])]));
+    const paths = new Set(listed.named);
     Object.assign(move, { files: listed.files.map(file => file.path), complete: listed.complete,
       findings: reported.filter(row => paths.has(locationPath(row.finding?.location))).map(row => row.id) });
   } catch (error) {
@@ -541,9 +541,9 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
  * a usable review never makes a commentable COMPLETE, zero findings never hide
  * files that were not reviewed, and a pass that fails leaves the others' work.
  *
- * A review of what changed since an earlier one (`request.since`) runs the same stages on fewer files
- * (`prepareSince` in since.mjs settles which, or why no review is made): its reviewers are given the files whose
- * diff is not the one the earlier review reviewed, as any reviewer is given files. What became of the earlier
+ * A review of what changed since an earlier one (`request.since`) runs the same stages on the files that
+ * `prepareSince` in since.mjs settles (or it says why no review is made): those whose diff is not the one the earlier
+ * review reviewed, or all where one left the PR, given to its reviewers as any files are. What became of the earlier
  * review's findings is checked in sessions of its own in the same pool (fix-check.mjs). An earlier finding keeps its
  * ID and level; new findings are numbered after the highest number the chain of reviews has used. All earlier
  * findings, also those the check calls fixed, take part in the duplicate check as findings of one source, where the
@@ -563,6 +563,7 @@ export async function runReview(ctx, run, request) {
   const checks = since ? checkTasks(since, roleFor(run.profile, 'fix-check')) : [], asked = checks.reduce((sum, task) => sum + task.rows.length, 0);
   if (since) {
     progress(run, `Since review ${since.review} of ${since.commit.slice(0, 10)}: ${since.reviewed.length} file(s) are reviewed now and ${since.carried.length} are carried. ` +
+      (since.left ? `${since.left} of that review's files left the PR, so every file is reviewed again. ` : '') +
       (asked ? `${asked} earlier finding(s) are checked in ${checks.length} session(s), to say which are fixed.` : 'No earlier finding has to be checked.'));
   }
   // Without files to review now (a merge of the target that touched no file of the PR, say) no reviewer runs.

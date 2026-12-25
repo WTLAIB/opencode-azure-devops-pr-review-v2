@@ -45,7 +45,7 @@ written, and write a new one there, not here.
   under its index, since the places it lists are that commit's. Posting a saved preview runs no
   model: it reads neither the model catalog nor the private agents (the step
   that follows a review made with `--since` by itself reads both, since it may
-  have to plan: see that review's rules). Re-running is always safe. The PR's
+  have to plan: see that review's rules). Re-running is safe. The PR's
   status stops nothing: a completed or abandoned PR (merged before its review
   was commented on, say) is checked, reviewed and commented on like an active
   one, and the check and the publication receipt name that status.
@@ -183,5 +183,5 @@ written, and write a new one there, not here.
   one place do not find each other by marker, so planning keeps them off
   each other's quoted lines (`occupiedLines` in `comments.mjs`, with the
   markers the PR had when planning began; the prompt says so too): the
-  shared comment carries a second marker for this, made of its path and
-  quoted lines only (`linesMarker`), which nothing but that rule reads.
+  shared comment carries a second marker for this, made of the PR, its path
+  and its quoted lines only (`linesMarker`), which nothing but that rule reads.

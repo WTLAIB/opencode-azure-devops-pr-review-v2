@@ -281,28 +281,35 @@ function knownState(row, origin, { earlier, head }) {
  *   bytes at X and at Y under the saved path, maps to lines that are unchanged, consecutive and the same occurrence
  *   (`map`, a `rangeMapper` from X to Y). A BASE finding's are where the base (`base`: B_Y) or its file's fingerprint
  *   is the earlier review's. Otherwise its place is the file alone, without lines, which carries no inline comment.
+ *   Where Y is the commit it was reported at and not the earlier review's (a push took the PR back to it), its place is
+ *   the one it was reported at (`origin`), wherever it stood since: the same commit has the same lines. A finding that
+ *   was reported at BASE stands there only where the base is known to be the one the PR had then (`baseThen`), and is
+ *   followed like any other where it is not.
  * - A MERGED row stays an alias of the finding it was merged into where that one is kept, and is retired with it
  *   otherwise (`merged`). Retired too: a NEEDS_INFO row (`needs-info`), and a REPORTED one whose location names no
  *   file (`location`), which no review saves.
  * `inline` is decided anew against L_Y by the review check's rule. A read that fails for another reason than a
  * missing, binary or too large file rejects: no place is given up because a read failed. Which failure is a missing
  * file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there).
- * @param {{earlier: object, head: string, base: string, listX: Map<string, object>, listY: Map<string, object>, renames?: string[][], changes: object[], map: Function}} input `head` and `base` are Y and B_Y
+ * @param {{earlier: object, head: string, base: string, baseThen?: string|null, listX: Map<string, object>, listY: Map<string, object>, renames?: string[][], changes: object[], map: Function}} input `head` and `base` are Y and B_Y; `baseThen` is the base when the PR was at Y before
  * @returns {Promise<{rows: object[], retired: object[], placed: Map<string, string>}>} the kept rows in the earlier review's order, what was retired, and by ID where the findings stand at Y whose lines are shown unchanged
  */
-export async function carryFindings({ earlier, head, base, listX, listY, renames = [], changes, map }) {
+export async function carryFindings({ earlier, head, base, baseThen = null, listX, listY, renames = [], changes, map }) {
   const changeOf = new Map((changes ?? []).map(change => [change.path, change]));
   const decided = new Map(), placed = new Map(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
-  const rows = earlier.final.dispositions;
+  const rows = earlier.final.dispositions, parts = location => LOCATION.exec(String(location ?? '').trim());
   for (const row of rows) {
     if (row?.status !== 'REPORTED') continue;
-    const match = isObject(row.finding) ? LOCATION.exec(String(row.finding.location ?? '').trim()) : null;
-    if (!match) { decided.set(row.id, retire(row, 'location', retiredText(row.finding))); continue; }
-    const was = row.finding.location, side = match[1] ?? 'head', path = match[2], file = `${match[1] ? `${match[1]}:` : ''}${path}`;
+    if (!isObject(row.finding) || !parts(row.finding.location)) { decided.set(row.id, retire(row, 'location', retiredText(row.finding))); continue; }
+    const was = row.finding.location, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
+    const then = origin.commit === head && head !== earlier.snapshot.head ? parts(origin.location) : null;
+    const back = then !== null && (then[1] !== 'base' || base === baseThen), from = back ? origin.location : was;
+    const match = parts(from), side = match[1] ?? 'head', path = match[2], file = `${match[1] ? `${match[1]}:` : ''}${path}`;
     const start = match[3] ? Number(match[3]) : null, end = match[4] ? Number(match[4]) : start;
     const linesNow = async () => {
       if (!start) return null;
+      if (back) return from;
       if (side === 'base') return base === earlier.snapshot.base || sameFingerprint(baseEntry(listX, path), baseEntry(listY, path)) ? was : null;
       if (replaced(path)) return null;
       if (sameFingerprint(listX.get(path), listY.get(path))) return was;
@@ -310,7 +317,7 @@ export async function carryFindings({ earlier, head, base, listX, listY, renames
       if (mapped.problem) return null;
       return mapped.start === start && mapped.end === end ? was : `${file}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}`;
     };
-    const lines = await linesNow(), location = lines ?? file, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
+    const lines = await linesNow(), location = lines ?? file;
     if (lines) placed.set(row.id, lines);
     const { check, origin: said, unsettled, ...kept } = row;
     decided.set(row.id, { carried: { ...kept, finding: { ...row.finding, location },
@@ -437,13 +444,14 @@ export function fixedComments(comments, retired) {
  *     base, or its head is not the source commit that the record of its own iteration names;
  *  5. the iterations do not fit: i_Y is earlier than i_X; i_Y is i_X and Y or B_Y is not the earlier review's; or
  *     Azure DevOps no longer has iteration i_X as the earlier review saw it;
- *  6. Y is not X, and Azure DevOps' commit comparison does not show X as an ancestor of Y (a rebase or a force push
- *     that left X out of Y's history): its answer must name X and Y as its two ends, X as their common commit and
- *     Y as behind by none;
+ *  6. Y is not X, and Azure DevOps does not have X any more, or does not name X and Y as the two ends of its
+ *     comparison of the two commits. X need not be in Y's history: a rebase or a force push may have replaced it, and
+ *     nothing here is decided from history, only from the two iterations' lists and the files' bytes at X and Y;
  *  7. L_X as Azure DevOps lists it now is not whole, gives a path in two entries, or is not the list the earlier
  *     review saved;
- *  8. a path of L_X is no path of L_Y (a change taken back, a file renamed);
- *  9. i_Y is later than i_X and Azure DevOps' comparison of the two iterations is not whole;
+ *  8. i_Y is later than i_X and Azure DevOps' comparison of the two iterations is not whole;
+ *  9. a path of L_X, or one that a finding the earlier review reports is on at HEAD, is no path of L_Y because its
+ *     file was renamed: L_Y or that comparison names it together with another path that L_Y has, and not as L_X had it;
  * 10. Y is X, no file is left to review and no finding is left to check (`knownState`).
  * Where i_Y is i_X no request is made for 5 to 9: L_X is the snapshot's own list. A list is whole only where its
  * pages continued each other to a plain end (`iterationChanges` in azure.mjs). A request that fails is none of
@@ -477,41 +485,57 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   const later = iY > iX;
   if (Y !== X) {
     const compared = await azure.commitsCompared(run, snapshot, X, Y);
-    if (compared.missing || compared.base !== X || compared.target !== Y || compared.common !== X || compared.behind !== 0) {
-      refuse('history', `the commit review ${earlier.id} reviewed (${short(X)}) is not shown to be in the history of the PR's source now (${short(Y)}), as after a rebase or a force push. A review of what changed since it is not made across rewritten history.`);
+    if (compared.missing || compared.base !== X || compared.target !== Y) {
+      refuse('history', `Azure DevOps gives no comparison of the commit review ${earlier.id} reviewed (${short(X)}) with the PR's source now (${short(Y)}), as where a force push replaced that commit and Azure DevOps no longer has it.`);
     }
   }
   const listX = later ? await azure.iterationList(run, snapshot, iX) : { files: listing.files, plain: listing.plain };
   if (!listX.plain) refuse('list', `Azure DevOps' list of the files of iteration ${iX}, which review ${earlier.id} reviewed, is not complete now.`);
   if (listsTwice(listX.files)) refuse('list', `Azure DevOps lists a path twice among the files of iteration ${iX}, which review ${earlier.id} reviewed, so nothing shows which of the two entries its file is.`);
   if (!sameList(R.changes, listX.files)) refuse('list', `Azure DevOps lists other changed files for iteration ${iX} now than review ${earlier.id} saved.`);
-  const left = [...listX.files.keys()].filter(path => !listing.files.has(path)).length;
-  if (left) refuse('left', `${left} of the changed files of review ${earlier.id} are no longer among the PR's changed files.`);
   const compared = later ? await azure.changesBetween(run, snapshot, iX, iY) : null;
   if (compared && !(compared.complete === true && compared.plain === true)) refuse('comparison', `Azure DevOps' comparison of iterations ${iX} and ${iY} of the PR is not complete.`);
+  // The files of the earlier review that are no longer among the PR's changed files, and for a rename those that a
+  // finding of it is on: such a file can have left in an earlier round. For one that was renamed no review is made: what
+  // is known of it stands at its old path, a reviewer files the same problem at the new one, and the duplicate check,
+  // which compares the reports of one file, would leave both. A file that is as the earlier review saw it took nothing
+  // over since: Azure DevOps names such files as renamed from one another too.
+  const outside = path => !listing.files.has(path), left = [...listX.files.keys()].filter(outside);
+  const holding = earlier.final.dispositions.filter(row => row?.status === 'REPORTED').map(row => LOCATION.exec(String(row.finding?.location ?? '').trim()));
+  const gone = new Set([...left, ...holding.filter(match => match && match[1] !== 'base').map(match => match[2]).filter(outside)]);
+  const took = path => !outside(path) && !sameFingerprint(listX.files.get(path), listing.files.get(path));
+  const renamed = new Set();
+  for (const paths of [...(compared?.renames ?? []), ...[...listing.files.values()].filter(file => text(file.originalPath)).map(file => [file.path, file.originalPath])]) {
+    for (const path of paths) if (gone.has(path) && paths.some(other => other !== path && took(other))) renamed.add(path);
+  }
+  if (renamed.size) refuse('renamed', `${renamed.size} file${renamed.size === 1 ? '' : 's'} that review ${earlier.id} lists or has a finding on ${renamed.size === 1 ? 'was' : 'were'} renamed since.`);
   const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;
   // A record without the files of each pass passed the check above: every pass reviewed every file.
   const covered = path => (passes ? passes.length === reviewers && passes.every(files => files.has(path)) : true);
-  const scope = reviewScope({ listX: listX.files, listY: listing.files, named: compared ? new Set(compared.named) : null, renames: compared?.renames ?? [], covered });
+  // Any other one left with its change (taken back, or an added file deleted again). That can break a file that did not
+  // change, and no reviewer is given what is not in the PR: no file is carried then, and every file is reviewed again.
+  const scope = reviewScope({ listX: listX.files, listY: listing.files, named: compared ? new Set(compared.named) : null, renames: compared?.renames ?? [], covered: path => !left.length && covered(path) });
   const settled = row => row?.status !== 'REPORTED' || !isObject(row.finding) || knownState(row, originOf(row, earlier), { earlier, head: Y }) !== null;
   if (Y === X && !scope.reviewed.length && earlier.final.dispositions.every(settled)) refuse('nothing', `nothing changed since review ${earlier.id} (the PR is still at ${short(X)}), and that review reviewed every file in every pass.`);
 
   // A file is gone only where Azure DevOps says that no item is at its path in that commit: any other read that
   // fails (a 404 for the repository or the commit among them) ends the run, and no place is given up for it.
   const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y, { missing: noSuchFile });
-  const { rows, retired, placed } = await carryFindings({ earlier, head: Y, base: snapshot.base, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
-  // The commits the findings to check were reported at, each with the PR's merge base then (null where the
-  // iterations of that commit do not say one) and every entry of what changed since, as far as Azure DevOps says it.
+  // The iterations before this one whose source was a commit, and the PR's merge base then (null where they do not say one).
+  const recordsOf = commit => listing.iterations.filter(item => item.source === commit && item.id < iY);
+  const baseAt = commit => { const bases = new Set(recordsOf(commit).map(item => item.common)); return bases.size === 1 ? [...bases][0] : null; };
+  const { rows, retired, placed } = await carryFindings({ earlier, head: Y, base: snapshot.base, baseThen: baseAt(Y), listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
+  // The commits the findings to check were reported at, each with the base then and every entry of what changed since,
+  // as far as Azure DevOps says it.
   const origins = new Map();
   for (const { origin: { commit } } of rows.filter(row => row.status === 'REPORTED' && !row.check)) {
     if (origins.has(commit)) continue;
-    const records = listing.iterations.filter(item => item.source === commit && item.id < iY), bases = new Set(records.map(item => item.common));
-    const iteration = Math.max(0, ...records.map(item => item.id));
+    const iteration = Math.max(0, ...recordsOf(commit).map(item => item.id));
     const changed = commit === X ? compared : iteration ? await azure.changesBetween(run, snapshot, iteration, iY).catch(error => {
       if (run.active === false) throw error;
       return null;
     }) : null;
-    origins.set(commit, { commit, base: bases.size === 1 ? [...bases][0] : null, changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true });
+    origins.set(commit, { commit, base: baseAt(commit), changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true });
   }
   // What the earlier review says of the chain before it: only a review made with `--since` itself says anything, and
   // each value is taken by its form, as every reader of that record takes it.
@@ -545,7 +569,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   const same = Y === X ? null : sameCode({ X, Y, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], covered,
     read: (path, version) => azure.fileBytes(run, snapshot, path, version), stopped: () => run.active === false });
   return {
-    review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried,
+    review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried, left: left.length,
     rows, placed, origins, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,

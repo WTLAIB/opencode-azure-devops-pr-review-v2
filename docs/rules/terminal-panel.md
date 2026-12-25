@@ -46,7 +46,8 @@ written, and write a new one there, not here.
 - What can be picked is the runtime's word, never worked out from a document:
   `previewActions` (`comments.mjs`) writes it into the metadata of the notice
   that offers it (a preview's receipt, the saved preview shown again, the
-  receipt of a COMPLETE review that no preview follows by itself), and
+  receipt of a COMPLETE review that no preview follows by itself, and that of
+  a comment run that ended with no preview saved for its review), and
   `nextOf` (`tui-model.mjs`) checks every value before a command is made of
   it: IDs by their form, levels by name, the review against the one shown.
   Anything unexpected offers nothing, and only the notice that happened last
@@ -99,7 +100,10 @@ written, and write a new one there, not here.
   offer: whatever is saved then is saved after them.
   Under a report a preview is planned, never posted,
   and only while nothing has acted on that review since; a preview offers
-  what is done with that preview. The command locks are released before a
+  what is done with that preview. A planning that failed or was stopped and
+  left no preview encloses none: its receipt offers what the review's did, and
+  nothing where an earlier preview is still saved, which its receipt does not
+  show. The command locks are released before a
   run's sessions are cleaned up: a preview that another command adjusted,
   planned again or posted before its receipt is neither enclosed nor
   offered. Its run ends with a receipt of a status of its own (`REPLACED`),
@@ -267,7 +271,9 @@ written, and write a new one there, not here.
 - A row of a session says `running` while the host says so, then what the
   run's receipt says of its stage, and `finished` until a receipt names it:
   never the host's word for a session at rest, which reads like a fault for
-  a reviewer that has answered.
+  a reviewer that has answered. The rows stand in the order in which the
+  stages run (`PIPELINE`, which a test holds to `ROLES`), after the session
+  that holds the report and those of the run under way.
 - `/pr-panel` is the terminal part's only slash command. Add another only for
   what neither a setting nor OpenCode's own UI (its session list, say)
   already does; setup is reached through the server part's `/pr-setup` and
@@ -306,20 +312,29 @@ written, and write a new one there, not here.
   failed before it had a preview) is no document: the review's report stays.
 - The panel in a review's own session reads the conversation's notices and
   those of commands typed in that session, which the runtime answers there.
-  The host has another session's notices only while it is on screen or in a
-  tab: read them from the server, the inbox first and then the delivered
-  messages (a notice is delivered once its conversation's model runs, and
-  one delivered between the two reads must be in one of them), and keep with
-  the answer what arrives while it is under way. From the moment a session's
-  notices are asked for, every notice the host reports for it is kept,
-  whatever becomes of the requests; what the inbox answered is kept when the
-  messages cannot be read; a session is not let go, however many others are
-  read meanwhile, while a read of it is under way, and such a session takes
-  no place among the ones read last, so that what was read stays held while
-  other reads wait; one lookup of a session, or its wait for the next
-  attempt, exists at a time however often the panel asks. What was asked before a reconnection is dropped when it answers. This reading lives in
-  `createReader` (`tui-model.mjs`), not in the view, so that its order and
-  its races are tested with delayed answers; keep it there.
+  Wherever it is shown, read the conversation's notices from the server, once:
+  the host has them only of the conversation on screen, of open tabs and of
+  the few used last, and then only those among its newest messages, of which
+  every step of a model is one. Read the inbox first and then the delivered
+  messages of the kind AZPR writes, all of them, page by page (a notice is
+  delivered once its conversation's model runs, and one delivered between the
+  two reads must be in one of them), and keep with the answer what arrives
+  while it is under way. Of an inbox, too, hold only that kind: a prompt that
+  waits there comes with its attachments. Until that read ends the panel does
+  not say that there is no run. When OpenCode says that a person's undo took
+  messages away (`session.revert.committed`), drop what was read and read
+  again, as after a reconnection, and after both ask again for the sessions of
+  the conversation on screen. From the moment a session's notices are asked
+  for, every notice the host reports for it is kept, whatever becomes of the
+  requests; what the inbox answered is kept when the messages cannot be read; a
+  session is not let go, however many others are read meanwhile, while a read
+  of it is under way, and such a session takes no place among the ones read
+  last, so that what was read stays held while other reads wait; one lookup of
+  a session, or its wait for the next attempt, exists at a time however often
+  the panel asks. What was asked before a reconnection is dropped when it
+  answers. This reading lives in `createReader` (`tui-model.mjs`), not in the
+  view, so that its order and its races are tested with delayed answers; keep
+  it there.
 - The Markdown shown is the Markdown saved: only the cells of the summary
   table are decoded, each character escaped so that it stays literal as on
   the PR, and only AZPR's marker lines are left out. Both only where the
@@ -356,5 +371,7 @@ written, and write a new one there, not here.
 - A panel that opens by itself never keeps the keyboard, never takes a screen
   too narrow for two panes and never replaces another plugin's panel; where it
   cannot open like that, it says that something is ready.
-- The host drops the data of sessions that are neither on screen nor in a tab:
-  read another session's inbox from the server, not from the host's cache.
+- The host drops the data of sessions that are neither on screen nor in a tab,
+  and of those that are it loads the newest messages only: read another
+  session's inbox, and any conversation's notices, from the server and not
+  from the host's cache.

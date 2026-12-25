@@ -126,7 +126,7 @@ Paths are relative to
 | The PR's commit messages (newest 100), reviewer context | `GET pullRequests/{id}/commits?$top=100` | Code (Read) |
 | Only for a review made with `--since`: the changed files of the iteration the earlier review reviewed, as listed now | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=` | Code (Read) |
 | Only for a review made with `--since`, where the PR has a later iteration: what changed since the iteration the earlier review reviewed, and since each older one at which a finding that is still open was reported | `GET pullRequests/{id}/iterations/{n}/changes?$top=2000&$skip=&$compareTo={m}` | Code (Read) |
-| Only for a review made with `--since`, where the source commit changed: whether the commit the earlier review reviewed is in the history of the source now | `GET diffs/commits?baseVersion={X}&baseVersionType=commit&targetVersion={Y}&targetVersionType=commit&$top=1` | Code (Read) |
+| Only for a review made with `--since`, where the source commit changed: whether Azure DevOps still has the commit the earlier review reviewed and compares it with the source now | `GET diffs/commits?baseVersion={X}&baseVersionType=commit&targetVersion={Y}&targetVersionType=commit&$top=1` | Code (Read) |
 | Discussions, existing markers and read-back; for a review made with `--since` also which comments of fixed findings are still open, where there is such a comment | `GET pullRequests/{id}/threads` | Code (Read) or Pull Request Threads |
 | Summary and inline comments | `POST pullRequests/{id}/threads` | Pull Request Threads (Read & write) or Code (Read & write) |
 | File content and folder listings at a commit | `GET items?path=…` / `GET items?scopePath=…&recursionLevel=…` with `versionDescriptor.versionType=commit` | Code (Read) |
@@ -228,12 +228,14 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   made. Each file's entry is compared between the two iterations by its path,
   change types, earlier path and the object IDs Azure DevOps gives for its two
   sides, and the comparison of the two iterations (`$compareTo`) is a second
-  witness: a file that either calls changed is reviewed. The commit comparison
-  must name the earlier review's commit as the common commit of the two and
-  report `behindCount` 0; any other answer does not show that commit to be in
-  the source's history (as after a rebase or a force push), and no review is
-  made. The iteration the earlier review reviewed must still be listed with
-  the same source and common commits and the same files. To follow a finding's
+  witness: a file that either calls changed is reviewed. (It also names files
+  whose content is the same at both commits, some as renamed from one another:
+  they are reviewed once more.) The commit comparison must name the two commits
+  as its ends; an answer that a commit does not exist, as when Azure DevOps no
+  longer has one that a force push replaced, means that no review is made.
+  Nothing is asked of the source's history, so a rebase or a force push is a
+  push like any other. The iteration the earlier review reviewed must still be
+  listed with the same source and common commits and the same files. To follow a finding's
   lines, its file is read at both commits: the file counts as not there only
   where Azure DevOps answers with its own error for a missing item
   (`GitItemNotFoundException`), and a 404 that names the commit or the
@@ -255,11 +257,17 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 - Writes are never retried. A write whose outcome is unknown (timeout, a lost
   connection after sending, or a 5xx from a proxy or gateway that may have
   forwarded it) is recorded as uncertain and resolved by reading the markers
-  back; publishing again is always safe.
+  back; publishing again sends it only once 15 minutes have passed without its
+  marker ([publication](COMMENTING.md#publication)).
 - A certificate that is not trusted fails at once: the handshake failed, so
   nothing was sent. An error answer without Azure DevOps' `X-TFS-ProcessId`
   response header (which Azure DevOps puts on every answer) is reported as the
-  answer of a proxy or gateway, not as a PAT or permission problem.
+  answer of a proxy or gateway, not as a PAT or permission problem. So is an
+  HTML page with status 200 and without that header where a file or the
+  repository archive was asked for: it is never taken for the file. A 203
+  answer, with which Azure DevOps refuses a PAT, and a redirect are read as a
+  refused PAT whoever sent them, so also a proxy's own sign-in page that comes
+  as either.
 - The text of a file is read once per run and cached; binary files (a NUL byte
   in the first 8,000 bytes) and files over 10 MB are reported, not shown. A
   publication to a PR that moved reads the bytes of each file it places
@@ -270,7 +278,7 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 
 | Message | Meaning |
 | --- | --- |
-| `Azure DevOps rejected the PAT for organization "x" (HTTP 203)` (or 401) | The PAT is invalid, expired, revoked or not valid for this organization. Azure answers with a sign-in page (HTTP 203) instead of 401. |
+| `Azure DevOps rejected the PAT for organization "x" (HTTP 203)` (or 401) | The PAT is invalid, expired, revoked or not valid for this organization. Azure answers with a sign-in page (HTTP 203) instead of 401. Where the PAT is in order, look at the proxy: its own sign-in page, sent as HTTP 203 or as a redirect, is reported the same way. |
 | `Azure DevOps refused … (HTTP 403 …)` | The PAT lacks a scope or the user lacks access to the project or repository. |
 | `azure.patFile could not be used (…)` | The file is missing, a symbolic link, not a regular file, owned by another user, accessible by group or others (`chmod 600` it) or larger than 4 KB. |
 | `azure.patFile must hold only the Azure DevOps PAT (…)` | The file is empty, holds more than one token or still a placeholder. |

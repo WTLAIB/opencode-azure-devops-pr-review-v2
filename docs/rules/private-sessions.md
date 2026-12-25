@@ -38,8 +38,9 @@ written, and write a new one there, not here.
   that option holds exactly what they give (`claudeInstructions`), and empty
   it with them; where it holds anything else, or is missing, the parts and
   the option stay as they are. That is a rule for what OpenCode hands the
-  Claude Code program, and no more is claimed: what that program reads of
-  the working directory by itself was not tried with the real one. An option of that name on another provider's
+  Claude Code program, and no more is claimed: what that program adds by
+  itself is in [the team
+  guide](../ENTERPRISE.md#what-the-selected-model-receives). An option of that name on another provider's
   request decides nothing. The messages below are taken out either way.
   The conditions: [What a private session is not
   told](../ARCHITECTURE.md#what-a-private-session-is-not-told).
@@ -223,6 +224,17 @@ written, and write a new one there, not here.
   its session to settle.
   The conditions: [A turn, and what is open during
   it](../ARCHITECTURE.md#a-turn-and-what-is-open-during-it).
+- Of AZPR's own files a private session's native `read`, `glob` and `grep`
+  reach the pages its run hands it and nothing else: the `permission` hook
+  allows a path outside the project (`external_directory`) only below the data
+  directory of the run that the session's grant names (a comment run's is its
+  review's), never the state directory as a whole. That one holds the saved
+  reviews of other PRs and the earlier rounds of this one, which no model is
+  to know of but by what AZPR tells it. Its limits: a project that holds the
+  state directory itself, as a home directory does; a symbolic link in the
+  project that leads there, since OpenCode asks about a path as it is written
+  and follows a link without asking; and a shell command that the settings
+  allow.
 - What a session read is what its turns read, by the host's record and not
   by the time of a call: OpenCode names to a tool the assistant message that
   asked for the call, and a read counts for a finding only once the turn of

@@ -61,7 +61,7 @@ const published = native && process.argv[4] === '--package' ? process.argv[5] : 
 assert.ok(binary?.startsWith('/'));
 assert.ok(native || process.argv[3] === undefined, 'The only option is --native.');
 assert.ok(process.argv.length <= 4 || (published && process.argv.length === 6), 'Only --native accepts a following --package SPEC.');
-assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
+assert.equal(spawnSync('tmux', ['-V'], { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' }).status, 0, 'tmux is required: the fixture runs the TUI in it and reads its screen.');
 await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-tui-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
@@ -285,8 +285,9 @@ async function spot(text) {
 async function dragInPanel(from, to) {
   await dragAt(await spot(from), await spot(to));
 }
-/** A mouse report as the terminal sends it (SGR): `code` 0 the left button, 32 a movement with it held, 64 and 65 a
- * notch of the wheel up and down; `action` M a press or a movement, m a release. Columns and rows count from 1. */
+/** A mouse report as the terminal sends it (SGR): `code` 0 the left button, 32 a movement with it held, 35 one with no
+ * button held, 64 and 65 a notch of the wheel up and down; `action` M a press or a movement, m a release. Columns and
+ * rows count from 1. */
 const mouse = (code, column, row, action = 'M') => tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<${code};${column};${row}${action}`);
 /** The left button pressed at one place, moved in a few steps to another and let go there. */
 async function dragAt([fromColumn, fromRow], [toColumn, toRow]) {
@@ -404,6 +405,22 @@ async function steadyShot(ready, what) {
 }
 /** The size of the terminal, in cells: [columns, rows]. */
 const paneSize = () => ['pane_width', 'pane_height'].map(name => Number(tmux('display-message', '-p', '-t', 'azpr', `#{${name}}`).stdout.trim()));
+/**
+ * A click on a step of a panel that has just opened. On a busy machine OpenCode can draw a panel and not hand on the
+ * mouse events of the next moment: neither the press nor the release reaches it. So the pointer is moved onto the step
+ * first, as a person's is, and again until the step is drawn on the ground it has under the pointer; only then it is
+ * clicked. A movement changes nothing and can be made again; a second click could count twice.
+ */
+async function clickOpened(step) {
+  const [column, row] = await spot(step), fromEdge = column - paneSize()[0] - 1;
+  await see(() => {
+    const cells = capture()[row - 1] ?? [], ground = cells.at(fromEdge)?.bg;
+    if (ground !== undefined && ground !== cells.at(-1)?.bg) return true;
+    mouse(35, column, row);
+    return false;
+  }, `"${step}" was not drawn as the step under the pointer.`);
+  await click(step);
+}
 /**
  * What the scroll bar of an open panel must look like: drawn in its last column, over the content's right margin,
  * so that the column before it is blank and the text keeps its width; `close` two columns from the edge; the
@@ -646,7 +663,7 @@ try {
   await see(shown => !/\[s\] Stop this run…/.test(shown), 'A run that has ended is still offered to be stopped.');
   // Nothing more is coming of that run, and the panel does not say "yet" of it. It was stopped while its four
   // reviewer sessions were at work: no later stage had a session, and none of the four holds a report to keep.
-  await see(shown => /4 session\(s\) were deleted when their run ended\./.test(shown) && /This run ended with no report or preview to show\./.test(shown), 'The panel does not say that the stopped run left nothing to show.');
+  await see(shown => /4 session\(s\) were deleted when their run ended\./.test(shown) && /This run has no report or preview to show here: see its receipt\./.test(shown), 'The panel does not say that the stopped run left nothing to show.');
   const afterStop = await inbox();
   assert.ok(afterStop.some(text => text.startsWith(`[AZPR ${stopped}] Authorization revoked and cancellation requested`)), 'The runtime did not take the step like a typed /pr-stop, in the session on screen.');
   const cancelled = afterStop.find(text => text.startsWith(`[AZPR ${stopped}] CANCELLED`));
@@ -995,8 +1012,8 @@ try {
   assert.match(screen(), /F-3 — `refund` drops the guard/, 'The list does not show the finding in refund.ts.');
   type('F-1');
   // One frame shows F-1 with its level, no other finding, and no heading above F-1: the host draws a list with a
-  // search of its own flat.
-  await see(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
+  // search of its own flat. (The conversation beside the list shows the preview's headings: a finding's ID and its path.)
+  await see(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`|\/)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
     'Typing the ID did not list that finding alone, with its level and without a heading: the list was not searched by AZPR\'s own search.');
   key('Enter');
   await see(/F-1: how is it published\?/, 'Picking a finding did not ask what happens to it.');
@@ -1140,7 +1157,7 @@ try {
   await see(/\[r\] Review new commits…/, 'In the conversation the saved preview does not offer the next round.');
   // It asks first, with "no" first: Enter alone reviews nothing.
   const toldInOrigin = (await inbox()).length;
-  await click('Review new commits…');
+  await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'A click on the step did not ask before a review.');
   await see(/No, not now\s+If your fixes are not pushed yet/, 'Declining is not the first row, or does not say when to take it.');
   await see(/Yes, review it\s+No comments are prepared or posted/, 'The question does not say what becomes of the comments, which is this review\'s setting (afterReview: none).');
@@ -1284,7 +1301,7 @@ try {
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'In the fork the panel is not about what was said last.');
   assert.match(screen(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
-  await click('Review new commits…');
+  await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
   type('Yes');
   await sleep(400);
@@ -1300,14 +1317,38 @@ try {
   // 13. The step of a run under way stands where a step of its review stands once the run has ended. In a terminal of
   // 120 columns the panel is about half as wide and a preview's steps take two rows: a click aimed at "Stop this run…"
   // in the moment the run ends lands on "Reset adjustments…", which asks before it clears what a person adjusted.
+  // The conversation went on after the review, as it does while a model fixes what was found: its newest messages, all
+  // that a terminal loads of a conversation it opens, hold no notice of AZPR's. The panel is about the review all the same.
   await closeTerminal();
+  const went = requests.length;
+  for (let more = 1; more <= 10; more++) {
+    await api(`/api/session/${origin}/prompt`, { text: `One more thing (${more}).` });
+    await api(`/api/experimental/session/${origin}/wait`, {});
+  }
+  turns.push(...requests.slice(went));
+  const newest = (await api(`/api/session/${origin}/message?limit=20`)).data;
+  assert.ok(newest.length === 20 && newest.every(message => message.type !== 'synthetic'), `The conversation's newest messages still hold a notice, so this does not show what it is for: ${newest.map(message => message.type).join(', ')}`);
   await openTerminal(120, 46);
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'The panel does not offer the preview of the review made with --since.');
+  // A preview that is stopped while it is planned leaves none. The review's report stays, and the panel offers to plan
+  // the preview again.
+  holdThePlan();
+  await clickOpened('Preview comments');
+  const halted = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
+  await click('Stop this run…');
+  await see(/Stop this run\?/, 'The step did not ask before stopping the comment run.');
+  type('Yes');
+  await sleep(400);
+  key('Enter');
+  await see(new RegExp(`AZPR ${halted} · CANCELLED +close`), 'The comment run that was stopped did not end as CANCELLED.', 60000);
+  await see(shown => shown.includes('[c] Preview comments') && shown.includes('[a] Adjust findings…') && !shown.includes('[s] Stop this run…'), 'After a preview was stopped the panel does not offer to plan it again.');
+  plan();
+  result.halted = 'a preview that was stopped while it was planned is offered again';
   // The one step that is sent at once: it posts nothing and loses nothing. The planner's answer waits until the place
   // of the run's own step is known.
   holdThePlan();
-  await click('Preview comments');
+  await clickOpened('Preview comments');
   const planning = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
   await steadyShot(shot => shot.dump.includes('[s] Stop this run…'), 'The comment run under way does not offer to be stopped.');
   const stopAt = await spot('Stop this run…');
@@ -1356,10 +1397,27 @@ try {
   assert.equal(azure.state.threads.length, threadsThen, 'A preview posted something.');
   result.reset = `in a terminal of 120 columns (a panel of ${twoRows.width}) a click where "Stop this run…" stood until its run ended meets "Reset adjustments…", which asks first with "no" first; only "yes" lifts the adjustments`;
 
+  result.longConversation = 'the panel names the review and offers its steps in a conversation whose newest 20 messages hold no notice of AZPR\'s';
+
+  // 14. A person takes a prompt back and writes on: OpenCode removes that prompt and every message after it, here the
+  // notices of both previews too, and says so. The panel is about the review again, with its steps.
+  const undone = requests.length, lastPrompt = (await api(`/api/session/${origin}/message?type=user&limit=1`)).data[0];
+  await api(`/api/session/${origin}/prompt`, { text: 'And one last thing.' });
+  await api(`/api/experimental/session/${origin}/wait`, {});
+  turns.push(...requests.slice(undone));
+  const noticesKept = async () => (await api(`/api/session/${origin}/message?type=synthetic&limit=200`)).data.map(message => message.text ?? '');
+  assert.ok((await noticesKept()).some(text => text.startsWith(`[AZPR ${resetRun}] PREVIEW;`)), 'The notice of the last preview was not delivered, so this does not show what it is for.');
+  await see(shown => new RegExp(`AZPR ${resetRun} · PREVIEW +close`).test(shown), 'The panel does not show the last preview before the prompt is taken back.');
+  await api(`/api/session/${origin}/revert/stage`, { messageID: lastPrompt.id });
+  await api(`/api/session/${origin}/revert/commit`, {});
+  assert.ok(!(await noticesKept()).some(text => text.includes(`[AZPR ${resetRun}]`) || text.includes(`[AZPR ${planning}]`)), 'Taking the prompt back left notices of the previews.');
+  await see(shown => new RegExp(`AZPR ${sinceRun} · COMPLETE +close`).test(shown) && shown.includes('[c] Preview comments'), 'After a prompt was taken back the panel still shows a run whose notices are gone.');
+  result.undo = 'a prompt taken back with the notices after it: the panel is about the review before them again, with its steps';
+
   // What the panel must never do: ask a model, or fail to load.
   const conversationTurns = requests.filter(request => request.model === 'chat');
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
-  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s two prompts the conversation\'s: the panel asked none.');
+  assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s own prompts the conversation\'s: the panel asked none.');
   // Which model each stage asked: the second reviewer model only reviews; the first one also checks the
   // duplicates and the earlier findings, rates and plans the comments.
   assert.deepEqual([...new Set(requests.filter(request => request.model === SECOND).map(request => request.stage))], ['review']);

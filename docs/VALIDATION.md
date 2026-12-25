@@ -9,7 +9,7 @@ publication are separate claims; a passing fixture establishes only the
 first.
 
 Earlier records are not kept on `main`; [validation history](VALIDATION_HISTORY.md)
-links them as they were written: the acceptance of every release from 0.1.0 to 0.6.1, the
+links them as they were written: the acceptance of every release from 0.1.0 to 0.6.2, the
 comparisons of OpenCode releases up to 2.4.5, the live runs and measurements
 of those versions, and the MCP-based revisions before them. A record names
 the version it was made with and is not rewritten; when this page has grown
@@ -141,6 +141,8 @@ the symbols that the row names), where the behaviour is the same at 2.5.1 and
 | The error of `session.get` and `session.remove` for a missing session: `Session.NotFoundError` from 2.2.4 through 2.5.1, `SessionNotFoundError` from 2.6.0 | `host.mjs`; `rules/persistence.md`; ARCHITECTURE; tests | the background-compaction fixture with `--cleanup`, also on 2.5.0; source: `packages/plugin/src/promise/adapter.ts` (`isMissingSession`, `SessionNotFoundError`) |
 | A conversation nobody named has no stored title (2.3.0 to the tested version) | `host.mjs`; tests | the smoke's naming step; source: `packages/core/src/session.ts` (`Session.create`) and `packages/util/src/session-title-fallback.ts` (`displayLabel`) |
 | A forked conversation holds copies of the messages before the fork, with their texts and metadata, and none of what still waits in the inbox; the ID of a copy is the fork's own and the message's number, which has no leading zeros (seen on 2.5.0 and 2.6.7, 2026-12-24) | `tui-model.mjs`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's fork step, also on 2.5.0; source: `packages/core/src/session/projector.ts` (`projectFork`, `forkedID`) |
+| The terminal loads the newest 20 messages of a conversation it opens, and each step of a model is one; a session's messages can be listed by type, page by page, also those from before a compaction (seen on 2.5.0 and 2.6.7, 2026-12-26) | `tui-model.mjs`; `tui-view.jsx`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's conversation that went on after its review, also on 2.5.0; source: `packages/client/src/solid/data.ts` (`messagePageLimit`) and `packages/protocol/src/groups/message.ts` (`SessionMessagesQuery`) |
+| Where a person undoes a prompt and writes on, the prompt and the messages after it are taken away, and `session.revert.committed` says so once they are gone (seen on 2.5.0 and 2.6.7, 2026-12-26) | `tui-view.jsx`; `rules/terminal-panel.md`; ARCHITECTURE; tests | the panel fixture's prompt that is taken back, also on 2.5.0; source: `packages/schema/src/session-event.ts` (`RevertEvent`) and `packages/core/src/session/projector.ts` (`SessionEvent.RevertEvent.Committed`) |
 | An agent's default `external_directory` permission is `allow` (2.0.31 to the tested version) | `runtime.mjs`; tests | source: `packages/schema/src/agent.ts` (`default`) and `packages/core/src/agent.ts` (`Info.default`) |
 | 2.4.0 and later ask for every directory (`*`) for a shell command they cannot analyse | `runtime.mjs`; DEBUGGING | source: `packages/core/src/shell/permissions.ts` (`requests`) |
 | A managed `tool.use` deny refuses a permission request before a plugin's hook from 2.4.4 (a hook of its own through 2.4.3); from 2.4.4 a managed `experimental.tool.auto` deny turns a request the hooks did not refuse into a question | `runtime.mjs`; ARCHITECTURE; ENTERPRISE; VERIFICATION | source: `packages/core/src/managed-policy.ts` (`toolPolicy`) and `packages/core/src/permission.ts` (`evaluateInput`) |
@@ -182,6 +184,77 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.0 release candidate acceptance (2026-12-26)
+
+Commit `85397d8` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commit after it in the pull request changes documents only. The
+change from `3c07d71` lets `--since` go on after a rewritten history and where
+a file left the pull request, has the panel find a review that later messages
+pushed out of what the terminal loads, keeps a review's models from AZPR's
+other saved reviews, and corrects texts.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,110 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| A conversation that went on for ten messages after its review, opened again in the real terminal | The panel shows the review and its steps, on both releases. With the notices taken only from what the terminal holds, as before, that step fails on both. |
+| A prompt taken back there, with the notices of two previews after it | The panel is about the review again, with its steps, on both releases. Without the change that reads the notices again it goes on showing the preview that is gone. |
+| A comment preview stopped there while it was planned | The panel offers to plan it again, on both releases. With its receipt as before it offers nothing. |
+| The panel's reads page by page, on both releases | All of a conversation's 450 notices, in three pages. Of 120 sessions the conversation's 70, which were the oldest: before, the panel asked for the newest 50 five times and found none of them. |
+| A reviewer that searches AZPR's saved reviews with OpenCode's `grep`, and a comment planner that reads the data of its own run | The first is refused and the second answered, on both releases, in a project that does not contain AZPR's directory. With the whole directory allowed, as before, or none of it, the same runs fail. |
+| The same change pushed once in the ordinary way and once with rewritten history | Five cases, among them a rebase onto a changed target branch, two rebases in a row and a conflict on the line of a finding: the files reviewed and carried, the findings with their places and states, what the fix check is told and the requests made were the same both ways. |
+| A chain of reviews with `--since` over both versions | 0.10.1, then this version, then 0.10.1 again: each built on the review of the one before, and the last one listed, previewed and posted this version's findings. The round that 0.10.1 had refused after a forced push was made by this version. |
+| Files compared line by line, in the new way and the old | The same answers for 60,000 random pairs of files with random ranges. |
+| Deliberately broken copies | 88 single faults in the change, one at a time: each failed a unit test. |
+
+### Live, on Azure DevOps Services
+
+Two pushes to a test pull request, and reviews of it by scripted answers in the
+place of the models: Azure DevOps was only read, no model ran and no comment was
+posted. The first push replaced the history: one new commit on an older commit
+of the target branch, with one file changed. The second, an ordinary one, took
+two changes back, deleted an added file again and restored a deleted one.
+
+- After the forced push 0.10.1 refuses `--since`. This version reviewed 7 of the
+  10 files, carried 3 and checked all 9 earlier findings. From a review that
+  real models had made with 0.10.0 it went on as well.
+- After the ordinary one four files were no longer in the pull request. The 6
+  that are left were all reviewed again, and all 10 earlier findings checked:
+  "fixed" was accepted for the 4 on the files that left, since the answer could
+  name lines that had changed there. The tested commit gave the same findings,
+  places and states; the round after the forced push was made by an earlier
+  commit of the change.
+- The commit that the forced push replaced was still served, and compared with
+  the new one in both directions. For how long Azure DevOps keeps such a commit
+  is not known; AZPR says so where it is gone.
+- Azure DevOps names some files as renamed from one another although neither
+  changed, and lists one that is in the later list only because the other merge
+  base is another. Such files are reviewed again; none was overlooked.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code was finished, and then the change. Three separate sessions on `209fb28`
+found sixteen points, all of which held: among them a finding's place after a
+push back to the commit it was reported at, a file renamed after it had left,
+two texts whose end was cut, and sessions the panel no longer found after an
+undo. `9a65695` corrects them; reading AZPR's files through a symbolic link in
+the project stays a stated limit. The round on the corrections found that one of
+them lost the lines of findings at the merge base; `e87e021` corrects it, and
+the next round found nothing. One review of the whole pull request found no
+fault in the program; `85397d8` corrects what three texts and one test promised
+beyond what holds.
+
+### Not verified
+
+- No real model ran for this release. No prompt changed, and a review made
+  without `--since` sends its models what it did before.
+- No comment was posted on a review whose history had been rewritten. The
+  comments' lines are found in the contents of two commits, as before.
+- A page that a company proxy sends in place of a file was simulated, as was an
+  Azure DevOps that no longer has a commit.
 
 ## 0.10.1 after publication (2026-12-25)
 
@@ -1156,105 +1229,6 @@ One fresh full review at `3d516b6` found no blocker. The deferred edits at
 `9a225db` added tests for receipt labels, stop and two-slot dispatch, plus
 comments and documentation. The release test rejected a relative link in
 the notes. A correction review of just that link passed at `361521f`.
-
-## 0.6.2 after publication (2026-12-16)
-
-- **The tag and the release.** The annotated tag `v0.6.2` points at the merge
-  commit `aa69a1f`, whose tree is the candidate `dc6973f` that passed the
-  review. The GitHub Release's archive matches its checksum, is
-  byte-identical to GitHub's archive of the tag and installed with the
-  installer. The CI of `main` and of the tag passed.
-- **Published by the workflow** once the CI run of the push to `main` had
-  passed, after its own checks and the 955 tests: a clean export of the tag,
-  with npm 11.21.3, through trusted publishing and with no npm token. The
-  registry's integrity is that of the workflow's pack and of a pack of the
-  tag's export on the maintainer's machine; the registry's tarball has it,
-  its 34 files are the tag's, and `latest` names 0.6.2. The provenance names
-  this repository, `publish.yml` at `refs/tags/v0.6.2`, the tag's commit,
-  the run and the package's SHA-512.
-- **Installed from the registry and from the tag**, on OpenCode 2.5.1: each
-  passed the native smoke (151 model requests, 269 Azure DevOps calls), the
-  panel (47, 82) and the setup (0, 16), as the candidate installed from
-  GitHub had before the tag; a clean export of it had passed `npm ci`,
-  `npm run check` and the 955 tests, and its archive had installed.
-- **On one real machine.** The maintainer's machine went from 0.6.1 to
-  0.6.2 with the two plugin commands, with no restart of its OpenCode
-  service (2.5.1) and its settings file unchanged; its installed files are
-  the tag's (34 the same, none different). One `/pr-check` there, against
-  Azure DevOps Services, was READY in 4 s with every row `ok`, among them
-  "Running opencode-azure-devops-pr-review@0.6.2."; it ran no model and
-  wrote nothing to Azure DevOps.
-
-## 0.6.2 release candidate acceptance (2026-12-16)
-
-Environment: Ubuntu 22.04.5 under WSL2, Node 22.23.3, npm 10.9.9 and tmux
-3.2a; OpenCode CLI 2.5.1 and 2.5.0 installed from npm into disposable
-prefixes, as CI installs them, with isolated OpenCode profiles and the fake
-model and Azure DevOps services. No live model was run and no Azure DevOps
-organization was reached.
-
-0.6.2 takes out what only earlier versions needed and adds nothing. It is
-nine pull requests on `63a0d53` (0.6.1 and its record), merged as `975107e`,
-and the release's own, which sets the version and writes documents. Three of
-the nine change what AZPR does: the earliest supported OpenCode and the
-panel as JSX source (`bd41316`), the code that only an OpenCode before 2.5.0
-needed (`3184f33`), and the end of the support for settings and reviews of
-AZPR 0.4.x (`975107e`). The other six change documents, tests and CI; one
-of them takes the changelog and four unused pieces of code out of the
-package, and one lets a test set the time that the interrupt of a session
-is given. Two trees were run. The candidate is `d786697`: `975107e` with the
-version 0.6.2 and the install commands that name it. The release tree is the
-candidate with the release's documents (the changelog section, the release
-notes, the upgrade section of the installing guide and this record), first
-`765430b`; what ran on it was run again after each later change, which
-touched those documents only.
-
-| What was run | On | Result |
-| --- | --- | --- |
-| `npm run check` and `npm test` | the release tree, and a clean export of it after `npm ci` | Pass; 955 tests, all passing (1,028 in 0.6.1: the tests of the update of 0.4.x settings, of verified reviews, of merge candidates and of the earlier hosts' protocols went with their subjects) |
-| What a role is given in the candidate, compared with 0.6.1 (its tag) | 144 settings: `shell` deny, ask and inherit; four output languages; the rater unset, named and off; one to four reviewers per mode | 2,232 agents: the system prompt, the model, the permission rules and the allowed tools are the same for every one. The two planner roles for a verified review of 0.4.x are the only roles that went. The comparison reported a change made to one prompt file on purpose |
-| Settings of the candidate, compared with 0.6.1 | `SETTING_DEFAULTS`, the settings example, the schema | The defaults are equal and the example is identical; the schema differs in the description of `version` alone |
-| Comment markers | two unit tests: one holds the markers of fixed inputs to the values that 0.6.1's `comments.mjs` made of them, run from its tag; one publishes where comments that 0.6.1 posted stand on the same lines | Pass: the markers are the same, and the comments are found and not posted again |
-| Each refusal broken on purpose, one at a time | the release tree; the nine of the change that ended the support for 0.4.x: the version-2 check at load, at a save and in the RPC, a record without a known method, the two checks of a review's method (a comment command's, and the one inside the comment run), the installer's refusal, the `migrate` guard, the retired planner names | Eight fail unit tests. The ninth, the check inside the comment run, fails none: a comment command answers with the first check before it reaches the second, and no command reaches the second with such a review |
-| The host fixture runs that [CONTRIBUTING](../CONTRIBUTING.md#work-locally) lists | the candidate on OpenCode 2.5.1, fourteen runs | All pass: the smoke fresh 145 model requests and 260 Azure DevOps calls, with `--replace` 124 and 230, native 151 and 276; comment scale 36 and 125, with debug off 36 and 121; the background summary 6 model requests, with debug off 12; decline 13 and output limit 13; the panel 47 and 82 in both runs; setup none and 16 in both runs; the restart fixture reports neither count. These are the counts of 0.6.1's acceptance |
-| The fixtures that a host's protocol decides | the candidate on OpenCode 2.5.0, six runs: the smoke in a copy whose constant names 2.5.0 (the fixture requires the tested host), decline, output limit, the panel, and setup from source and as the packed package | All pass: the smoke 145 and 260; decline 13 and output limit 13; the panel 47 and 82; setup none and 16 in both runs |
-| `npm pack --dry-run --json` | the release tree | 34 files (36 in 0.6.1): `package.json`, `server.js`, the README, the license and 30 files under `src/`, among them `tui-view.jsx` and no `tui.js`. That the package has no dependency and no install script is held by a unit test |
-| The Markdown links of every tracked document | the release tree | Relative links, anchors, and links to this repository at a commit or a tag all resolve, those to the tag `v0.6.2` checked against the release tree; the README's link to the GitHub Release of 0.6.2 resolves once the release is made |
-
-The fixtures were also run on each of the three changes' own commits, on
-both releases, before it was merged. One run failed and found a
-fault that the unit tests had not: with the RPC event of a first setup gone,
-the RPC definition had lost its `events` list, without which OpenCode loads
-no plugin. The definition keeps an empty list, and the stand-ins of the unit
-tests read a definition as the host does.
-
-### Reviews by a second model
-
-A second model (GPT-6.3 Astra at its highest reasoning effort through the
-Codex CLI 0.177.3, in a read-only sandbox on a clean clone each time)
-reviewed two designs before any code (the rule files, and the three changes
-that end support), six of the nine pull requests and the release's own; the
-three that only move or remove documents had no such review. Each change
-that ends support had two independent reviews and a last one. The first
-round of the last of them found faults in the program, the gravest that
-`install.sh --replace` with new settings deleted installed settings of
-0.4.x; all were fixed and tested before its last round. The last rounds
-found documents, tests and the wording of a message, and the release's
-round six points on its documents, of which I judged four must-fix; all six
-are fixed.
-
-### Not verified
-
-- **No live run.** No model and no Azure DevOps organization: every role is
-  given the system prompt it had, and the release only takes code out. The
-  first review with a real model on 0.6.2 is a person's.
-- **OpenCode before 2.5.0.** Nothing was run there with this version. That
-  `/pr-check` warns on such a release is held by unit tests of the row.
-- **Settings of 0.4.x before a real OpenCode.** The refusal is held by unit
-  tests and the installer's tests; no host was started with such a file.
-- **Going back to 0.6.1** with a review or a preview that 0.6.2 saved.
-- **The panel under another JSX transform** than that of the two releases
-  run ([roadmap](ROADMAP.md#the-terminal-panel-and-the-hosts-jsx-compiler)).
 
 ## OpenCode 2.5.1 compared with 2.4.5 (2026-12-12)
 
@@ -2739,8 +2713,10 @@ token on OpenCode 2.0.32 with `e673889` installed.
   review the same in every directory: the environment names the directory,
   and a reviewer can read local files on purpose. For `claude-agent` models
   it is established for what OpenCode hands the Claude Code program, with a
-  stand-in for that program: whether the real one reads an instruction file
-  of the working directory by itself (`CLAUDE.md`) was not tried.
+  stand-in for that program. OpenCode turns that program's own instruction
+  files off (`claude/query-options.ts`), and one session with the real one
+  held none; what it adds instead is in [the team
+  guide](ENTERPRISE.md#what-the-selected-model-receives).
 - **With shell allowed, a command that ends after the session went idle.**
   A command that ends after the answer and before OpenCode's idle marker is
   still part of the turn: the model is told, and what it answers then is the
