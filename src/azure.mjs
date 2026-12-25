@@ -726,10 +726,8 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       return { files: listedFiles(listed.changes), plain: listed.plain };
     },
     /**
-     * How Azure DevOps compares two commits of the repository (`base` to `target`): the two ends its answer names,
-     * their common commit and how many commits the target is behind the base (`base` is an ancestor of `target`
-     * where the common commit is `base` and the target is behind by none). A field the answer lacks is null, as for
-     * commits that share no history; `missing` where Azure DevOps says that a commit does not exist.
+     * Whether Azure DevOps has two commits of the repository to compare (`base` to `target`): the two ends its answer
+     * names, null for one it does not name; `missing` where it says that a commit does not exist.
      */
     async commitsCompared(run, snapshot, base, target) {
       let result;
@@ -741,8 +739,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         throw error;
       }
       const commit = value => (sha(value) ? value.toLowerCase() : null);
-      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit), common: commit(result?.commonCommit),
-        behind: Number.isSafeInteger(result?.behindCount) ? result.behindCount : null };
+      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit) };
     },
     /** Fresh status and versions, used for the final recheck and before posting. */
     async versions(run, snapshot) {

@@ -1610,8 +1610,9 @@ test('--since at a later commit that changed no file of the PR runs no reviewer,
   const none = await sinceRun(f, { ...earlier, final: { ...earlier.final, dispositions: [] } });
   assert.deepEqual([stages(before), none.status, rows(none), none.method.since.findings, none.method.since.check], [[], 'COMPLETE', [], became({}), { findings: 0, sessions: 0, failed: 0, undecided: 0 }]);
   assert.ok(f.notices.includes(`Since review 1234abcd of ${X.slice(0, 10)}: 0 file(s) are reviewed now and 2 are carried. No earlier finding has to be checked.`), f.notices.join('\n'));
-  // A rebase: the reviewed commit is not in the new one's history.
+  // A forced push replaced the reviewed commit, and Azure DevOps no longer has it.
   f.azure.push({ head: '9'.repeat(40), rewrite: true });
+  f.azure.state.fail.compare = () => azureError(404, 'GitCommitDoesNotExistException', 'TF401175: The version descriptor could not be resolved.');
   await assert.rejects(sinceRun(f, earlier), error => error instanceof SinceRefusal && error.since === 'history');
 });
 

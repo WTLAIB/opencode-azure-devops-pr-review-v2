@@ -563,6 +563,7 @@ export async function runReview(ctx, run, request) {
   const checks = since ? checkTasks(since, roleFor(run.profile, 'fix-check')) : [], asked = checks.reduce((sum, task) => sum + task.rows.length, 0);
   if (since) {
     progress(run, `Since review ${since.review} of ${since.commit.slice(0, 10)}: ${since.reviewed.length} file(s) are reviewed now and ${since.carried.length} are carried. ` +
+      (since.left ? `${since.left} of that review's files left the PR, so every file is reviewed again. ` : '') +
       (asked ? `${asked} earlier finding(s) are checked in ${checks.length} session(s), to say which are fixed.` : 'No earlier finding has to be checked.'));
   }
   // Without files to review now (a merge of the target that touched no file of the PR, say) no reviewer runs.

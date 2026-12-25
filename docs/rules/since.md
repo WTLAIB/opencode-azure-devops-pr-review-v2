@@ -53,14 +53,18 @@ does what it did.**
   serve, as with a record without its files and findings, an incomplete file
   list or coverage that is not known per pass and not whole; another target
   branch; a snapshot whose list is incomplete or gives a path in two entries,
-  or that has no merge base; iterations that do not fit; R's commit not shown
-  to be in the source's history, as after a rebase or a force push; a list of
-  R's iteration that gives a path in two entries or is not the one R saved; a
-  file of R's list that the PR's list no longer holds, as one that left the PR
-  or was renamed; an incomplete comparison; the PR at R's commit, no file left
-  to review and no finding left to check). A request that `--since` needs to
-  decide these and that fails is none of them: the run fails like any Azure
-  DevOps failure before the sessions, and can be run again. A stated limit:
+  or that has no merge base; iterations that do not fit; no comparison of R's
+  commit with the source's, as where a force push replaced R's commit and
+  Azure DevOps no longer has it; a list of R's iteration that gives a path in
+  two entries or is not the one R saved; an incomplete comparison of the two
+  iterations; a file of R's list that was renamed since; the PR at R's commit,
+  no file left to review and no finding left to check). A request that
+  `--since` needs to decide these and that fails is none of them: the run
+  fails like any Azure DevOps failure before the sessions, and can be run
+  again. A rebase or a force push is a push like any other: R's commit need
+  not be in the source's history, since what is decided here rests on the
+  lists of the two iterations and on the bytes at the two commits, never on
+  history. A stated limit:
   the PR and its iterations are two requests, and a change of the target
   branch between them is not seen by that run; its files are still decided by
   the two witnesses below, its record names the target it read, and the next
@@ -77,6 +81,22 @@ does what it did.**
   (`listingOf`), and only a run with the flag is given them (`listing`): a
   run without it builds none. A list that Azure DevOps cut short and still
   ended plainly is taken for whole: a stated limit.
+- Where a file of R's list is not in the PR's now (its change was taken back,
+  or an added file was deleted again), no file is carried, and every one is
+  reviewed again by every pass: what left can break a file that did not
+  change, and no reviewer is given what is not in the PR. Only that changes:
+  R's findings are checked as ever, those on that file too, and new findings
+  on code that did not change are marked as ever (`sameCode` is asked with the
+  coverage R has). The run's progress line says why; the record and the
+  reviewers' input do not. A file that was renamed is the one case that is
+  refused: where the PR's list or the comparison of the iterations names a
+  path that left together with another one that the PR's list has and that is
+  not as R's list gave it (Azure DevOps also names files as renamed from one
+  another of which none changed). The same problem would be reported at the
+  new path while what is known of it stands at the old one, and the duplicate
+  check compares one file. A move that Azure DevOps lists as a deletion and an
+  addition cannot be told from two changes of their own and is a file that
+  left: a stated limit.
 - A finding that R reported leaves N's findings only as fixed; no other change
   retires one. It keeps its ID, its level and a person's word on it, and says
   which review it was carried from (`carried`) and where a reviewer last

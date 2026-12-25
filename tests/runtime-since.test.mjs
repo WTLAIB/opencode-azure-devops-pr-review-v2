@@ -11,7 +11,7 @@ import { planCommand, publishCommand } from '../src/tui-actions.mjs';
 import { azureError } from './fake-azure.mjs';
 import {
   AUTOMATIC_PUBLICATION, commandList, COMPLETE, CORRECTED, FIRST_LINE, GRANTS_REVOKED, NEXT_ROUND, RECEIPT, SECOND_LINE, SINCE_DISCLOSURE,
-  SINCE_HEAD, byMarker, carriesAdjustments, commentCommands, commentStep, defaultAnswer, defect, describedAs,
+  SINCE_HEAD, byMarker, carriesAdjustments, checkedFindings, commentCommands, commentStep, defaultAnswer, defect, describedAs,
   finding, fixture, holding, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextRound, nextSteps,
   notAttempted, offer, offersNothing, offersRound, panelAt, panelOf, panelSource, plannedSince, receiptParts, reportSession,
   reviewFile, reviewId, roundSent, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
@@ -193,15 +193,75 @@ test('--since that cannot build on a review reviews nothing: the run ends INCOMP
   assert.ok(other.text.includes(`To review the whole PR: /pr-deep ${url}\n`), other.text);
   assert.doesNotMatch(other.text, /stays as it is/);
 
-  // The history was rewritten: the reviewed commit is not in the new one's history.
-  f.azure.push({ head: SINCE_HEAD, rewrite: true });
-  const rebased = await quiet(`${url} --since`);
-  assert.match(rebased, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/);
-  assert.match(rebased, new RegExp(`\\nReason \\(review\\): --since reviewed nothing: [^\\n]*Review ${R} stays as it is\\. To review the whole PR: /pr-review \\S+\\n`));
+  // A file was renamed since: what is known of it stands at a path that the PR no longer has.
+  f.azure.push({ head: SINCE_HEAD, files: ['/src/A.java', '/src/B2.java'], changes: { '/src/B2.java': { changeType: 'rename', originalPath: '/src/B.java' } } });
+  const renamed = await quiet(`${url} --since`);
+  assert.match(renamed, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/);
+  assert.ok(renamed.includes(`\nReason (review): --since reviewed nothing: 1 of the changed files of review ${R} was renamed since. Review ${R} stays as it is. To review the whole PR: /pr-review ${url}\n`), renamed);
   assert.equal(await reviewFile(f, R), earlier);
   assert.deepEqual(await reviews(), [`${R}.json`]);
   // The command for the whole PR does what it names.
   assert.match(await f.command('pr-review', url), COMPLETE);
+});
+
+test('a --since review goes on after a rebase and after a file left the PR, as after any push: then nothing is carried, and what became of the finding on that file is checked', async t => {
+  const A = '/src/A.java', B = '/src/B.java', C = '/src/C.java', LATER = '9'.repeat(40), LAST = '7'.repeat(40);
+  const state = { checks: {} };
+  const f = await fixture(t, { files: [A, B, C], answer: input => {
+    if (ROLES[input.role].format === 'fix-check') return checkedFindings(input, state.checks);
+    if (ROLES[input.role].format !== 'initial') return undefined;
+    const first = !state.later && input.role === 'azpr-review-reviewer';
+    return { ...defaultAnswer(input), findings: first ? [finding('F-1', A, 'high', 'A is wrong'), finding('F-2', B, 'high', 'B is wrong')] : [] };
+  } });
+  const url = f.azure.prUrl(), R = reviewId(await f.command()), X = f.azure.state.head;
+  state.later = true;
+  const round = async push => {
+    const before = f.azure.state.head, from = f.notices.length, prompts = f.prompts().length;
+    f.azure.push(push);
+    const receipt = await f.command('pr-review', `${url} --since`), sent = f.prompts().slice(prompts).filter(call => call.text.startsWith('{')).map(call => ({ format: ROLES[call.role].format, packet: JSON.parse(call.text), text: call.text }));
+    const of = format => sent.filter(call => call.format === format);
+    return { receipt, before, saved: await savedReview(f, reviewId(receipt)), told: f.notices.slice(from).filter(n => n.sessionID === 'ordinary').map(n => n.text), sent, reviewers: of('initial').map(call => call.packet.assignment.files), checked: of('fix-check').map(call => call.packet) };
+  };
+
+  // A rebase onto a target that moved on: the reviewed commit is in no history of the new one, and the merge base is another.
+  const rebased = await round({ head: SINCE_HEAD, rewrite: true, base: 'd'.repeat(40), target: 'd'.repeat(40), sources: { [B]: 'a changed first line\n' } });
+  assert.match(rebased.receipt, COMPLETE);
+  assert.ok(rebased.receipt.includes(`\nSince notice: this review builds on review ${R} (${X.slice(0, 12)} → ${SINCE_HEAD.slice(0, 12)}): 1 file(s) reviewed now, 2 carried; earlier findings: 2 still there, 0 partly fixed, 0 cannot tell, 0 fixed; new findings: 0.\n`), rebased.receipt);
+  assert.deepEqual([rebased.saved.method.since.round, rebased.reviewers], [2, [[B], [B]]]);
+  assert.deepEqual([rebased.checked[0].snapshot, rebased.checked[0].assignment.changedFiles], [{ head: SINCE_HEAD, base: X }, [{ path: B, changeType: ['edit'] }]]);
+
+  // The change of B is taken back, in another rewritten history: B is no file of the PR any more. A and C did not change,
+  // and are reviewed again all the same; the reviewers are told nothing of it.
+  state.checks = { 'F-2': CORRECTED };
+  const N = rebased.saved.id, left = await round({ head: LATER, rewrite: true, files: [A, C], sources: { [`${LATER}:${B}`]: 'as it was before the PR\n' } });
+  assert.match(left.receipt, COMPLETE);
+  assert.ok(left.told.includes(`[AZPR ${left.saved.id}] PROGRESS — Since review ${N} of ${SINCE_HEAD.slice(0, 10)}: 2 file(s) are reviewed now and 0 are carried. 1 of that review's files left the PR, so every file is reviewed again. 2 earlier finding(s) are checked in 1 session(s), to say which are fixed.`), left.told.join('\n'));
+  assert.ok(left.receipt.includes(`\nSince notice: this review builds on review ${N} (${SINCE_HEAD.slice(0, 12)} → ${LATER.slice(0, 12)}): 2 file(s) reviewed now, 0 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), left.receipt);
+  assert.deepEqual([left.saved.method.since.round, left.saved.method.since.files, left.reviewers], [3, { reviewed: 2, carried: 0 }, [[A, C], [A, C]]]);
+  for (const call of left.sent.filter(item => item.format === 'initial')) for (const word of [N, B, 'left the PR', '"since"']) assert.ok(!call.text.includes(word), `A reviewer is not sent ${word}`);
+  // Both findings are compared from the commit they were reported at, with what changed since: B's file among it, and
+  // the finding there is told by its file alone, since its line changed.
+  assert.deepEqual(left.checked.map(packet => [packet.snapshot, packet.assignment.changedFiles, packet.assignment.findings.map(item => [item.id, item.location])]),
+    [[{ head: LATER, base: X }, [{ path: B, changeType: ['edit'] }], [['F-1', `base:${A}:1`], ['F-2', `base:${B}:1`]]]]);
+  assert.deepEqual(left.saved.final.dispositions.map(row => [row.id, row.status, row.check.state]), [['F-1', 'REPORTED', 'open']]);
+  assert.deepEqual(left.saved.method.since.retired.map(row => [row.id, row.reason]), [['F-2', 'fixed']]);
+  assert.deepEqual(left.saved.final.coverageSummary, { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 });
+  const preview = await f.command('pr-comment', '');
+  assert.match(preview, new RegExp(`\\] PREVIEW; source review=${left.saved.id}\\n[^]*\\nInline comments prepared: 1\\n\\n### F-1 — `));
+
+  // The next round is one like any other again: nothing left the PR since, and what did not change is carried.
+  const next = await round({ head: LAST, sources: { [C]: 'C has another first line\n' } });
+  assert.deepEqual([next.saved.method.since.round, next.saved.method.since.files, next.reviewers], [4, { reviewed: 1, carried: 1 }, [[C], [C]]]);
+  assert.ok(!next.told.some(text => text.includes('left the PR')), next.told.join('\n'));
+
+  // A PR whose last changed file left has nothing to review, with `--since` as without it. The review before stays the
+  // one to build on: once the PR changes a file again, the next round is of that file and checks what was open.
+  const D = '/src/D.java', kept = next.saved.id;
+  f.azure.push({ head: '6'.repeat(40), files: [] });
+  assert.match(await f.command('pr-review', `${url} --since`), /\] INCOMPLETE; [^]*\nReason \(review\): PR #123 has no changed files in its latest iteration; there is nothing to review\.\n/);
+  const again = await round({ head: '5'.repeat(40), files: [D] });
+  assert.deepEqual([again.saved.method.since.review, again.saved.method.since.round, again.saved.method.since.files, again.reviewers], [kept, 5, { reviewed: 1, carried: 0 }, [[D], [D]]]);
+  assert.deepEqual([again.checked.map(packet => packet.assignment.findings.map(item => item.id)), again.saved.final.dispositions.map(row => row.id)], [[['F-1']], ['F-1']]);
 });
 
 test('--since after a push that changed no file of the PR runs only the check, whose session holds the report; where that failed the receipt encloses it, and the panel shows it with a review\'s steps; a source that moved while a --since review ran is said first, as for any review', async t => {

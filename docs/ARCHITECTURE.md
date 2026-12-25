@@ -567,12 +567,14 @@ section says how it runs.
    another target branch; a snapshot whose list is incomplete or gives a path
    in two entries, that has no merge base or whose head is not its iteration's
    source commit; iterations that do not fit (an earlier one now, or the same
-   one with other commits, or R's iteration no longer listed as R saw it); X
-   not shown to be an ancestor of Y by Azure DevOps' commit comparison; a
-   change list of R's iteration that is incomplete now, gives a path in two
-   entries or is not the one R saved; a file of R's list that is no longer in
-   the PR's; an incomplete comparison of the two iterations; and Y equal to X
-   with no file left to review and no finding left to check. A request that
+   one with other commits, or R's iteration no longer listed as R saw it); no
+   comparison of X and Y at Azure DevOps, which may no longer have an X that a
+   force push replaced; a change list of R's iteration that is incomplete now,
+   gives a path in two entries or is not the one R saved; an incomplete
+   comparison of the two iterations; a file of R's list that was renamed
+   since; and Y equal to X with no file left to review and no finding left to
+   check. X need not be an ancestor of Y: after a rebase or a force push the
+   steps below ask the same questions of the same two commits. A request that
    `--since` needs to decide these and that fails is none of them and fails
    the run as any Azure DevOps failure before the sessions does. One limit:
    the PR and its iterations are two requests, and a change of the PR's target
@@ -586,7 +588,8 @@ section says how it runs.
    (`replacedFiles`: the two lists agree on its earlier path, the later one
    alone does not name it as the earlier path of another file, and the
    comparison names no rename with it), and every pass of R covered it
-   (`fileCoverage`). Every other file is assigned to every pass, in shards of
+   (`fileCoverage`). Where a file of R's list left the PR, none is carried.
+   Every other file is assigned to every pass, in shards of
    these files alone. With no file left, N is made of what is carried and what
    became of R's findings: no reviewer, duplicate-check or rating session
    runs.

@@ -658,7 +658,7 @@ function service(iterations, { lists = {}, between, compared, at = {} } = {}) {
   const azure = {
     async commitsCompared(run, snapshot, base, target) {
       calls.push('commits');
-      return answer(typeof compared === 'function' ? compared(base, target) : compared) ?? { base, target, common: base, behind: 0 };
+      return answer(typeof compared === 'function' ? compared(base, target) : compared) ?? { base, target };
     },
     async iterationList(run, snapshot, id) {
       calls.push(`list ${id}`);
@@ -937,12 +937,10 @@ test('each case in which --since reviews nothing is told apart, names the earlie
   expect('iterations', 'that iteration with another source commit', service(iterations), { snapshot: snapshotOf([{ ...first, source: commit('X2') }, second()]), earlier: good() }, /Azure DevOps no longer lists iteration 1/);
   expect('iterations', 'that iteration with another common commit', service(iterations), { snapshot: snapshotOf([{ ...first, common: commit('B2') }, second()]), earlier: good() }, /Azure DevOps no longer lists iteration 1/);
   expect('iterations', 'a record that names no iteration', service(iterations), { snapshot: now(), earlier: with_(s => { delete s.iteration; }) }, /review aaaaaaaa reviewed no iteration that its record names\./);
-  // 6. The reviewed commit is not shown to be in the history.
-  for (const [what, compared] of [['another common commit', (base, target) => ({ base, target, common: commit('M'), behind: 0 })], ['a target that is behind', (base, target) => ({ base, target, common: base, behind: 2 })],
-    ['a commit that does not exist', { missing: true }], ['an answer without those fields', { base: null, target: null, common: null, behind: null }],
-    ['an answer about another base', (base, target) => ({ base: commit('other'), target, common: base, behind: 0 })], ['an answer that names another target', base => ({ base, target: commit('other'), common: base, behind: 0 })],
-    ['an answer without a count', (base, target) => ({ base, target, common: base, behind: null })]]) {
-    expect('history', what, service(iterations, { compared }), { snapshot: now(), earlier: good() }, new RegExp(`the commit review aaaaaaaa reviewed \\(${X.slice(0, 12)}\\) is not shown to be in the history of the PR's source now \\(${Y.slice(0, 12)}\\), as after a rebase or a force push\\.`));
+  // 6. Azure DevOps does not compare the two commits.
+  for (const [what, compared] of [['a commit that does not exist any more', { missing: true }], ['an answer that names no end', { base: null, target: null }],
+    ['an answer about another base', (base, target) => ({ base: commit('other'), target })], ['an answer that names another target', base => ({ base, target: commit('other') })]]) {
+    expect('history', what, service(iterations, { compared }), { snapshot: now(), earlier: good() }, new RegExp(`Azure DevOps gives no comparison of the commit review aaaaaaaa reviewed \\(${X.slice(0, 12)}\\) with the PR's source now \\(${Y.slice(0, 12)}\\), as where a force push replaced that commit and Azure DevOps no longer has it\\.`));
   }
   // 7. The earlier list as Azure DevOps gives it now.
   expect('list', 'the earlier list does not end plainly now', service(iterations, { lists: { 1: { plain: false } } }), { snapshot: now(), earlier: good() }, /list of the files of iteration 1, which review aaaaaaaa reviewed, is not complete now\./);
@@ -951,13 +949,15 @@ test('each case in which --since reviews nothing is told apart, names the earlie
     expect('list', `the earlier list gives a path twice now, the ${two[0].changeType} first`, service(iterations, { lists: { 1: { entries: [A, BB, C, ...two] } } }), { snapshot: now(), earlier: good() }, /lists a path twice among the files of iteration 1, which review aaaaaaaa reviewed/);
   }
   expect('list', 'the earlier list gives another type now', service(iterations, { lists: { 1: { entries: [A, entry('/b.js'), C] } } }), { snapshot: now(), earlier: good() }, /lists other changed files for iteration 1 now/);
-  // 8. A file left the PR.
-  expect('left', 'a change that was taken back', service([first, second([A, BB])]), { snapshot: snapshotOf([first, second([A, BB])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among the PR's changed files/);
-  expect('left', 'a file renamed since', service([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), { snapshot: snapshotOf([first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])]), earlier: good() }, /1 of the changed files of review aaaaaaaa are no longer among/);
-  expect('left', 'two files', service([first, second([A])]), { snapshot: snapshotOf([first, second([A])]), earlier: good() }, /2 of the changed files of review aaaaaaaa are no longer among/);
-  // 9. The comparison of the two iterations.
+  // 8. The comparison of the two iterations.
   expect('comparison', 'a comparison cut at its limit', service(iterations, { between: { complete: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);
   expect('comparison', 'a comparison that does not end plainly', service(iterations, { between: { plain: false } }), { snapshot: now(), earlier: good() }, /comparison of iterations 1 and 2 of the PR is not complete\./);
+  // 9. A file was renamed: by the PR's list now, or, for a file that the PR added, by the comparison alone.
+  const MOVED = entry('/moved.js', { type: 'rename', from: '/c.js' }), ADDED = entry('/b2.js', { type: 'add' });
+  const renamed = (what, entries, between, words) => { const all = [first, second(entries)]; expect('renamed', what, service(all, { between }), { snapshot: snapshotOf(all), earlier: good() }, words); };
+  renamed('a file renamed since', [A, BB, MOVED], [], /: 1 of the changed files of review aaaaaaaa was renamed since\. Review/);
+  renamed('an added file renamed since', [A, ADDED, C], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 1 of the changed files of review aaaaaaaa was renamed since\. Review/);
+  renamed('two files renamed, and one that left', [ADDED, MOVED], [entry('/b2.js', { type: 'rename', from: '/b.js' })], /: 2 of the changed files of review aaaaaaaa were renamed since\. Review/);
   // 10. Nothing to review at the same commit.
   expect('nothing', 'the same commit, every file covered', service([first]), { snapshot: snapshotOf([first]), earlier: good() }, new RegExp(`nothing changed since review aaaaaaaa \\(the PR is still at ${X.slice(0, 12)}\\), and that review reviewed every file in every pass\\.`));
 
@@ -967,7 +967,7 @@ test('each case in which --since reviews nothing is told apart, names the earlie
     assert.match(error.message, words, what);
     assert.ok(!world.calls.some(call => call.startsWith('file ')), `${what}: no file is read for a review that is not made.`);
   }
-  assert.deepEqual([...new Set(cases.map(item => item.code))], ['no-review', 'earlier', 'target', 'snapshot', 'iterations', 'history', 'list', 'left', 'comparison', 'nothing']);
+  assert.deepEqual([...new Set(cases.map(item => item.code))], ['no-review', 'earlier', 'target', 'snapshot', 'iterations', 'history', 'list', 'comparison', 'renamed', 'nothing']);
 });
 
 test('the command a refusal gives is the one the person typed, with its mode and comment flag', async () => {
@@ -987,8 +987,8 @@ test('the command a refusal gives is the one the person typed, with its mode and
 test('where several cases apply, the first in order is the reason, and no request is made beyond it', async () => {
   const unfit = change => { const snapshot = structuredClone(snapshotOf([first])); change(snapshot); return reviewOf(snapshot); };
   const order = async (world, input) => { const error = await refusal(world, input); return [error.since, world.calls]; };
-  const rebased = { compared: (base, target) => ({ base, target, common: commit('M'), behind: 0 }) };
-  const shrunk = [first, second([A, BB])];
+  const unknown = { compared: { missing: true } };
+  const shrunk = [first, second([A, BB])], renamed = [first, second([A, BB, entry('/moved.js', { type: 'rename', from: '/c.js' })])];
   // 2 before 3 and 4: the earlier review's own state comes before the PR's.
   assert.deepEqual(await order(service(shrunk), { snapshot: snapshotOf(shrunk, { targetRef: 'refs/heads/release', complete: false }), earlier: unfit(s => { s.filesComplete = false; }) }), ['earlier', []]);
   // 3 before 4.
@@ -996,17 +996,64 @@ test('where several cases apply, the first in order is the reason, and no reques
   // 4 before 5: an incomplete list, in a PR whose iteration 1 is no longer the one reviewed.
   const other = [{ ...first, source: commit('X2') }, second()];
   assert.deepEqual(await order(service(other), { snapshot: snapshotOf(other, { plain: false }), earlier: reviewOf(snapshotOf([first])) }), ['snapshot', []]);
-  // 5 before 6: no request about the history of commits that are not the iteration's.
-  assert.deepEqual(await order(service(other, rebased), { snapshot: snapshotOf(other), earlier: reviewOf(snapshotOf([first])) }), ['iterations', []]);
-  // 6 before 7 and 8: after a rebase nothing is asked of the lists.
-  assert.deepEqual(await order(service(shrunk, { ...rebased, lists: { 1: { plain: false } } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['history', ['commits']]);
-  // 7 before 8.
-  assert.deepEqual(await order(service(shrunk, { lists: { 1: { entries: [A, BB] } } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['list', ['commits', 'list 1']]);
-  // 8 before 9: the comparison is not asked for a PR that a file left.
-  assert.deepEqual(await order(service(shrunk, { between: { complete: false } }), { snapshot: snapshotOf(shrunk), earlier: reviewOf(snapshotOf([first])) }), ['left', ['commits', 'list 1']]);
-  // 9 is asked last, and nothing is read after it.
-  const iterations = [first, second()];
-  assert.deepEqual(await order(service(iterations, { between: { plain: false } }), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) }), ['comparison', ['commits', 'list 1', 'between 1..2']]);
+  // 5 before 6: no request about commits that are not the iteration's.
+  assert.deepEqual(await order(service(other, unknown), { snapshot: snapshotOf(other), earlier: reviewOf(snapshotOf([first])) }), ['iterations', []]);
+  // 6 before 7: nothing is asked of the lists where Azure DevOps no longer has the reviewed commit.
+  assert.deepEqual(await order(service(renamed, { ...unknown, lists: { 1: { plain: false } } }), { snapshot: snapshotOf(renamed), earlier: reviewOf(snapshotOf([first])) }), ['history', ['commits']]);
+  // 7 before 8: the comparison is not asked for where the earlier list is another one now.
+  assert.deepEqual(await order(service(renamed, { lists: { 1: { entries: [A, BB] } }, between: { complete: false } }), { snapshot: snapshotOf(renamed), earlier: reviewOf(snapshotOf([first])) }), ['list', ['commits', 'list 1']]);
+  // 8 before 9: a comparison that is not whole says nothing of what was renamed.
+  assert.deepEqual(await order(service(renamed, { between: { complete: false } }), { snapshot: snapshotOf(renamed), earlier: reviewOf(snapshotOf([first])) }), ['comparison', ['commits', 'list 1', 'between 1..2']]);
+  // Nothing is asked after 9, and nothing is read: also not for a finding whose lines may have moved.
+  assert.deepEqual(await order(service(renamed), { snapshot: snapshotOf(renamed), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) }), ['renamed', ['commits', 'list 1', 'between 1..2']]);
+});
+
+test('that a rebase or a force push replaced the reviewed commit changes nothing: the lists and the files\' bytes decide, as after any push', async () => {
+  const rows = [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:3'), reported('F-3', 'base:/a.js:4', { inline: false }), reported('F-4', 'base:/c.js:4', { inline: false })];
+  const at = { [X]: { '/c.js': lines(...numbered(8)) }, [Y]: { '/c.js': `added\n${lines(...numbered(8))}` } };
+  const build = async (iterations, compared) => { const { same, ...result } = await prepare(service(iterations, { at, compared }), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows }) }); return result; };
+  // Whatever Azure DevOps says of the history of the two commits (none is asked for): the answer is the one after an ordinary push.
+  const pushed = [first, second()], plain = await build(pushed);
+  assert.deepEqual([plain.reviewed, plain.carried, plain.left, plain.round], [['/c.js'], ['/a.js', '/b.js'], 0, 2]);
+  assert.deepEqual(fatesNow(plain), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'carried base:/a.js:4', 'F-4': 'carried base:/c.js:4' });
+  assert.deepEqual(await build(pushed, (base, target) => ({ base, target, common: commit('M'), behind: 3 })), plain);
+  // A rebase onto a target that moved: another merge base, and other text on the base side of the one file the target changed too.
+  const rebased = [first, { id: 2, source: Y, common: commit('B2'), entries: [A, BB, entry('/c.js', { head: 'new', base: 'the target\'s' })] }];
+  const result = await build(rebased);
+  assert.deepEqual([result.reviewed, result.carried, result.left, result.round], [['/c.js'], ['/a.js', '/b.js'], 0, 2]);
+  assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'carried base:/a.js:4', 'F-4': 'file only base:/c.js, was base:/c.js:4' }, 'A finding at the merge base keeps its lines only where its file is the same on both sides.');
+  // A file whose two sides are the ones reviewed is carried; one that only the target changed is reviewed again.
+  const onlyBase = [first, { id: 2, source: Y, common: commit('B2'), entries: [A, BB, entry('/c.js', { base: 'the target\'s' })] }];
+  assert.deepEqual((await build(onlyBase)).reviewed, ['/c.js']);
+});
+
+test('where a file of the earlier review left the PR without being renamed, every file is reviewed again and nothing is carried; the findings, the round and the marks go on', async () => {
+  const text = numbered(20), at = { [X]: { '/b.js': 'added\n', '/c.js': lines(...text) }, [Y]: { '/c.js': lines(...numbered(20, { 3: 'line 3 as it was' })) } };
+  const rows = [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:3'), reported('F-3', '/c.js:12'), reported('F-4', '/b.js:1')];
+  const earlier = () => reviewOf(snapshotOf([first]), { rows, gaps: [{ pass: 1, session: 's1', files: ['/a.js', '/c.js'], gaps: ['The retry path was not traced.'] }], adjustments: { excluded: ['F-1'], severity: { 'F-2': 'low' } } });
+  const build = (entries, between = []) => { const iterations = [first, second(entries)]; return prepare(service(iterations, { at, between }), { snapshot: snapshotOf(iterations), earlier: earlier() }); };
+  // The change of /c.js was taken back and /b.js, which the PR had added, is deleted again: /a.js is as it was, and reviewed again.
+  const result = await build([A], [entry('/c.js', { head: 'as it was', base: '/c.js head' }), entry('/b.js', { type: 'delete' })]);
+  assert.deepEqual([result.reviewed, result.carried, result.left], [['/a.js'], [], 2]);
+  assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2', 'F-2': 'file only /c.js, was /c.js:3', 'F-3': 'carried /c.js:12', 'F-4': 'file only /b.js, was /b.js:1' });
+  assert.deepEqual(result.rows.map(row => [row.id, row.inline, row.check]), [['F-1', true, undefined], ['F-2', false, undefined], ['F-3', false, undefined], ['F-4', false, undefined]], 'Each is checked, and only one on a file of the PR can take a comment on its lines.');
+  assert.deepEqual([...result.origins.values()].map(item => item.changes), [[{ path: '/c.js', changeType: ['edit'] }, { path: '/b.js', changeType: ['delete'] }]], 'The check is told what became of them.');
+  assert.deepEqual([result.gaps, result.adjustments, result.lastId, result.round], [[], { excluded: ['F-1'], severity: { 'F-2': 'low' }, carried: 'aaaaaaaa' }, 4, 2]);
+  // /a.js was reviewed by every pass before: a new finding there still says that it was there to be found.
+  assert.deepEqual([await result.same('/a.js:7', { reviewed: true }), await result.same('/c.js:12', { reviewed: true })], [true, true]);
+  // A rename that was taken back, and one that Azure DevOps lists as a file deleted and another added, are files that left.
+  const wasMoved = [{ ...first, entries: [A, entry('/moved.js', { type: 'rename', from: '/c.js' })] }, second([A])];
+  const back = await prepare(service(wasMoved, { between: [entry('/c.js', { type: 'rename', from: '/moved.js' })] }), { snapshot: snapshotOf(wasMoved), earlier: reviewOf(snapshotOf(wasMoved.slice(0, 1))) });
+  assert.deepEqual([back.reviewed, back.carried, back.left], [['/a.js'], [], 1]);
+  const apart = await build([A, entry('/b2.js', { type: 'add' }), C], [entry('/b.js', { type: 'delete' }), entry('/b2.js', { type: 'add' })]);
+  assert.deepEqual([apart.reviewed, apart.carried, apart.left], [['/a.js', '/b2.js', '/c.js'], [], 1]);
+  // Azure DevOps names two files as renamed from one another where neither changed (measured on a PR whose one file
+  // repeats what the other held). What left is no rename while the other one is as it was reviewed.
+  const swapped = [entry('/b.js', { type: 'edit, rename', from: '/c.js', head: '/b.js head', base: '/c.js head' }), entry('/c.js', { type: 'edit, rename', from: '/b.js', head: 'as it was', base: '/b.js head' })];
+  const beside = await build([A, BB], swapped);
+  assert.deepEqual([beside.reviewed, beside.carried, beside.left], [['/a.js', '/b.js'], [], 1]);
+  const over = [first, second([A, entry('/b.js', { type: 'add', head: 'what /c.js held' })])];
+  assert.equal((await refusal(service(over, { between: swapped }), { snapshot: snapshotOf(over), earlier: earlier() })).since, 'renamed', 'The other file changed: what left may stand there now.');
 });
 
 test('a request that fails is none of the cases: the run fails with that failure and can be run again', async () => {

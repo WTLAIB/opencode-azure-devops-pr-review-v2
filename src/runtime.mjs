@@ -278,7 +278,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     `  /${name} <URL> --since       review what changed since the latest saved review of this PR, and check which of that review's findings are fixed\n` +
     `  /${name} --since             the same for the PR of this conversation's current review\n` +
     `  /${name} <URL> focus on error handling   text after the URL, or after the flags, is context for the reviewers\n\n` +
-    `--since goes with one of the other flags, in either order. Where it cannot build on the earlier review (a rebase, another target branch, a file that left the PR, other models than that review's), it reviews nothing and names the command that reviews the whole PR.\n\n` +
+    `--since goes with one of the other flags, in either order. Where it cannot build on the earlier review (other models than that review's, another target branch, a renamed file), it reviews nothing and names the command that reviews the whole PR.\n\n` +
     'Then: /pr-comment --help. Stop a running command with /pr-stop.';
   const COMMAND_HELP = {
     'pr-check': () => '[AZPR] /pr-check <Azure DevOps PR URL>\n\nChecks that AZPR can read the PR with the configured PAT and that the review models exist. No model runs and nothing is posted; READY is not a review.',

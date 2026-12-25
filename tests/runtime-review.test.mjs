@@ -2196,7 +2196,7 @@ test('--help answers every command at once with its usage; no run, model or Azur
     // --since is shown with what it does, with its form without a URL, and with what happens where it cannot be done.
     assert.ok(text.includes(`\n  /${name} <URL> --since       review what changed since the latest saved review of this PR, and check which of that review's findings are fixed\n`), name);
     assert.ok(text.includes(`\n  /${name} --since             the same for the PR of this conversation's current review\n`), name);
-    assert.match(text, /\n--since goes with one of the other flags, in either order\. Where it cannot build on the earlier review \(a rebase, another target branch, a file that left the PR, other models than that review's\), it reviews nothing and names the command that reviews the whole PR\.\n/, name);
+    assert.match(text, /\n--since goes with one of the other flags, in either order\. Where it cannot build on the earlier review \(other models than that review's, another target branch, a renamed file\), it reviews nothing and names the command that reviews the whole PR\.\n/, name);
     assert.match(text, new RegExp(`/${name} <URL> --no-comment  review only`));
     assert.match(text, /No model or Azure DevOps request was made for this help\.$/);
   }
