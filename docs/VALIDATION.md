@@ -185,7 +185,7 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.10.1 release candidate acceptance (2026-12-25)
 
-Commit `0363233` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `b8ab59a` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
 on 2.5.0. The commits after it in the pull request change documents only. The
 change from `0d956a8` shows the severity rating's reason where it set another
@@ -194,12 +194,12 @@ then refused.
 
 | Check | Result |
 | --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 1,089 tests |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,090 tests |
 | [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
 | What the stages are given and what is posted, compared with 0.10.0 | The same bytes: system prompts, tools, inputs and comments. |
-| Commands given as examples of adjusting findings | Taken as printed from a review's receipt, its report and the previews after it, and run: each was accepted. |
+| Commands given as examples of adjusting findings | Taken as printed from a review's receipt, its report and the previews after it, and run: each was accepted. A unit test runs both on every review of one to five findings, each as reported, with a changed level or left out: where two whose level nobody changed are left, neither takes back what the other did, in either order. |
 | A review saved by this version, read by 0.10.0, and the other way round | Listed, planned as a preview, adjusted, posted and built on with `--since`. |
-| Deliberately broken copies | 55 single faults in the change, one at a time: each failed a unit test. |
+| Deliberately broken copies | 60 single faults in the change, one at a time: each failed a unit test. |
 | The report with real reasons | Written by this version from the stored answers of a measured run of 0.10.0: 24 public pull requests, 172 findings, GPT-6.1 Terra as reviewer and rater. 40 findings had another level than their reviewer's, and each shows its reason once, on one line of 189 to 422 characters. |
 
 ### What the reasons add
@@ -215,6 +215,17 @@ A reason is no verification. GPT-6.3 Astra, which read the same code for
 [the comparison below](#the-levels-of-0100-by-another-models-answers-2026-12-25),
 called 11 of the 172 findings wrong in fact, 8 of them in part. The reasons say
 so of 5.
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort reviewed the design before the
+code was finished, and then the change in three rounds. Two separate sessions on
+`51fa200` found the same point: following the new advice after `--since` could
+lose a comment flag, so that comments could be posted where the person had said
+not to. `0363233` corrects it. The full review of `dcc98d7` found that the two
+examples of adjusting findings could undo one another where a person had changed
+a level, and two instructions of the release notes that AZPR refuses; `b8ab59a`
+corrects them, and the round on that correction found nothing to fix.
 
 ### Not verified
 
