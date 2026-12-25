@@ -923,7 +923,7 @@ test('severity rating: a session that reads the code and is told no earlier leve
   await runReview(tip.ctx, tip.run, tip.request);
   assert.equal(tip.of('review')[0].payload.snapshot.baseKind, 'target');
   assert.deepEqual(tip.of('rating')[0].payload.change, { title: 'Fixture PR', description: 'Fixture description',
-    base: 'Azure DevOps reported no merge base, so BASE is the tip of the target branch: what only the target branch has is no change of this pull request.' });
+    base: 'Azure DevOps reported no merge base, so BASE is the tip of the target branch: besides what this pull request changes, BASE and HEAD can differ in what that branch changed since.' });
 });
 
 test('severity rating: what it is given is the same whatever levels the reviewers gave and however many of them reported a finding', async t => {

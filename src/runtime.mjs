@@ -1241,6 +1241,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const session = { reads: g.reads };
       for (let turn = 0; ; turn++) {
         if (turn) responseFile = `${stem}.response-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}.json`;
+        // A correction is on record from the start of its turn, so also where that turn ends the session. A run that
+        // was stopped starts none (`ask` sends no prompt on a signal that has been aborted).
+        if (repairs.length && !signal.aborted) record.repairs = [...repairs];
         let answer;
         try { answer = await ask(g, made.id, prompt, signal); }
         catch (error) {
@@ -1273,8 +1276,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         const budget = turn < settings.workflow.repairAttempts && handler.abandoned?.() !== true;
         if (evaluation.issues?.length && evaluation.repairPrompt && budget) {
           repairs.push({ issues: evaluation.issues.slice(0, 25) });
-          // On record from here on: that a correction was asked for holds also where its turn ends the session.
-          record.repairs = repairs;
           prompt = evaluation.repairPrompt;
           continue;
         }

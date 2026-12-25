@@ -1162,6 +1162,24 @@ test('a correction that reaches the output limit after an answer that was not us
   assert.ok(f.notices.some(n => /PROGRESS — [^\n]* reached the model's output limit in its answer on 2 files; splitting that part in two\./.test(n.text)));
 });
 
+test('a run stopped between an answer and the correction it needs records the corrections that were asked for, and not that one', async t => {
+  // `turn`: the turn whose answer is in when the run is stopped. The stop is sent when that answer has been read from
+  // the session, so it arrives while the answer's debug file is written: a long answer, which takes several writes.
+  for (const turn of [0, 1]) {
+    let f, asked = 0, stopped;
+    f = await fixture(t, { settings: quickSettings, answer: ({ role }) => ROLES[role].format === 'initial' ? 'Prose, not a review. '.repeat(1e5) : undefined,
+      dispatching() { asked++; },
+      reading(session) { if (asked === turn + 1 && session.history.at(-1).type === 'idle') stopped ??= new Promise(resolve => { setImmediate(() => resolve(f.command('pr-stop', ''))); }); } });
+    const receipt = await f.command('pr-quick');
+    assert.match(await stopped, /cancellation requested/);
+    assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] CANCELLED/);
+    assert.deepEqual(await responsesOf(receipt, '01-azpr-quick-reviewer'), ['01-azpr-quick-reviewer.response-repair1.json', '01-azpr-quick-reviewer.response.json'].slice(turn ? 0 : 1), 'The answer was in when the run was stopped.');
+    assert.equal(asked, turn + 1, 'No further correction was asked for.');
+    assert.deepEqual(/repair-turns=\d+/.exec(receipt)?.[0], turn ? 'repair-turns=1' : undefined);
+    assert.deepEqual((await stageRecords(receipt)).map(stage => stage.repairs?.length), [turn ? 1 : undefined]);
+  }
+});
+
 // The debug files with the responses of one session, once every response of the run could be saved.
 async function responsesOf(receipt, session) {
   const directory = /Private debug directory: ([^\n]+)/.exec(receipt)[1];

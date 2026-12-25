@@ -112,12 +112,15 @@ test('receipts disclose repairs, retries, timeouts and failure classes', () => {
   assert.match(receipt, /Repair notice: [^\n]*downgraded per item \(NEEDS_INFO, a merge or rating left out, or skipped comments\) instead of discarding the review\.\n/);
   assert.match(receipt, /Retry notice/);
   assert.match(receipt, /Tool timeout notice: 1/);
-  // Of a session that failed, its own line says that a correction was asked for; the notice is about answers that stand.
-  const given = run();
-  Object.assign(given.stages[0], { repairs: [{ issues: ['x'] }], status: 'FAILED', failureClass: 'overflow' });
-  const split = renderReceipt(given, '', 'COMPLETE', '', settings);
-  assert.match(split, /azpr-review-reviewer: FAILED; [^\n]*repair-turns=1; [^\n]*failure=overflow/);
-  assert.doesNotMatch(split, /Repair notice/);
+  // Of a session that failed, or that a stopped run left under way, its own line says that a correction was asked for;
+  // the notice is about answers that stand.
+  for (const [status, ended] of [['FAILED', 'COMPLETE'], ['RUNNING', 'CANCELLED']]) {
+    const given = run();
+    Object.assign(given.stages[0], { repairs: [{ issues: ['x'] }], status });
+    const receipt = renderReceipt(given, '', ended, '', settings);
+    assert.match(receipt, new RegExp(`azpr-review-reviewer: ${status}; [^\\n]*repair-turns=1`));
+    assert.doesNotMatch(receipt, /Repair notice/);
+  }
   // A run that checked earlier findings names what stays wrong of those as well.
   const since = run();
   since.stages.push({ ...since.stages[0], role: 'azpr-review-fix-check', repairs: [{ issues: ['x'] }] });
