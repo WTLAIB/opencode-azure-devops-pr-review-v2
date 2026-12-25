@@ -8,10 +8,12 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * shard instead. The second pass reports six findings per shard, the first
  * pass one, at a place where the second pass reports one too: a duplicate-check
  * session for that file merges the two reports. The 30 findings that remain
- * are rated in two sessions without tools by the first reviewer model (the
- * default, rater: ""): the reviewers file every finding as medium and the
- * rating makes every third one low and the others high, so every count below
- * follows the rating. The 30 findings are planned in pages of four, two pages
+ * are rated by the first reviewer model (the default, rater: ""), eight to a
+ * session, each of which reads the file of its first finding; the first of the
+ * four reports a nearly full context with that read, like the reviewer's shard,
+ * and its findings are rated in two halves instead. The reviewers file every
+ * finding as medium and the rating makes every third one low and the others
+ * high, so every count below follows the rating. The 30 findings are planned in pages of four, two pages
  * at a time, and published; a second publish creates nothing. Before the pages
  * a grouping pass says that three high findings are one defect in three files:
  * they share a page and one comment, which lists the other two places.
@@ -49,7 +51,7 @@ const requests = [], receipts = [];
 // The level the rating gives a finding follows the place of its file in its shard of 24 files: every third one is low.
 const levelOf = finding => Number(/file-(\d{3})\.ts/.exec(finding.location)[1]) % 24 % 3 === 2 ? 'low' : 'high';
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-let child, logs = '', overflowShards = 0;
+let child, logs = '', overflowShards = 0, overflowRatings = 0;
 // Planning requests in flight: the first page waits for a second one, so two lanes must overlap.
 let planning = 0, planningMost = 0, planningGate = null;
 // The findings the grouping pass called one defect at several places, each with its location.
@@ -78,9 +80,14 @@ const provider = createServer(async (request, response) => {
       duplicateChecks.push({ file: payload.assignment.file, side: payload.assignment.side, sessions: payload.assignment.findings.map(f => f.session) });
       final = { status: 'COMPLETE', merged: repeated.map(f => ({ id: f.id, mergedInto: kept.id, reason: 'Same guard lost in the same file.' })), report: '' };
     } else if (payload?.assignment?.kind === 'rating') {
-      // The rating sees neither a tool nor the level a reviewer gave; it sets the level of every finding.
-      ratings.push({ findings: payload.assignment.findings.length, tools: input.tools?.length ?? 0, levels: payload.assignment.findings.filter(f => Object.hasOwn(f, 'severity')).length });
-      final = { status: 'COMPLETE', ratings: payload.assignment.findings.map(f => ({ id: f.id, severity: levelOf(f), reason: 'Rated from the text.' })), report: '' };
+      // The rating reads the file of its first finding and sees no level a reviewer gave; it sets the level of every
+      // finding. The first of its sessions is "too large" in the way the first pass's first shard is (below).
+      const rated = payload.assignment.findings;
+      if (!results && offered('azpr_read_file')) {
+        ratings.push({ findings: rated.length, first: rated[0].id, tools: input.tools.map(t => t.function.name).sort(), levels: rated.filter(f => Object.hasOwn(f, 'severity')).length, listed: payload.assignment.changedFiles.length + (payload.assignment.changedFilesLeftOut ?? 0) });
+        calls = [{ name: 'azpr_read_file', arguments: { path: /head:([^:]+)/.exec(rated[0].location)[1], version: 'head' } }];
+        if (rated.length === 8 && rated[0].id === 'F-1') { usage = { prompt_tokens: 59000, completion_tokens: 10, total_tokens: 59010 }; overflowRatings++; }
+      } else final = { status: 'COMPLETE', ratings: rated.map(f => ({ id: f.id, severity: levelOf(f), reason: 'Rated by what the code shows.' })), report: '' };
     } else if (payload?.assignment?.files) {
       const assigned = payload.assignment.files, first = Number(payload.assignment.firstFindingId.split('-')[1]);
       const finding = (path, i, summary) => ({ id: `F-${first + i}`, summary, evidence: 'HEAD drops the guard.', counterevidence: 'No caller re-checks.', location: `head:${path}:1`, severity: 'medium', suggestion: 'Restore the guard.' });
@@ -226,11 +233,12 @@ try {
   assert.ok((await notices()).includes(`[AZPR ${reviewId}] STARTED /pr-review (2 passes: fixture/first, fixture/second). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${reviewId}.`), 'The STARTED notice names the two passes.');
   // Both passes reviewed every file, the split shard in its two halves: coverage is complete, in every pass.
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 120\/120 file\(s\) in every pass; verification none\n/, receipt);
-  // One reviewer session of the first pass filled its context; its shard was reviewed in two halves instead.
+  // One reviewer session of the first pass filled its context, and later one rating session: what each worked on was
+  // given to two sessions instead.
   const stageLines = receipt.split('\n').filter(line => line.startsWith('- azpr-'));
   assert.deepEqual(stageLines.filter(line => line.includes('failure=')).map(line => line.replace(/session=ses_[A-Za-z0-9]+/, 'session=…')),
-    ['- azpr-review-reviewer [reviewer 1 of 2, part 1 of 5]: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] OpenCode tried to compact this session, as it does when the model\'s context is full, and AZPR does not allow that. Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).'],
-    'Exactly one stage failed: the shard that filled its context.');
+    ['reviewer [reviewer 1 of 2, part 1 of 5]', 'rating [batch 1 of 4]'].map(stage => `- azpr-review-${stage}: FAILED; session=…; model=fixture/first; failure=overflow; error=[AZPR] OpenCode tried to compact this session, as it does when the model's context is full, and AZPR does not allow that. Reviewer execution did not finish successfully (session=failed; terminal=failed; assistantResponses=1; finish=tool-calls).`),
+    'Exactly two sessions failed: those that filled their context.');
   for (const half of ['a', 'b']) assert.match(receipt, new RegExp(`^- azpr-review-reviewer \\[reviewer 1 of 2, part 1${half} of 5\\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture/first$`, 'm'), `The receipt names half ${half} of the split shard.`);
   assert.equal((await notices()).filter(text => text === `[AZPR ${reviewId}] PROGRESS — Review (reviewer 1 of 2, part 1 of 5) reached its context limit on 24 files; splitting that part in two.`).length, 1, 'The conversation was told once that the shard is split.');
   assert.equal(overflowShards, 1, 'The fake provider reported a full context once: neither half does.');
@@ -240,17 +248,18 @@ try {
     'The private roles follow the settings.');
   // The duplicate check compared the two reports in the PR's first file: one of each pass, the first pass's from the half that holds the file.
   assert.deepEqual(duplicateChecks, [{ file: files[0], side: 'head', sessions: ['1/5a pass 1', '1/5 pass 2'] }], 'One duplicate check: one file holds findings of two reviewer sessions.');
-  // 31 reports less the merged one are rated, 25 to a session, without tools and without the reviewers' levels.
-  assert.deepEqual(ratings.map(rating => rating.findings).sort((a, b) => b - a), [25, 5], '30 findings are rated in two sessions.');
-  assert.ok(ratings.every(rating => rating.tools === 0 && rating.levels === 0), 'A rating session gets no tool and no level.');
+  // 31 reports less the merged one are rated, eight to a session, with AZPR's tools for the PR's repository alone and
+  // without the reviewers' levels. The first session filled its context: two sessions of four findings took its place.
+  assert.deepEqual([overflowRatings, ratings.map(rating => rating.findings).sort((a, b) => b - a)], [1, [8, 8, 8, 6, 4, 4]], '30 findings are rated in four sessions, the first of which is split.');
+  for (const rating of ratings) assert.deepEqual([rating.tools, rating.levels, rating.listed], [['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code'], 0, 120], JSON.stringify(rating));
   if (cleanup) {
     // Debug is off, as installed by default: a run's sessions are deleted when it ends.
     const sessions = privateSessions(rawApi, dirs.state);
     const created = sessions.named(receipt), report = /Report delivery: report queued to session=(\S+)\./.exec(receipt)[1];
     const left = [];
     for (const id of created) if (await sessions.exists(id)) left.push(id);
-    assert.equal(created.length, 15, 'The receipt names the session of every stage: 7 and 5 reviewers, a duplicate check and 2 ratings.');
-    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[batch [12] of 2\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in a session of the last stage, the rating.');
+    assert.equal(created.length, 19, 'The receipt names the session of every stage: 7 and 5 reviewers, a duplicate check and 6 ratings, one of which was split.');
+    assert.match(receipt, new RegExp(`^- azpr-review-rating \\[batch 4 of 4\\]: COMPLETE; session=${report}; model=fixture/first$`, 'm'), 'The report is in the last session of the last stage, the rating.');
     assert.deepEqual(left, [report], 'After the review only the session holding the report exists on the host.');
     assert.equal(Number(/\nSession notice: (\d+) reviewer session\(s\) of this run were deleted/.exec(receipt)?.[1]), created.length - 1, 'The receipt counts the deleted sessions.');
     assert.match((await rawApi(`/api/session/${report}/inbox`)).data.at(-1).payload.text, new RegExp(`^# AZPR ${reviewId} — COMPLETE\n`), 'The session that is left holds the report.');
@@ -283,7 +292,7 @@ try {
     assert.equal(overflowed.length, 1, 'Exactly one shard of the first pass overflowed.');
     const compactionObserved = overflowed[0].requestObservations?.kinds?.compaction > 0 && overflowed[0].requestObservations.rejected > 0 && Boolean(overflowed[0].execution?.compaction);
     assert.ok(compactionObserved, 'The host attempted compaction in the failed turn and AZPR refused it.');
-    assert.equal(result.stages.filter(stage => stage.requestObservations?.kinds?.compaction > 0).length, 1, 'No other session met a compaction or a background summary.');
+    assert.deepEqual(result.stages.filter(stage => stage.requestObservations?.kinds?.compaction > 0).map(stage => stage.label).sort(), ['batch 1 of 4', 'reviewer 1 of 2, part 1 of 5'], 'No other session met a compaction or a background summary.');
     assert.deepEqual(reviewed(first).map(stage => stage.label).sort(), ['reviewer 1 of 2, part 1a of 5', 'reviewer 1 of 2, part 1b of 5', 'reviewer 1 of 2, part 2 of 5', 'reviewer 1 of 2, part 3 of 5', 'reviewer 1 of 2, part 4 of 5', 'reviewer 1 of 2, part 5 of 5'], 'The first pass: the split shard in two halves, and four whole shards.');
     assert.deepEqual(second.map(stage => [stage.label, stage.status]).sort(), [1, 2, 3, 4, 5].map(shard => [`reviewer 2 of 2, part ${shard} of 5`, 'COMPLETE']), 'The second pass: five shards of 24 files.');
     assert.ok(first.every(stage => stage.completedTools === 1), 'Each reviewer of the first pass read its first file.');
@@ -292,9 +301,11 @@ try {
       assert.equal(reviewed(pass).reduce((n, stage) => n + stage.result.coverage.files.length, 0), 120, `Every file is reviewed once by the ${name} pass, including split shards.`);
     }
     assert.deepEqual(stages('dedupe').map(stage => [stage.label, stage.status, stage.model]), [['', 'COMPLETE', 'fixture/first']], 'One file holds findings of two reviewer sessions.');
-    // The settings name no rater, so the first reviewer model rates: 30 findings in two sessions.
-    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.model]).sort(), [['batch 1 of 2', 'COMPLETE', 'fixture/first'], ['batch 2 of 2', 'COMPLETE', 'fixture/first']], 'The first reviewer model rates in two sessions.');
-    assert.equal(result.stages.length, 15, 'Seven and five reviewer sessions, one duplicate check and two ratings.');
+    // The settings name no rater, so the first reviewer model rates: 30 findings in four sessions, the first in two halves.
+    assert.deepEqual(stages('rating').map(stage => [stage.label, stage.status, stage.failureClass, stage.model]).sort(), [['batch 1 of 4', 'FAILED', 'overflow', 'fixture/first'],
+      ...['1a', '1b', '2', '3', '4'].map(batch => [`batch ${batch} of 4`, 'COMPLETE', undefined, 'fixture/first'])], 'The first reviewer model rates; the session that filled its context gave way to two.');
+    assert.equal(result.stages.length, 19, 'Seven and five reviewer sessions, one duplicate check and six ratings.');
+    assert.deepEqual(JSON.parse(JSON.parse(await readFile(join(dirs.state, 'opencode', 'azpr-v2', 'reviews', `${reviewId}.json`), 'utf8')).body).method.rating, { state: 'first', model: 'fixture/first', basis: 'source', sessions: 5, failed: 0, rated: 30, kept: 0 }, 'The sessions that count are those whose outcome does.');
     const report = await readFile(join(debug, 'report.md'), 'utf8');
     assert.match(report, /^\*\*Coverage:\*\* complete — 120\/120 changed file\(s\) reviewed, 120\/120 in all 2 passes$/m);
     // The second pass's report of the first file is merged into the first pass's, which stays.

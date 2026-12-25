@@ -423,7 +423,7 @@ export function evaluateRatings(answerText, { ids }) {
   const parsed = parseModelJSON(answerText, { keys: ['status', 'ratings', 'report'] });
   if (!parsed.value) {
     return { issues: [`Your answer could not be used: ${parsed.problem}.`],
-      result: { status: 'COMPLETE', structured: false, ratings: [], report: '', warnings: ['The severity rating gave no usable answer; the reviewers\' severities are kept.'] } };
+      result: { status: 'COMPLETE', structured: false, ratings: [], report: '', warnings: [`The severity rating gave no usable answer; its ${ids.length} finding(s) keep their reviewer's severity.`] } };
   }
   if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'ratings', 'report'], warnings);

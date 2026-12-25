@@ -12,7 +12,7 @@ import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.
 import { searchLimitation, stageName } from './attribution.mjs';
 import { listedWhole, openThreads } from './azure.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
-import { applyChecks, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
+import { applyChecks, batchLabel, batchRunner, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
 import { splitsWork } from './session.mjs';
 import { prepareSince, undecided, fixedComments, markUnchangedCode, LOCATION } from './since.mjs';
 
@@ -110,9 +110,10 @@ function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }
 }
 
 /**
- * The one pool of a review's reviewer sessions and of those that check earlier findings. A split releases its
- * slot. Both children join the same FIFO as the other tasks, even if all but one lane had already finished. The
- * outcomes are in the order they ended: whoever makes something of them orders them (`byPass`).
+ * The pool of a review's reviewer sessions and of those that check earlier findings, and after them that of the
+ * sessions that rate the severities. A split releases its slot. Both children join the same FIFO as the other tasks,
+ * even if all but one lane had already finished. The outcomes are in the order they ended: whoever makes something of
+ * them orders them (`byPass`).
  */
 async function runSplittingPool(run, tasks, limit, worker) {
   const queue = [...tasks], outcomes = [];
@@ -144,7 +145,10 @@ async function runSplittingPool(run, tasks, limit, worker) {
   });
   return outcomes;
 }
-/** The order of the pool's outcomes, whatever the order in which they ended: the reviewers' by pass, shard and part of a split shard, those of the check of earlier findings by batch and part. */
+/**
+ * The order of the pool's outcomes, whatever the order in which they ended: the reviewers' by pass, shard and part of
+ * a split shard, those of the check of earlier findings and of the rating by batch and part.
+ */
 const byPass = ({ task: a }, { task: b }) => a.pass - b.pass || a.index - b.index || (a.part < b.part ? -1 : a.part > b.part ? 1 : 0);
 
 /**
@@ -424,63 +428,85 @@ function adjustmentsOf({ excluded, severity, carried }, ids) {
   return kept.excluded.length || Object.keys(kept.severity).length ? { carriedAdjustments: kept } : {};
 }
 
-/** Findings one severity-rating session receives. */
-const RATING_BATCH = 25;
+/** Findings one severity-rating session receives: it reads the code of each. */
+const RATING_BATCH = 8;
 const RATING_DESCRIPTION_CHARACTERS = 4000;
+const RATING_TARGET_BASE = 'Azure DevOps reported no merge base, so BASE is the tip of the target branch: besides what this pull request changes, BASE and HEAD can differ in what that branch changed since.';
+// How much of the list of changed files a rating session is given, in characters of its JSON.
+const RATING_FILES_CHARACTERS = 12000;
 // What a rating session sees of a finding: its text and its place, never a level, a count or where it came from.
 const RATED_FIELDS = Object.freeze(['summary', 'location', 'evidence', 'counterevidence', 'suggestion']);
 
 /**
- * Severity rating: sessions without tools rate the findings that are still
- * reported from their text alone, without the level their reviewer gave them,
- * so that the findings of different reviewers are levelled on one scale. It
- * runs with models.<mode>.rater, or with the first reviewer model where that is
- * empty; rater: false switches it off. A finding the rating does not cover, and
- * every finding of a failed batch, keeps its reviewer's severity, which the
- * record keeps in any case (`reviewerSeverity`). Returns what the method
- * description says of the rating.
+ * The changed files for a rating session: their paths and kinds of change, as many as fit. They stand in the input
+ * itself, since the role has no tool that opens a private file: that directory holds levels too.
+ */
+function filesForRating({ changes, filesComplete }) {
+  const changedFiles = [];
+  let characters = 0;
+  for (const { path, changeType, originalPath } of changes) {
+    const entry = { path, changeType, ...(originalPath ? { originalPath } : {}) };
+    characters += JSON.stringify(entry).length + 1;
+    if (characters > RATING_FILES_CHARACTERS) break;
+    changedFiles.push(entry);
+  }
+  const leftOut = changes.length - changedFiles.length;
+  return { changedFiles, changedFilesComplete: filesComplete && !leftOut, ...(leftOut ? { changedFilesLeftOut: leftOut } : {}) };
+}
+
+/**
+ * Severity rating: sessions that read the PR's repository rate the findings
+ * that are still reported by what the code shows, without being told the level
+ * their reviewer gave them, so that the findings of different reviewers are
+ * levelled on one scale. A batch whose session fills its context, or whose
+ * answer reaches the output limit, is split in two. It runs with
+ * models.<mode>.rater, or with the first reviewer model where that is empty;
+ * rater: false switches it off. A finding the rating does not cover, and every
+ * finding of a failed session, keeps its reviewer's severity, which the record
+ * keeps in any case (`reviewerSeverity`). Returns what the method description
+ * says of the rating; `basis` tells it from one that knew the texts alone, as
+ * reviews saved before 0.10.0 have.
  */
 async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
-  const { runStage, progress, settings } = ctx;
+  const { progress, settings } = ctx;
   const rater = roleFor(run.profile, 'rating');
   const state = raterState(settings, run.profile);
   if (state === 'off' || !stageModel(settings, rater)) return { state: 'off', sessions: 0, failed: 0, rated: 0, kept: 0 };
   const rated = dispositions.filter(row => row.status === 'REPORTED');
-  const outcome = { state, model: stageModel(settings, rater), sessions: 0, failed: 0, rated: 0, kept: 0 };
+  const outcome = { state, model: stageModel(settings, rater), basis: 'source', sessions: 0, failed: 0, rated: 0, kept: 0 };
   if (!rated.length) return outcome;
-  const batches = [];
-  for (let at = 0; at < rated.length; at += RATING_BATCH) batches.push(rated.slice(at, at + RATING_BATCH));
-  outcome.sessions = batches.length;
-  progress(run, `Severity rating: ${rated.length} finding(s) in ${batches.length} session(s).`);
+  const count = Math.ceil(rated.length / RATING_BATCH);
+  const batches = Array.from({ length: count }, (_, index) => ({ role: rater, rows: rated.slice(index * RATING_BATCH, (index + 1) * RATING_BATCH), index, count }));
+  progress(run, `Severity rating: ${rated.length} finding(s) in ${count} session(s).`);
   const description = text(snapshot.description) ? snapshot.description : '';
   const change = { title: snapshot.title ?? '', description: description.length > RATING_DESCRIPTION_CHARACTERS
-    ? `${description.slice(0, RATING_DESCRIPTION_CHARACTERS)} […]` : description };
-  const outcomes = await runPool(batches.map((items, index) => ({ items, index, count: batches.length })), settings.workflow.parallelSessions, async task => {
-    const ids = task.items.map(item => item.id);
-    const payload = {
-      outputLanguage: settings.outputLanguage, change,
-      assignment: { kind: 'rating', findingIds: ids,
-        findings: task.items.map(item => ({ id: item.id, ...Object.fromEntries(RATED_FIELDS.filter(key => Object.hasOwn(item.finding, key)).map(key => [key, item.finding[key]])) })) },
-    };
-    try {
-      const result = await runStage(run, rater, payload, {
+    ? `${description.slice(0, RATING_DESCRIPTION_CHARACTERS)} […]` : description,
+  // The reviewers know this from their snapshot; without it, what the target branch added since reads as removed here.
+  ...(snapshot.baseKind === 'target' ? { base: RATING_TARGET_BASE } : {}) };
+  const files = filesForRating(snapshot);
+  const outcomes = await runSplittingPool(run, batches, settings.workflow.parallelSessions, batchRunner(ctx, run, ({ rows }) => {
+    const ids = rows.map(row => row.id);
+    return {
+      payload: { outputLanguage: settings.outputLanguage, change,
+        assignment: { kind: 'rating', findingIds: ids,
+          findings: rows.map(row => ({ id: row.id, ...Object.fromEntries(RATED_FIELDS.filter(key => Object.hasOwn(row.finding, key)).map(key => [key, row.finding[key]])) })), ...files } },
+      handler: {
+        splittable: ids.length > 1,
         evaluate(answer) {
           const { result, issues } = evaluateRatings(answer, { ids });
           // Usable where it rated something: its valid ratings stand if a correction turn fails.
           return { result, issues, usable: result.structured && result.ratings.length > 0,
             repairPrompt: issues.length ? ratingRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
         },
-      }, { label: task.count > 1 ? `batch ${task.index + 1} of ${task.count}` : '' });
-      return { ...task, result };
-    } catch (error) {
-      if (!run.active) throw error;
-      return { ...task, error };
-    }
-  });
+      },
+    };
+  }));
   if (!run.active) throw new Error(run.reason || 'Review stopped.');
-  for (const { items, index, count, result, error } of outcomes) {
+  // The sessions whose outcome counts: the two halves of a batch that was split, not the session that was given up.
+  outcome.sessions = outcomes.length;
+  for (const { task, result, error } of outcomes.sort(byPass)) {
     // Each batch says which it is, so that two batches that fail alike are two warnings, not one.
-    const batch = count > 1 ? `batch ${index + 1} of ${count}` : '';
+    const batch = batchLabel(task), items = task.rows;
     if (!result) {
       outcome.failed++;
       outcome.kept += items.length;

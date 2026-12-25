@@ -365,16 +365,16 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   /**
    * The models a mode's stages run with, as the settings name them: every reviewer (the first also checks
-   * duplicates and plans the comments), and the rater where one is named. A rater that is the first reviewer
-   * model is that entry; a rating session has no tools, so a named rater needs none.
+   * duplicates and plans the comments), and the rater where one is named, which reads the code like a reviewer.
+   * A rater that is the first reviewer model is that entry.
    */
   const modelChecks = mode => [
-    ...settings.models[mode].reviewers.map((model, index) => ({ label: `reviewers[${index}]`, model, tools: true })),
-    ...(raterState(settings, mode) === 'named' ? [{ label: 'rater', model: settings.models[mode].rater, tools: false }] : [])];
+    ...settings.models[mode].reviewers.map((model, index) => ({ label: `reviewers[${index}]`, model })),
+    ...(raterState(settings, mode) === 'named' ? [{ label: 'rater', model: settings.models[mode].rater }] : [])];
 
   function modelProblems(modelRows, profile, checks) {
     const problems = [];
-    for (const { label, model: selected, tools } of checks) {
+    for (const { label, model: selected } of checks) {
       const { providerID, id, variant } = modelRef(selected);
       const matches = modelRows.filter(model => model.providerID === providerID && model.id === id && model.enabled !== false);
       const variants = (Array.isArray(matches[0]?.variants) ? matches[0].variants : []).map(item => item?.id).filter(text);
@@ -382,7 +382,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (unusable) problems.push(`The selected ${profile}.${label} model names the variant ${variant}, which AZPR cannot use: ${unusable}. Choose another variant in the settings.`);
       else if (matches.length !== 1) problems.push(`The selected ${profile}.${label} model (${selected}) is unavailable in the host catalog.`);
       else if (variant !== undefined && variant !== 'default' && !variants.includes(variant)) problems.push(`The selected ${profile}.${label} model has no variant ${variant}${variants.length ? `; it offers ${variants.join(', ')}` : ''}.`);
-      else if (tools && matches[0].capabilities?.tools !== true) problems.push(`The selected ${profile}.${label} model does not advertise tool support.`);
+      else if (matches[0].capabilities?.tools !== true) problems.push(`The selected ${profile}.${label} model does not advertise tool support.`);
     }
     return problems;
   }
@@ -1224,6 +1224,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (payload.commentWork) record.commentWork = payload.commentWork;
     run.stages.push(record);
     const stem = `${String(run.stages.length).padStart(2, '0')}-${role}`;
+    // The debug file of the response of the turn under way, also where that turn ends the session.
+    let responseFile = `${stem}.response.json`;
     try {
       // On the run's record before its prompt, so that a process that ends from here on leaves a session that a
       // later load finds. A run stopped while that write was under way sends no prompt (`ask` sends none on a
@@ -1238,18 +1240,23 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // What the handler may know about this session: the contents its own tools showed.
       const session = { reads: g.reads };
       for (let turn = 0; ; turn++) {
+        if (turn) responseFile = `${stem}.response-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}.json`;
+        // A correction is on record from the start of its turn, so also where that turn ends the session. A run that
+        // was stopped starts none (`ask` sends no prompt on a signal that has been aborted).
+        if (repairs.length && !signal.aborted) record.repairs = [...repairs];
         let answer;
         try { answer = await ask(g, made.id, prompt, signal); }
         catch (error) {
           // A turn after the first that fails leaves the latest usable answer before it standing: a follow-up is
           // optional, and a correction turn only repairs items, which stay degraded instead. A stopped run, and a
-          // context that overflowed where the handler can split its work (a reviewer shard of several files), keep
-          // their rules. A response that reached the output limit is no such case: the answer before it fit.
+          // context that overflowed where the handler can split its work (several files, or several findings to check
+          // or to rate), keep their rules. A response that reached the output limit is no such case: the answer
+          // before it fit.
           const failureClass = runSignal.aborted ? 'cancelled' : watch.error ? 'idle' : classifyFailure(error);
           const kept = turn > 0 && failureClass !== 'cancelled' && !(failureClass === 'overflow' && handler.splittable === true);
           if (!kept || !lastUsable) throw error;
           const failure = { failureClass, error: errorText(watch.error ?? error).slice(0, 300) };
-          if (error?.response && settings.debug.enabled) await run.debug.write(`${stem}.response-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}.json`, diagnosticResponse(error.response));
+          if (error?.response && settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(error.response));
           await abortSession(run, made.id);
           // The turn that failed is named: the follow-up itself, or a correction turn (also one after a follow-up).
           if (followUp?.turn === turn) Object.assign(followUp, { outcome: 'failed', ...failure });
@@ -1258,7 +1265,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           break;
         }
         answerText = visibleText(answer);
-        if (settings.debug.enabled) await run.debug.write(`${stem}.response${turn ? `-${followUp?.turn === turn ? 'follow-up' : 'repair'}${turn}` : ''}.json`, diagnosticResponse(answer));
+        if (settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(answer));
         if (answer.retriedSteps) record.hostStepRetries = (record.hostStepRetries ?? 0) + answer.retriedSteps;
         evaluation = await handler.evaluate(answerText, evaluation?.result, session);
         // What a handler can still use of an answer, whatever its items need: kept if a later turn fails or is unusable.
@@ -1303,7 +1310,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (!run.active || runSignal.aborted || (signal.aborted && followUp?.outcome !== 'failed' && !record.repairFailure)) throw abortError(signal);
       const result = evaluation.issues?.length && handler.finalize ? await handler.finalize(answerText, evaluation.result, session) : evaluation.result;
       if (!result) throw new Error('The stage produced no usable result.');
-      if (repairs.length) record.repairs = repairs;
       if (evaluation.issues?.length) record.unresolvedIssues = evaluation.issues.slice(0, 25);
       if (result.warnings?.length) record.reviewWarnings = result.warnings;
       if (result.corrections?.length) record.corrections = result.corrections;
@@ -1329,7 +1335,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // what it gives up for that (comment planning asks no other page for a correction) is given up while this
       // session is still being cleaned up, not only once the failure has been handed on.
       if (!retried(failureClass)) handler.failed?.(error);
-      if (response && settings.debug.enabled) await run.debug.write(`${stem}.response.json`, diagnosticResponse(response));
+      if (response && settings.debug.enabled) await run.debug.write(responseFile, diagnosticResponse(response));
       if (!runSignal.aborted) await abortSession(run, made.id);
       throw error;
     } finally {

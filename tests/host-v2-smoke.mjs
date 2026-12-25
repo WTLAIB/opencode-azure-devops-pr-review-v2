@@ -21,9 +21,11 @@ import { TESTED_HOST_VERSION } from '../src/host.mjs';
  * of two passes with a model each, in which reviewers read through AZPR's
  * tools while foreign tools, CodeMode MCP tools and image generation stay
  * hidden; the duplicate check, which merges what the two passes reported at
- * one place after a correction turn in its session; the severity rating, one
- * request without tools whose input carries no level; the saved record of how
- * the findings were produced; comment preview and idempotent publication
+ * one place after a correction turn in its session; the severity rating, whose
+ * input carries no level and which reads a file through AZPR's tools for the
+ * PR's repository, the only ones it has: calls of the host's read tool, of the
+ * PR's discussions and of shell are refused; the saved record of how the
+ * findings were produced; comment preview and idempotent publication
  * across a host restart; a quick review (one reviewer session and its rating)
  * and the follow-up turn of a PARTIAL answer; cancellation; a provider 503
  * that OpenCode retries in the same session; a provider stream cut mid-answer
@@ -159,9 +161,13 @@ await writeFile(join(directories.work, 'nested', 'notes.txt'), `${NESTED_NOTE}\n
 // apart only where they have a model each ('first' and 'second'); two passes of one model get the same answers.
 const requests = [];
 const overloaded = new Set();
+// What the rater calls in the full review (`raterAsks`), one after another: a tool it has, and those that would tell it a level.
+const RATER_CALLS = [['azpr_read_file', { path: '/src/fixture.js', version: 'head' }], ['read', { path: 'nested/notes.txt' }], ['azpr_pr_threads', {}], ['shell', { command: 'ls', description: 'List files' }]];
+// The five tools a rating session has.
+const REPOSITORY_TOOLS = ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code'];
 // How many seconds the fake provider asks to wait where it reports a used-up limit.
 const RETRY_AFTER = 7200;
-let child, logs = '', stall = null, longStream = null, commentImage = false, commentDiscussed = false;
+let child, logs = '', raterAsks = false, stall = null, longStream = null, commentImage = false, commentDiscussed = false;
 // What the check of an earlier review's findings (--since) meets: the file whose finding it calls fixed, and the
 // file whose finding's session the provider refuses.
 let correctedFile = null, refusedCheck = null;
@@ -278,8 +284,11 @@ const provider = createServer(async (request, response) => {
     final = JSON.stringify({ status: 'COMPLETE', report: '', merged: repair
       ? others.map(id => ({ id, mergedInto: kept, reason: '相同根因與修正。' }))
       : [{ id: kept, mergedInto: others[0], reason: '相同根因。' }, { id: others[0], mergedInto: kept, reason: '相同根因。' }] });
+  } else if (kind === 'rating' && raterAsks && toolResults < RATER_CALLS.length) {
+    // It reads the finding's file, then asks for what it was not given: each call gets an answer.
+    call = { name: RATER_CALLS[toolResults][0], arguments: RATER_CALLS[toolResults][1] };
   } else if (kind === 'rating') {
-    // The rating session has only the finding text: it answers with a level for every finding, above the reviewers'.
+    // It answers with a level for every finding, above the reviewers'.
     final = JSON.stringify({ status: 'COMPLETE', ratings: payload.assignment.findingIds.map(id => ({ id, severity: 'high', reason: '一般使用就會遺失狀態。' })), report: '' });
   } else if (kind === 'group') {
     // The pass before several planning pages: nothing repeats in these reviews.
@@ -565,12 +574,12 @@ try {
     assert.ok(firstPreview.receipt.includes('\n🤖 AI-generated review; not human review or approval. Review method: findings checked by their reviewer against the source, no separate verification. Models: `fixture/fixture`\n'), firstPreview.receipt);
     assert.equal(azure.callsTo('createThread').length, 0, 'A preview posts nothing.');
     // Every request ran in a private session of its own, on the one model: two reviewer sessions (a file read and
-    // the answer each), one rating request without tools, then comment planning.
+    // the answer each), one rating request, then comment planning.
     assert.ok(requests.every(request => request.model === 'fixture' && request.sessionID !== firstOrigin && request.sessionID !== origin), JSON.stringify(requests.map(request => [request.model, request.kind])));
     const firstKinds = kind => requests.filter(request => request.kind === kind);
     assert.deepEqual([firstKinds('review').length, new Set(firstKinds('review').map(request => request.sessionID)).size, firstKinds('duplicates').length, firstKinds('rating').length, firstKinds('plan').length > 0],
       [4, 2, 0, 1, true], JSON.stringify(requests.map(request => [request.kind, request.sessionID])));
-    assert.deepEqual(firstKinds('rating')[0].tools, [], 'The rating session is offered no tool.');
+    assert.deepEqual([...firstKinds('rating')[0].tools].sort(), REPOSITORY_TOOLS, 'The rating session is offered AZPR\'s tools for the PR\'s repository alone.');
     // The saved record says how the findings were produced: the two passes, no duplicate check (the two records
     // were identical, which the runtime settles itself) and the rating by the first reviewer model.
     const firstRecord = await savedReview(firstReview);
@@ -578,7 +587,7 @@ try {
     assert.deepEqual(firstRecord.method, { kind: 'reviewers', version: 1, requested: ['fixture/fixture', 'fixture/fixture'],
       passes: [{ pass: 1, model: 'fixture/fixture', sessions: 1, failed: 0 }, { pass: 2, model: 'fixture/fixture', sessions: 1, failed: 0 }],
       duplicateCheck: { groups: 0, failed: 0, merged: 0, refused: 0 },
-      rating: { state: 'first', model: 'fixture/fixture', sessions: 1, failed: 0, rated: 1, kept: 0 } });
+      rating: { state: 'first', model: 'fixture/fixture', basis: 'source', sessions: 1, failed: 0, rated: 1, kept: 0 } });
     assert.deepEqual(firstRecord.final.dispositions.map(row => [row.id, row.status, row.mergedInto ?? null, row.sessions, row.reason]),
       [['F-1', 'REPORTED', null, ['1/1 pass 1', '1/1 pass 2'], 'Reported by its reviewer, which checked it against the source it read; it passed the runtime\'s format and source checks. No separate verification ran.'],
         ['F-2', 'MERGED', 'F-1', ['1/1 pass 2'], 'Identical in every field to F-1. [Runtime: exact duplicate.]']]);
@@ -711,15 +720,17 @@ try {
   //    rating, and hidden shell.
   const reviewOrigin = await newOrigin('Review');
   const beforeReview = requests.length, callsBeforeReview = azure.state.calls.length;
+  raterAsks = true;
   await api(`/api/session/${reviewOrigin}/command`, { name: 'pr-review', text: `${prUrl} 重點檢查狀態處理`, delivery: 'steer' });
   const receipt = await latest(reviewOrigin);
+  raterAsks = false;
   assert.match(receipt, COMPLETE_TWO_PASSES, receipt);
   const reviewID = /\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1];
   // One line per stage: the two passes (in the order their sessions were created), then the duplicate check,
   // which runs with the first reviewer model and needed one correction turn, then the rating on its own model.
   assert.match(receipt, /^- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/first; observed-tool-errors=2$/m, receipt);
   assert.match(receipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_\w+; model=fixture\/second$/m, receipt);
-  assert.match(receipt, /\n- azpr-review-dedupe: COMPLETE; session=ses_\w+; model=fixture\/first; repair-turns=1\n- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/rater\n\nRepair notice: some answers did not meet the output contract and the same session was asked to correct them\./, receipt);
+  assert.match(receipt, /\n- azpr-review-dedupe: COMPLETE; session=ses_\w+; model=fixture\/first; repair-turns=1\n- azpr-review-rating: COMPLETE; session=ses_\w+; model=fixture\/rater; blocked-native-tools=3\n\nRepair notice: some answers did not meet the output contract and the same session was asked to correct them\./, receipt);
   assert.equal(receipt.match(/repair-turns=/g).length, 1, 'Only the duplicate check needed a correction turn.');
   assert.doesNotMatch(receipt, /attempt=2|Retry notice|follow-up=/, receipt);
   assert.ok(receipt.includes(STATUS), receipt);
@@ -768,14 +779,17 @@ try {
     'The duplicate check gets the findings of one file with the session that reported each.');
   assert.ok(!duplicateRequests[0].last.startsWith('AZPR runtime'));
   assert.ok(duplicateRequests[1].last.startsWith('AZPR runtime: your duplicate check needs correction.\n- F-1: the merges form a cycle; keep one of these findings and merge the others into it.\n- F-2: the merges form a cycle;'), duplicateRequests[1].last);
-  // The severity rating: one session on its own model, with no tool at all and no level in its input.
+  // The severity rating: one session on its own model, with AZPR's tools for the PR's repository and no level in its
+  // input. It read the finding's file at the reviewed commit; what it was not offered it did not get either.
   const ratingRequests = during.filter(request => request.model === 'rater');
-  assert.equal(ratingRequests.length, 1, 'One rating request for the finding that is still reported.');
-  assert.equal(ratingRequests[0].kind, 'rating');
-  assert.deepEqual(ratingRequests[0].tools, [], 'The rating session is offered no tool.');
+  assert.deepEqual([ratingRequests.length, new Set(ratingRequests.map(request => request.sessionID)).size], [RATER_CALLS.length + 1, 1], 'One rating session for the finding that is still reported: a request per call, and its answer.');
+  assert.ok(ratingRequests.every(request => request.kind === 'rating'));
+  for (const request of ratingRequests) assert.deepEqual([...request.tools].sort(), REPOSITORY_TOOLS, 'A rating session is offered AZPR\'s tools for the PR\'s repository alone.');
+  const rated = RATER_CALLS.map((_, index) => ratingRequests.find(request => request.toolResults === index + 1).lastTool);
+  assert.match(rated[0], /^\/src\/fixture\.js at HEAD \(PR source\) b{12} — lines 1-2 of 2\.\n[^\n]*\n\n1 \| fixture code\n/, 'The rating read the file as it is at the reviewed commit.');
+  for (const [index, [name]] of RATER_CALLS.entries()) if (index) assert.match(rated[index], new RegExp(`${name} is not available to this private reviewer`), `${name}: ${rated[index]}`);
   assert.ok(!/"severity"/.test(ratingRequests[0].first) && /"kind":"rating"/.test(ratingRequests[0].first), 'The rating input carries finding text without a level.');
   assert.ok(/"findingIds":\["F-1"\]/.test(ratingRequests[0].first) && !/prUrl|userContext|"snapshot"|pass 1|pass 2/.test(ratingRequests[0].first), 'The rating input names the one finding, and neither the PR nor where the finding came from.');
-  assert.match(receipt, /azpr-review-rating: COMPLETE; session=\S+; model=fixture\/rater/);
   const reviewCalls = azure.state.calls.slice(callsBeforeReview);
   assert.ok(reviewCalls.filter(call => call.route === 'changes').length >= 1, 'The runtime reads the change list itself.');
   assert.ok(reviewCalls.filter(call => call.route === 'pr').length >= 2, 'The runtime reads the PR for the snapshot and rechecks its versions when the review ends.');
@@ -789,7 +803,7 @@ try {
   assert.deepEqual(record.method, { kind: 'reviewers', version: 1, requested: ['fixture/first', 'fixture/second'],
     passes: [{ pass: 1, model: 'fixture/first', sessions: 1, failed: 0 }, { pass: 2, model: 'fixture/second', sessions: 1, failed: 0 }],
     duplicateCheck: { groups: 1, failed: 0, merged: 1, refused: 0 },
-    rating: { state: 'named', model: 'fixture/rater', sessions: 1, failed: 0, rated: 1, kept: 0 } });
+    rating: { state: 'named', model: 'fixture/rater', basis: 'source', sessions: 1, failed: 0, rated: 1, kept: 0 } });
   // The finding of the first pass stays and stands for both sessions; the second pass's is merged into it. The
   // rating raised the level, and the record keeps the one each reviewer gave.
   assert.deepEqual(record.final.dispositions.map(row => [row.id, row.status, row.mergedInto ?? null, row.sessions]),
@@ -809,11 +823,11 @@ try {
     'Four sessions: the two passes, the duplicate check and the rating.');
   assert.ok(reviewStages.every(stage => stage.tokens?.requests?.length === stage.modelRequests && stage.tokens.input >= stage.modelRequests),
     'Debug stage records keep the token usage the host reported for every model request.');
-  assert.deepEqual(reviewStages.map(stage => [stage.role, stage.modelRequests]).sort(), [['azpr-review-dedupe', 2], ['azpr-review-rating', 1], ['azpr-review-reviewer', 4], ['azpr-review-reviewerb', 3]]);
+  assert.deepEqual(reviewStages.map(stage => [stage.role, stage.modelRequests]).sort(), [['azpr-review-dedupe', 2], ['azpr-review-rating', RATER_CALLS.length + 1], ['azpr-review-reviewer', 4], ['azpr-review-reviewerb', 3]]);
   assert.ok(reviewStages.filter(stage => stage.stage.startsWith('reviewer')).every(stage => stage.sessionReads >= 1), 'The runtime recorded what each reviewer session read: a finding counts only at a file its own session read.');
   assert.deepEqual(reviewStages.find(stage => stage.role === 'azpr-review-dedupe').repairs.map(repair => repair.issues.length), [2], 'One correction turn, for the two merges that named no finding that stays.');
   // What OpenCode collects for the place a conversation is in was left out of every stage's requests, the rating's
-  // too, which has no tool at all. This rests on a field the host marks as experimental (the sources of a
+  // too. This rests on a field the host marks as experimental (the sources of a
   // request's instructions part): a host that changes it leaves the requests as they were, and each stage's record
   // then counts the requests that could not be told apart.
   for (const stage of reviewStages) {
@@ -841,7 +855,7 @@ try {
     assert.deepEqual(session.metadata, { azpr: { run: reviewID, role: stage.role, conversation: reviewOrigin } }, 'A private session names its run, role and conversation.');
   }
   results.privateSessions = `${reviewStages.length} private sessions of their own (no parent, the conversation's location, AZPR metadata); the conversation's model received no request during the review`;
-  results.review = 'COMPLETE with two passes on two models, the duplicate check merging their finding after a correction turn, the rating on its own model without tools, hidden shell and a persisted review that states its method';
+  results.review = 'COMPLETE with two passes on two models, the duplicate check merging their finding after a correction turn, the rating on its own model with the PR\'s repository to read and nothing else, hidden shell and a persisted review that states its method';
 
   // 3. Preview, then publication, then a restart and an idempotent re-run.
   const beforePreview = requests.length;
@@ -889,7 +903,7 @@ try {
   results.comments = 'PREVIEW, POSTED, restart, re-run ALREADY_PRESENT without duplicates, a deleted comment DELETED and not posted again';
 
   // 3b. Quick review: one pass, so one reviewer session and no duplicate check; its model also rates
-  //     (rater: ""), in a session of its own without tools. The comment preview names the method.
+  //     (rater: ""), in a session of its own. The comment preview names the method.
   const quickOrigin = await newOrigin('Quick');
   const beforeQuick = requests.length;
   await api(`/api/session/${quickOrigin}/command`, { name: 'pr-quick', text: prUrl, delivery: 'steer' });
@@ -906,7 +920,7 @@ try {
   assert.ok(quickRequests.every(request => !request.tools.includes('shell') && !request.tools.some(name => /foreign|lookup/.test(name)) &&
     !request.tools.includes('generate_image')), 'The quick sessions see only their tools.');
   const [quickRating] = quickRequests.filter(request => request.kind === 'rating');
-  assert.deepEqual(quickRating.tools, [], 'The rating session is offered no tool.');
+  assert.deepEqual([...quickRating.tools].sort(), REPOSITORY_TOOLS, 'The rating session is offered AZPR\'s tools for the PR\'s repository alone.');
   assert.ok(!quickRequests.slice(0, 2).some(request => request.sessionID === quickRating.sessionID) && !/"severity"/.test(quickRating.first), 'The rating is a session of its own, and its input carries no level.');
   const quickStages = await stageRecords(quickReceipt);
   assert.deepEqual(quickStages.map(stage => stage.role), ['azpr-quick-reviewer', 'azpr-quick-rating']);
@@ -914,7 +928,7 @@ try {
   const quickRecord = await savedReview(quickID);
   assert.deepEqual([quickRecord.profile, quickRecord.verification, quickRecord.method], ['quick', 'none', { kind: 'reviewers', version: 1, requested: ['fixture/quick'],
     passes: [{ pass: 1, model: 'fixture/quick', sessions: 1, failed: 0 }], duplicateCheck: { groups: 0, failed: 0, merged: 0, refused: 0 },
-    rating: { state: 'first', model: 'fixture/quick', sessions: 1, failed: 0, rated: 1, kept: 0 } }]);
+    rating: { state: 'first', model: 'fixture/quick', basis: 'source', sessions: 1, failed: 0, rated: 1, kept: 0 } }]);
   await api(`/api/session/${quickOrigin}/command`, { name: 'pr-comment', text: '', delivery: 'steer' });
   const quickPreview = await latest(quickOrigin);
   assert.match(quickPreview, /\] PREVIEW; source review=/, quickPreview);

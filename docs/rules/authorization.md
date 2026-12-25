@@ -166,7 +166,8 @@ written, and write a new one there, not here.
 - Pin private agent definitions at first use and refuse later host changes.
 - Shell for private roles follows the `shell` setting (default deny), enforced
   through the `permission` hook and by hiding the tool. The rating and the fix
-  check run none whatever it says (`roleShell`). Native edit, write, patch,
+  check run none whatever it says (`roleShell`), and the rating has none of the
+  host's own `read`, `glob` and `grep` either (`allowedTools`). Native edit, write, patch,
   delegation, web, question, session/model control and CodeMode execute stay
   denied. Allowed shell has real host authority; never call it a sandbox.
 - `/pr-comment` and `/pr-stop` act only within the caller's conversation (or a

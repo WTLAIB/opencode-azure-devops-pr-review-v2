@@ -49,7 +49,7 @@
                 }
               ],
               "default": "",
-              "description": "Which model rates the severities: after the duplicate check, sessions without tools rate the reported findings from their text alone, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model (it needs no tool support). false: no rating; the reviewers' own levels stay."
+              "description": "Which model rates the severities: after the duplicate check, sessions that can read the PR's repository rate the reported findings by what the code shows, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model, which needs tool support and is given the PR's source like a reviewer. false: no rating; the reviewers' own levels stay."
             }
           }
         },
@@ -78,7 +78,7 @@
                 }
               ],
               "default": "",
-              "description": "Which model rates the severities: after the duplicate check, sessions without tools rate the reported findings from their text alone, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model (it needs no tool support). false: no rating; the reviewers' own levels stay."
+              "description": "Which model rates the severities: after the duplicate check, sessions that can read the PR's repository rate the reported findings by what the code shows, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model, which needs tool support and is given the PR's source like a reviewer. false: no rating; the reviewers' own levels stay."
             }
           }
         },
@@ -107,7 +107,7 @@
                 }
               ],
               "default": "",
-              "description": "Which model rates the severities: after the duplicate check, sessions without tools rate the reported findings from their text alone, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model (it needs no tool support). false: no rating; the reviewers' own levels stay."
+              "description": "Which model rates the severities: after the duplicate check, sessions that can read the PR's repository rate the reported findings by what the code shows, without the level their reviewer gave them, so that the findings of different reviewers are levelled on one scale. \"\" (the default): the first model of reviewers. A provider/model ID: that model, which needs tool support and is given the PR's source like a reviewer. false: no rating; the reviewers' own levels stay."
             }
           }
         }

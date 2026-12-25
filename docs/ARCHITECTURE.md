@@ -169,8 +169,8 @@ when `azure.patFile` is set, must be unchanged since load, reserved commands mus
 command's profile are pinned and the models the command uses must exist
 (and offer the variant when a model is set as
 `provider/model#variant`, which must be one a private session can run with):
-every reviewer model, which must support tools, and
-a named rater, which needs none. A comment run that plans needs the first
+every reviewer model and a named rater, each of which must support tools. A
+comment run that plans needs the first
 reviewer model of the review's mode; one that only posts a saved preview
 checks no model and needs no enabled mode. Pinning and the model check are per profile, so a
 problem with the quick (or deep) roles or models blocks only the commands that
@@ -292,10 +292,12 @@ never whether a defect is real.
    (`OUTPUT_LIMIT_ERROR`: a request after the cut response that was refused,
    say) decide as before; the error names the cut response either way. Where a turn fails as
    `output-limit` and no earlier answer of the session is usable, the runtime
-   splits a shard of several files in half as for an overflow; a stage that
-   fails as `output-limit` is not run again in a new session, since the same
-   input is likely to reach the limit again, so a shard of one file, and any
-   other stage, fail then.
+   splits a shard of several files in half as for an overflow. The sessions of
+   the fix check and of the severity rating are split by the same two rules,
+   where they hold several findings. A stage that fails as `output-limit` is
+   not run again in a new session, since the same input is likely to reach the
+   limit again, so a shard of one file, a session with one finding and any
+   other stage fail then.
 
    A shard of one file that overflows has failed, and that pass leaves its file
    out. Where OpenCode attempted a compaction, the error says so, and the run
@@ -344,9 +346,10 @@ never whether a defect is real.
      or holds a usable finding, a duplicate check that returned its list of
      merges, a rating that rated a finding, a grouping or planning page that
      parsed. Cancellation keeps its handling, and so does an overflow where
-     the work can be split (a reviewer shard of several files). A correction
-     or follow-up that fails as `output-limit` leaves the latest usable answer
-     standing like any later turn that fails (`repair=failed:output-limit`, or
+     the work can be split (a reviewer shard of several files, a fix check or a
+     rating of several findings). A correction or follow-up that fails as
+     `output-limit` leaves the latest usable answer standing like any later
+     turn that fails (`repair=failed:output-limit`, or
      `follow-up=failed:output-limit` for a follow-up): the answer before it
      fit.
 5. **The review's finding IDs** — once every session has answered, the runtime
@@ -382,26 +385,53 @@ never whether a defect is real.
    with its sessions and its reviewer's level; `sessions`: all of them). A
    failed check keeps every finding of its file and adds a warning.
 7. **Severity rating** — unless `models.<mode>.rater` is `false`, `rating`
-   sessions (25 findings each) set the severity of every finding that is
-   still REPORTED, so that the findings of different reviewers stand on one
-   scale. They run with the model `rater` names, or with the first reviewer
-   model where it is `""`, the default. The role has no tools and its system
-   prompt is its own text and the Severity rules; its input is the finding
-   text (`RATED_FIELDS`: summary, location, evidence, counterevidence and
-   suggestion) plus the PR title and the first 4,000 characters of its
-   description, with no PR identity, commit, file list, earlier level,
-   session or count of reports: whether several passes reported a finding
-   never reaches the rating. An unusable answer gets a correction turn; a
-   finding without a usable rating, and every finding of a failed session,
-   keeps its reviewer's severity with a warning. The rating never drops, adds
-   or rewrites a finding, and the record keeps the reviewer's own level
-   beside it (`reviewerSeverity`; the report shows both where they differ).
-   With `rater: false` the stage does not run and its role is not
-   registered. Nothing runs when nothing is reported. The stage is on by
-   default because the models measured for this release scaled severity very
-   differently (see [validation](VALIDATION.md)); a model that underrates
-   lowers other models' findings too, so the first reviewer model, or the
-   named rater, should be one whose scale is sound.
+   sessions set the severity of every finding that is still REPORTED, so that
+   the findings of different reviewers stand on one scale. They run with the
+   model `rater` names, or with the first reviewer model where it is `""`, the
+   default.
+   - A session reads the code of up to 8 findings (`RATING_BATCH`), in the
+     review's order: what reaches each defect and what follows from it. It
+     applies the Severity rules to what the code shows; where the code shows
+     no such defect, the level is low. Nothing asks whether a session read
+     before it rated, or whether the host's configuration left the role its
+     tools; the debug files record each session's calls.
+   - Its input is the finding text (`RATED_FIELDS`: summary, location,
+     evidence, counterevidence and suggestion), the PR title, the first 4,000
+     characters of its description and the changed files, each by path and
+     kind of change, up to 12,000 characters of them (`filesForRating` says
+     how many it leaves out); where Azure DevOps reported no merge base, also
+     that BASE is the target branch's tip. The input is one message and names
+     no private file, since the role can open none.
+   - It is blind by what AZPR hands it: no PR identity, no commit, no earlier
+     level, no session and no count of reports is in its input. Its tools are
+     AZPR's five for the PR's repository. It has none for the PR's
+     discussions, where AZPR's own comments name levels, and not the host's
+     `read`, `glob` and `grep`, which reach AZPR's private directory with the
+     reviewers' answers and earlier reviews. What it does see: the tools name
+     commits and take any commit of the repository, a finding's text stands as
+     its reviewer wrote it, also where that names a level, and a finding's ID
+     is the review's, so that a gap in the numbers can come from a report that
+     was merged.
+   - An unusable answer gets a correction turn. A session that overflows or
+     reaches the output limit is split in halves in the same pool (step 3). A
+     finding without a usable rating, and every finding of a failed session,
+     keeps its reviewer's severity; a warning names the batch and says how
+     many findings that are.
+   - The rating never drops, adds or rewrites a finding, and verifies none.
+     The record keeps the reviewer's own level beside the final one
+     (`reviewerSeverity`; the report shows both where they differ) and says
+     that the rating had the source (`method.rating.basis`); a review saved
+     before 0.10.0 has no such field, and its report says that the levels were
+     set from the texts alone. What a rating session read counts for no
+     finding's source and is not kept for comment planning.
+
+   With `rater: false` the stage does not run and its role is not registered.
+   Nothing runs when nothing is reported. The stage is on by default because
+   the models measured scaled severity very differently, and it reads the code
+   because about half of what it called high from the texts alone was not
+   (both in [validation](VALIDATION.md)). A model that underrates lowers other
+   models' findings too, so the first reviewer model, or the named rater,
+   should be one whose scale is sound.
 8. **Recheck** — a fresh PR and iteration read compares versions. A changed
    head changes no status: the review stays one of the commit it read, and
    the move is recorded (`final.sourceMoved`) with what Azure DevOps lists as
@@ -478,7 +508,9 @@ A review states its status, its coverage and its method separately:
   retried after a transient failure counts once), how many duplicate checks
   ran, failed (also by giving no usable answer), merged and were refused
   (`duplicateCheck`), and of the rating its state (`first`, `named` or `off`),
-  its model, its sessions and how many findings it rated or left (`rating`). A
+  its model, that it could read the source (`basis`), its sessions (a batch
+  that was split counts its halves) and how many findings it rated or left
+  (`rating`). A
   result that does not state both is not saved as a review. The report, the
   receipt and the disclosure line of comments are written from this record,
   and none of them says that a finding was verified.
@@ -1290,8 +1322,8 @@ Hooks enforce the grant:
 - `context`: private requests keep only the role's allowlist — AZPR's six
   tools, native read/glob/grep and shell when the `shell` setting allows it;
   every other tool (other MCP servers, edits, web, delegation, CodeMode) is
-  removed. The `rating` role's allowlist is empty: it sees and runs no tool,
-  whatever the `shell` setting. The `fix-check` role's leaves out the PR's
+  removed. The `rating` role's is AZPR's five tools for the PR's repository
+  alone, whatever the `shell` setting. The `fix-check` role's leaves out the PR's
   discussions and, whatever that setting, shell. Ordinary sessions lose only
   AZPR's tools. Comment pages that read too much get their tools removed to
   force a checkpoint. Private requests also lose what the host collected for

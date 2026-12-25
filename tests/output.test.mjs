@@ -375,7 +375,7 @@ test('evaluateRatings only sets levels: a finding without a usable rating keeps 
   assert.equal(prose.result.structured, false);
   assert.deepEqual(prose.result.ratings, []);
   assert.match(prose.issues[0], /could not be used/);
-  assert.deepEqual(prose.result.warnings, ['The severity rating gave no usable answer; the reviewers\' severities are kept.']);
+  assert.deepEqual(prose.result.warnings, [`The severity rating gave no usable answer; its ${ids.length} finding(s) keep their reviewer's severity.`]);
   assert.equal(ratingRepairPrompt(prose.issues, { parseOnly: true }), parseRepairPrompt(prose.issues));
 });
 

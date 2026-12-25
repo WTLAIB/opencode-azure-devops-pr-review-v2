@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0 — 2026-12-25
+
+The severity rating reads the code before it sets a level, so fewer findings
+are marked high that are not. No setting, command or flag is new.
+
+- It rated from a finding's text alone, which says little of what reaches a
+  defect and what follows. In the measured runs with Claude Opus 5.5 it now
+  marks about 40% fewer findings high, and of the 182 findings held against
+  the rules it gets 29 wrong instead of 52.
+- It still sets levels only and is not told the level a reviewer gave.
+- Where your settings name a model as `rater`: it needs tool support now, and
+  its provider receives the pull request's source.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.10.0) ·
+[How reviews work](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.10.0/docs/REVIEWING.md#how-reviews-work)
+
 ## 0.9.2 — 2026-12-24
 
 **Reset adjustments…** in the terminal panel asks before it clears anything.

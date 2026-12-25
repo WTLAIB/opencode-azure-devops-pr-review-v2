@@ -104,7 +104,7 @@ const provider = createServer(async (request, response) => {
       if (!results) call = { name: 'azpr_read_file', arguments: { path: /:(\/[^:]+)/.exec(assignment.findings[0].location)[1], version: 'base' } };
       else final = { checks: assignment.findingIds.map(id => ({ id, state: 'open', reason: 'The guard is still missing there.' })) };
     } else if (assignment?.kind === 'rating') {
-      final = { status: 'COMPLETE', ratings: assignment.findingIds.map(id => ({ id, severity: levelOf(id), reason: 'Rated from the finding\'s text.' })), report: 'Levels set from the texts alone.' };
+      final = { status: 'COMPLETE', ratings: assignment.findingIds.map(id => ({ id, severity: levelOf(id), reason: 'Rated by what the code shows.' })), report: 'Every level set.' };
     } else if (assignment?.files) {
       const assigned = assignment.files;
       // A finding counts only where its own session read the file: one read per assigned file, then the answer.
@@ -1361,12 +1361,12 @@ try {
   assert.deepEqual([...new Set(requests.map(request => request.model))].sort(), ['chat', FIRST, SECOND].sort());
   assert.deepEqual(conversationTurns, turns, 'Only AZPR\'s reviewers, checks, rating and planner asked a model, and the fixture\'s two prompts the conversation\'s: the panel asked none.');
   // Which model each stage asked: the second reviewer model only reviews; the first one also checks the
-  // duplicates and the earlier findings, rates (without tools) and plans the comments.
+  // duplicates and the earlier findings, rates and plans the comments.
   assert.deepEqual([...new Set(requests.filter(request => request.model === SECOND).map(request => request.stage))], ['review']);
   // (A grouping pass before the planning pages runs only where findings could share a page; it is the planner's.)
   assert.deepEqual([...new Set(requests.filter(request => request.model === FIRST).map(request => request.stage ?? request.work))].filter(kind => kind !== 'group').sort(), ['duplicates', 'fix-check', 'plan', 'rating', 'review']);
   const ratingRequests = requests.filter(request => request.stage === 'rating');
-  assert.deepEqual(ratingRequests.map(request => [request.model, request.tools, request.sessionID]), [[FIRST, 0, reportSession]], 'One rating request, of the first reviewer model, without tools, in the session that then holds the report.');
+  assert.deepEqual(ratingRequests.map(request => [request.model, request.tools, request.sessionID]), [[FIRST, 5, reportSession]], 'One rating request, of the first reviewer model, with AZPR\'s five tools for the PR\'s repository, in the session that then holds the report.');
   assert.equal(requests.filter(request => request.stage === 'duplicates').length, 1, 'One duplicate check: one file holds findings of two sessions.');
   const hostLog = await readFile(join(dirs.data, 'opencode', 'log', 'opencode.log'), 'utf8').catch(() => '');
   assert.doesNotMatch(hostLog, /plugin operation failed/, 'The TUI loaded the plugin\'s terminal part without an error.');

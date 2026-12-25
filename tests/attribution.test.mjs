@@ -112,6 +112,15 @@ test('receipts disclose repairs, retries, timeouts and failure classes', () => {
   assert.match(receipt, /Repair notice: [^\n]*downgraded per item \(NEEDS_INFO, a merge or rating left out, or skipped comments\) instead of discarding the review\.\n/);
   assert.match(receipt, /Retry notice/);
   assert.match(receipt, /Tool timeout notice: 1/);
+  // Of a session that failed, or that a stopped run left under way, its own line says that a correction was asked for;
+  // the notice is about answers that stand.
+  for (const [status, ended] of [['FAILED', 'COMPLETE'], ['RUNNING', 'CANCELLED']]) {
+    const given = run();
+    Object.assign(given.stages[0], { repairs: [{ issues: ['x'] }], status });
+    const receipt = renderReceipt(given, '', ended, '', settings);
+    assert.match(receipt, new RegExp(`azpr-review-reviewer: ${status}; [^\\n]*repair-turns=1`));
+    assert.doesNotMatch(receipt, /Repair notice/);
+  }
   // A run that checked earlier findings names what stays wrong of those as well.
   const since = run();
   since.stages.push({ ...since.stages[0], role: 'azpr-review-fix-check', repairs: [{ issues: ['x'] }] });
@@ -210,7 +219,7 @@ const body = (id, severity) => { const { id: _id, ...rest } = finding(id, severi
 const reported = (id, severity = 'high', extra = {}) => ({ id, status: 'REPORTED', reason: 'Reported by its reviewer.', finding: body(id, severity), inline: true,
   reviewerSeverity: severity, shard: '1/1', pass: 1, localId: id, sessions: ['1/1'], ...extra });
 const method = (extra = {}) => ({ kind: 'reviewers', version: 1, requested: ['p/a'], passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 0 }],
-  duplicateCheck: { groups: 0, failed: 0, merged: 0, refused: 0 }, rating: { state: 'first', model: 'p/a', sessions: 1, failed: 0, rated: 1, kept: 0 }, ...extra });
+  duplicateCheck: { groups: 0, failed: 0, merged: 0, refused: 0 }, rating: { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 1, kept: 0 }, ...extra });
 const coverage = (extra = {}) => ({ complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 1, passes: 1, reviewedOnce: 1, reviewedByAll: 1, failedSessions: 0, ...extra });
 const final = (status = 'COMPLETE', extra = {}) => ({
   status, verification: 'none', method: method(), report: 'Exclusions and advice.', reviewWarnings: ['The target branch moved during the review.'],
@@ -302,7 +311,7 @@ test('provenance aggregates shard sessions per role and model: the passes in the
 // report of F-1's defect into F-1, an identical record of F-3 was removed, and the rating raised F-1.
 const twoPasses = (status = 'COMPLETE', extra = {}) => final(status, {
   method: method({ requested: ['p/a', 'p/b'], passes: [{ pass: 1, model: 'p/a', sessions: 2, failed: 0 }, { pass: 2, model: 'p/b', sessions: 2, failed: 1 }],
-    duplicateCheck: { groups: 1, failed: 0, merged: 1, refused: 0 }, rating: { state: 'first', model: 'p/a', sessions: 1, failed: 0, rated: 2, kept: 0 } }),
+    duplicateCheck: { groups: 1, failed: 0, merged: 1, refused: 0 }, rating: { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 2, kept: 0 } }),
   snapshot: { ...final().snapshot, files: ['/src/a.ts', '/src/b.ts', '/src/c.ts'] },
   reviewWarnings: ['The review pass 2/2 shard 2/2 failed (the provider was unavailable); its 1 file(s) were not reviewed in this pass.', 'Removed 1 exact duplicate finding(s); findings that differ in any field are kept.'],
   coverage: { 'azpr-review-reviewer': { assigned: 3, covered: 3, failedFiles: [], gaps: [] }, 'azpr-review-reviewerb': { assigned: 3, covered: 2, failedFiles: ['/src/c.ts'], gaps: ['tests not run'] } },
@@ -522,7 +531,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       some: 'Each reviewer session that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every reported finding.',
       merged: 'A duplicate check merged repeated reports of one defect.', nothing: 'A duplicate check compared what different sessions reported in one file and merged nothing.',
       unchecked: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
-      rated: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
+      rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', fromText: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
       own: 'The severities are the reviewers\' own.', end: 'No separate verification ran, and nothing was decided by voting.' },
     'zh-TW': { join: '', one: '每個分片的變更檔由一個審查工作階段審查。', several: n => `變更檔經 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
       oneAsked: '每個分片的變更檔交由一個審查工作階段審查。', severalAsked: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
@@ -532,7 +541,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       some: '提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
       merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       unchecked: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
-      rated: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
+      rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', fromText: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
       own: '嚴重度由審查者自行評定。', end: '沒有另外的驗證，也不是多數決。' },
     'zh-CN': { join: '', one: '每个分片的变更文件由一个审查会话审查。', several: n => `变更文件经 ${n} 次独立审查，每个分片各使用一个会话。`,
       oneAsked: '每个分片的变更文件交由一个审查会话审查。', severalAsked: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
@@ -542,12 +551,13 @@ test('the provenance says how the findings were produced, in fixed sentences fro
       some: '提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
       merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       unchecked: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
-      rated: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`,
+      rated: '严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。', fromText: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`,
       own: '严重度由审查者自行评定。', end: '没有另外的验证，也不是多数决。' },
   };
   const passes = (...counts) => ({ passes: counts.map(([sessions, failed], index) => ({ pass: index + 1, model: index ? 'p/b' : 'p/a', sessions, failed })) });
   const check = (groups, failed, merged) => ({ duplicateCheck: { groups, failed, merged, refused: 0 } });
-  const rating = (state, rated, kept, failed = 0) => ({ rating: { state, ...(state === 'off' ? {} : { model: state === 'named' ? 'p/r' : 'p/a' }), sessions: state === 'off' ? 0 : 1, failed, rated, kept } });
+  const rating = (state, rated, kept, failed = 0) => ({ rating: { state, ...(state === 'off' ? {} : { model: state === 'named' ? 'p/r' : 'p/a' }), ...(state === 'off' ? {} : { basis: 'source' }), sessions: state === 'off' ? 0 : 1, failed, rated, kept } });
+  const fromText = (rated, kept, more = {}) => ({ rating: { state: 'first', model: 'p/a', sessions: 1, failed: 0, rated, kept, ...more } });
   // What a review's record holds, and the sentences that say it. A sentence says only what the record holds.
   const cases = [
     ['one pass, no file with findings of two sessions, every level rated', {}, s => [s.one, s.checks, s.rated, s.end]],
@@ -574,6 +584,12 @@ test('the provenance says how the findings were produced, in fixed sentences fro
     ['a rating that set some levels: the others keep their reviewer\'s', rating('named', 25, 5, 1), s => [s.one, s.checks, s.rated, s.kept(5), s.end]],
     ['a rating session that failed set no level', rating('first', 0, 3, 1), s => [s.one, s.checks, s.own, s.end]],
     ['nothing to rate', rating('first', 0, 0), s => [s.one, s.checks, s.own, s.end]],
+    // A record says how its levels came about: one that a version before 0.10.0 saved has no `basis`, and its rating
+    // knew the texts alone. So does a record with a word that this version does not know: it claims nothing more.
+    ['a rating of a version before 0.10.0', fromText(3, 0), s => [s.one, s.checks, s.fromText, s.end]],
+    ['one that left levels as they were', fromText(25, 5), s => [s.one, s.checks, s.fromText, s.kept(5), s.end]],
+    ['one that set none', fromText(0, 3), s => [s.one, s.checks, s.own, s.end]],
+    ['a word of another version', fromText(3, 0, { basis: 'other' }), s => [s.one, s.checks, s.fromText, s.end]],
     ['all of it at once', { ...passes([2, 0], [2, 1]), ...check(3, 1, 2), ...rating('first', 4, 2) }, s => [s.severalAsked(2), s.failed(1, 4), s.some, s.merged, s.unchecked(1), s.rated, s.kept(2), s.end]],
   ];
   for (const [language, s] of Object.entries(sentences)) for (const [name, record, expected] of cases) {
@@ -589,7 +605,7 @@ test('the provenance says how the findings were produced, in fixed sentences fro
     'AI-generated review, not human approval. Posting through a user account does not imply that person verified these conclusions.\n\n' +
     '2 independent reviewer passes were asked to review the changed files, each shard in a session of its own. 1 of the 4 reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed. ' +
     'Each reviewer session that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every reported finding. A duplicate check merged repeated reports of one defect. ' +
-    'A rating session without tools set the severities from the finding texts alone. No separate verification ran, and nothing was decided by voting.\n\n' +
+    'A rating session with read access to the source set the severities, without being shown the reviewers\' levels. No separate verification ran, and nothing was decided by voting.\n\n' +
     '| Stage | Selected provider/model ID | Sessions | Findings reported |\n| --- | --- | --- | --- |\n| Review (pass 1) | `p/a` | 2 | 2 |\n| Review (pass 2) | `p/b` | 1 | 2 |\n| Duplicate check | `p/a` | 1 | — |\n| Severity rating | `p/a` | 1 | — |\n\n' +
     'IDs identify the models selected in OpenCode, not independently verified provider backend identities. Host auxiliary models and the original chat model are not part of this ledger.\n\n' +
     '### Finding dispositions\n\n| Finding | Result | Merged into |\n| --- | --- | --- |\n| F-1 | REPORTED | — |\n| F-2 | MERGED | F-1 |\n| F-3 | REPORTED | — |\n| F-4 | MERGED | F-3 |');
@@ -891,7 +907,8 @@ test('the method of a --since review says what it builds on first, and of this r
       some: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
       merged: 'A duplicate check merged repeated reports of one defect.', nothing: 'A duplicate check compared what different sessions reported in one file and merged nothing.',
       unchecked: 'The duplicate check of 1 file(s) failed, so their findings may repeat each other.',
-      rated: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; an earlier finding keeps the level it had.',
+      rated: 'A rating session with read access to the source set the severities of the findings this run reported, without being shown the reviewers\' levels; an earlier finding keeps the level it had.',
+      fromText: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; an earlier finding keeps the level it had.',
       kept: '2 finding(s) got no usable rating and keep their reviewer\'s level.',
       own: 'The findings this run reported have their reviewers\' own severities; an earlier finding keeps the level it had.', level: 'An earlier finding keeps the level it had.',
       end: 'No separate verification ran, and nothing was decided by voting.' },
@@ -907,7 +924,8 @@ test('the method of a --since review says what it builds on first, and of this r
       some: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
       merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       unchecked: '1 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。',
-      rated: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
+      rated: '本次回報的發現，嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。先前的發現維持原等級。',
+      fromText: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
       kept: '2 則發現沒有可用的評定，沿用審查者評定的等級。',
       own: '本次回報的發現，嚴重度由審查者自行評定；先前的發現維持原等級。', level: '先前的發現維持原等級。',
       end: '沒有另外的驗證，也不是多數決。' },
@@ -923,14 +941,15 @@ test('the method of a --since review says what it builds on first, and of this r
       some: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
       merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       unchecked: '1 个文件的重复检查失败，这些文件的发现可能彼此重复。',
-      rated: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
+      rated: '本次报告的发现，严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。先前的发现维持原等级。',
+      fromText: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
       kept: '2 则发现没有可用的评定，沿用审查者评定的等级。',
       own: '本次报告的发现，严重度由审查者自行评定；先前的发现维持原等级。', level: '先前的发现维持原等级。',
       end: '没有另外的验证，也不是多数决。' },
   };
   const passes = (...counts) => ({ passes: counts.map(([sessions, failed], index) => ({ pass: index + 1, model: index ? 'p/b' : 'p/a', sessions, failed })) });
   const check = (groups, failed, merged) => ({ duplicateCheck: { groups, failed, merged, refused: 0 } });
-  const rating = (state, rated, kept) => ({ rating: { state, ...(state === 'off' ? {} : { model: 'p/a' }), sessions: state === 'off' ? 0 : 1, failed: 0, rated, kept } });
+  const rating = (state, rated, kept, basis = 'source') => ({ rating: { state, ...(state === 'off' ? {} : { model: 'p/a', ...(basis ? { basis } : {}) }), sessions: state === 'off' ? 0 : 1, failed: 0, rated, kept } });
   const checks = (findings, sessions, failed = 0) => ({ check: { findings, sessions, failed } });
   // After what the review builds on come the earlier findings' check and what failed of it, then this run's own work.
   const cases = [
@@ -943,6 +962,7 @@ test('the method of a --since review says what it builds on first, and of this r
     ['findings that got no usable rating', {}, rating('first', 1, 2), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.rated, s.kept, s.end]],
     ['no rating: the reviewers\' own levels', {}, rating('off', 0, 0), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.own, s.end]],
     ['a rating that rated nothing', {}, rating('first', 0, 0), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.own, s.end]],
+    ['a rating of a version before 0.10.0', {}, rating('first', 1, 0, null), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.fromText, s.end]],
     ['a session of the check that failed', checks(41, 3, 1), {}, s => [s.lead, s.checked(41, 3), s.lost(1), s.one, s.checks, s.rated, s.end]],
     ['no earlier finding to check', checks(0, 0), {}, s => [s.lead, s.one, s.checks, s.rated, s.end]],
     // No file had to be reviewed: no reviewer ran, and nothing is said of passes, a duplicate check or a rating.

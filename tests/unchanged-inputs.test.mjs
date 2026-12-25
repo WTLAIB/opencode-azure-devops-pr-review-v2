@@ -15,16 +15,19 @@ import { CORRECTED, FIRST_LINE, SINCE_HEAD, defaultAnswer, finding, fixture, lat
 
 const BASELINE = '0.8.0';
 const DIGESTS = {
-  agents: '062cd9e9319178e0', tools: '8e569f8e13933b60', initial: '9ecdbd8ef2e48899', dedupe: '1acbe3652c92ff2c', rating: 'c3b5365d7a8c0369',
-  'comment-plan': 'b85846cdeb4a3c22', 'fix-check': '6291dd9ed14dffb6', requests: '1752d42c4ec2857c', answers: 'b7f66cfbe764ac9d', posted: 'e6683242886df221',
+  agents: '5d40a0f72615a2f7', tools: '8e569f8e13933b60', initial: '9ecdbd8ef2e48899', dedupe: '1acbe3652c92ff2c',
+  'comment-plan': 'b85846cdeb4a3c22', 'fix-check': '6291dd9ed14dffb6', requests: '6140eff74cfc6fe4', answers: 'b7f66cfbe764ac9d', posted: 'e6683242886df221',
   'review 1': '23fb9d6420158c33', 'review 2': 'bc41c5c3bcb6a2ea', 'review 3': '44e9cd1471e0558d', 'review 4': 'd9f7a85083e5bf8f',
 };
 
+/** What the rating alone is given: 0.10.0 changed it, so these are that release's. Nothing else of the chain changed with it. */
+const RATING = { 'rating agents': 'c3cae80328816b11', rating: '68d859a9efb6940e', 'rating requests': 'b4cd0c211e335d2c', 'rating answers': '39c1d29434a38441' };
+
 /** What a later release adds to a saved review, by its own words: taken out before the rest is compared. */
-const ADDED = { since: ['round', 'roundAtLeast'], final: ['listWhole', 'openComments'], row: ['unchangedCode'] };
+const ADDED = { since: ['round', 'roundAtLeast'], rating: ['basis'], final: ['listWhole', 'openComments'], row: ['unchangedCode'] };
 function without(review) {
   const copy = structuredClone(review);
-  for (const method of [copy.method, copy.final.method]) for (const name of ADDED.since) delete method.since?.[name];
+  for (const method of [copy.method, copy.final.method]) for (const part of ['since', 'rating']) for (const name of ADDED[part]) delete method[part]?.[name];
   for (const name of ADDED.final) delete copy.final[name];
   for (const row of copy.final.dispositions) for (const name of ADDED.row) delete row[name];
   return copy;
@@ -50,12 +53,12 @@ const sourceOfB = first => [first, ...FAR, ''].join('\n');
  * after a second push, with its preview and publication, which takes over a person's adjustments.
  */
 async function chain(t) {
-  const state = {}, shown = [], requests = [], later = laterReviewers(state);
+  const state = {}, shown = [], requests = [], later = laterReviewers(state), rates = role => ROLES[role].format === 'rating';
   const first = { '/src/A.java': 'a changed first line', '/src/B.java': 'another first line' };
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java', '/src/C.java'],
     settings: settings => { settings.workflow.shardFiles = 2; },
     // Every request of a private session as it leaves AZPR's hook: what the host is given to send, and which tools it lists.
-    prepared({ role, turn, frame: { system, messages, tools, model } }) { requests.push(JSON.stringify({ role, turn, model, system, messages, tools: Object.keys(tools) })); },
+    prepared({ role, turn, frame: { system, messages, tools, model } }) { requests.push({ role, turn, model, system, messages, tools: Object.keys(tools) }); },
     // Each session asks every tool it is offered once, the same way: what the tools answer is part of what a model reads.
     async during({ session, role, turn, invoke }) {
       if (turn) return;
@@ -63,7 +66,7 @@ async function chain(t) {
         ['azpr_find_files', { pattern: '*.java' }], ['azpr_list_files', { path: '/src' }], ['azpr_pr_threads', {}]];
       for (const [tool, input] of asked.filter(([name]) => session.visibleTools.includes(name))) {
         const answer = await invoke(session, tool, input).catch(error => ({ refused: error.message }));
-        shown.push(JSON.stringify({ role, tool, answer: answer.output ?? answer }));
+        shown.push({ role, tool, answer: answer.output ?? answer });
       }
     },
     answer(input) {
@@ -107,13 +110,15 @@ async function chain(t) {
   const inputs = Object.groupBy(f.prompts(), call => ROLES[call.role].format), text = value => plain(typeof value === 'string' ? value : JSON.stringify(value), f, runs);
   const agents = [...f.agents.values()].filter(agent => agent.id.startsWith('azpr-')).map(({ id, system, permissions, model }) => ({ id, system, permissions, model }));
   const tools = (await f.registry.list()).filter(tool => tool.name.startsWith('azpr_')).map(({ name, description, input, options }) => ({ name, description, input, options }));
-  return { reviews, given: { agents: agents.map(text).sort(), tools: tools.map(text).sort(),
+  // What the rating is given stands apart (RATING).
+  const apart = (name, rows, role) => Object.fromEntries(Object.entries(Object.groupBy(rows, row => (rates(row[role]) ? `rating ${name}` : name))).map(([group, items]) => [group, items.map(text).sort()]));
+  return { reviews, given: { ...apart('agents', agents, 'id'), tools: tools.map(text).sort(),
     ...Object.fromEntries(Object.entries(inputs).map(([format, calls]) => [format, calls.map(call => text(`${call.role}\n${call.text}`)).sort()])),
-    requests: requests.map(text).sort(), answers: shown.map(text).sort(), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
+    ...apart('requests', requests, 'role'), ...apart('answers', shown, 'role'), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
     ...Object.fromEntries(reviews.map((review, index) => [`review ${index + 1}`, [text(without(review))]])) } };
 }
 
-test(`what the models are given, what is posted and what a review saves is what ${BASELINE} gives, posts and saves`, async t => {
+test(`what the models are given, what is posted and what a review saves is what ${BASELINE} gives, posts and saves, except what the rating is given`, async t => {
   const { given, reviews } = await chain(t);
   const directory = process.env.AZPR_TEXTS;
   const digests = Object.fromEntries(Object.entries(given).map(([name, rows]) => [name, createHash('sha256').update(rows.join('\n')).digest('hex').slice(0, 16)]));
@@ -125,9 +130,10 @@ test(`what the models are given, what is posted and what a review saves is what 
   // The chain is what it is said to be: every kind of stage ran, the earlier findings met every state, a person's
   // adjustments went along, and comments were posted three times.
   assert.deepEqual(reviews.map(review => review.method.since?.findings), [undefined, { open: 0, partly: 1, unclear: 1, fixed: 1, new: 3 }, { open: 3, partly: 1, unclear: 1, fixed: 0, new: 0 }, { open: 3, partly: 0, unclear: 1, fixed: 1, new: 0 }]);
-  const { agents, tools, ...rows } = Object.fromEntries(Object.entries(given).map(([name, texts]) => [name, texts.length]));
-  assert.deepEqual(rows, { initial: 8, dedupe: 2, rating: 2, 'comment-plan': 2, 'fix-check': 4, requests: 18, answers: 92, posted: 9, 'review 1': 1, 'review 2': 1, 'review 3': 1, 'review 4': 1 });
-  assert.deepEqual(digests, DIGESTS);
+  const { agents, 'rating agents': raters, tools, ...rows } = Object.fromEntries(Object.entries(given).map(([name, texts]) => [name, texts.length]));
+  assert.deepEqual(rows, { initial: 8, dedupe: 2, rating: 2, 'comment-plan': 2, 'fix-check': 4, requests: 16, 'rating requests': 2, answers: 92, 'rating answers': 10,
+    posted: 9, 'review 1': 1, 'review 2': 1, 'review 3': 1, 'review 4': 1 });
+  assert.deepEqual(digests, { ...DIGESTS, ...RATING });
   // And it holds what this release adds to a record, so that none of it can reach a model or the PR unseen.
   const facts = ({ method, final, snapshot }) => ({ round: method.since?.round, whole: final.listWhole, open: final.openComments?.threads?.map(({ findings }) => findings.join(' ')) ?? typeof final.openComments?.error,
     marked: final.dispositions.filter(row => row.unchangedCode === snapshot.head).map(row => row.id) });

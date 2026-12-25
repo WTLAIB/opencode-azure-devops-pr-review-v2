@@ -36,7 +36,7 @@ opencode models
 ## 2. Install the package (terminal)
 
 ```sh
-opencode plugin add opencode-azure-devops-pr-review@0.9.2
+opencode plugin add opencode-azure-devops-pr-review@0.10.0
 ```
 
 This is the host's native package installation; no npm account or separate
@@ -48,7 +48,7 @@ by itself, which ends a review that is running
 ([installation](INSTALLING.md#native-package-npm-or-git)).
 
 To install the same release from Git instead of the npm registry, use
-`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.9.2'`.
+`opencode plugin add 'github:WTLAIB/opencode-azure-devops-pr-review-v2#v0.10.0'`.
 Add only one of the two. For a source archive or an existing source
 installation, see [other installation methods](#other-installation-methods).
 
@@ -146,9 +146,9 @@ access check, not a security audit or an approval of the PR.
 
 This starts two review passes: two independent sessions of your model, each of
 which reviews the changed files and checks its own findings against the
-source. A duplicate check then merges what both reported, and a rating sets
-the severities. No stage verifies a finding afterwards, and the report, the
-receipt and the comments say so. You can list other models later (see
+source. A duplicate check then merges what both reported, and a rating reads
+the code to set the severities. No stage verifies a finding afterwards, and the
+report, the receipt and the comments say so. You can list other models later (see
 [models](SETTINGS.md#models)). For a lighter pass, use
 `/pr-quick <PR URL>` instead: the same review with one pass.
 `/pr-review --help` (and every other command with `--help`) shows the options
@@ -378,7 +378,7 @@ The installer refuses a settings file of 0.4.x and replaces nothing.
 Do not load both copies in the same OpenCode profile.
 
 Prefer a source archive? Download and extract the
-[v0.9.2 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.9.2.tar.gz),
+[v0.10.0 archive](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/archive/refs/tags/v0.10.0.tar.gz),
 then run `sh install.sh --config-dir /absolute/path/to/your/opencode-config`
 inside it. That directory must be the one your OpenCode actually loads. The
 source installer creates starter settings: `/pr-setup` in the terminal UI
