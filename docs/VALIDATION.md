@@ -186,7 +186,7 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 ## 0.10.0 release candidate acceptance (2026-12-25)
 
-Commit `fdf6606` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+Commit `92ea83e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
 on 2.5.0. The commits after it in the pull request change documents and the
 version number. The change from `cb15992` lets the severity rating read the code
@@ -194,11 +194,11 @@ before it sets a level.
 
 | Check | Result |
 | --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 1,084 tests |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,085 tests |
 | [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. In both the rating's requests listed AZPR's five tools for the repository and no other, a file it read was that of the reviewed commit, and its calls of the host's `read`, of the PR's discussions and of a shell were refused. |
 | What the other stages are given, compared with 0.9.2 | The same bytes for every role but the rating: system prompts, tools and inputs. |
 | A review saved by this version, read by 0.9.2 | Listed, planned as a preview, and built on with `--since`. |
-| Deliberately broken copies | 63 single faults in the change, one at a time: each failed a unit test. |
+| Deliberately broken copies | 67 single faults in the change, one at a time: each failed a unit test. |
 | The levels, in the product itself | Better than from the texts alone; see below. |
 
 ### The levels, before and after
