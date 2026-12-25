@@ -84,11 +84,13 @@ test('--since follows the PR URL with at most one comment flag, in either order,
   // Azure DevOps URL is refused there, also one that names no PR, and the refusal says both ways on.
   const item = 'https://dev.azure.com/org/project/_workitems/edit/7';
   for (const raw of [`--since ${url}`, `--since --preview ${url} focus`, '--since https://dev.azure.com/org/project/_git/repo/pullrequest/abc', '--since http://team.visualstudio.com/P/_git/R/pullrequest/7', `--since\n${url}`, `--since ${item}`, `--since --publish ${item} is what it is for`]) {
-    assert.throws(() => parseReviewRequest(raw), { message: '[AZPR] What follows --since must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then --since. To give the URL as context, begin the context with a word ("see <URL>"): --since without a URL before it reviews the PR of this conversation\'s current review.' }, raw);
+    assert.throws(() => parseReviewRequest(raw), { message: '[AZPR] What follows --since must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then --since. To give the URL as context, begin the context with a word, and put --preview, --publish or --no-comment before that word: "--since see <URL>" or "--since --no-comment see <URL>". --since without a URL before it reviews the PR of this conversation\'s current review.' }, raw);
   }
   // Both are taken: the URL first, and the context that begins with a word, with the URL as it was typed.
   assert.deepEqual([parseReviewRequest(`${url} --since`)].map(({ prUrl, since, current }) => [prUrl, since, current]), [[url, true, undefined]]);
   for (const linked of [url, item]) assert.deepEqual([parseReviewRequest(`--since see ${linked}`)].map(({ current, userContext }) => [current, userContext]), [[true, `see ${linked}`]], linked);
+  // Why the refusal says where a comment flag goes: before that word it is one, after it a part of the context.
+  assert.deepEqual([`--since --no-comment see ${item}`, `--since see ${item} --no-comment`].map(raw => parseReviewRequest(raw)).map(({ afterReview, userContext }) => [afterReview, userContext]), [['none', `see ${item}`], [undefined, `see ${item} --no-comment`]]);
   assert.equal(parseReviewRequest(`--since see ${url} for the earlier discussion`).userContext, `see ${url} for the earlier discussion`, 'A URL inside the context stays context.');
   assert.equal(parseReviewRequest('--since https://example.com/notes').userContext, 'https://example.com/notes');
 });

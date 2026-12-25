@@ -364,7 +364,7 @@ test('/pr-review --since without a URL reviews the PR of the conversation\'s cur
   const R = reviewId(await f.command());
   await refused('pr-review', '--since', 'another conversation', /this conversation has none/);
   // An Azure DevOps URL after --since is refused, whatever it names, with both ways on; /pr-check takes no option.
-  const both = /^Error: \[AZPR\] What follows --since must not begin with an Azure DevOps URL\. To review the PR that a URL names, put the URL first, then --since\. To give the URL as context, begin the context with a word \("see <URL>"\): --since without a URL before it reviews the PR of this conversation's current review\.$/;
+  const both = /^Error: \[AZPR\] What follows --since must not begin with an Azure DevOps URL\. To review the PR that a URL names, put the URL first, then --since\. To give the URL as context, begin the context with a word, and put --preview, --publish or --no-comment before that word: "--since see <URL>" or "--since --no-comment see <URL>"\. --since without a URL before it reviews the PR of this conversation's current review\.$/;
   for (const text of [`--since ${url}`, `--since --preview ${url}`, '--since https://dev.azure.com/org/proj/_workitems/edit/7', '--since --no-comment https://org.visualstudio.com/proj/_workitems/edit/7 is what it is for']) await refused('pr-review', text, 'ordinary', both);
   await refused('pr-review', `${url} --since --since`, 'ordinary', /--since was given twice/);
   await refused('pr-check', `${url} --since`, 'ordinary', /makes no comments and takes no option after the PR URL/);

@@ -317,7 +317,7 @@ export function previewNextSteps(review, { held = false, again = '' } = {}) {
   if (again) rows.push([again, NEXT_ROUND]);
   const width = Math.max(...rows.map(([command]) => command.length));
   return `Next (no review ID is needed while ${review.id} is this conversation's current review):\n${rows.map(([command, effect]) => `  ${command.padEnd(width)}  ${effect}`).join('\n')}\n` +
-    `${closed ? 'Publication of these comments has started, so the findings can no longer be adjusted.' : 'Each --exclude or --severity list replaces the saved one.'} For another review add its ID; /pr-comment --list shows them.`;
+    `${closed ? 'Publication of this review\'s comments has started, so its findings can no longer be adjusted.' : 'Each --exclude or --severity list replaces the saved one.'} For another review add its ID; /pr-comment --list shows them.`;
 }
 
 // What the terminal panel can list of one review; a review with more findings is adjusted with typed commands.

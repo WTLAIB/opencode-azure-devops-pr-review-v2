@@ -146,5 +146,6 @@ test(`what the models are given, what is posted and what a review saves is what 
   // Of the rating's reasons, the report of the review holds those, and nothing else holds any: no request, no
   // answer of a tool, no comment, no other notice (receipts, previews and progress) and no metadata of one.
   assert.deepEqual(Object.entries(given).filter(([, texts]) => texts.some(text => text.includes(REASON))).map(([name]) => name), []);
-  assert.deepEqual(notices.filter(notice => JSON.stringify(notice).includes(REASON)).map(({ text }) => [/^# AZPR ([a-f0-9]{8}) — COMPLETE\n/.exec(text)?.[1], text.split(REASON).length - 1]), reviews.map(review => [review.id, facts(review).reasons.length]));
+  assert.deepEqual([notices.filter(({ metadata }) => metadata).length > 0, notices.filter(({ metadata }) => JSON.stringify(metadata ?? {}).includes(REASON))], [true, []]);
+  assert.deepEqual(notices.filter(({ text }) => text.includes(REASON)).map(({ text }) => [/^# AZPR ([a-f0-9]{8}) — COMPLETE\n/.exec(text)?.[1], text.split(REASON).length - 1]), reviews.map(review => [review.id, facts(review).reasons.length]));
 });

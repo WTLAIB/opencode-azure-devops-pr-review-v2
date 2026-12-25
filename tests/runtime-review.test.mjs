@@ -1611,7 +1611,7 @@ test('every command that adjusts findings is taken as a review\'s receipt, its r
   const again = await f.command('pr-comment', '');
   assert.match(again, new RegExp(`\\] PREVIEW; source review=${second}\\n`));
   assert.deepEqual(next(again), ['/pr-comment --publish', '/pr-comment --show', '/pr-review --since']);
-  assert.match(receiptParts(again).tail, /\nPublication of these comments has started, so the findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.\n/);
+  assert.match(receiptParts(again).tail, /\nPublication of this review's comments has started, so its findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.\n/);
   for (const refused of ['--exclude F-2', '--severity F-2=low', '--reset']) await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: refused } }), /has started, so its findings can no longer be adjusted/);
   for (const command of ['/pr-comment --publish', '/pr-comment --show']) assert.doesNotMatch(await typed(command), /INCOMPLETE|refused/);
 });

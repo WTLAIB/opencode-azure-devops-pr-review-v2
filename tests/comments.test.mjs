@@ -1132,7 +1132,7 @@ test('next steps after a preview need no review ID, use the finding IDs of the r
   for (const state of ['SENDING', 'POSTED', 'UNCERTAIN', 'VERIFIED']) {
     const text = previewNextSteps(posting(state), { again: '/pr-review --since' });
     assert.deepEqual(commands(text), ['/pr-comment --publish', '/pr-comment --show', '/pr-review --since'], state);
-    assert.match(text, /\nPublication of these comments has started, so the findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.$/);
+    assert.match(text, /\nPublication of this review's comments has started, so its findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.$/);
     assert.doesNotMatch(text, /--exclude|--severity|--reset/, state);
   }
   assert.equal(previewNextSteps(posting('FAILED')), previewNextSteps(adjusted));

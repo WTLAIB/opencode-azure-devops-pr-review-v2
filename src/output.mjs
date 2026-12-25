@@ -585,7 +585,7 @@ export function parseReviewRequest(raw, { flags = true } = {}) {
   const decided = taken => ({ ...(taken.since ? { since: true } : {}), ...(taken.flag ? { flag: taken.flag, afterReview: REVIEW_FLAGS[taken.flag] } : {}) });
   if (flags && match[1] === SINCE_FLAG) {
     const { taken, rest } = reviewOptions(match[2] ?? '', { since: true });
-    if (azureUrl(/^\s*(\S+)/.exec(rest)?.[1] ?? '')) throw new Error(`[AZPR] What follows ${SINCE_FLAG} must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then ${SINCE_FLAG}. To give the URL as context, begin the context with a word ("see <URL>"): ${SINCE_FLAG} without a URL before it reviews the PR of this conversation's current review.`);
+    if (azureUrl(/^\s*(\S+)/.exec(rest)?.[1] ?? '')) throw new Error(`[AZPR] What follows ${SINCE_FLAG} must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then ${SINCE_FLAG}. To give the URL as context, begin the context with a word, and put ${FLAG_NAMES} before that word: "${SINCE_FLAG} see <URL>" or "${SINCE_FLAG} --no-comment see <URL>". ${SINCE_FLAG} without a URL before it reviews the PR of this conversation's current review.`);
     return { request: raw, current: true, userContext: rest, ...decided(taken) };
   }
   if (OPTION.test(match[1])) throw new Error(`[AZPR] Put the PR URL first${flags ? `, then ${OPTION_NAMES}, then your context` : ''}.`);
