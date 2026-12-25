@@ -46,6 +46,11 @@ await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-scale-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
+// The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
+// private session may read of them is asked of AZPR's permission hook.
+for (const args of [['init', '-q'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'Fixture project']]) {
+  const result = spawnSync('git', args, { cwd: dirs.work, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
+}
 const files = Array.from({ length: 120 }, (_, i) => `/src/module-${String(Math.floor(i / 10)).padStart(2, '0')}/file-${String(i).padStart(3, '0')}.ts`);
 const requests = [], receipts = [];
 // The level the rating gives a finding follows the place of its file in its shard of 24 files: every third one is low.

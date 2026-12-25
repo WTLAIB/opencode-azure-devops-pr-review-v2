@@ -88,6 +88,11 @@ await mkdir(fixturesRoot, { recursive: true });
 const fixture = await mkdtemp(join(fixturesRoot, 'host-v2-smoke-'));
 const directories = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(directories).map(path => mkdir(path, { recursive: true })));
+// The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
+// private session may read of them is asked of AZPR's permission hook.
+for (const args of [['init', '-q'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'Fixture project']]) {
+  const result = spawnSync('git', args, { cwd: directories.work, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
+}
 await mkdir(join(directories.config, 'plugins'), { recursive: true });
 const runtimeDirectory = join(directories.config, 'plugins', 'azpr-v2');
 const externalSettings = join(fixture, 'xdg-config', 'azpr', 'settings.json');
@@ -262,8 +267,9 @@ const provider = createServer(async (request, response) => {
     else if (toolResults === 1 && payload.userContext?.includes('nested-smoke') && parsed.tools?.some(tool => tool.function?.name === 'read')) call = { name: 'read', arguments: { path: 'nested/notes.txt' } };
     // A reviewer mistaking a repository path for a local one must get an answer, not a pending approval.
     else if (toolResults === 1 && parsed.model === 'first' && parsed.tools?.some(tool => tool.function?.name === 'grep')) call = { name: 'grep', arguments: { pattern: 'guard', path: '/scale_lab' } };
-    // An existing directory outside the project reaches the permission hook, whatever the host's default.
-    else if (toolResults === 2 && parsed.model === 'first' && parsed.tools?.some(tool => tool.function?.name === 'grep')) call = { name: 'grep', arguments: { pattern: 'guard', path: '/etc' } };
+    // An existing directory outside the project reaches the permission hook, whatever the host's default: here the one
+    // in which AZPR keeps its saved reviews, of which a session reads nothing but the pages its own run hands it.
+    else if (toolResults === 2 && parsed.model === 'first' && parsed.tools?.some(tool => tool.function?.name === 'grep')) call = { name: 'grep', arguments: { pattern: 'guard', path: join(directories.state, 'opencode', 'azpr-v2', 'reviews') } };
     else if (toolResults === 1 && parsed.model === 'second') call = { name: 'azpr_search_code', arguments: { query: 'second line of', path: '/src' } };
     // A quick reviewer that stops early: PARTIAL with a gap; its one follow-up finishes the review or gives no usable answer.
     else if (payload.userContext?.includes('no-findings-smoke')) final = JSON.stringify({ status: 'COMPLETE', coverage: { files, gaps: [] }, additionalFiles: [], findings: [], report: '沒有發現。' });
@@ -769,7 +775,7 @@ try {
   const afterGrep = count => reviewRequests.find(request => request.model === 'first' && request.toolResults === count)?.lastTool ?? '';
   // Depending on the host, OpenCode reports that the path does not exist (2.0.32 did) or asks, which AZPR refuses with guidance.
   assert.match(afterGrep(2), /outside the local OpenCode project|Search path does not exist: \/scale_lab/, 'A native grep on a repository path gets an answer instead of waiting for approval.');
-  assert.match(afterGrep(3), /outside the local OpenCode project/, 'A native grep outside the project is refused with guidance instead of waiting for approval.');
+  assert.match(afterGrep(3), /outside the local OpenCode project/, 'A native grep of AZPR\'s saved reviews, outside the project, is refused with guidance instead of waiting for approval.');
   assert.equal((await api('/api/permission/request')).data?.length ?? 0, 0, 'No private session waits for an approval.');
   // The duplicate check: one session, asked about the two findings the passes reported in one file. Its first
   // answer named no finding that stays, so the same session was asked to correct it.
