@@ -944,7 +944,7 @@ test('the older notices are read also where the terminal still holds the newest 
   await settle();
   assert.deepEqual(ui.log.read, [{ sessionID: CONVERSATION, type: 'synthetic', limit: 200 }]);
   assert.deepEqual([texts(PASS).includes('complete'), texts(PASS).includes('(report)'), texts(RATED).includes('failed'), texts(RATED).includes('(report)')], [true, true, true, false], JSON.stringify([texts(PASS), texts(RATED)]));
-  assert.deepEqual(ui.rows.map(row => row.item.id), ['publish', 'adjust', 'reset'], 'And the steps are the preview\'s.');
+  assert.deepEqual(['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled()), ['publish', 'adjust', 'reset'], 'And the steps are the preview\'s.');
 });
 
 test('a prompt that is undone while the notices are read has them read again, and what was asked before answers for nothing', async t => {

@@ -88,11 +88,20 @@ await mkdir(fixturesRoot, { recursive: true });
 const fixture = await mkdtemp(join(fixturesRoot, 'host-v2-smoke-'));
 const directories = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(directories).map(path => mkdir(path, { recursive: true })));
+/**
+ * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
+ * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
+ */
+function gitIn(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
 // The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
 // private session may read of them is asked of AZPR's permission hook.
-for (const args of [['init', '-q'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'Fixture project']]) {
-  const result = spawnSync('git', args, { cwd: directories.work, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr);
-}
+gitIn(directories.work, 'init', '-q');
+gitIn(directories.work, 'commit', '-q', '--allow-empty', '-m', 'Fixture project');
 await mkdir(join(directories.config, 'plugins'), { recursive: true });
 const runtimeDirectory = join(directories.config, 'plugins', 'azpr-v2');
 const externalSettings = join(fixture, 'xdg-config', 'azpr', 'settings.json');
@@ -131,13 +140,8 @@ if (native && !publishedPackage) {
   assert.ok(metadata.files.every(file => !file.path.includes('.local/') && !file.path.endsWith('/settings.json')));
   const extract = spawnSync('tar', ['-xzf', join(fixture, metadata.filename), '-C', fixture], { encoding: 'utf8', timeout: 15000 });
   assert.equal(extract.status, 0, extract.stderr);
-  for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Native package fixture']]) {
-    const git = spawnSync('git', args, { cwd: packageDirectory, encoding: 'utf8', timeout: 15000 });
-    assert.equal(git.status, 0, git.stderr);
-  }
-  const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: packageDirectory, encoding: 'utf8', timeout: 15000 });
-  assert.equal(sha.status, 0, sha.stderr);
-  nativePackage = `git+file://${packageDirectory}#${sha.stdout.trim()}`;
+  for (const args of [['init', '-q'], ['add', '.'], ['commit', '-qm', 'Native package fixture']]) gitIn(packageDirectory, ...args);
+  nativePackage = `git+file://${packageDirectory}#${gitIn(packageDirectory, 'rev-parse', 'HEAD')}`;
 } else if (!native) install(['--settings', join(fixture, 'settings.json')]);
 if (replacement) {
   const before = await readFile(join(runtimeDirectory, 'settings.json'));

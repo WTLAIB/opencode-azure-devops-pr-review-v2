@@ -197,7 +197,7 @@ test('--since that cannot build on a review reviews nothing: the run ends INCOMP
   f.azure.push({ head: SINCE_HEAD, files: ['/src/A.java', '/src/B2.java'], changes: { '/src/B2.java': { changeType: 'rename', originalPath: '/src/B.java' } } });
   const renamed = await quiet(`${url} --since`);
   assert.match(renamed, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/);
-  assert.ok(renamed.includes(`\nReason (review): --since reviewed nothing: 1 file that review ${R} reviewed or has a finding on was renamed since. Review ${R} stays as it is. To review the whole PR: /pr-review ${url}\n`), renamed);
+  assert.ok(renamed.includes(`\nReason (review): --since reviewed nothing: 1 file that review ${R} lists or has a finding on was renamed since. Review ${R} stays as it is. To review the whole PR: /pr-review ${url}\n`), renamed);
   assert.equal(await reviewFile(f, R), earlier);
   assert.deepEqual(await reviews(), [`${R}.json`]);
   // The command for the whole PR does what it names.

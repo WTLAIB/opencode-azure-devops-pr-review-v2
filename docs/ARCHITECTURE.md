@@ -602,7 +602,8 @@ section says how it runs.
    lines: by its file's fingerprint, or by publication's mapper (`rangeMapper`
    in `diff.mjs`) over the file's bytes at X and at Y. Otherwise its place is
    its file alone. A finding whose O is Y, where X is another commit, stands
-   where it was reported. Where nothing can have changed, its state is known without
+   where it was reported (at the merge base, where the PR is known to have had
+   that base then). Where nothing can have changed, its state is known without
    a check (`knownState`). For each O of the findings that are left the run
    asks what Azure DevOps lists as changed between O's iteration and Y's.
 6. **The fix check** (`checkTasks`, `checkRunner`) runs in the reviewers'

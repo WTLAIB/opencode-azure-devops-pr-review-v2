@@ -282,8 +282,9 @@ function knownState(row, origin, { earlier, head }) {
  *   (`map`, a `rangeMapper` from X to Y). A BASE finding's are where the base (`base`: B_Y) or its file's fingerprint
  *   is the earlier review's. Otherwise its place is the file alone, without lines, which carries no inline comment.
  *   Where Y is the commit it was reported at and not the earlier review's (a push took the PR back to it), its place is
- *   the one it was reported at (`origin`), wherever it stood since: the same commit has the same lines. A BASE
- *   finding's are known only where the base is the one the PR had then too (`baseThen`).
+ *   the one it was reported at (`origin`), wherever it stood since: the same commit has the same lines. A finding that
+ *   was reported at BASE stands there only where the base is known to be the one the PR had then (`baseThen`), and is
+ *   followed like any other where it is not.
  * - A MERGED row stays an alias of the finding it was merged into where that one is kept, and is retired with it
  *   otherwise (`merged`). Retired too: a NEEDS_INFO row (`needs-info`), and a REPORTED one whose location names no
  *   file (`location`), which no review saves.
@@ -302,12 +303,13 @@ export async function carryFindings({ earlier, head, base, baseThen = null, list
     if (row?.status !== 'REPORTED') continue;
     if (!isObject(row.finding) || !parts(row.finding.location)) { decided.set(row.id, retire(row, 'location', retiredText(row.finding))); continue; }
     const was = row.finding.location, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
-    const back = origin.commit === head && head !== earlier.snapshot.head && parts(origin.location) !== null, from = back ? origin.location : was;
+    const then = origin.commit === head && head !== earlier.snapshot.head ? parts(origin.location) : null;
+    const back = then !== null && (then[1] !== 'base' || base === baseThen), from = back ? origin.location : was;
     const match = parts(from), side = match[1] ?? 'head', path = match[2], file = `${match[1] ? `${match[1]}:` : ''}${path}`;
     const start = match[3] ? Number(match[3]) : null, end = match[4] ? Number(match[4]) : start;
     const linesNow = async () => {
       if (!start) return null;
-      if (back) return side === 'head' || base === baseThen ? from : null;
+      if (back) return from;
       if (side === 'base') return base === earlier.snapshot.base || sameFingerprint(baseEntry(listX, path), baseEntry(listY, path)) ? was : null;
       if (replaced(path)) return null;
       if (sameFingerprint(listX.get(path), listY.get(path))) return was;
@@ -506,7 +508,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   for (const paths of [...(compared?.renames ?? []), ...[...listing.files.values()].filter(file => text(file.originalPath)).map(file => [file.path, file.originalPath])]) {
     for (const path of paths) if (gone.has(path) && paths.some(other => other !== path && took(other))) renamed.add(path);
   }
-  if (renamed.size) refuse('renamed', `${renamed.size} file${renamed.size === 1 ? '' : 's'} that review ${earlier.id} reviewed or has a finding on ${renamed.size === 1 ? 'was' : 'were'} renamed since.`);
+  if (renamed.size) refuse('renamed', `${renamed.size} file${renamed.size === 1 ? '' : 's'} that review ${earlier.id} lists or has a finding on ${renamed.size === 1 ? 'was' : 'were'} renamed since.`);
   const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;
   // A record without the files of each pass passed the check above: every pass reviewed every file.
   const covered = path => (passes ? passes.length === reviewers && passes.every(files => files.has(path)) : true);

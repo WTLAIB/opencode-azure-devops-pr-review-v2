@@ -129,9 +129,9 @@ with the nonce it was sent with, and no idle marker follows it while the
 turn runs), the assistant message that OpenCode names to a tool for a call,
 the error types of two used-up limits and the wait that one of them carries,
 a prompt that is one of AZPR's commands,
-the resource with which it asks for a file outside the project (the file's
-directory, with `/*`: the smoke fixture has a reviewer refused AZPR's saved
-reviews, the scale fixture a planner answered the data of its own run), and
+that it asks before a session reads a file outside the project (the smoke
+fixture has a reviewer refused AZPR's saved reviews, the scale fixture a
+planner answered the data of its own run), and
 the line length the native read returns; the decline fixture holds the
 form of a step that a person ended by declining a shell request without a
 message (the host's error on its message, the marker of a person's stop
