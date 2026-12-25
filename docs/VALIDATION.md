@@ -183,6 +183,31 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.10.0 after publication (2026-12-25)
+
+The annotated [`v0.10.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.10.0)
+points to `17c5b5d`, whose tree is that of `0539789`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51752481900),
+and from its archive the installer, `npm run check` and 1,085 tests. CI passed
+on main and on the tag. The
+[publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51752926936)
+published through trusted publishing with npm 11.21.3. The registry's integrity
+is that of the downloaded tarball and of a local pack of the tag, its 37 files
+are the tag's, and the provenance names the tag, the workflow, the commit and
+the package's digest. The release's archive matched `SHA256SUMS` and GitHub's
+archive of the tag, and installed.
+
+Registry integrity: `sha512-Advs2A83JNDMxVhimlYj7E9OMzreDQmixQFgpTNIwPuCq97H1Tl9NgW5DcK6F4E9QeTrr/na89uRVK34X/Ibvg==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version within two and a half minutes of the upload. The
+maintainer's machine then moved from the candidate of the live review to npm
+0.10.0 without a restart: its 37 files are the tag's, its settings unchanged,
+and `/pr-check` was READY with every row `ok`.
+
 ## 0.10.0 release candidate acceptance (2026-12-25)
 
 Commit `92ea83e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
