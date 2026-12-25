@@ -14,9 +14,9 @@ import { ROLES } from '../src/config.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
-  COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentData, commentStep, defaultAnswer,
+  COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
   defect, defectOf, deferred, draftSession, finding, fixture, garbled, leave, nextIn, offer, ownFinding, partialAnswer,
-  previewIds, quickSettings, repeating, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
+  previewIds, quickSettings, receiptParts, repeating, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
   twoPullRequests, until, within
 } from './runtime-fixture.mjs';
 
@@ -1568,6 +1568,52 @@ test('a person excludes a finding and changes a severity after the preview; --sh
   assert.equal(f.azure.state.threads.length, 1);
 });
 
+test('every command that adjusts findings is taken as a review\'s receipt, its report and a preview print it; once publication has begun a preview prints none', async t => {
+  // Two passes on two files: both report the first line of A.java, where the check merges the first report into the
+  // second; the first also names a line that A.java does not have, and the second reports two defects in B.java.
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer(input) {
+    const { role, packet } = input, spec = ROLES[role];
+    if (spec.format === 'dedupe') return { status: 'COMPLETE', merged: [{ id: 'F-1', mergedInto: 'F-2', reason: 'The same defect.' }], report: '' };
+    if (spec.format !== 'initial') return undefined;
+    const at = (number, location) => ({ ...ownFinding(input, '/src/A.java', 'high', number), summary: `Defect ${number} of pass ${spec.slot + 1}`, location });
+    return completeAnswer(packet, spec.slot ? [at(1, 'head:/src/A.java:1'), at(2, 'head:/src/B.java:1'), at(3, 'head:/src/B.java:2')] : [at(1, 'head:/src/A.java:1'), at(2, 'head:/src/A.java:999')]);
+  } });
+  const adjusting = commands => commands.filter(command => /--(?:exclude|severity|reset)/.test(command)), typed = command => f.command('pr-comment', command.replace(/^\/pr-comment /, ''));
+  const listed = text => [...commentCommands(text).matchAll(/`(\/pr-comment[^`]*)`/g)].map(match => match[1]);
+  const next = receipt => [...receiptParts(receipt).tail.matchAll(/^ {2}(\/\S+(?: \S+)*) {2,}\S/gm)].map(match => match[1]);
+  const receipt = await f.command(), review = reviewId(receipt), report = f.notices.find(notice => notice.sessionID === reportSession(receipt) && notice.text.startsWith(`# AZPR ${review} `)).text;
+  assert.deepEqual((await savedReview(f, review)).final.dispositions.map(row => `${row.id}:${row.status}`), ['F-1:MERGED', 'F-2:REPORTED', 'F-3:NEEDS_INFO', 'F-4:REPORTED', 'F-5:REPORTED']);
+  // F-1 and F-3 cannot be adjusted, so neither text names them.
+  for (const text of [receipt, report]) assert.deepEqual(adjusting(listed(text)), ['/pr-comment --exclude F-2,F-4', '/pr-comment --severity F-2=low']);
+  let preview;
+  for (const [command, said] of [['/pr-comment --exclude F-2,F-4', 'excluded F-2; excluded F-4'], ['/pr-comment --severity F-2=low', 'restored F-2; F-2 severity high → low']]) {
+    preview = await typed(command);
+    assert.ok(preview.startsWith(`[AZPR ${reviewId(preview)}] PREVIEW; source review=${review}\n`) && preview.includes(`\nAdjusted by a person: ${said}. `), preview);
+  }
+  // So is each that a preview then lists, whichever was typed before it.
+  for (const expected of [['/pr-comment --exclude F-4,F-2', '/pr-comment --severity F-2=low,F-5=low', '/pr-comment --reset'], ['/pr-comment --exclude F-2,F-4,F-5', '/pr-comment --severity F-5=medium', '/pr-comment --reset']]) {
+    assert.deepEqual(adjusting(next(preview)), expected);
+    const [exclude, severity] = expected;
+    assert.match(await typed(severity), new RegExp(`\\] PREVIEW; source review=${review}\\n[^]*\\nAdjusted by a person: `));
+    preview = await typed(exclude);
+    assert.match(preview, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${review}\\n[^]*\\nAdjusted by a person: `));
+  }
+  const reset = await typed('/pr-comment --reset');
+  assert.match(reset, /\] PREVIEW; [^]*\nAdjusted by a person: restored F-2; restored F-4; restored F-5\./);
+  assert.deepEqual(next(reset), ['/pr-comment --publish', '/pr-comment --exclude F-2,F-4', '/pr-comment --severity F-2=low', '/pr-comment --show', '/pr-review --since']);
+
+  // Another review of the PR, whose comments are posted before they are planned once more: they are listed as a
+  // preview, and nothing of it says how to adjust what can no longer be adjusted.
+  const second = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', '--publish'), new RegExp(`\\] POSTED; source review=${second}\\n`));
+  const again = await f.command('pr-comment', '');
+  assert.match(again, new RegExp(`\\] PREVIEW; source review=${second}\\n`));
+  assert.deepEqual(next(again), ['/pr-comment --publish', '/pr-comment --show', '/pr-review --since']);
+  assert.match(receiptParts(again).tail, /\nPublication of these comments has started, so the findings can no longer be adjusted\. For another review add its ID; \/pr-comment --list shows them\.\n/);
+  for (const refused of ['--exclude F-2', '--severity F-2=low', '--reset']) await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: refused } }), /has started, so its findings can no longer be adjusted/);
+  for (const command of ['/pr-comment --publish', '/pr-comment --show']) assert.doesNotMatch(await typed(command), /INCOMPLETE|refused/);
+});
+
 test('excluding every finding leaves nothing to post, without a model or a summary; --exclude none restores them', async t => {
   const f = await fixture(t, { files: ['/src/Main.java'] });
   const review = reviewId(await f.command());
@@ -2162,6 +2208,8 @@ test('--help answers every command at once with its usage; no run, model or Azur
   for (const line of ['/pr-comment --exclude F-1,F-2 ', '/pr-comment --severity F-3=low,F-4=medium ', '/pr-comment --exclude F-1 --severity F-3=low ', '/pr-comment --publish ', '/pr-comment --list ', '/pr-comment 1a2b3c4d --publish '])
     assert.ok(comment.includes(`\n  ${line}`), line);
   assert.match(comment, /Without a review ID the command acts on this conversation's current review/);
+  // The help has no review to take finding IDs from, so it says whose they are.
+  assert.ok(comment.includes('\n\nThe finding IDs above are examples: use those of the report or the preview (f1 reads as F-1). Each --exclude or --severity list replaces the saved one, so name every finding you want in it.\n\n'), comment);
   assert.ok(f.notices.every(notice => !/\] STARTED /.test(notice.text)), 'No run starts.');
   assert.equal(f.prompts().length, 0);
   assert.equal(f.azure.state.calls.length, calls);

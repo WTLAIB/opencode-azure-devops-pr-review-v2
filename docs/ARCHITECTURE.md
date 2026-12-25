@@ -424,6 +424,17 @@ never whether a defect is real.
      before 0.10.0 has no such field, and its report says that the levels were
      set from the texts alone. What a rating session read counts for no
      finding's source and is not kept for comment planning.
+   - Where the level is another than the reviewer's, the finding's row also
+     keeps the reason the rating gave for it (`ratingReason`), and the report
+     prints that under the finding, on one line. It can say what the finding's
+     own text does not: that the case is handled elsewhere, or that there is no
+     such defect. It is one model's reading, which nothing verified, and the
+     finding stays reported. Where the level stayed, a reason mostly repeats
+     the finding, and none is kept. The field is the row's and never the
+     finding's, so no later stage is handed it, and no preview, comment or
+     metadata of a notice holds it. A review made with `--since` carries it
+     with the finding's text; where the finding takes the words of a new
+     report, its level stays and the reason goes.
 
    With `rater: false` the stage does not run and its role is not registered.
    Nothing runs when nothing is reported. The stage is on by default because

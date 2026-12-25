@@ -22,7 +22,7 @@ import { createCommentData, captureObservation, putOnce, PAGE_CHARACTERS, COMMEN
 import { prepareComments, plansWithoutModel, publishPlan, discussionDigest, PLANNING_PARALLEL_PAGES } from './comment-work.mjs';
 import { automaticPublicationProblems, automaticPublicationRepeats, automaticPublicationNothingNew, publicationItems, publishableFindings, reviewMethod, sinceOf,
   everAdjusted, adjustedByCommand, hasAdjustments, resolveAdjustments, everyFindingExcluded, publicationStarted, describeAdjustments, describeEarlierText, excludedReferences, retiredReferences,
-  postedRows, givenRows, postedCover, previewNextSteps, previewActions, commentToken, NEXT_ROUND } from './comments.mjs';
+  postedRows, givenRows, postedCover, adjustExamples, previewNextSteps, previewActions, commentToken, NEXT_ROUND } from './comments.mjs';
 import { wrapUp, wrapUpLine, renderWrapUp } from './wrap-up.mjs';
 import { createToolQueue } from './tool-queue.mjs';
 import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCertificates, proxyLabel, pullRequestPage, restBaseUrl, targetKey, threadPage } from './azure.mjs';
@@ -297,7 +297,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       '  /pr-comment --publish                        post the saved preview as the PAT owner; safe to repeat\n' +
       '  /pr-comment --list                           the reviews saved for this conversation, with their IDs (no model)\n' +
       '  /pr-comment 1a2b3c4d --publish               a review ID first acts on that review\n\n' +
-      'Finding IDs are those of the report and the preview (f1 reads as F-1). Each --exclude or --severity list replaces the saved one, so name every finding you want in it.\n\n' +
+      'The finding IDs above are examples: use those of the report or the preview (f1 reads as F-1). Each --exclude or --severity list replaces the saved one, so name every finding you want in it.\n\n' +
       'The terminal panel adds --seen WORD to the commands it sends: the word names the preview and the adjustments its step was offered for, and the command is refused when they have changed since. A typed command needs none.',
   };
   const HELP_ARGUMENT = /^(?:--help|-h)$/;
@@ -1800,6 +1800,9 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     catch { return false; }
   }
 
+  /** The section of comment commands of a run's report, which is replaced where the run ends otherwise than the report said (`after`: the comment step that follows). */
+  const commandsOf = (run, after, { unsaved = false } = {}) => renderCommentActions(run.id, settings.outputLanguage, after, { unsaved, carried: run.carriedFrom, examples: run.adjustExamples });
+
   async function executeReview(mode, input, output, dispatch) {
     // Also after a restart, when this process no longer knows the sessions it created: the saved reviews and the
     // records of unfinished runs name them.
@@ -1878,12 +1881,14 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         completedReview.dataDirectory = data.directory;
         completedReview.data = run.data;
       }
+      // The commands that adjust this review's findings, as the report and the receipt print them: its own finding IDs.
+      run.adjustExamples = completedReview ? adjustExamples(completedReview).map(([command]) => command) : [];
       // Whether the PR can be wrapped up, decided once and from the review as it is saved: the report opens with it and
       // the receipt says it in a line of its own.
       const standing = completedReview ? wrapUp(completedReview) : null;
       if (standing) run.wrapUp = { ...standing, line: wrapUpLine(standing) };
       const opening = standing ? renderWrapUp(standing, settings.outputLanguage, { command: sinceText({ mode, flag: request.flag }), link: thread => threadPage(request.target, thread) }) : '';
-      const rendered = `${renderFinalReport(final, settings.outputLanguage, opening)}\n\n---\n\n${provenanceReport(provenance, final, settings.outputLanguage)}${final.status === 'COMPLETE' ? '\n\n' + renderCommentActions(run.id, settings.outputLanguage, shown, { carried: run.carriedFrom }) : ''}`;
+      const rendered = `${renderFinalReport(final, settings.outputLanguage, opening)}\n\n---\n\n${provenanceReport(provenance, final, settings.outputLanguage)}${final.status === 'COMPLETE' ? '\n\n' + commandsOf(run, shown) : ''}`;
       return { status: final.status, report: rendered, review: completedReview };
     }, dispatch);
     if (status === 'COMPLETE' && review) {
@@ -1918,11 +1923,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     let enclosed = report;
     if (stopped && after && after.mode !== 'none') {
       run.afterReview = { mode: 'none', source: `stopped: ${stopped}` };
-      enclosed = report.replace(renderCommentActions(run.id, settings.outputLanguage, shown, { carried: run.carriedFrom }), renderCommentActions(run.id, settings.outputLanguage, run.afterReview, { carried: run.carriedFrom }));
+      enclosed = report.replace(commandsOf(run, shown), commandsOf(run, run.afterReview));
     }
     run.unsaved = unsavedOf(run);
     // A review that could not be saved does not survive a restart: the report the receipt encloses says so.
-    if (run.unsaved.has('review')) enclosed = enclosed.replace(renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { carried: run.carriedFrom }), renderCommentActions(run.id, settings.outputLanguage, run.afterReview ?? shown, { unsaved: true, carried: run.carriedFrom }));
+    if (run.unsaved.has('review')) enclosed = enclosed.replace(commandsOf(run, run.afterReview ?? shown), commandsOf(run, run.afterReview ?? shown, { unsaved: true }));
     // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt. The step of a
     // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;

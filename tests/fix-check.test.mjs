@@ -316,6 +316,17 @@ test('a finding that a reviewer reported again is still there, from this review 
   assert.deepEqual([found.check.state, found.check.again, found.check.review], ['partly', 'F-9', 'cccccccc'], 'What is left is still what that review found.');
 });
 
+test('why the rating set another level stays with the text it was said of: a finding that takes the text of a new report keeps its level and loses the reason', () => {
+  const lines = { finding: { severity: 'low', location: '/a.js:7', summary: 'Own.' }, inline: true, reviewerSeverity: 'high', ratedSeverity: 'low', ratingReason: 'Nothing calls it.' };
+  const found = (state, options) => { const [item] = settle([checked('F-1', state, {}, lines)], options).rows; return [item.finding.summary, item.finding.severity, item.reviewerSeverity, item.ratedSeverity, Object.hasOwn(item, 'ratingReason') ? item.ratingReason : 'gone']; };
+  const own = ['Own.', 'low', 'high', 'low', 'Nothing calls it.'], taken = ['Summary of F-9.', 'low', 'high', 'low', 'gone'], again = { 'F-1': repeat('F-9') };
+  // Called fixed, or its lines not shown unchanged: the new report's text.
+  for (const [state, placed] of [['fixed', ['F-1']], ['fixed', []], ['open', []], ['unclear', []]]) assert.deepEqual(found(state, { again, placed }), taken, `${state} ${placed}`);
+  // Its own text stays where its lines are shown unchanged, and where it is partly fixed; nothing changes where nobody reported it again.
+  for (const [state, placed] of [['open', ['F-1']], ['unclear', ['F-1']], ['partly', ['F-1']], ['partly', []]]) assert.deepEqual(found(state, { again, placed }), own, `${state} ${placed}`);
+  for (const state of ['open', 'unclear', 'partly']) assert.deepEqual(found(state, {}), own, state);
+});
+
 test('a finding called fixed is "cannot tell" where the comparison with the new findings did not settle it; the other states do not change for that', () => {
   const rows = ['fixed', 'partly', 'open', 'unclear'].map((state, index) => checked(`F-${index + 1}`, state));
   const { rows: kept, retired } = settle(rows, { unsettled: ['F-1', 'F-2', 'F-3', 'F-4'] });

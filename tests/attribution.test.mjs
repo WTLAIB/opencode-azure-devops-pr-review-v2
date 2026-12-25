@@ -24,10 +24,14 @@ const settings = { returnReport: 'receipt', outputLanguage: 'zh-TW' };
 const finding = (id, severity = 'high') => ({ id, summary: `Defect ${id}`, evidence: 'e', counterevidence: 'c', location: 'head:/src/a.ts:3', severity, suggestion: 's' });
 
 test('comment actions give commands that need no review ID first, keep the ID form, and explain retention and safe re-runs', () => {
+  // What the runtime gives as examples: commands that adjust findings of this very review.
+  const examples = ['/pr-comment --exclude F-2,F-5', '/pr-comment --severity F-2=low'];
   for (const [language, whole] of [['en', ' (each list replaces the saved one),'], ['zh-TW', '；新的清單會取代已保存的清單），'], ['zh-CN', '；新的清单会取代已保存的清单），']]) {
-    const text = renderCommentActions('12345678', language);
-    // The short commands, in the order a person uses them; the example IDs are IDs a review has (F-1, F-2, …).
-    assert.match(text, /^## [^\n]+\n\n- [^\n]+: `\/pr-comment`\n- [^\n]+: `\/pr-comment --exclude F-1,F-2`, `\/pr-comment --severity F-3=low`\n- [^\n]+: `\/pr-comment --publish`\n\n/, language);
+    const text = renderCommentActions('12345678', language, undefined, { examples });
+    // The short commands, in the order a person uses them; those that adjust findings are the ones given, as they are.
+    assert.match(text, /^## [^\n]+\n\n- [^\n]+: `\/pr-comment`\n- [^\n]+: `\/pr-comment --exclude F-2,F-5`, `\/pr-comment --severity F-2=low`\n- [^\n]+: `\/pr-comment --publish`\n\n/, language);
+    // Without one there is nothing to adjust: the section has no row for it, and is otherwise the same.
+    for (const none of [undefined, {}, { examples: [] }]) assert.equal(renderCommentActions('12345678', language, undefined, none), text.replace(/- [^\n]*--exclude[^\n]*\n/, ''), language);
     // A list is a whole one: a finding left out before, by a round before this one too, comes back where it is not named again.
     assert.ok(text.split('\n').find(line => line.includes('--exclude')).includes(whole), text);
     // The ID form stays for acting on this review later, with where to find the IDs and the options.
@@ -517,6 +521,36 @@ test('a report shows the level in effect with the reviewer\'s own where the rati
   assert.doesNotMatch(report, /```|alsoReported|"sessions"|ratedSeverity/);
   // Warnings follow the reviewers' text, and each pass has its coverage row: the pass that lost a shard says so.
   assert.match(report, /\n## Checks and limitations\n\nExclusions and advice\.\n\n- The review pass 2\/2 shard 2\/2 failed \(the provider was unavailable\); its 1 file\(s\) were not reviewed in this pass\.\n- Removed 1 exact duplicate finding\(s\); findings that differ in any field are kept\.\n\n\*\*Coverage\*\*\n\n- azpr-review-reviewer: 3\/3 assigned file\(s\) reported as reviewed\n- azpr-review-reviewerb: 2\/3 assigned file\(s\) reported as reviewed; 1 file\(s\) in failed shards; gaps: tests not run\n\n## Reported findings\n/);
+});
+
+test('a report gives the rating\'s reason under each finding whose level the rating changed, on one line, and changes nothing else', () => {
+  // The words of a model, over several lines; the report folds the white space and changes nothing else of them.
+  const why = ' The only caller checks the value first\n(`src/a.ts:12`),\r\n\n\tso *nothing*  reaches | it: see F-2. ', said = 'The only caller checks the value first (`src/a.ts:12`), so *nothing* reaches | it: see F-2.';
+  const labels = { en: 'Severity rating\'s reason', 'zh-TW': '嚴重度評定的理由', 'zh-CN': '严重度评定的理由' };
+  // Lowered and raised with a reason; the same level, no rating, and a rating whose reason was empty: rows without one.
+  const lowered = reported('F-1', 'low', { reviewerSeverity: 'high', ratedSeverity: 'low', ratingReason: why }), raised = earlier('F-2', 'high', { reviewerSeverity: 'medium', ratedSeverity: 'high', ratingReason: 'It loses stored data.' });
+  const others = [reported('F-3', 'high', { ratedSeverity: 'high' }), reported('F-4'), reported('F-5', 'low', { reviewerSeverity: 'high', ratedSeverity: 'low' })];
+  const review = rows => final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head: 'e'.repeat(40) }, dispositions: rows, findings: [] });
+  const bare = ({ ratingReason: _reason, ...row }) => row;
+  for (const [language, label] of Object.entries(labels)) {
+    const report = renderFinalReport(review([lowered, raised, ...others]), language), plain = renderFinalReport(review([lowered, raised, ...others].map(bare)), language);
+    // Each is a paragraph of its own between where the finding is (and what became of an earlier one) and its evidence.
+    const [, evidence] = /\n\n\*\*Location:[^\n]*\n\n(\*\*[^\n]*\*\*)\n\ne\n\n/.exec(plain.replaceAll(/\*\*(?:位置|Location):/g, '**Location:')) ?? [];
+    assert.ok(report.includes(`(low; ${{ en: 'reviewer', 'zh-TW': '審查者', 'zh-CN': '审查者' }[language]}: high)\n\n**${{ en: 'Location', 'zh-TW': '位置', 'zh-CN': '位置' }[language]}:** head:/src/a.ts:3\n\n**${label}:** ${said}\n\n${evidence}\n\ne\n`), report);
+    assert.match(report, new RegExp(`\\n\\*\\*(?:Earlier finding|先前的發現|先前的发现):[^\\n]*abcd1234[^\\n]*\\n\\n\\*\\*${label}:\\*\\* It loses stored data\\.\\n\\n`));
+    // Two paragraphs, and the report of the same review without them otherwise.
+    assert.equal(report.split(`**${label}:**`).length - 1, 2, language);
+    assert.equal(report.replace(`**${label}:** ${said}\n\n`, '').replace(`**${label}:** It loses stored data.\n\n`, ''), plain, language);
+  }
+  const english = (...rows) => renderFinalReport(review(rows), 'en');
+  // What is no text, or empty, gives no reason. Nor does a row that is no reported finding.
+  for (const nothing of ['', ' \n ', 7, null, ['x'], { reason: 'x' }]) assert.equal(english({ ...lowered, ratingReason: nothing }), english(bare(lowered)), JSON.stringify(nothing));
+  const unclear = { id: 'F-1', status: 'NEEDS_INFO', reason: 'No location.', partialFinding: body('F-1', 'low'), reviewerSeverity: 'high', shard: '1/1', pass: 1, localId: 'F-1', sessions: ['1/1'] };
+  assert.equal(english({ ...unclear, ratingReason: why }), english(unclear));
+  // The reason is the word of the finding's row, never of its own fields, which a model wrote: a field of that name
+  // is printed with the fields the report does not know.
+  const claimed = english({ ...bare(lowered), finding: { ...lowered.finding, ratingReason: why } });
+  assert.ok(!claimed.includes(labels.en) && claimed.includes(`\n\n\`\`\`json\n${JSON.stringify({ ratingReason: why }, null, 2)}\n\`\`\``), claimed);
 });
 
 test('the provenance says how the findings were produced, in fixed sentences from the method the review records', () => {
@@ -1055,9 +1089,11 @@ test('the PR comments section of a --since review that carries a person\'s adjus
   }
   // A review that could not be saved says so in its last paragraph, as any review does.
   assert.ok(renderCommentActions('12345678', 'en', undefined, { carried: 'abcd1234', unsaved: true }).endsWith(renderCommentActions('12345678', 'en', undefined, { unsaved: true }).split('\n\n').at(-1)));
-  // The receipt's own copy of the section takes the review the adjustments are from off the run.
-  const receipt = renderReceipt({ ...run(), afterReview: publish, carriedFrom: 'abcd1234' }, '', 'COMPLETE', '', { ...settings, outputLanguage: 'en' });
-  assert.ok(receipt.includes(`\n${renderCommentActions('12345678', 'en', publish, { carried: 'abcd1234' })}\n`), receipt);
+  // The receipt's own copy of the section takes the review the adjustments are from off the run, and the examples too.
+  const examples = ['/pr-comment --exclude F-1,F-4', '/pr-comment --severity F-2=low,F-4=low'];
+  const receipt = renderReceipt({ ...run(), afterReview: publish, carriedFrom: 'abcd1234', adjustExamples: examples }, '', 'COMPLETE', '', { ...settings, outputLanguage: 'en' });
+  assert.ok(receipt.includes(`\n${renderCommentActions('12345678', 'en', publish, { carried: 'abcd1234', examples })}\n`), receipt);
+  assert.ok(receipt.includes(': `/pr-comment --exclude F-1,F-4`, `/pr-comment --severity F-2=low,F-4=low`\n'), receipt);
   assert.ok(renderReceipt({ ...run(), afterReview: publish }, '', 'COMPLETE', '', { ...settings, outputLanguage: 'en' }).includes(`\n${renderCommentActions('12345678', 'en', publish)}\n`));
 });
 

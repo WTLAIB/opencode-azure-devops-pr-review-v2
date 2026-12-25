@@ -24,7 +24,7 @@ const DIGESTS = {
 const RATING = { 'rating agents': 'c3cae80328816b11', rating: '68d859a9efb6940e', 'rating requests': 'b4cd0c211e335d2c', 'rating answers': '39c1d29434a38441' };
 
 /** What a later release adds to a saved review, by its own words: taken out before the rest is compared. */
-const ADDED = { since: ['round', 'roundAtLeast'], rating: ['basis'], final: ['listWhole', 'openComments'], row: ['unchangedCode'] };
+const ADDED = { since: ['round', 'roundAtLeast'], rating: ['basis'], final: ['listWhole', 'openComments'], row: ['unchangedCode', 'ratingReason'] };
 function without(review) {
   const copy = structuredClone(review);
   for (const method of [copy.method, copy.final.method]) for (const part of ['since', 'rating']) for (const name of ADDED[part]) delete method[part]?.[name];
@@ -40,6 +40,8 @@ function without(review) {
 const plain = (text, f, runs) => runs.reduce((said, id, index) => said.replaceAll(id, `<run ${index + 1}>`), text.replaceAll(f.directory, '<directory>'))
   .replace(/\b(?:ses|msg|call|answer|step|notice)_\d+\b/g, '<id>').replace(/"azprGrant":"[0-9a-f-]{36}"/g, '"azprGrant":"<grant>"').replace(/\bdata-[A-Za-z0-9]{6}\b/g, '<data>').replace(/\b20\d\d-\d\d-\d\dT[\d:.]+Z\b/g, '<time>');
 
+// What the rating says of each finding, in words that nothing else of the chain has.
+const REASON = 'By what the code shows, said by the rating alone.';
 // A file long enough for a finding far from the line that the pushes change.
 const LAST = '/src/B.java:9', FAR = Array.from({ length: 11 }, (_, index) => `line ${index + 2} of B, which no push changes`);
 const LATER_HEAD = 'f'.repeat(40);
@@ -73,7 +75,7 @@ async function chain(t) {
       const { role, packet } = input, format = ROLES[role].format, items = packet.assignment?.findings ?? [];
       // Both passes report the defect in C.java, so that the duplicate check has something to merge.
       if (format === 'dedupe' && !state.later) return { status: 'COMPLETE', merged: items.some(item => item.location.includes('C.java')) ? [{ id: items[1].id, into: items[0].id, reason: 'The same dropped guard.' }] : [], report: '' };
-      if (format === 'rating') return { status: 'COMPLETE', ratings: packet.assignment.findingIds.map((id, index) => ({ id, severity: state.later ? 'medium' : ['high', 'medium', 'low'][index % 3], reason: 'By its text.' })), report: '' };
+      if (format === 'rating') return { status: 'COMPLETE', ratings: packet.assignment.findingIds.map((id, index) => ({ id, severity: state.later ? 'medium' : ['high', 'medium', 'low'][index % 3], reason: REASON })), report: '' };
       if (format === 'initial' && !state.later && packet.assignment.files.includes('/src/C.java')) return { ...defaultAnswer(input), findings: [finding('F-1', '/src/C.java', 'medium', 'One defect that both passes report')] };
       // The second pass sees a defect that was there before, on lines far from those that the push changed.
       if (format === 'initial' && state.later === true && ROLES[role].slot === 1) {
@@ -112,14 +114,14 @@ async function chain(t) {
   const tools = (await f.registry.list()).filter(tool => tool.name.startsWith('azpr_')).map(({ name, description, input, options }) => ({ name, description, input, options }));
   // What the rating is given stands apart (RATING).
   const apart = (name, rows, role) => Object.fromEntries(Object.entries(Object.groupBy(rows, row => (rates(row[role]) ? `rating ${name}` : name))).map(([group, items]) => [group, items.map(text).sort()]));
-  return { reviews, given: { ...apart('agents', agents, 'id'), tools: tools.map(text).sort(),
+  return { reviews, notices: f.notices, given: { ...apart('agents', agents, 'id'), tools: tools.map(text).sort(),
     ...Object.fromEntries(Object.entries(inputs).map(([format, calls]) => [format, calls.map(call => text(`${call.role}\n${call.text}`)).sort()])),
     ...apart('requests', requests, 'role'), ...apart('answers', shown, 'role'), posted: f.azure.callsTo('createThread').map(call => text(call.body)),
     ...Object.fromEntries(reviews.map((review, index) => [`review ${index + 1}`, [text(without(review))]])) } };
 }
 
 test(`what the models are given, what is posted and what a review saves is what ${BASELINE} gives, posts and saves, except what the rating is given`, async t => {
-  const { given, reviews } = await chain(t);
+  const { given, reviews, notices } = await chain(t);
   const directory = process.env.AZPR_TEXTS;
   const digests = Object.fromEntries(Object.entries(given).map(([name, rows]) => [name, createHash('sha256').update(rows.join('\n')).digest('hex').slice(0, 16)]));
   if (directory) {
@@ -136,7 +138,13 @@ test(`what the models are given, what is posted and what a review saves is what 
   assert.deepEqual(digests, { ...DIGESTS, ...RATING });
   // And it holds what this release adds to a record, so that none of it can reach a model or the PR unseen.
   const facts = ({ method, final, snapshot }) => ({ round: method.since?.round, whole: final.listWhole, open: final.openComments?.threads?.map(({ findings }) => findings.join(' ')) ?? typeof final.openComments?.error,
-    marked: final.dispositions.filter(row => row.unchangedCode === snapshot.head).map(row => row.id) });
-  assert.deepEqual(reviews.map(facts), [{ round: undefined, whole: true, open: 'undefined', marked: [] }, { round: 2, whole: true, open: ['F-1'], marked: ['F-7'] },
-    { round: 2, whole: true, open: 'string', marked: ['F-7'] }, { round: 3, whole: true, open: ['F-1', 'F-6'], marked: ['F-7'] }]);
+    marked: final.dispositions.filter(row => row.unchangedCode === snapshot.head).map(row => row.id),
+    reasons: final.dispositions.filter(row => row.ratingReason === REASON).map(row => row.id) });
+  // F-5 has no reason any more in the last review: a push changed its line, and it stands there in the words of a new report.
+  assert.deepEqual(reviews.map(facts), [{ round: undefined, whole: true, open: 'undefined', marked: [], reasons: ['F-2', 'F-3'] }, { round: 2, whole: true, open: ['F-1'], marked: ['F-7'], reasons: ['F-2', 'F-3', 'F-5', 'F-6'] },
+    { round: 2, whole: true, open: 'string', marked: ['F-7'], reasons: ['F-2', 'F-3', 'F-5', 'F-6'] }, { round: 3, whole: true, open: ['F-1', 'F-6'], marked: ['F-7'], reasons: ['F-2', 'F-3'] }]);
+  // Of the rating's reasons, the report of the review holds those, and nothing else holds any: no request, no
+  // answer of a tool, no comment, no other notice (receipts, previews and progress) and no metadata of one.
+  assert.deepEqual(Object.entries(given).filter(([, texts]) => texts.some(text => text.includes(REASON))).map(([name]) => name), []);
+  assert.deepEqual(notices.filter(notice => JSON.stringify(notice).includes(REASON)).map(({ text }) => [/^# AZPR ([a-f0-9]{8}) — COMPLETE\n/.exec(text)?.[1], text.split(REASON).length - 1]), reviews.map(review => [review.id, facts(review).reasons.length]));
 });

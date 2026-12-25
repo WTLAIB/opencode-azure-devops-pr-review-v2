@@ -240,7 +240,10 @@ file that implements it, say so here.
 - The rating only sets levels: a finding without a usable rating, and every
   finding of a failed rating session, keeps its reviewer's severity with a
   warning. It never drops, adds or rewrites a finding, and the reviewer's own
-  level stays on record beside it (`reviewerSeverity`).
+  level stays on record beside it (`reviewerSeverity`). Where the two differ,
+  the rating's reason stays there as well (`ratingReason`, on the finding's
+  row and not in the finding): the report prints it, and no model, preview or
+  comment has it.
 - AZPR tells it no level, session or count of reports, and gives it no way to
   them. Its input is finding text (`RATED_FIELDS` in `review-work.mjs`), the
   PR title and description and the changed files by path, all in the message

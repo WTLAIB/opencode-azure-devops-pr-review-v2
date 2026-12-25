@@ -280,31 +280,41 @@ export function describeAdjustments(review) {
 export const NEXT_ROUND = 'after a push, in the conversation: check which findings are fixed and review what changed';
 
 /**
+ * The examples of adjusting a review's findings that a text gives: each the command as a person can type it, and what
+ * it does. They hold this review's own finding IDs, so that none is refused for the finding it names, and, since each
+ * list replaces the saved one, what is saved and one step more. [] where no finding is left to adjust.
+ */
+export function adjustExamples(review) {
+  const { excluded, severity } = adjustmentsOf(review);
+  const remaining = commentFindings(review);
+  if (!remaining.length) return [];
+  const more = remaining.slice(0, excluded.length ? 1 : 2).map(finding => finding.id);
+  const target = remaining.find(finding => !Object.hasOwn(severity, finding.id)) ?? remaining[0];
+  const level = target.severity === 'low' ? 'medium' : 'low';
+  const kept = Object.entries(severity).filter(([id]) => id !== target.id).map(([id, to]) => `${id}=${to}`);
+  return [[`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}, then read the new preview`],
+    [`/pr-comment --severity ${[...kept, `${target.id}=${level}`].join(',')}`, `publish ${target.id} as ${level}, then read the new preview`]];
+}
+
+/**
  * After a preview: the commands a person is likely to want next, written
- * without the review ID and with this review's own finding IDs. Each
- * adjustment list replaces the saved one, so an example keeps what is saved
- * and adds to it. `held` leaves out publication (the preview says why).
- * `again` is the command of the next round, where `--since` can build on the review.
+ * without the review ID and with this review's own finding IDs. Once
+ * publication of the review has begun every adjustment is refused, so none is
+ * listed then and the last line says why. `held` leaves out publication (the
+ * preview says why). `again` is the command of the next round, where `--since`
+ * can build on the review.
  */
 export function previewNextSteps(review, { held = false, again = '' } = {}) {
-  const { excluded, severity, active } = adjustmentsOf(review);
-  const remaining = commentFindings(review);
+  const closed = publicationStarted(review);
   const rows = [];
   if (!held && !everyFindingExcluded(review)) rows.push(['/pr-comment --publish', 'post this preview as the PAT owner (safe to repeat)']);
-  if (remaining.length) {
-    const more = remaining.slice(0, excluded.length ? 1 : 2).map(finding => finding.id);
-    rows.push([`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}, then read the new preview`]);
-    const target = remaining.find(finding => !Object.hasOwn(severity, finding.id)) ?? remaining[0];
-    const level = target.severity === 'low' ? 'medium' : 'low';
-    const kept = Object.entries(severity).filter(([id]) => id !== target.id).map(([id, to]) => `${id}=${to}`);
-    rows.push([`/pr-comment --severity ${[...kept, `${target.id}=${level}`].join(',')}`, `publish ${target.id} as ${level}, then read the new preview`]);
-  }
-  if (active) rows.push(['/pr-comment --reset', 'undo your adjustments, then read the new preview']);
+  if (!closed) rows.push(...adjustExamples(review));
+  if (!closed && hasAdjustments(review)) rows.push(['/pr-comment --reset', 'undo your adjustments, then read the new preview']);
   rows.push(['/pr-comment --show', 'show this preview again (no model)']);
   if (again) rows.push([again, NEXT_ROUND]);
   const width = Math.max(...rows.map(([command]) => command.length));
   return `Next (no review ID is needed while ${review.id} is this conversation's current review):\n${rows.map(([command, effect]) => `  ${command.padEnd(width)}  ${effect}`).join('\n')}\n` +
-    `Each --exclude or --severity list replaces the saved one. For another review add its ID; /pr-comment --list shows them.`;
+    `${closed ? 'Publication of these comments has started, so the findings can no longer be adjusted.' : 'Each --exclude or --severity list replaces the saved one.'} For another review add its ID; /pr-comment --list shows them.`;
 }
 
 // What the terminal panel can list of one review; a review with more findings is adjusted with typed commands.

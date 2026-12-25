@@ -242,6 +242,8 @@ export function settleChecks(rows, { again, unsettled, placed, now }) {
       if (state === 'fixed' || !placed.has(row.id)) {
         move(row, repeat.finding.location, repeat.inline);
         row.finding = { ...repeat.finding, ...(row.finding.severity === undefined ? {} : { severity: row.finding.severity }) };
+        // The level stays; the rating's reason for it was given for the text that goes.
+        delete row.ratingReason;
       }
       row.origin = { review: now.review, commit: now.commit, location: row.finding.location };
     } else if (state === 'fixed' && row.unsettled) row.check = { ...row.check, state: 'unclear', code: 'compare', said: 'fixed' };

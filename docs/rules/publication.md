@@ -118,6 +118,13 @@ written, and write a new one there, not here.
   publication already put on the
   PR are skipped as always; its receipt names those whose text differs, since
   posted comments are never changed.
+- A command that a text of AZPR's gives as an example of adjusting findings is
+  one that AZPR takes: a review's receipt and report and a preview give those
+  of `adjustExamples`, which name findings that this review can publish and
+  keep what is saved. Where no finding is left, and in a preview once the
+  review's publication has started, none is given. An example is of the moment
+  its text was made: a command that saves or posts something afterwards is not
+  known to it.
 - The receipt of a comment run that failed names `--publish` as its next step
   only where that run was to post, or where the publication of an adjusted
   preview has begun, since nothing else goes on from there. A run that was to
