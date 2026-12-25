@@ -289,7 +289,10 @@ export function adjustExamples(review) {
   const remaining = commentFindings(review);
   if (!remaining.length) return [];
   const more = remaining.slice(0, excluded.length ? 1 : 2).map(finding => finding.id);
-  const target = remaining.find(finding => !Object.hasOwn(severity, finding.id)) ?? remaining[0];
+  // Of the findings whose level is as the review gave it, one that the first example leaves in, where there is one:
+  // a person can then type both, one after the other, and the second takes nothing back.
+  const untouched = remaining.filter(finding => !Object.hasOwn(severity, finding.id));
+  const target = untouched.find(finding => !more.includes(finding.id)) ?? untouched[0] ?? remaining[0];
   const level = target.severity === 'low' ? 'medium' : 'low';
   const kept = Object.entries(severity).filter(([id]) => id !== target.id).map(([id, to]) => `${id}=${to}`);
   return [[`/pr-comment --exclude ${[...excluded, ...more].join(',')}`, `leave ${more.join(' and ')} out${excluded.length ? ' as well' : ''}, then read the new preview`],
