@@ -125,6 +125,25 @@ test('the report opens with what is in the way, the receipt and the preview say 
   }
 });
 
+test('the report links a comment whose file the PR no longer changes on the overview, by the second it was posted in where no other comment has it', async t => {
+  for (const [second, sign] of [['58', '#1798258798'], ['59', '']]) {
+    const { f, state, azure, url } = await rounds(t);
+    state.first = [at('/src/A.java', 5, 'high'), at('/src/B.java', 9, 'high')];
+    assert.match((await commentStep(f, await f.command('pr-review', `${url} --publish`))).receipt, /\] POSTED; /);
+    // Azure DevOps dates each comment, which this stand-in does not: the two on lines, then the summary.
+    const [onA, onB, summary] = ['/src/A.java', '/src/B.java', undefined].map(path => azure.state.threads.find(thread => thread.threadContext?.filePath === path));
+    [[onA, '57'], [onB, '58'], [summary, second === '58' ? '59' : '58']].forEach(([thread, at]) => { thread.comments[0].publishedDate = `2026-12-26T04:19:${at}.447Z`; });
+    // The push corrects A.java and takes the whole change of B.java back.
+    const corrected = (path, line) => azure.state.sources[path].replace(`line ${line} of`, `line ${line}, corrected, of`);
+    azure.push({ head: SINCE_HEAD, files: ['/src/A.java'], sources: { '/src/A.java': corrected('/src/A.java', 5), '/src/B.java': corrected('/src/B.java', 9) } });
+    state.first = [];
+    state.checks = { 'F-1': { state: 'fixed', reason: 'Corrected.', location: undefined, evidence: ['head:/src/A.java:5'] }, 'F-2': { state: 'fixed', reason: 'The change is gone.', location: undefined, evidence: ['head:/src/B.java:9'] } };
+    const receipt = await f.command('pr-review', `${url} --since --no-comment`), report = reportOf(f, receipt), page = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/123';
+    assert.match(receipt, COMPLETE);
+    assert.ok(report.includes(`\n\n- F-2: <${page}?discussionId=${onB.id}${sign}>\n- F-1: <${page}?_a=files&path=/src/A.java&discussionId=${onA.id}>\n\n`), report.slice(0, 2200));
+  }
+});
+
 test('a person\'s adjustments change what is in the way: the preview says so with each of them, the report stays what it was', async t => {
   const { f, state, azure, push, url } = await rounds(t);
   state.first = [at('/src/A.java', 5, 'high')];
