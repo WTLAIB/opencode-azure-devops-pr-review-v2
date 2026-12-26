@@ -10,7 +10,7 @@
  */
 import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
 import { searchLimitation, stageName } from './attribution.mjs';
-import { listedWhole, openThreads } from './azure.mjs';
+import { listedWhole, openThreads, threadPlace } from './azure.mjs';
 import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
 import { applyChecks, batchLabel, batchRunner, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
 import { splitsWork } from './session.mjs';
@@ -193,15 +193,17 @@ async function describeMove(ctx, run, snapshot, freshness, reported) {
 /**
  * The comments on the PR that a person can close: those all of whose findings the reviews of the chain found fixed
  * (`fixedComments`) and whose thread AZPR opened with their marker and nobody closed (`openThreads`), each by its thread
- * and its findings. The PR's threads are read once, and only where there is such a comment. Only on record, for a
- * person: threads that cannot be read are said so (`error`), and nothing else depends on them.
+ * and its findings, with what its link needs (`threadPlace`). The PR's threads are read once, and only where there is
+ * such a comment. Only on record, for a person: threads that cannot be read are said so (`error`), and nothing else
+ * depends on them.
  */
 async function openComments(ctx, run, snapshot, { comments, retired }) {
   const settled = fixedComments(comments, retired);
   if (!settled.length) return undefined;
   try {
-    const open = openThreads(await ctx.azure.threads(run, snapshot));
-    const rows = settled.filter(({ thread, markers }) => markers.some(marker => open.get(thread)?.has(marker))).map(({ thread, findings }) => ({ thread, findings }));
+    const threads = await ctx.azure.threads(run, snapshot), open = openThreads(threads);
+    const files = new Set(snapshot.changes.filter(change => !change.changeType?.includes('delete')).map(change => change.path));
+    const rows = settled.filter(({ thread, markers }) => markers.some(marker => open.get(thread)?.has(marker))).map(({ thread, findings }) => ({ thread, findings, ...threadPlace(threads, thread, files) }));
     return rows.length ? { threads: rows } : undefined;
   } catch (error) {
     if (!run.active) throw error;

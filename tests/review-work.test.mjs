@@ -2426,13 +2426,13 @@ test('--since: a new finding on code that the push left as it was is marked, wit
   assert.deepEqual([marksIn(after), after.method.since.round, after.method.since.roundAtLeast, after.dispositions.length], [{}, 3, true, 6]);
 });
 
-test('--since: comments on the PR whose every finding is fixed and that are still open are on record by thread; the threads are read once and only for these, and failing to read them changes nothing else', async t => {
+test('--since: comments on the PR whose every finding is fixed and that are still open are on record by thread and by the file it stands on; the threads are read once and only for these, and failing to read them changes nothing else', async t => {
   const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, script = { find: () => [finding('F-1', '/src/a.ts:3', 'Defect one'), finding('F-2', '/src/a.ts:10', 'Defect two'), finding('F-3', '/src/a.ts:17', 'Defect three')] };
   const f = await context(t, { files: ['/src/a.ts'], sources: { '/src/a.ts': lines(20) }, behave: reviewer((payload, pass) => script.find(payload, pass)),
     check: checking(({ id }) => (script.fixed?.[id] ? { state: 'fixed', reason: `${id} is corrected.`, evidence: [script.fixed[id]] } : {})) });
   const first = await runReview(f.ctx, f.run, f.request);
   // On the PR: a comment for each of two findings, one for two of them together, and a person's question.
-  const thread = (id, sign, more = {}) => ({ id, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: sign ? `A comment. ${marker(sign)}` : 'A question.' }], ...more });
+  const thread = (id, sign, more = {}) => ({ id, status: 'active', isDeleted: false, threadContext: { filePath: '/src/a.ts' }, comments: [{ id: 1, parentCommentId: 0, content: sign ? `A comment. ${marker(sign)}` : 'A question.' }], ...more });
   f.azure.state.threads = [thread(11, 'a'), thread(12, 'b'), thread(13, 'c'), thread(14)];
   const comments = [{ marker: marker('a'), thread: 11, findings: ['F-1'] }, { marker: marker('b'), thread: 12, findings: ['F-2'] }, { marker: marker('c'), thread: 13, findings: ['F-1', 'F-3'] }];
   const reads = () => f.azure.callsTo('threads').length;
@@ -2447,7 +2447,7 @@ test('--since: comments on the PR whose every finding is fixed and that are stil
   script.fixed = { 'F-1': 'head:/src/a.ts:3' };
   before = reads();
   const second = await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments }));
-  assert.deepEqual([second.openComments, reads() - before], [{ threads: [{ thread: 11, findings: ['F-1'] }] }, 1]);
+  assert.deepEqual([second.openComments, reads() - before], [{ threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }] }, 1]);
   assert.deepEqual(second.method.since.retired.map(row => [row.id, row.reason]), [['F-1', 'fixed']]);
 
   // F-3 is fixed in the next round: what an earlier round found fixed counts, so the comment for both is listed too,
@@ -2456,7 +2456,7 @@ test('--since: comments on the PR whose every finding is fixed and that are stil
   script.fixed = { 'F-3': 'head:/src/a.ts:17' };
   f.azure.state.threads[0].status = 'closed';
   const next = () => sinceRun(f, savedAs(reloaded(second), { id: '2222abcd', comments }));
-  assert.deepEqual((await next()).openComments, { threads: [{ thread: 13, findings: ['F-1', 'F-3'] }] });
+  assert.deepEqual((await next()).openComments, { threads: [{ thread: 13, findings: ['F-1', 'F-3'], path: '/src/a.ts' }] });
   // A thread that was deleted, one whose opening comment was, and one that holds another comment are not named.
   for (const change of [{ isDeleted: true }, { comments: [{ id: 1, isDeleted: true }, { id: 2, parentCommentId: 1, content: `> ${marker('c')}` }] }, { comments: [{ id: 1, content: marker('d') }] }]) {
     f.azure.state.threads[2] = thread(13, 'c', change);
@@ -2468,13 +2468,32 @@ test('--since: comments on the PR whose every finding is fixed and that are stil
   const whole = await next();
   f.azure.state.fail.threads = () => azureError(403, 'AccessDenied', 'No access to the threads.');
   const { openComments, ...unread } = await next(), { openComments: listed, ...rest } = whole;
-  assert.deepEqual([Object.keys(openComments), typeof openComments.error, listed], [['error'], 'string', { threads: [{ thread: 13, findings: ['F-1', 'F-3'] }] }]);
+  assert.deepEqual([Object.keys(openComments), typeof openComments.error, listed], [['error'], 'string', { threads: [{ thread: 13, findings: ['F-1', 'F-3'], path: '/src/a.ts' }] }]);
   // The checks are asked at another moment; everything else is the same.
   assert.deepEqual({ ...unread, freshness: null }, { ...rest, freshness: null });
   // Where the run was stopped, the read that fails ends it.
   const stopped = { id: 'run67890', profile: 'review', active: true, controller: new AbortController(), stages: [] };
   f.azure.state.fail.threads = () => { stopped.active = false; return azureError(403, 'AccessDenied', 'No access to the threads.'); };
   await assert.rejects(runReview({ ...f.ctx, earlier: () => savedAs(reloaded(second), { id: '2222abcd', comments }) }, stopped, { ...f.request, since: true }));
+});
+
+test('--since: a comment that can be closed on a file that is not among the PR\'s files any more, or that the PR deletes, is on record with the second it was posted in', async t => {
+  const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, files = ['/src/a.ts', '/src/b.ts', '/src/c.ts'];
+  const f = await context(t, { files, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: reviewer((payload, pass) => (f.later ? [] : payload.assignment.files.map((path, index) => finding(`F-${index + 1}`, `${path}:3`, `Defect in ${path}`)))),
+    check: checking(() => ({ state: 'fixed', reason: 'It is gone.', evidence: ['head:/src/a.ts:3'] })) });
+  const first = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(rows(first), ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED']);
+  const thread = (id, sign, path, second) => ({ id, status: 'active', isDeleted: false, threadContext: { filePath: path }, comments: [{ id: 1, parentCommentId: 0, content: `A comment. ${marker(sign)}`, publishedDate: `2026-12-26T04:19:${second}.700Z` }] });
+  f.azure.state.threads = [thread(11, 'a', '/src/a.ts', '01'), thread(12, 'b', '/src/b.ts', '02'), thread(13, 'c', '/src/c.ts', '03')];
+  const comments = ['a', 'b', 'c'].map((sign, index) => ({ marker: marker(sign), thread: 11 + index, findings: [`F-${index + 1}`] })), second = value => Date.UTC(2026, 11, 26, 4, 19, value) / 1000;
+  // The next push takes the change of b.ts back and deletes c.ts: the Files tab has a.ts alone with lines of the new side.
+  f.later = true;
+  f.azure.push({ head: NEXT, files: ['/src/a.ts', '/src/c.ts'], changes: { '/src/c.ts': { changeType: 'delete' } }, sources: { '/src/a.ts': lines(20).replace('line 3\n', 'line 3 corrected\n') } });
+  const open = async () => (await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments }))).openComments;
+  assert.deepEqual(await open(), { threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }, { thread: 12, findings: ['F-2'], posted: second(2) }, { thread: 13, findings: ['F-3'], posted: second(3) }] });
+  // Posted in one second, neither is told from the other by it.
+  f.azure.state.threads[2] = thread(13, 'c', '/src/c.ts', '02');
+  assert.deepEqual(await open(), { threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }, { thread: 12, findings: ['F-2'] }, { thread: 13, findings: ['F-3'] }] });
 });
 
 test('every review records whether the list of the changed files is shown to be whole, and no model is told', async t => {

@@ -105,8 +105,15 @@ const webPart = value => encodeURIComponent(value).replace(/[!'()*]/g, sign => `
  */
 export const pullRequestPage = ({ organization, project, repository, pullRequestId }) =>
   `https://dev.azure.com/${webPart(organization)}/${webPart(project)}/_git/${webPart(repository)}/pullrequest/${pullRequestId}`;
-/** That page at one of the PR's threads. Azure DevOps documents no such address; without the part it does not know, a page is the PR's. */
-export const threadPage = (target, thread) => `${pullRequestPage(target)}?discussionId=${thread}`;
+/**
+ * That page at one of the PR's threads, by its ID and what `threadPlace` says of it. Azure DevOps documents no such
+ * address; these are the ones that its own pages write. With `path` it is the Files tab, which opens that file and
+ * chooses the thread by its ID. Without one it is the overview, which scrolls once, by the heights it expects the
+ * comments above to have, and so stops short of a thread below long ones; `posted` is what it names a comment by, and
+ * it goes to the one so named.
+ */
+export const threadPage = (target, { thread, path, posted }) => `${pullRequestPage(target)}?${
+  path ? `_a=files&path=${path.split('/').map(webPart).join('/')}&` : ''}discussionId=${thread}${posted ? `#${posted}` : ''}`;
 
 /** Lowercase identity used for locks and comment fingerprints. */
 export function targetKey(target) {
@@ -388,6 +395,20 @@ export function openThreads(threads) {
     if (!markers.size) open.delete(id);
   }
   return open;
+}
+
+/**
+ * What the address of an open thread needs besides its ID (`threadPage`): the file it stands on, where that is among
+ * `files`, those the PR's Files tab shows (for any other path the tab shows nothing); otherwise the second its opening
+ * comment was posted in, as the overview names a comment by it. Comments of one second share that name, and the
+ * overview marks them all and stops at one: where another comment on the PR has it too, nothing is said.
+ */
+export function threadPlace(threads, id, files) {
+  const thread = threads.find(item => item?.id === id), path = thread?.threadContext?.filePath;
+  if (files.has(path)) return { path };
+  const second = comment => Math.floor(Date.parse(comment?.publishedDate) / 1000), posted = second(commentsOf(thread).opener);
+  const same = threads.flatMap(item => (Array.isArray(item?.comments) ? item.comments : [])).filter(comment => second(comment) === posted);
+  return same.length === 1 ? { posted } : {};
 }
 
 /**

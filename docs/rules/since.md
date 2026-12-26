@@ -402,11 +402,25 @@ counts it, and it is no approval.**
   where there is such a comment; a read that fails is said and changes nothing
   else. The report links each thread and says what "fixed" rests on, a model's
   reading in this round or an earlier one; the receipt counts them. Stated
-  limits: Azure DevOps documents no address of a thread; a comment that quotes
-  the lines of another can be known under the other's finding, as above; and
-  where someone opened a thread with a copy of a comment, its hidden marker
-  included, and the comment itself no longer carries it (its thread deleted,
-  its text edited), AZPR can take the copy for its own.
+  limits: a comment that quotes the lines of another can be known under the
+  other's finding, as above; and where someone opened a thread with a copy of
+  a comment, its hidden marker included, and the comment itself no longer
+  carries it (its thread deleted, its text edited), AZPR can take the copy for
+  its own.
+- The link to such a comment (`threadPage`, from what `threadPlace` put on
+  record) goes to its file in the PR's Files tab, which chooses the thread by
+  its ID, where the PR changes that file and does not delete it: for a path
+  that is not in the PR, the tab shows nothing. Any other comment is linked on
+  the PR's overview. That page scrolls once, by the heights it expects the
+  comments above to have, and stops short of one that stands below long
+  comments, so the link adds the second in which the comment was posted, which
+  is the name the overview gives it. Where another comment on the PR has the
+  same second nothing is added: the page marks them all and stops at one, and a
+  person could close the wrong one. Stated limits: Azure DevOps documents no
+  address of a thread, and these are the ones its own pages write; a file can
+  leave the PR after the review; on a phone the Files tab shows the file and
+  not which comment is meant; and AZPR posts several comments a second, so an
+  overview link often has the thread's ID alone and may stop short.
 - How to go on is one command, written in one place (`sinceText`): the
   review's own with `--since` and the comment flag that was typed, or, where
   `--since` could not build on this review (`unfit`) or the list of files was

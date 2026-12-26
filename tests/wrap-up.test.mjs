@@ -29,7 +29,7 @@ const builds = (more = {}) => ({ review: 'abcd1234', commit: X, iteration: 1, ro
   check: { findings: 0, sessions: 0, failed: 0, undecided: 0 }, lastId: 9, retired: [], models: ['p/m'], comments: [], ...more });
 const fixed = (id, review = 'abcd1234') => ({ id, review, status: 'REPORTED', reason: 'fixed', severity: 'high', location: 'head:/src/a.ts:3', summary: `Defect ${id}` });
 const verdicts = { en: ['Can be wrapped up', 'Cannot be wrapped up yet'], 'zh-TW': ['已達結案條件', '未達結案條件'], 'zh-CN': ['已达结案条件', '未达结案条件'] };
-const report = (review, language = 'en') => renderWrapUp(wrapUp(review), language, { command: '/pr-review --since', link: thread => threadPage(target, thread) });
+const report = (review, language = 'en') => renderWrapUp(wrapUp(review), language, { command: '/pr-review --since', link: row => threadPage(target, row) });
 
 test('each fact that is in the way is in the way by itself, and what is only listed never is', () => {
   const none = 'In the way: nothing. Not in the way: nothing.';
@@ -154,7 +154,7 @@ const approved = () => record({
   since: builds({ retired: [fixed('F-1'), fixed('F-4'), fixed('F-5'), fixed('F-0', '99999999'), { id: 'F-9', review: 'abcd1234', status: 'REPORTED', reason: 'merged', into: 'F-3' }] }),
   dispositions: [carried('F-2', 'medium', 'partly', { check: { remains: 'the timeout path does not\nrelease the lock yet' } }), carried('F-3', 'low', 'open'), carried('F-6', 'medium', 'unclear', { check: { code: 'failed' } }),
     reported('F-7', 'medium'), reported('F-8', 'medium', { unchangedCode: Y })],
-  final: { openComments: { threads: [{ thread: 12, findings: ['F-1', 'F-4'] }, { thread: 15, findings: ['F-5'] }] } },
+  final: { openComments: { threads: [{ thread: 12, findings: ['F-1', 'F-4'], path: '/src/a b.ts' }, { thread: 15, findings: ['F-5'], posted: 1798258798 }] } },
 });
 
 test('the report opens with the round, the earlier findings by state, the new ones by the code they stand on, the verdict, what is not in the way, how to go on and the comments that can be closed', () => {
@@ -169,7 +169,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     '請修正阻擋項目並推送，再執行 `/pr-review --since`。F-6 的檢查沒有結論：執行同一指令會再次檢查，無須先推送。決定不修正的發現，可在留言發布前排除：使用終端面板的「Adjust findings…」，或下方「PR 留言」中的指令。',
     '指令未指定 PR 網址時，審查的是本對話目前 review 所屬的 PR；`/pr-comment --list` 會標示是哪一份。此結果依審查紀錄計算得出，不代表核准。',
     'PR 上仍有 2 則留言未關閉，但其涉及的發現均已判定為已修正（本輪或更早）。此為模型閱讀程式碼後的判斷，並未執行程式；AZPR 不會自行關閉留言，關閉前請先確認：',
-    '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
+    '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?_a=files&path=/src/a%20b.ts&discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15#1798258798',
   ].join('\n\n'));
   assert.equal(report(approved(), 'zh-CN'), [
     '**第 2 轮** · 审查至 `eeeeeeeeeeee`（上一轮 `cccccccccccc`，审查 abcd1234） · 本次审查 3 个文件，沿用 4 个',
@@ -182,7 +182,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     '请修复阻塞项并推送，再运行 `/pr-review --since`。F-6 的检查没有结论：运行同一命令会再次检查，无需先推送。决定不修复的发现，可在留言发布前排除：使用终端面板的「Adjust findings…」，或下方「PR 留言」中的命令。',
     '命令未指定 PR 网址时，审查的是本对话当前 review 所属的 PR；`/pr-comment --list` 会标示是哪一份。此结果依审查记录计算得出，不代表批准。',
     'PR 上仍有 2 则留言未关闭，但其涉及的发现均已判定为已修复（本轮或更早）。此为模型阅读代码后的判断，并未运行代码；AZPR 不会自行关闭留言，关闭前请先确认：',
-    '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
+    '- F-1、F-4：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?_a=files&path=/src/a%20b.ts&discussionId=12\n- F-5：https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15#1798258798',
   ].join('\n\n'));
   assert.equal(report(approved()), [
     '**Round 2** · reviewed up to `eeeeeeeeeeee` (the round before: `cccccccccccc`, review abcd1234) · 3 file(s) reviewed now, 4 carried',
@@ -195,7 +195,7 @@ test('the report opens with the round, the earlier findings by state, the new on
     'Fix what is in the way, push, then run `/pr-review --since`. The check of F-6 settled nothing: the same command checks again, also with nothing pushed. A finding you will not fix can be left out, as long as the comments are not posted: "Adjust findings…" in the terminal panel, or the command under "PR comments" below.',
     'Without a PR URL, the command takes the PR of this conversation\'s current review, which `/pr-comment --list` marks. This is counted from the review\'s record; it is no approval.',
     '2 comment(s) on the PR are still open although every finding they are about was judged fixed, in this round or an earlier one. A model read the code for that and nothing was run, and AZPR closes none itself; look before you do:',
-    '- F-1, F-4: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12\n- F-5: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15',
+    '- F-1, F-4: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?_a=files&path=/src/a%20b.ts&discussionId=12\n- F-5: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=15#1798258798',
   ].join('\n\n'));
   assert.equal(wrapUpLine(wrapUp(approved())), 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 3 medium (F-2, F-6, F-7). Not in the way: 1 medium on unchanged code (F-8); 1 low (F-3).');
 });
@@ -212,6 +212,8 @@ test('the opening of a first review, of a chain whose rounds are not all known, 
   // At the commit of the review it builds on there is no code that a round changed: new findings are named, not told apart.
   const again = record({ since: builds({ commit: Y, files: { reviewed: 1, carried: 6 } }), dispositions: [reported('F-7', 'low')] });
   assert.equal(report(again), `**Round 2** · reviewed up to \`eeeeeeeeeeee\`, as review abcd1234 was: nothing was pushed since · 1 file(s) reviewed now, 6 carried\n\n**Earlier findings: none**\n\n**New findings: 1**: F-7 (low)\n\n**Can be wrapped up**: nothing is in the way.\n\nNot in the way, and for you to decide: 1 low (F-7).\n\nAfter another push, run \`/pr-review --since\`.${count}`);
+  // A thread of which only its ID is known, as AZPR 0.9.0 to 0.11.0 saved each: the PR's page with that.
+  assert.ok(report(record({ since: builds(), final: { openComments: { threads: [{ thread: 12, findings: ['F-1'] }] } } })).endsWith(' look before you do:\n\n- F-1: https://dev.azure.com/org/my%20proj/_git/repo/pullrequest/5?discussionId=12'));
   const unread = record({ since: builds(), final: { openComments: { error: 'timeout' } } });
   assert.ok(report(unread).endsWith(`\n\n**Earlier findings: none**\n\n**New findings: none**\n\n**Can be wrapped up**: nothing is in the way.\n\nAfter another push, run \`/pr-review --since\`.${count}\n\nWhether comments about fixed findings are still open on the PR could not be read.`), report(unread));
   assert.equal(wrapUp(unread).ready, true, 'Threads that cannot be read change nothing else.');

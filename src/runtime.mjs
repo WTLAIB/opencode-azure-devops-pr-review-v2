@@ -1894,7 +1894,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // the receipt says it in a line of its own.
       const standing = completedReview ? wrapUp(completedReview) : null;
       if (standing) run.wrapUp = { ...standing, line: wrapUpLine(standing) };
-      const opening = standing ? renderWrapUp(standing, settings.outputLanguage, { command: sinceText({ mode, flag: request.flag }), link: thread => threadPage(request.target, thread) }) : '';
+      const opening = standing ? renderWrapUp(standing, settings.outputLanguage, { command: sinceText({ mode, flag: request.flag }), link: row => threadPage(request.target, row) }) : '';
       const rendered = `${renderFinalReport(final, settings.outputLanguage, opening)}\n\n---\n\n${provenanceReport(provenance, final, settings.outputLanguage)}${final.status === 'COMPLETE' ? '\n\n' + commandsOf(run, shown) : ''}`;
       return { status: final.status, report: rendered, review: completedReview };
     }, dispatch);
