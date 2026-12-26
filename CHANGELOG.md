@@ -6,9 +6,9 @@ After a review made with `--since`, the report links the comments you can
 close. Those links now go to the comment.
 
 - They opened the pull request and often stopped short of the comment. They now
-  open its file in the PR's **Files** tab, with the comment chosen. Where the PR
-  no longer changes that file, they open the overview as before, and now mostly
-  reach the comment there too.
+  open its file in the PR's **Files** tab, with the comment chosen. Where the
+  reviewed commit no longer changes that file, they open the overview as before,
+  and now mostly reach the comment there too.
 - In a Chinese report, a click on such a link in OpenCode's terminal opened
   nothing. Now it opens the page.
 

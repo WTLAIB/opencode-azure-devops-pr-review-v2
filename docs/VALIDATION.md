@@ -190,9 +190,10 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 
 Commit `e6891e7` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
 npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.0. The commits after it in the pull request change documents only. The
-change from `980ccc5` has the links to the comments that can be closed go to
-the comment, and makes them links in a Chinese report too.
+on 2.5.0. The commits after it in the pull request change the version number,
+documents and one unit test. The change from `980ccc5` has the links to the
+comments that can be closed go to the comment, and makes them links in a
+Chinese report too.
 
 | Check | Result |
 | --- | --- |
@@ -203,13 +204,26 @@ the comment, and makes them links in a Chinese report too.
 | Two links to comments on a test pull request, opened by the maintainer, signed in | One as 0.11.0 writes it did not go to the comment. One in the new form showed it. |
 | A Chinese report in the real terminal, with a click on every line of each address | Each click opens the whole address, in the conversation and in the panel, on both releases. Written as before, no line of it opens anything (in the panel, on 2.6.7). |
 | A chain of reviews with `--since` over both versions | 0.11.0, this version, 0.11.0 and this version again: each built on the review of the one before. |
-| Deliberately broken copies | 41 single faults in the change, one at a time: each failed a unit test. |
+| Deliberately broken copies | 42 single faults in the change, one at a time: each failed a unit test. |
+
+### Independent review of the change
+
+GPT-6.3 Astra, at maximum effort, read the design, then the change in two
+independent sessions, then the whole pull request. The first asked for a test
+and for two limits to be stated. The two sessions named nothing that had to be
+fixed; what they noted was taken up: the threads are gone through once for all
+links, a date that is no text or half of a character in a path costs no more
+than its own link, and three cases got a test. The last found no fault in the
+code and two statements in the release documents that were not so; they are
+corrected.
 
 ### Not verified
 
 - The links of a review that this version made on a real pull request. The
-  maintainer opened an address of the new form before the change was written;
-  for that comment this version writes the same one.
+  maintainer opened an address of the new form before the change was written.
+  For that comment this version's address names the same file and thread; it
+  leaves the path's slashes as they are, which the other one encoded. In
+  Chromium both spellings were right for all eleven comments.
 - The overview link with the second on a page that is signed in.
 - Paths with spaces, signs or Chinese characters in the browser: the eleven were
   plain names. That such an address reads back as the same path is tested.
@@ -222,7 +236,8 @@ and then five more commits, the second of them by a forced push that rewrote
 the history onto a newer commit of the target branch. The first review was a
 whole one, the other five were made with `--since`; the comments of the first
 three were posted, once through the terminal panel. A script that shares no
-code with AZPR read the pull request's threads before and after each posting.
+code with AZPR read the pull request's threads before the run, after each
+posting and at the end.
 
 | Review | Pushed | Earlier findings | New findings | Posted |
 | --- | --- | --- | --- | --- |

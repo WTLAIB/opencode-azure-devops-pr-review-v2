@@ -148,6 +148,11 @@ test('a thread is reached by the file it stands on where the Files tab shows tha
   assert.deepEqual(threadPlace([null, { id: 4 }, thread(1, POSTED)], 1, files), { posted: SECOND });
   const place = threadPlaces([thread(1, POSTED), thread(2, '2026-12-26T04:20:00Z', '/src/a.ts'), thread(3, '2026-12-26T04:20:01Z', '/src/gone.ts')], files);
   assert.deepEqual([1, 2, 3, 4].map(place), [{ posted: SECOND }, { path: '/src/a.ts' }, { posted: SECOND + 3 }, {}]);
+  // All the threads are gone through once, not again for each one that is asked for.
+  let reads = 0;
+  const many = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, get comments() { reads++; return [{ id: 1, content: 'A comment.', publishedDate: new Date(Date.UTC(2026, 11, 26) + index * 1000).toISOString() }]; } })), each = threadPlaces(many, files);
+  assert.equal(many.filter(({ id }) => each(id).posted).length, 100);
+  assert.ok(reads <= 1000, `${reads} reads of the comments of 100 threads`);
 });
 
 test('the address of a thread is the Files tab at its file, or the overview, with the second of its comment where that is known, and reads back as the PR', () => {
