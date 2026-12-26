@@ -154,7 +154,7 @@ const quoted = value => { const line = typeof value === 'string' ? value.replace
  * The answer as the opening of the review's report, in the report's language: the round and the commits, what became
  * of the earlier findings and where the new ones stand (a review made with `--since`), the verdict, what is listed
  * beside it, how to go on, and the comments on the PR that can be closed. `command` is the one of the next round;
- * `link` gives the address of one of the PR's threads.
+ * `link` gives the address of one of the PR's threads, from its row of the record.
  */
 export function renderWrapUp(facts, language, { command, link }) {
   const w = words[pick(language, 'en', 'tw', 'cn')], { blocks, beside } = phrases(facts, w), code = text => `\`${text}\``, { since, again } = facts;
@@ -177,6 +177,6 @@ export function renderWrapUp(facts, language, { command, link }) {
   // What to do stands by itself. What the short command takes without a URL and what this count is come after it.
   parts.push([w[facts.way](target), ...(facts.whole ? [] : again.length ? [w.again(again.join(w.list))] : facts.asks ? [w.none] : []), ...(facts.way === 'fix' ? [w.leave] : [])].join(w.space));
   parts.push([...(facts.whole ? [] : [w.here]), w.count].join(w.space));
-  if (facts.comments) parts.push(facts.comments.unread ? w.unreadable : `${w.comments(facts.comments.threads.length)}${w.colon.trimEnd()}\n\n${facts.comments.threads.map(({ thread, findings }) => `- ${findings.join(w.list)}${w.colon}${link(thread)}`).join('\n')}`);
+  if (facts.comments) parts.push(facts.comments.unread ? w.unreadable : `${w.comments(facts.comments.threads.length)}${w.colon.trimEnd()}\n\n${facts.comments.threads.map(row => `- ${row.findings.join(w.list)}${w.colon}<${link(row)}>`).join('\n')}`);
   return parts.join('\n\n');
 }

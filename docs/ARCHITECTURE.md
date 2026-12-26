@@ -683,9 +683,10 @@ record; the conditions are the [rules of these reviews](rules/since.md).
   the row of a finding whose lines and the three around them on each side are
   the ones they were at R's commit (`markUnchangedCode`, once the duplicate
   check is settled); and `final.openComments`: the threads of the comments
-  that can be closed, or that they could not be read (`openComments` in
-  `review-work.mjs`, before the final recheck). None of it is read by a stage,
-  and AZPR 0.8.0 reads, plans, posts and builds on such a record as on its own.
+  that can be closed, each with what its link needs, or that they could not be
+  read (`openComments` in `review-work.mjs`, before the final recheck). None of
+  it is read by a stage, and AZPR 0.8.0 reads, plans, posts and builds on such
+  a record as on its own.
 - **The verdict** (`wrapUp`) is worked out when the record of a completed
   review is made (`run.wrapUp`), and anew for each rendering of a preview,
   with the adjustments of that moment (`renderPlan`). It lists what is in the

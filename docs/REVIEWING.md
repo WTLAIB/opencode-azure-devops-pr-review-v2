@@ -214,9 +214,11 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
   links AZPR's comments that are still open on the PR although every finding
   they are about was judged fixed, in that round or an earlier one. That is a
   model's reading of the code, so look at the correction, and at the comment,
-  before you close one on the PR; AZPR closes and answers none. Azure DevOps
-  documents no address of a comment thread, so such a link may open the PR
-  without going to the comment.
+  before you close one on the PR; AZPR closes and answers none. The link opens
+  the comment's file in the PR's Files tab with the comment chosen (on a phone
+  you see the file alone). Where the reviewed commit no longer changes that
+  file, or deletes it, the link opens the PR's overview, which may not go to
+  the comment.
 - **Which round it is.** A review without `--since` is round 1. One made with
   `--since` after a push is the next round, and one made without a push
   belongs to the round before. "Or later" stands with the number where AZPR

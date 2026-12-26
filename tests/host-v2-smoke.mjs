@@ -1491,9 +1491,9 @@ try {
   const corrected = await since(' --preview no-findings-smoke');
   correctedFile = null;
   assert.ok(corrected.receipt.includes(`\nSince notice: this review builds on review ${settled.id} (${short(laterHead)} → ${short(fixedHead)}): 1 file(s) reviewed now, 1 carried; earlier findings: 1 still there, 0 partly fixed, 0 cannot tell, 1 fixed; new findings: 0.\n`), corrected.receipt);
-  assert.deepEqual([corrected.saved.method.since.round, corrected.saved.final.openComments], [4, { threads: [{ thread: earlierThread, findings: ['F-1'] }] }]);
+  assert.deepEqual([corrected.saved.method.since.round, corrected.saved.final.openComments], [4, { threads: [{ thread: earlierThread, findings: ['F-1'], path: '/src/fixture.js' }] }]);
   assert.ok(corrected.receipt.includes(`\nWrap-up notice: cannot be wrapped up yet; round 4; commit ${short(fixedHead)}. In the way: 1 high (F-3). Not in the way: nothing. `) && corrected.receipt.includes(' 1 comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.\n'), corrected.receipt);
-  assert.ok(corrected.report.includes(`PR 上仍有 1 則留言未關閉，但其涉及的發現均已判定為已修正（本輪或更早）。此為模型閱讀程式碼後的判斷，並未執行程式；AZPR 不會自行關閉留言，關閉前請先確認：\n\n- F-1：${prUrl}?discussionId=${earlierThread}\n\n`), corrected.report.slice(0, 1200));
+  assert.ok(corrected.report.includes(`PR 上仍有 1 則留言未關閉，但其涉及的發現均已判定為已修正（本輪或更早）。此為模型閱讀程式碼後的判斷，並未執行程式；AZPR 不會自行關閉留言，關閉前請先確認：\n\n- F-1：<${prUrl}?_a=files&path=/src/fixture.js&discussionId=${earlierThread}>\n\n`), corrected.report.slice(0, 1200));
   assert.deepEqual([statesOf(corrected), corrected.saved.method.since.retired.map(row => [row.id, row.reason, row.check?.evidence ?? row.into])], [[['F-3', 'open']], [['F-1', 'fixed', ['head:/src/fixture.js:1']], ['F-2', 'merged', 'F-1']]]);
   assert.ok(corrected.report.includes('\n### 已修正：1 則\n\n- **F-1**（high, `head:/src/fixture.js:1`） — 缺少防護會遺失狀態\n  - 判斷理由：第一行恢復了防護。\n  - 修正位置：`head:/src/fixture.js:1`\n\n'), corrected.report);
   assert.doesNotMatch(corrected.report, /\n### F-1 — /, 'A fixed finding is none of the findings of the report.');

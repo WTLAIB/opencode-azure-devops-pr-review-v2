@@ -9,7 +9,7 @@ publication are separate claims; a passing fixture establishes only the
 first.
 
 Earlier records are not kept on `main`; [validation history](VALIDATION_HISTORY.md)
-links them as they were written: the acceptance of every release from 0.1.0 to 0.6.2, the
+links them as they were written: the acceptance of every release from 0.1.0 to 0.6.4, the
 comparisons of OpenCode releases up to 2.4.5, the live runs and measurements
 of those versions, and the MCP-based revisions before them. A record names
 the version it was made with and is not rewritten; when this page has grown
@@ -48,9 +48,10 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.10.0 candidate and gpt-6.1-terra, a review of the same
-  test PR with its preview; the rating read the code with AZPR's tools, and
-  nothing was posted ([0.10.0 acceptance](#0100-release-candidate-acceptance-2026-12-25)).
+  The latest: with 0.11.0 and gpt-6.1-terra, six reviews of a test PR, five of
+  them made with `--since`, with the comments of three posted, one of them
+  after a forced push: none was posted twice ([the
+  record](#comments-of-reviews-made-with---since-on-azure-devops-2026-12-26)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -184,6 +185,84 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.1 release candidate acceptance (2026-12-26)
+
+Commit `e6891e7` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change the version number,
+documents and one unit test. The change from `980ccc5` has the links to the
+comments that can be closed go to the comment, and makes them links in a
+Chinese report too.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,114 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| Links to eleven comments on files of five public pull requests, as this version writes them, opened in Chromium without signing in | The Files tab had the comment chosen, eleven times of eleven. For a path that is not in the pull request, tried because of the rule on such files, it showed nothing. |
+| Links to nine comments among long ones on three public pull requests, opened on the overview | As 0.11.0 writes them, five were on the screen and the others 4,338 to 19,330 pixels away. With the second they were posted in, all nine were. Among seven comments of which some share a second, that went to four: the second is then left out. |
+| Two links to comments on a test pull request, opened by the maintainer, signed in | One as 0.11.0 writes it did not go to the comment. One in the new form showed it. |
+| A Chinese report in the real terminal, with a click on every line of each address | Each click opens the whole address, in the conversation and in the panel, on both releases. Written as before, no line of it opens anything (in the panel, on 2.6.7). |
+| A chain of reviews with `--since` over both versions | 0.11.0, this version, 0.11.0 and this version again: each built on the review of the one before. |
+| Deliberately broken copies | 42 single faults in the change, one at a time: each failed a unit test. |
+
+### Independent review of the change
+
+GPT-6.3 Astra, at maximum effort, read the design, then the change in two
+independent sessions, then the whole pull request. The first asked for a test
+and for two limits to be stated. The two sessions named nothing that had to be
+fixed; what they noted was taken up: the threads are gone through once for all
+links, a date that is no text or half of a character in a path costs no more
+than its own link, and three cases got a test. The last found no fault in the
+code and two statements in the release documents that were not so; they are
+corrected.
+
+### Not verified
+
+- The links of a review that this version made on a real pull request. The
+  maintainer opened an address of the new form before the change was written.
+  For that comment this version's address names the same file and thread; it
+  leaves the path's slashes as they are, which the other one encoded. In
+  Chromium both spellings were right for all eleven comments.
+- The overview link with the second on a page that is signed in.
+- Paths with spaces, signs or Chinese characters in the browser: the eleven were
+  plain names. That such an address reads back as the same path is tested.
+
+## Comments of reviews made with `--since`, on Azure DevOps (2026-12-26)
+
+AZPR 0.11.0 from npm on OpenCode 2.6.7, with `/pr-review` on GPT-6.1 Terra
+twice. A test pull request was given a small Python package with known defects,
+and then five more commits, the second of them by a forced push that rewrote
+the history onto a newer commit of the target branch. The first review was a
+whole one, the other five were made with `--since`; the comments of the first
+three were posted, once through the terminal panel. A script that shares no
+code with AZPR read the pull request's threads before the run, after each
+posting and at the end.
+
+| Review | Pushed | Earlier findings | New findings | Posted |
+| --- | --- | --- | --- | --- |
+| 1 | first commit | | 3 high, 1 medium: the four defects | 4 on lines, 1 summary |
+| 2 | one defect fixed, one in part, one added | 1 fixed, 1 partly fixed, 2 still there | 1 high | 1 on a line, 1 summary |
+| 3 | forced: one fixed, one moved, one added | 1 fixed, 3 still there | 1 high | 1 on a line, 1 summary |
+| 4 | the rest fixed | 4 fixed | 2 high | |
+| 5 | what those two asked for | 2 fixed | 1 high | |
+| 6 | that one fixed | 1 fixed | 3 medium, 1 of them on code that had not changed | |
+
+- Every earlier finding was judged as the commits had it. No finding was posted
+  twice, also after the forced push, and no comment that was there changed.
+- The six comments that the last three reports list as ones to close are the
+  six that stand on lines. The maintainer opened the link to one of them, and
+  the page did not go to the comment:
+  [0.11.1](#0111-release-candidate-acceptance-2026-12-26) corrects these links.
+- One of the six stands one line above its defect: the planner chose the line.
+- What each review says of wrapping the pull request up is what a separate
+  count from the saved record gives.
+- No review said, with no finding left out, that the pull request can be
+  wrapped up. Reviews 4 to 6 found every earlier finding fixed and reported six
+  new ones: two because the pull request's description, which was not kept
+  current, names things that the code did not have, and four defects of the
+  package, which were reproduced. Two of these need a caller that opens the
+  database in a way of its own.
 
 ## 0.11.0 after publication (2026-12-26)
 
@@ -1149,112 +1228,6 @@ upstream changes (`249d977`) each passed a correction review. The full
 review at `f427f3a` found no blocker. `0d25254` updated tests, comments
 and documentation without another review. The tests covered save order
 on cancellation and manual preview. Runtime behaviour did not change.
-
-## 0.6.4 after publication (2026-12-23)
-
-The annotated [`v0.6.4` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.4) points to `853fa3c`.
-Its tree matches `4e89b07`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51124999084),
-`npm run check`, 967 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51125679427) and the local pack both used
-npm 11.21.3. Their integrity values matched the registry and the downloaded
-tarball. All 34 package files matched the tagged source. The provenance
-named the tag, workflow, commit and package digest. The downloaded source
-archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
-replacement installs from that download passed.
-
-Registry integrity was `sha512-zrzmFr/E2pXkaFQKVO+kMETqUM6Ah0pgWxDb8dfE+hr2BWJoY8qfPwkDDUhh+70Ym2+HvBuNC6BSw6P3xk/Zdw==`.
-
-| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
-| --- | --- | --- | --- |
-| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
-
-The npm and Git upgrade commands each left one entry at 0.6.4.
-The npm website returned HTTP 403 to the command-line check.
-
-## 0.6.4 release candidate acceptance (2026-12-23)
-
-Tree `8637a70` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
-22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1. The change
-from `03b23d4` affects [rendered source pages](ARCHITECTURE.md#rendered-source-pages)
-and their release by `abortRun`.
-
-| Check | Result |
-| --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 965 tests |
-| Repeated file and diff requests | The repeated diff did no further BASE rendering. Changing a previous response's read evidence did not alter the next response. The tests distinguish revisions, paths, windows and diff context. |
-| Retention | Tests kept over 140 small entries, renewed a hit and evicted older pages under pressure. Empty and oversized responses did not enter the cache. |
-| Completion and cancellation | The runtime tests held the run past removal from the registry and checked that the pages were gone. A tool call on a stopped run left them gone. |
-| Deliberately broken copies | Tests rejected retaining empty or oversized responses, using character count in place of output bytes, clearing only the byte count, skipping release and releasing only on cancellation or only on normal completion. |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed with isolated profiles and simulated services, including compaction and the 120-file review with and without debug retention. |
-
-The checks exercised reuse and output, without measuring process memory,
-model quality or wall-clock improvement. AZPR made no live model or Azure
-DevOps requests in these checks.
-
-### Independent review of the change
-
-Two independent Claude Fable 5.2 sessions reviewed [#108](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/108)
-at `a6d4aa2`. Both found that tests could miss a cache left on a finished
-run. Local mutations also exposed missing assertions for empty and
-oversized responses. The tests and scheduler integration passed a correction
-review at `6430626`. The full review at `df19d15` flagged missing HEAD retry
-coverage as advisory. Removing the HEAD condition from `complete` left all
-965 tests passing. The author required a test that failed on that change.
-`4e89b07` added the test and deferred wording without another review.
-Runtime code did not change.
-
-## 0.6.3 after publication (2026-12-23)
-
-The annotated [`v0.6.3` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.6.3) points to `03b23d4`.
-Its tree matches `361521f`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51118549833),
-`npm run check`, 962 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51119370608) and the local pack both used
-npm 11.21.3. Their integrity values matched the registry and the downloaded
-tarball. All 34 package files matched the tagged source. The provenance
-named the tag, workflow, commit and package digest. The downloaded source
-archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
-replacement installs from that download passed.
-
-Registry integrity was `sha512-WUth13K32umRAzgEFx4nsDZoJdjxYP+5v5+PRpURy/qet2gDmwGVZeA3xMYSnT9er56aPKhuwHtuTa7+yEBX7w==`.
-
-| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
-| --- | --- | --- | --- |
-| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
-
-The npm and Git upgrade commands each left one entry at 0.6.3.
-The first registry check returned HTTP 404. A later check and install passed.
-The npm website returned HTTP 403 to the command-line check.
-
-## 0.6.3 release candidate acceptance (2026-12-23)
-
-Tree `383cd02` was tested on Ubuntu 22.04.5 under WSL2,
-Node.js 22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1.
-The runtime change from `7d453f4` is confined to
-[review scheduling](ARCHITECTURE.md#review) in `src/review-work.mjs`.
-
-| Check | Result |
-| --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 959 tests |
-| Scripted splits | The two-slot run overlapped sibling tasks. It produced the same findings and coverage as one slot. A separate one-slot run checked dispatch and result order independently. |
-| Cancellation | A queued child stayed queued. With two active children, rejection waited for the remaining child to settle. The tests use explicit promises to control progress. |
-| Deliberately broken copies | Tests failed when the pool ignored its limit, lost a child, returned completion order or rejected before draining. The queue test also failed when children went to the front, when that happened only with one slot and when the halves were enqueued in reverse order. |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed with isolated profiles and simulated model and Azure DevOps services. Includes fresh, replacement and native installs, restart, decline, background compaction, output limit, scale, panel and setup. |
-| Output limit | The split review completed. In the exhausted case, both parts failed and the review was incomplete. Receipt entries were matched to recorded sessions by ID. |
-| 120 files | One overflow split with debug on and one with cleanup enabled. Both runs made 36 simulated model requests. |
-
-No live model or Azure DevOps service was used by AZPR. Overlap was
-checked in the controlled scheduling test. The host runs did not measure
-concurrent provider execution, time saved or changes in model accuracy.
-
-### Independent review of the change
-
-Two independent Claude Fable 5.2 sessions reviewed [#109](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/109)
-at `aed88fd`. Neither reported a blocker. A local mutation showed that
-children could jump the queue undetected. A new test checks FIFO dispatch.
-One fresh full review at `3d516b6` found no blocker. The deferred edits at
-`9a225db` added tests for receipt labels, stop and two-slot dispatch, plus
-comments and documentation. The release test rejected a relative link in
-the notes. A correction review of just that link passed at `361521f`.
 
 ## OpenCode 2.5.1 compared with 2.4.5 (2026-12-12)
 

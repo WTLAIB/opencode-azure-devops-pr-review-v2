@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import { rootCertificates } from 'node:tls';
 import {
   API_VERSION, buildSnapshot, changeTypes, changedFiles, createAzureClient, deletedThreads, endsPlainly, fetchTransport, isBinary, latestIteration, listedFiles, listedWhole, listingOf, markersInThreads, markerTexts,
-  namedPaths, noSuchFile, openThreads, parsePullRequestUrl, pemCertificates, prStatus, prVersions, proxyLabel, pullRequestPage, renamedPaths, restBaseUrl, threadPage,
+  namedPaths, noSuchFile, openThreads, parsePullRequestUrl, pemCertificates, prStatus, prVersions, proxyLabel, pullRequestPage, renamedPaths, restBaseUrl, threadPage, threadPlaces,
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { fakeAzure, azureError, blobId, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
@@ -121,13 +121,62 @@ test('a thread that is still open is one that AZPR opened, whose opening comment
   assert.deepEqual(open([opened(8, 'a', { comments: [{ id: 1, parentCommentId: 0, content: `${marker('a')} ${marker('a')}` }] })]), [[8, [marker('a')]]], 'Twice in one comment is once.');
 });
 
+test('a thread is reached by the file it stands on where the Files tab shows that, and otherwise by the second its opening comment was posted in, unless another comment on the PR has it too', () => {
+  const files = new Set(['/src/a.ts', '/src/b.ts']), POSTED = '2026-12-26T04:19:58.833Z', SECOND = Date.UTC(2026, 11, 26, 4, 19, 58) / 1000;
+  const threadPlace = (threads, id, shown) => threadPlaces(threads, shown)(id);
+  const thread = (id, publishedDate, filePath, more = {}) => ({ id, status: 'active', threadContext: filePath ? { filePath, rightFileStart: { line: 3, offset: 1 } } : null, comments: [{ id: 1, parentCommentId: 0, content: 'A comment.', publishedDate }], ...more });
+  // The file is the thread's own, wherever it is listed, and no time is needed with it.
+  const others = [thread(2, POSTED, '/src/b.ts'), thread(3, '2026-12-26T04:20:00Z')];
+  for (const threads of [[thread(1, POSTED, '/src/a.ts'), ...others], [...others, thread(1, POSTED, '/src/a.ts')]]) assert.deepEqual(threadPlace(threads, 1, files), { path: '/src/a.ts' });
+  // A file that the tab does not show, under any spelling of its own, and a comment on no file.
+  for (const path of ['/src/gone.ts', '/src/A.ts', 'src/a.ts', null]) assert.deepEqual(threadPlace([thread(1, POSTED, path), thread(3, '2026-12-26T04:20:00Z')], 1, files), { posted: SECOND }, String(path));
+  assert.deepEqual(threadPlace([{ ...thread(1, POSTED), threadContext: undefined }], 1, files), { posted: SECOND });
+  // The second is cut, not rounded, and it is the opening comment's: not the thread's date, nor a reply's.
+  const answered = { ...thread(1, '2026-12-26T04:19:58.999Z'), publishedDate: '2026-12-26T04:19:50Z', comments: [{ id: 2, parentCommentId: 1, content: 'A reply.', publishedDate: '2026-12-26T05:00:00Z' }, { id: 1, parentCommentId: 0, content: 'A comment.', publishedDate: '2026-12-26T04:19:58.999Z' }] };
+  assert.deepEqual(threadPlace([answered, thread(2, '2026-12-26T04:19:57.999Z'), thread(3, '2026-12-26T04:19:59.000Z')], 1, files), { posted: SECOND });
+  // Another comment of that second takes it away: of another thread, also one with a file, a reply (of the thread itself too), or one that was deleted.
+  const beside = [thread(2, '2026-12-26T04:19:58.001Z'), thread(2, '2026-12-26T04:19:58Z', '/src/b.ts'), thread(2, '2026-12-26T04:00:00Z', null, { comments: [{ id: 1, content: 'x', publishedDate: '2026-12-26T04:00:00Z' }, { id: 2, parentCommentId: 1, content: 'y', publishedDate: '2026-12-26T04:19:58.5Z' }] }),
+    thread(2, '2026-12-26T04:19:58.2Z', null, { isDeleted: true, comments: [{ id: 1, isDeleted: true, publishedDate: '2026-12-26T04:19:58.2Z' }] })];
+  for (const other of beside) for (const threads of [[thread(1, POSTED), other], [other, thread(1, POSTED)]]) assert.deepEqual(threadPlace(threads, 1, files), {}, JSON.stringify(other));
+  assert.deepEqual(threadPlace([thread(1, POSTED, null, { comments: [{ id: 1, parentCommentId: 0, content: 'A comment.', publishedDate: POSTED }, { id: 2, parentCommentId: 1, content: 'A reply.', publishedDate: '2026-12-26T04:19:58.9Z' }] })], 1, files), {});
+  // A date that says nothing names no comment, whether it stands alone or beside others, and takes no other comment's name away.
+  for (const date of [undefined, null, '', 'yesterday', 0, 1798258798000, { toString: null }]) {
+    for (const others of [[], [thread(2, date)], [thread(2, '2026-12-26T04:20:00Z')]]) assert.deepEqual(threadPlace([thread(1, date), ...others], 1, files), {}, `${typeof date} ${JSON.stringify(date)}`);
+    assert.deepEqual(threadPlace([thread(1, POSTED), thread(2, date), thread(3, date)], 1, files), { posted: SECOND }, `${typeof date} ${JSON.stringify(date)}`);
+  }
+  // Entries without comments are no comments.
+  assert.deepEqual(threadPlace([null, { id: 4 }, thread(1, POSTED)], 1, files), { posted: SECOND });
+  const place = threadPlaces([thread(1, POSTED), thread(2, '2026-12-26T04:20:00Z', '/src/a.ts'), thread(3, '2026-12-26T04:20:01Z', '/src/gone.ts')], files);
+  assert.deepEqual([1, 2, 3, 4].map(place), [{ posted: SECOND }, { path: '/src/a.ts' }, { posted: SECOND + 3 }, {}]);
+  // All the threads are gone through once, not again for each one that is asked for.
+  let reads = 0;
+  const many = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, get comments() { reads++; return [{ id: 1, content: 'A comment.', publishedDate: new Date(Date.UTC(2026, 11, 26) + index * 1000).toISOString() }]; } })), each = threadPlaces(many, files);
+  assert.equal(many.filter(({ id }) => each(id).posted).length, 100);
+  assert.ok(reads <= 1000, `${reads} reads of the comments of 100 threads`);
+});
+
+test('the address of a thread is the Files tab at its file, or the overview, with the second of its comment where that is known, and reads back as the PR', () => {
+  const page = 'https://dev.azure.com/org/proj/_git/repo/pullrequest/12', target = parsePullRequestUrl(page);
+  assert.equal(threadPage(target, { thread: 345 }), `${page}?discussionId=345`);
+  assert.equal(threadPage(target, { thread: 345, findings: ['F-1'], path: '/src/a.ts' }), `${page}?_a=files&path=/src/a.ts&discussionId=345`);
+  assert.equal(threadPage(target, { thread: 345, findings: ['F-1'], posted: 1798258798 }), `${page}?discussionId=345#1798258798`);
+  // A path that holds what an address, Markdown or a terminal reads as its own comes back whole, and stands there encoded.
+  for (const path of ['/a b/c#d?e&f=g%20.ts', "/it's (a) [b]/*c* `d` _e_ <f>.ts", '/src/a+b;c,d:e@f$g!.ts', '/專案/檔案.cs', '/"quoted"/end.', '/a\\b|c.ts']) {
+    const written = threadPage(target, { thread: 345, path }), read = new URL(written);
+    assert.match(written, /\/pullrequest\/12\?_a=files&path=[\w.~%/-]+&discussionId=345$/, path);
+    assert.deepEqual([...read.searchParams], [['_a', 'files'], ['path', path], ['discussionId', '345']]);
+    assert.equal(pullRequestPage(parsePullRequestUrl(written)), page);
+  }
+  // Half of a character has no address: it is replaced, and the page is still the PR's.
+  assert.equal(threadPage(target, { thread: 345, path: '/src/\ud800.ts' }), `${page}?_a=files&path=/src/%EF%BF%BD.ts&discussionId=345`);
+});
+
 test('the page of a PR is written of what its URL named and of nothing else that was typed, and reads back as the same PR', () => {
   const page = 'https://dev.azure.com/org/My%20Project/_git/repo%20%281%29/pullrequest/12';
   for (const typed of ['https://dev.azure.com/org/My%20Project/_git/repo%20(1)/pullrequest/12', 'https://org.visualstudio.com/My%20Project/_git/repo%20(1)/pullrequest/12', 'https://org.visualstudio.com/DefaultCollection/My%20Project/_git/repo%20(1)/pullRequest/12',
     'https://dev.azure.com/org/My%20Project/_git/repo%20(1)/pullrequest/12?_a=files&path=/src/a.ts#top']) {
     assert.equal(pullRequestPage(parsePullRequestUrl(typed)), page, typed);
   }
-  assert.equal(threadPage(parsePullRequestUrl(page), 345), `${page}?discussionId=345`);
   // Names that hold what an address, Markdown or a command line reads as its own come back whole, and stand there encoded.
   for (const name of ['a b', 'a#b?c&d=e', 'a+b%20c', "it's (a) [b] *c* `d` _e_ <f>", '"quoted" --publish', '專案 一', 'a/b\\c', '--since', 'e!~.-']) {
     const parts = { organization: 'org', project: name, repository: name, pullRequestId: 7 }, written = pullRequestPage(parts);

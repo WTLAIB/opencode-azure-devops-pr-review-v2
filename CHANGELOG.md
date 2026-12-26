@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.1 — 2026-12-26
+
+After a review made with `--since`, the report links the comments you can
+close. Those links now go to the comment.
+
+- They opened the pull request and often stopped short of the comment. They now
+  open its file in the PR's **Files** tab, with the comment chosen. Where the
+  reviewed commit no longer changes that file, they open the overview as before,
+  and now mostly reach the comment there too.
+- In a Chinese report, a click on such a link in OpenCode's terminal opened
+  nothing. Now it opens the page.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.1) ·
+[Comments you can close](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.11.1/docs/REVIEWING.md#round-by-round-what-is-left-and-when-to-stop)
+
 ## 0.11.0 — 2026-12-26
 
 Reviewing a pull request round by round now survives a rebase and a long
