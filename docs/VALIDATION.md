@@ -48,9 +48,10 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with the 0.10.0 candidate and gpt-6.1-terra, a review of the same
-  test PR with its preview; the rating read the code with AZPR's tools, and
-  nothing was posted ([0.10.0 acceptance](#0100-release-candidate-acceptance-2026-12-25)).
+  The latest: with 0.11.0 and gpt-6.1-terra, six reviews of a test PR, five of
+  them made with `--since`, with the comments of three posted, one of them
+  after a forced push: none was posted twice ([the
+  record](#comments-of-reviews-made-with---since-on-azure-devops-2026-12-26)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -184,6 +185,69 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.1 release candidate acceptance (2026-12-26)
+
+Commit `e6891e7` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change documents only. The
+change from `980ccc5` has the links to the comments that can be closed go to
+the comment, and makes them links in a Chinese report too.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,114 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| Links to eleven comments on files of five public pull requests, as this version writes them, opened in Chromium without signing in | The Files tab had the comment chosen, eleven times of eleven. For a path that is not in the pull request, tried because of the rule on such files, it showed nothing. |
+| Links to nine comments among long ones on three public pull requests, opened on the overview | As 0.11.0 writes them, five were on the screen and the others 4,338 to 19,330 pixels away. With the second they were posted in, all nine were. Among seven comments of which some share a second, that went to four: the second is then left out. |
+| Two links to comments on a test pull request, opened by the maintainer, signed in | One as 0.11.0 writes it did not go to the comment. One in the new form showed it. |
+| A Chinese report in the real terminal, with a click on every line of each address | Each click opens the whole address, in the conversation and in the panel, on both releases. Written as before, no line of it opens anything (in the panel, on 2.6.7). |
+| A chain of reviews with `--since` over both versions | 0.11.0, this version, 0.11.0 and this version again: each built on the review of the one before. |
+| Deliberately broken copies | 41 single faults in the change, one at a time: each failed a unit test. |
+
+### Not verified
+
+- The links of a review that this version made on a real pull request. The
+  maintainer opened an address of the new form before the change was written;
+  for that comment this version writes the same one.
+- The overview link with the second on a page that is signed in.
+- Paths with spaces, signs or Chinese characters in the browser: the eleven were
+  plain names. That such an address reads back as the same path is tested.
+
+## Comments of reviews made with `--since`, on Azure DevOps (2026-12-26)
+
+AZPR 0.11.0 from npm on OpenCode 2.6.7, with `/pr-review` on GPT-6.1 Terra
+twice. A test pull request was given a small Python package with known defects,
+and then five more commits, the second of them by a forced push that rewrote
+the history onto a newer commit of the target branch. The first review was a
+whole one, the other five were made with `--since`; the comments of the first
+three were posted, once through the terminal panel. A script that shares no
+code with AZPR read the pull request's threads before and after each posting.
+
+| Review | Pushed | Earlier findings | New findings | Posted |
+| --- | --- | --- | --- | --- |
+| 1 | first commit | | 3 high, 1 medium: the four defects | 4 on lines, 1 summary |
+| 2 | one defect fixed, one in part, one added | 1 fixed, 1 partly fixed, 2 still there | 1 high | 1 on a line, 1 summary |
+| 3 | forced: one fixed, one moved, one added | 1 fixed, 3 still there | 1 high | 1 on a line, 1 summary |
+| 4 | the rest fixed | 4 fixed | 2 high | |
+| 5 | what those two asked for | 2 fixed | 1 high | |
+| 6 | that one fixed | 1 fixed | 3 medium, 1 of them on code that had not changed | |
+
+- Every earlier finding was judged as the commits had it. No finding was posted
+  twice, also after the forced push, and no comment that was there changed.
+- The six comments that the last three reports list as ones to close are the
+  six that stand on lines. The maintainer opened the link to one of them, and
+  the page did not go to the comment:
+  [0.11.1](#0111-release-candidate-acceptance-2026-12-26) corrects these links.
+- One of the six stands one line above its defect: the planner chose the line.
+- What each review says of wrapping the pull request up is what a separate
+  count from the saved record gives.
+- No review said, with no finding left out, that the pull request can be
+  wrapped up. Reviews 4 to 6 found every earlier finding fixed and reported six
+  new ones: two because the pull request's description, which was not kept
+  current, names things that the code did not have, and four defects of the
+  package, which were reproduced. Two of these need a caller that opens the
+  database in a way of its own.
 
 ## 0.11.0 after publication (2026-12-26)
 
