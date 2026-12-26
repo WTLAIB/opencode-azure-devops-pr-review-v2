@@ -177,6 +177,6 @@ export function renderWrapUp(facts, language, { command, link }) {
   // What to do stands by itself. What the short command takes without a URL and what this count is come after it.
   parts.push([w[facts.way](target), ...(facts.whole ? [] : again.length ? [w.again(again.join(w.list))] : facts.asks ? [w.none] : []), ...(facts.way === 'fix' ? [w.leave] : [])].join(w.space));
   parts.push([...(facts.whole ? [] : [w.here]), w.count].join(w.space));
-  if (facts.comments) parts.push(facts.comments.unread ? w.unreadable : `${w.comments(facts.comments.threads.length)}${w.colon.trimEnd()}\n\n${facts.comments.threads.map(row => `- ${row.findings.join(w.list)}${w.colon}${link(row)}`).join('\n')}`);
+  if (facts.comments) parts.push(facts.comments.unread ? w.unreadable : `${w.comments(facts.comments.threads.length)}${w.colon.trimEnd()}\n\n${facts.comments.threads.map(row => `- ${row.findings.join(w.list)}${w.colon}<${link(row)}>`).join('\n')}`);
   return parts.join('\n\n');
 }
