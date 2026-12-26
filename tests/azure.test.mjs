@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import { rootCertificates } from 'node:tls';
 import {
   API_VERSION, buildSnapshot, changeTypes, changedFiles, createAzureClient, deletedThreads, endsPlainly, fetchTransport, isBinary, latestIteration, listedFiles, listedWhole, listingOf, markersInThreads, markerTexts,
-  namedPaths, noSuchFile, openThreads, parsePullRequestUrl, pemCertificates, prStatus, prVersions, proxyLabel, pullRequestPage, renamedPaths, restBaseUrl, threadPage, threadPlace,
+  namedPaths, noSuchFile, openThreads, parsePullRequestUrl, pemCertificates, prStatus, prVersions, proxyLabel, pullRequestPage, renamedPaths, restBaseUrl, threadPage, threadPlaces,
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { fakeAzure, azureError, blobId, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
@@ -123,6 +123,7 @@ test('a thread that is still open is one that AZPR opened, whose opening comment
 
 test('a thread is reached by the file it stands on where the Files tab shows that, and otherwise by the second its opening comment was posted in, unless another comment on the PR has it too', () => {
   const files = new Set(['/src/a.ts', '/src/b.ts']), POSTED = '2026-12-26T04:19:58.833Z', SECOND = Date.UTC(2026, 11, 26, 4, 19, 58) / 1000;
+  const threadPlace = (threads, id, shown) => threadPlaces(threads, shown)(id);
   const thread = (id, publishedDate, filePath, more = {}) => ({ id, status: 'active', threadContext: filePath ? { filePath, rightFileStart: { line: 3, offset: 1 } } : null, comments: [{ id: 1, parentCommentId: 0, content: 'A comment.', publishedDate }], ...more });
   // The file is the thread's own, wherever it is listed, and no time is needed with it.
   const others = [thread(2, POSTED, '/src/b.ts'), thread(3, '2026-12-26T04:20:00Z')];
@@ -133,13 +134,20 @@ test('a thread is reached by the file it stands on where the Files tab shows tha
   // The second is cut, not rounded, and it is the opening comment's: not the thread's date, nor a reply's.
   const answered = { ...thread(1, '2026-12-26T04:19:58.999Z'), publishedDate: '2026-12-26T04:19:50Z', comments: [{ id: 2, parentCommentId: 1, content: 'A reply.', publishedDate: '2026-12-26T05:00:00Z' }, { id: 1, parentCommentId: 0, content: 'A comment.', publishedDate: '2026-12-26T04:19:58.999Z' }] };
   assert.deepEqual(threadPlace([answered, thread(2, '2026-12-26T04:19:57.999Z'), thread(3, '2026-12-26T04:19:59.000Z')], 1, files), { posted: SECOND });
-  // Another comment of that second takes it away: of another thread, also one with a file, a reply, or one that was deleted.
+  // Another comment of that second takes it away: of another thread, also one with a file, a reply (of the thread itself too), or one that was deleted.
   const beside = [thread(2, '2026-12-26T04:19:58.001Z'), thread(2, '2026-12-26T04:19:58Z', '/src/b.ts'), thread(2, '2026-12-26T04:00:00Z', null, { comments: [{ id: 1, content: 'x', publishedDate: '2026-12-26T04:00:00Z' }, { id: 2, parentCommentId: 1, content: 'y', publishedDate: '2026-12-26T04:19:58.5Z' }] }),
     thread(2, '2026-12-26T04:19:58.2Z', null, { isDeleted: true, comments: [{ id: 1, isDeleted: true, publishedDate: '2026-12-26T04:19:58.2Z' }] })];
   for (const other of beside) for (const threads of [[thread(1, POSTED), other], [other, thread(1, POSTED)]]) assert.deepEqual(threadPlace(threads, 1, files), {}, JSON.stringify(other));
-  // A date that says nothing names no comment, and entries without comments are no comments.
-  for (const date of [undefined, null, '', 'yesterday']) assert.deepEqual(threadPlace([thread(1, date), thread(2, date)], 1, files), {}, String(date));
+  assert.deepEqual(threadPlace([thread(1, POSTED, null, { comments: [{ id: 1, parentCommentId: 0, content: 'A comment.', publishedDate: POSTED }, { id: 2, parentCommentId: 1, content: 'A reply.', publishedDate: '2026-12-26T04:19:58.9Z' }] })], 1, files), {});
+  // A date that says nothing names no comment, whether it stands alone or beside others, and takes no other comment's name away.
+  for (const date of [undefined, null, '', 'yesterday', 0, 1798258798000, { toString: null }]) {
+    for (const others of [[], [thread(2, date)], [thread(2, '2026-12-26T04:20:00Z')]]) assert.deepEqual(threadPlace([thread(1, date), ...others], 1, files), {}, `${typeof date} ${JSON.stringify(date)}`);
+    assert.deepEqual(threadPlace([thread(1, POSTED), thread(2, date), thread(3, date)], 1, files), { posted: SECOND }, `${typeof date} ${JSON.stringify(date)}`);
+  }
+  // Entries without comments are no comments.
   assert.deepEqual(threadPlace([null, { id: 4 }, thread(1, POSTED)], 1, files), { posted: SECOND });
+  const place = threadPlaces([thread(1, POSTED), thread(2, '2026-12-26T04:20:00Z', '/src/a.ts'), thread(3, '2026-12-26T04:20:01Z', '/src/gone.ts')], files);
+  assert.deepEqual([1, 2, 3, 4].map(place), [{ posted: SECOND }, { path: '/src/a.ts' }, { posted: SECOND + 3 }, {}]);
 });
 
 test('the address of a thread is the Files tab at its file, or the overview, with the second of its comment where that is known, and reads back as the PR', () => {
@@ -154,6 +162,8 @@ test('the address of a thread is the Files tab at its file, or the overview, wit
     assert.deepEqual([...read.searchParams], [['_a', 'files'], ['path', path], ['discussionId', '345']]);
     assert.equal(pullRequestPage(parsePullRequestUrl(written)), page);
   }
+  // Half of a character has no address: it is replaced, and the page is still the PR's.
+  assert.equal(threadPage(target, { thread: 345, path: '/src/\ud800.ts' }), `${page}?_a=files&path=/src/%EF%BF%BD.ts&discussionId=345`);
 });
 
 test('the page of a PR is written of what its URL named and of nothing else that was typed, and reads back as the same PR', () => {

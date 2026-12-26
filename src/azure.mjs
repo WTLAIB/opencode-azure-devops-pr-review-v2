@@ -97,8 +97,8 @@ export function parsePullRequestUrl(raw) {
   return { organization, project, repository, pullRequestId: Number(id), url: url.href };
 }
 
-/** A name as a part of a web address: whatever an address, a command line or Markdown could read as its own is encoded. */
-const webPart = value => encodeURIComponent(value).replace(/[!'()*]/g, sign => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
+/** A name as a part of a web address: whatever an address, a command line or Markdown could read as its own is encoded, and half of a character, which no address can hold, replaced. */
+const webPart = value => encodeURIComponent(value.toWellFormed()).replace(/[!'()*]/g, sign => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
 /**
  * The page of a PR, made of the identity that its URL named (`parsePullRequestUrl`) and never of the typed address,
  * which can hold more than that: a query, a fragment, another host's form.
@@ -106,11 +106,11 @@ const webPart = value => encodeURIComponent(value).replace(/[!'()*]/g, sign => `
 export const pullRequestPage = ({ organization, project, repository, pullRequestId }) =>
   `https://dev.azure.com/${webPart(organization)}/${webPart(project)}/_git/${webPart(repository)}/pullrequest/${pullRequestId}`;
 /**
- * That page at one of the PR's threads, by its ID and what `threadPlace` says of it. Azure DevOps documents no such
+ * That page at one of the PR's threads, by its ID and what `threadPlaces` says of it. Azure DevOps documents no such
  * address; these are the ones that its own pages write. With `path` it is the Files tab, which opens that file and
  * chooses the thread by its ID. Without one it is the overview, which scrolls once, by the heights it expects the
- * comments above to have, and so stops short of a thread below long ones; `posted` is what it names a comment by, and
- * it goes to the one so named.
+ * comments above to have, and can stop short of a thread below long ones; `posted` is what it names a comment by, and
+ * the comment so named brings itself into view as it is drawn.
  */
 export const threadPage = (target, { thread, path, posted }) => `${pullRequestPage(target)}?${
   path ? `_a=files&path=${path.split('/').map(webPart).join('/')}&` : ''}discussionId=${thread}${posted ? `#${posted}` : ''}`;
@@ -398,17 +398,21 @@ export function openThreads(threads) {
 }
 
 /**
- * What the address of an open thread needs besides its ID (`threadPage`): the file it stands on, where that is among
- * `files`, those the PR's Files tab shows (for any other path the tab shows nothing); otherwise the second its opening
- * comment was posted in, as the overview names a comment by it. Comments of one second share that name, and the
- * overview marks them all and stops at one: where another comment on the PR has it too, nothing is said.
+ * What the address of a thread needs besides its ID (`threadPage`), by that ID: the file it stands on, where that is
+ * among `files`, those the PR's Files tab shows (for any other path the tab shows nothing); otherwise the second its
+ * opening comment was posted in, as the overview names a comment by it. Comments of one second share that name, and the
+ * overview marks them all and stops at one: where another comment on the PR has it too, or no date can be read,
+ * nothing is said.
  */
-export function threadPlace(threads, id, files) {
-  const thread = threads.find(item => item?.id === id), path = thread?.threadContext?.filePath;
-  if (files.has(path)) return { path };
-  const second = comment => Math.floor(Date.parse(comment?.publishedDate) / 1000), posted = second(commentsOf(thread).opener);
-  const same = threads.flatMap(item => (Array.isArray(item?.comments) ? item.comments : [])).filter(comment => second(comment) === posted);
-  return same.length === 1 ? { posted } : {};
+export function threadPlaces(threads, files) {
+  const second = comment => (typeof comment?.publishedDate === 'string' ? Math.floor(Date.parse(comment.publishedDate) / 1000) : NaN);
+  const byId = new Map(threads.map(thread => [thread?.id, thread])), named = new Map();
+  for (const at of threads.flatMap(thread => (Array.isArray(thread?.comments) ? thread.comments : [])).map(second)) named.set(at, (named.get(at) ?? 0) + 1);
+  return id => {
+    const thread = byId.get(id), path = thread?.threadContext?.filePath, posted = second(commentsOf(thread).opener);
+    if (files.has(path)) return { path };
+    return posted && named.get(posted) === 1 ? { posted } : {};
+  };
 }
 
 /**

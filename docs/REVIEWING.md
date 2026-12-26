@@ -216,8 +216,9 @@ Not in the way, and for you to decide: 1 medium on unchanged code (F-8); 1 low (
   model's reading of the code, so look at the correction, and at the comment,
   before you close one on the PR; AZPR closes and answers none. The link opens
   the comment's file in the PR's Files tab with the comment chosen (on a phone
-  you see the file alone). A comment whose file is not in the PR any more is
-  linked on the PR's overview, which may open without going to the comment.
+  you see the file alone). Where the reviewed commit no longer changes that
+  file, or deletes it, the link opens the PR's overview, which may not go to
+  the comment.
 - **Which round it is.** A review without `--since` is round 1. One made with
   `--since` after a push is the next round, and one made without a push
   belongs to the round before. "Or later" stands with the number where AZPR

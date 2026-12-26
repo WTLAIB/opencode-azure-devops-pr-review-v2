@@ -2489,11 +2489,18 @@ test('--since: a comment that can be closed on a file that is not among the PR\'
   // The next push takes the change of b.ts back and deletes c.ts: the Files tab has a.ts alone with lines of the new side.
   f.later = true;
   f.azure.push({ head: NEXT, files: ['/src/a.ts', '/src/c.ts'], changes: { '/src/c.ts': { changeType: 'delete' } }, sources: { '/src/a.ts': lines(20).replace('line 3\n', 'line 3 corrected\n') } });
-  const open = async () => (await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments }))).openComments;
-  assert.deepEqual(await open(), { threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }, { thread: 12, findings: ['F-2'], posted: second(2) }, { thread: 13, findings: ['F-3'], posted: second(3) }] });
+  const round = () => sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', comments })), open = async () => (await round()).openComments;
+  const apart = { threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }, { thread: 12, findings: ['F-2'], posted: second(2) }, { thread: 13, findings: ['F-3'], posted: second(3) }] };
+  const next = await round();
+  assert.deepEqual(next.openComments, apart);
   // Posted in one second, neither is told from the other by it.
   f.azure.state.threads[2] = thread(13, 'c', '/src/c.ts', '02');
   assert.deepEqual(await open(), { threads: [{ thread: 11, findings: ['F-1'], path: '/src/a.ts' }, { thread: 12, findings: ['F-2'] }, { thread: 13, findings: ['F-3'] }] });
+  // A push that leaves every file as it was: a.ts is carried, not reviewed, and is still the PR's, so its comment is reached at the file.
+  f.azure.state.threads[2] = thread(13, 'c', '/src/c.ts', '03');
+  f.azure.push({ head: LATER });
+  const carried = await sinceRun(f, savedAs(reloaded(next), { id: '2222abcd', comments }));
+  assert.deepEqual([carried.method.since.files, carried.openComments], [{ reviewed: 0, carried: 2 }, apart]);
 });
 
 test('every review records whether the list of the changed files is shown to be whole, and no model is told', async t => {

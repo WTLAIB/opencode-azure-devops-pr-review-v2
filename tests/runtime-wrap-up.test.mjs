@@ -101,7 +101,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     assert.ok(noticeOf(second).endsWith(' 1 comment(s) on the PR are still open although every finding they are about was judged fixed: the report links them.'), noticeOf(second));
     const again = reportOf(f, second);
     assert.ok(again.includes(`${{ en: '- F-1: ', 'zh-TW': '- F-1：', 'zh-CN': '- F-1：' }[language]}<https://dev.azure.com/org/proj/_git/repo/pullrequest/123?_a=files&path=/src/A.java&discussionId=${thread}>\n`), again.slice(0, 1800));
-    assert.ok(!second.includes('discussionId') && !step.receipt.includes('discussionId'), 'A receipt holds no link.');
+    assert.ok(!second.includes('discussionId') && !step.receipt.includes('discussionId'), 'The report holds the link; a receipt whose report was delivered apart does not.');
     assert.equal(receiptParts(step.receipt).note, later);
 
     // The third: the rest is fixed. What is left is no hindrance.

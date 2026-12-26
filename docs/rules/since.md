@@ -407,26 +407,26 @@ counts it, and it is no approval.**
   a comment, its hidden marker included, and the comment itself no longer
   carries it (its thread deleted, its text edited), AZPR can take the copy for
   its own.
-- The link to such a comment (`threadPage`, from what `threadPlace` put on
+- The link to such a comment (`threadPage`, from what `threadPlaces` put on
   record) goes to its file in the PR's Files tab, which chooses the thread by
   its ID, where the PR changes that file and does not delete it: for a path
   that is not in the PR, the tab shows nothing. Any other comment is linked on
   the PR's overview. That page scrolls once, by the heights it expects the
-  comments above to have, and stops short of one that stands below long
+  comments above to have, and can stop short of one that stands below long
   comments, so the link adds the second in which the comment was posted, which
-  is the name the overview gives it. Where another comment on the PR has the
-  same second nothing is added: the page marks them all and stops at one, and a
-  person could close the wrong one. The report writes the address between `<`
-  and `>`: Markdown takes a bare one for a link only after a space or one of a
-  few signs, and the colon of a Chinese report is none of them, so OpenCode's
-  terminal opened nothing there. Stated limits: Azure DevOps documents no
-  address of a thread, and these are the ones its own pages write; a push while
-  the review runs or after it can take the file out of the PR; on a phone the
-  Files tab shows the file and not which comment is meant; AZPR can post more
-  than one comment in a second, and an overview link then has the thread's ID
-  alone and may stop short; and in OpenCode's terminal an address of more than
-  512 bytes is text to copy, no link (measured on 2.5.0 and 2.6.7), which a
-  long path can come to whose characters are encoded.
+  is the name the overview gives it. Nothing is added where the date cannot be
+  read, nor where another comment on the PR has the same second: the page marks
+  them all and stops at one, and a person could close the wrong one. The report
+  writes the address between `<` and `>`: Markdown takes a bare one for a link
+  only after a space or one of a few signs, and the colon of a Chinese report
+  is none of them, so OpenCode's terminal opened nothing there. Stated limits:
+  Azure DevOps documents no address of a thread, and these are the ones its own
+  pages write; a push while the review runs or after it can take the file out
+  of the PR; on a phone the Files tab shows the file and not which comment is
+  meant; AZPR can post more than one comment in a second, and an overview link
+  then has the thread's ID alone and may stop short; and in OpenCode's terminal
+  an address of more than 512 bytes is text to copy, no link (measured on 2.5.0
+  and 2.6.7), which a long path can come to whose characters are encoded.
 - How to go on is one command, written in one place (`sinceText`): the
   review's own with `--since` and the comment flag that was typed, or, where
   `--since` could not build on this review (`unfit`) or the list of files was
