@@ -429,7 +429,6 @@ const startHost = async () => {
   });
   return Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(new Error('Fixture host startup timeout')), 30000).unref())]);
 };
-const threads = async () => azure.state.threads;
 
 try {
   let url = await startHost();
@@ -509,13 +508,13 @@ try {
       return (await rawApi(`/api/session/${origin}/inbox`)).data.at(-1)?.payload?.text ?? '';
     };
     assert.deepEqual(await privateRoles(), []);
-    assert.match(await invoke('pr-check', 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/123'), /SETUP REQUIRED/);
+    assert.match(await invoke('pr-check', prUrl), /SETUP REQUIRED/);
     // Before a first setup the review commands only say that AZPR is not ready, and one that reaches OpenCode
     // as an ordinary prompt (the terminal UI submitted it before it had loaded the commands) would give a model
     // the PR URL and the context all the same: AZPR refuses it without settings too, and says so there.
     const early = (await rawApi('/api/session', { title: 'Command sent as a prompt before setup', location: { directory: directories.work } })).data.id;
     const earlyPrompt = await fetch(`${url}/api/session/${early}/prompt`, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': directories.work },
-      body: JSON.stringify({ text: `/pr-check https://dev.azure.com/fixture/project/_git/repository/pullrequest/123 ${MARKS.stray}` }), signal: AbortSignal.timeout(60000) });
+      body: JSON.stringify({ text: `/pr-check ${prUrl} ${MARKS.stray}` }), signal: AbortSignal.timeout(60000) });
     const earlyText = await earlyPrompt.text();
     assert.equal(earlyPrompt.ok, false, `OpenCode did not refuse the prompt before a first setup: ${earlyPrompt.status} ${earlyText}`);
     await rawApi(`/api/experimental/session/${early}/wait`, {});
@@ -529,14 +528,13 @@ try {
     assert.match(await invoke('pr-setup', '--help'), /--organization[\s\S]*--model[\s\S]*--pat-file/);
     // Without --pat-file, setup uses the default PAT file under XDG_CONFIG_HOME; --organization also takes a PR URL.
     const patFile = join(fixture, 'xdg-config', 'azpr', 'pat');
-    const setupUrl = 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/123';
-    assert.ok((await invoke('pr-setup', `--organization ${setupUrl} --model fixture/fixture`))
+    assert.ok((await invoke('pr-setup', `--organization ${prUrl} --model fixture/fixture`))
       .startsWith(`[AZPR] No --pat-file was given, and the default PAT file ${patFile} could not be used (not found).`));
     await mkdir(dirname(patFile), { recursive: true, mode: 0o700 });
     await writeFile(patFile, FAKE_PAT, { mode: 0o600 });
     assert.match(await invoke('pr-setup', '--organization fixture --model fixture/missing'), /unavailable/);
     await assert.rejects(stat(externalSettings), { code: 'ENOENT' });
-    const saved = await invoke('pr-setup', `--organization ${setupUrl} --model fixture/fixture`);
+    const saved = await invoke('pr-setup', `--organization ${prUrl} --model fixture/fixture`);
     // A first setup is loaded at once: nothing was in use before it, so this is the one time the settings are read.
     assert.equal(saved, `[AZPR] SETTINGS SAVED\nSettings: ${externalSettings}\nOrganization: fixture; PAT file: ${patFile}\nAZPR has loaded them: run /pr-check <PR URL>. No model or Azure request was made.`);
     const initial = JSON.parse(await readFile(externalSettings, 'utf8'));
@@ -563,7 +561,7 @@ try {
     // duplicate and no duplicate check is asked; the first reviewer model rates; and the default comment step
     // follows, a preview that posts nothing.
     const firstOrigin = await newOrigin('First review');
-    await api(`/api/session/${firstOrigin}/command`, { name: 'pr-review', text: setupUrl, delivery: 'steer' });
+    await api(`/api/session/${firstOrigin}/command`, { name: 'pr-review', text: prUrl, delivery: 'steer' });
     const firstReceipt = await reviewReceipt(firstOrigin, 'pr-review');
     const firstReview = /\[AZPR ([a-f0-9]{8})\]/.exec(firstReceipt)[1];
     assert.ok((await inbox(firstOrigin)).includes(`[AZPR ${firstReview}] STARTED /pr-review (2 passes: fixture/fixture, fixture/fixture). Work continues in this OpenCode process; the result will return to this conversation. After a COMPLETE review it previews the comments automatically (afterReview.review: preview); nothing is posted. Stop with /pr-stop ${firstReview}.`),
@@ -882,11 +880,11 @@ try {
   assert.ok(preview.includes(`\n<azpr_comment_data>\nWrap-up note: ${wrapUpNote}\n\n🤖 ${disclosure}\n\n## PR Review Summary\n\n`), preview);
   assert.ok(preview.includes('\n\nInline comments prepared: 1\n\n### F-1 — `/src/fixture.js:1-1`\n\n🔴 high: 缺少防護會遺失狀態\n\n'), preview);
   assert.ok(preview.includes(`\n\n---\n${disclosure}\n\n<!-- azpr-comment:`), preview);
-  assert.equal((await threads()).length, 0);
+  assert.equal(azure.state.threads.length, 0);
   await api(`/api/session/${reviewOrigin}/command`, { name: 'pr-comment', text: `${reviewID} --publish`, delivery: 'steer' });
   const posted = await latest(reviewOrigin);
   assert.match(posted, /\] POSTED/, posted);
-  const created = await threads();
+  const created = azure.state.threads;
   assert.equal(created.length, 2, 'One summary and one inline comment.');
   assert.ok(created.every(thread => /<!-- azpr-comment:[a-f0-9]{32} -->$/.test(thread.comments[0].content)));
   assert.ok(created.some(thread => thread.threadContext?.filePath === '/src/fixture.js'));
@@ -1297,7 +1295,7 @@ try {
   const settingPublished = await commentStep(settingOrigin, settingReceipt);
   assert.match(settingPublished.receipt ?? '', /\] POSTED; source review=[a-f0-9]{8}\nActed on [^\n]+\nStarted automatically after review [a-f0-9]{8} completed \(afterReview\.review: publish\)\.\n/, JSON.stringify(settingPublished));
   assert.match(settingPublished.receipt, /Publication \(VERIFIED=2\)/, settingPublished.receipt);
-  const settingThreads = await threads();
+  const settingThreads = azure.state.threads;
   assert.equal(settingThreads.length, 2, 'One summary and one inline comment.');
   assert.ok(settingThreads.every(thread => /<!-- azpr-comment:[a-f0-9]{32} -->$/.test(thread.comments[0].content)));
   assert.equal(azure.callsTo('createThread').length - writesBeforeSetting, 2);
@@ -1309,7 +1307,7 @@ try {
   const repeated = await commentStep(repeatOrigin, await reviewReceipt(repeatOrigin, 'pr-review'));
   commentDiscussed = false;
   assert.match(repeated.receipt ?? '', /\] NOTHING_TO_POST; source review=[a-f0-9]{8}\nActed on [^\n]+\nStarted automatically [^\n]+\nAutomatic publication found nothing new to post: every finding is already discussed on the PR \(thread \d+\)\. The plan is saved\.\n/, JSON.stringify(repeated));
-  assert.equal((await threads()).length, 2, 'No second summary.');
+  assert.equal(azure.state.threads.length, 2, 'No second summary.');
   assert.equal(azure.callsTo('createThread').length - writesBeforeSetting, 2);
   // Restore the settings; the next restart loads them.
   await writeFile(installedSettingsPath, settingsText);
@@ -1333,7 +1331,7 @@ try {
   const idOf = text => /\[AZPR ([a-f0-9]{8})\]/.exec(text)[1], short = sha => sha.slice(0, 12);
   const sessionIds = async () => (await rawApi('/api/session')).data.map(session => session.id);
   const savedReviews = async () => (await readdir(join(directories.state, 'opencode', 'azpr-v2', 'reviews'))).sort();
-  const inlineThread = async path => (await threads()).filter(thread => thread.threadContext?.filePath === path).map(thread => thread.id);
+  const inlineThread = path => azure.state.threads.filter(thread => thread.threadContext?.filePath === path).map(thread => thread.id);
   const earlierOrigin = await newOrigin('Review before a push');
   await api(`/api/session/${earlierOrigin}/command`, { name: 'pr-review', text: `${prUrl} --publish`, delivery: 'steer' });
   const earlierReceipt = await reviewReceipt(earlierOrigin, 'pr-review');
@@ -1342,9 +1340,9 @@ try {
   const earlierID = idOf(earlierReceipt), earlierHead = azure.state.head;
   const earlierPosted = await commentStep(earlierOrigin, earlierReceipt);
   assert.match(earlierPosted.receipt ?? '', /\] POSTED; [^\n]+\n[^]*\nPublication \(VERIFIED=2\):\n/, JSON.stringify(earlierPosted));
-  const postedBefore = (await threads()).map(thread => [thread.id, thread.comments[0].content]);
+  const postedBefore = azure.state.threads.map(thread => [thread.id, thread.comments[0].content]);
   assert.equal(postedBefore.length, 2, 'The earlier review posted its summary and one inline comment.');
-  const [earlierThread] = await inlineThread('/src/fixture.js');
+  const [earlierThread] = inlineThread('/src/fixture.js');
   // OpenCode is closed while the push comes: the second line of the second file changes.
   await stopHost();
   const sinceHead = 'd'.repeat(40);
@@ -1393,7 +1391,7 @@ try {
   const sincePosted = await commentStep(sinceOrigin, sinceReceipt);
   assert.equal(sincePosted.started, `[AZPR ${idOf(sincePosted.started ?? '[AZPR 00000000]')}] STARTED /pr-comment (automatic publication after review ${sinceID} completed; --publish). Work continues in this OpenCode process; the result will return to this conversation. It acts on review ${sinceID} (/pr-review) of PR #123 in project/repository. Stop with /pr-stop ${idOf(sincePosted.started ?? '[AZPR 00000000]')}.`);
   assert.match(sincePosted.receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] POSTED; source review=${sinceID}\\nActed on review ${sinceID} \\(/pr-review\\) of PR #123 in project/repository\\.\\nStarted automatically after review ${sinceID} completed \\(--publish\\)\\.\\n`), sincePosted.receipt);
-  const [newThread] = await inlineThread('/src/other.js'), allThreads = await threads();
+  const [newThread] = inlineThread('/src/other.js'), allThreads = azure.state.threads;
   const summaryThread = allThreads.find(thread => !postedBefore.some(([id]) => id === thread.id) && thread.id !== newThread)?.id;
   assert.equal(allThreads.length, 4, 'One comment for the new finding and one summary were added.');
   assert.ok(sincePosted.receipt.includes(`\n\nSkipped findings:\n- F-1: AZPR's comment for this finding is on the PR (thread ${earlierThread}, by the publication record); it is not planned again and remains in the summary index.\n\nPublication (VERIFIED=2):\n- PR summary: VERIFIED; thread=${summaryThread}\n- F-3 (\`/src/other.js:1\`): VERIFIED; thread=${newThread}\n\n`), sincePosted.receipt);
@@ -1485,7 +1483,7 @@ try {
   // A push that corrects F-1's line: its file is reviewed again and nothing is reported there, the check names the
   // line, and F-1 leaves the findings. Its comment on the PR is as it was, and the preview speaks of what is left. The
   // report links that comment, which nobody closed, for a person to close; F-3's is not named.
-  const fixedHead = 'f'.repeat(40), written = () => azure.state.calls.filter(call => call.method !== 'GET').length, untouched = [written(), JSON.stringify(await threads())];
+  const fixedHead = 'f'.repeat(40), written = () => azure.state.calls.filter(call => call.method !== 'GET').length, untouched = [written(), JSON.stringify(azure.state.threads)];
   azure.push({ head: fixedHead, sources: { '/src/fixture.js': 'fixture code with its guard\nsecond line of /src/fixture.js\n' } });
   correctedFile = '/src/fixture.js';
   const corrected = await since(' --preview no-findings-smoke');
@@ -1500,7 +1498,7 @@ try {
   const correctedPreview = await commentStep(sinceOrigin, corrected.receipt);
   assert.match(correctedPreview.receipt, new RegExp(`\\] (?:PREVIEW|NOTHING_TO_POST); source review=${corrected.id}\\n`), correctedPreview.receipt);
   assert.doesNotMatch(correctedPreview.receipt, /F-1/, 'No text of the preview speaks of the fixed finding.');
-  assert.deepEqual([written(), JSON.stringify(await threads())], untouched, 'Nothing was written to the PR.');
+  assert.deepEqual([written(), JSON.stringify(azure.state.threads)], untouched, 'Nothing was written to the PR.');
   results.since = `--since after a restart and a push that changed one of two files: both passes reviewed that file alone, a check session read F-1's file at both commits and found it still there, F-3 new, record of version 3, no request names the earlier review; its comment step skipped the earlier finding (thread ${earlierThread} by the publication record) and POSTED the new comment and a summary; nothing changed: INCOMPLETE, no session, no model request; a push that changed no file: two check sessions, one refused by the provider (cannot tell), and the same command checked that finding alone again; a push that corrected F-1: fixed, out of the findings, its open comment linked in the report, nothing written to the PR; each receipt, report and preview says whether the PR can be wrapped up, and the round`;
 
   // 7. A corporate network: Azure DevOps over HTTPS only through an authenticating
@@ -1529,12 +1527,11 @@ try {
     withCredentials.password = 'p@ss w0rd';
     const proxyShown = `proxy http://127.0.0.1:${withCredentials.port}`;
     try {
-      const installedSettings = installedSettingsPath;
-      const base = JSON.parse(await readFile(installedSettings, 'utf8'));
+      const base = JSON.parse(await readFile(installedSettingsPath, 'utf8'));
       // Settings are read once, so every variant needs a host restart.
       const checkWith = async network => {
         await stopHost();
-        await writeFile(installedSettings, JSON.stringify({ ...base, azure: { ...base.azure, proxy: '', caFile: '', verifyTls: true, ...network } }, null, 2));
+        await writeFile(installedSettingsPath, JSON.stringify({ ...base, azure: { ...base.azure, proxy: '', caFile: '', verifyTls: true, ...network } }, null, 2));
         env.AZPR_TEST_AZURE_BASE_URL = `https://${tunnelTarget}`;
         url = await startHost();
         await waitForCommands();

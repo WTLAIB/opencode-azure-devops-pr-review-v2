@@ -169,7 +169,7 @@ test('the report queued to a review session is the last text that starts like on
 
 test('a conversation without an AZPR run shows nothing and needs nothing', () => {
   const panel = buildPanel(host(), CONVERSATION, { read: { [`${CONVERSATION}:notices`]: true } });
-  assert.deepEqual(panel, { conversation: CONVERSATION, run: undefined, status: '', progress: undefined, rows: [], deleted: 0, markdown: '', documentHead: '', inbox: undefined, notices: undefined, loading: false, needs: [] });
+  assert.deepEqual(panel, { run: undefined, status: '', progress: undefined, rows: [], deleted: 0, markdown: '', documentHead: '', inbox: undefined, notices: undefined, loading: false, needs: [] });
 });
 
 test('a review under way lists its sessions with their state and hides the report of the review before it', () => {
@@ -516,7 +516,6 @@ test('in one of AZPR\'s own sessions the panel shows that session\'s report and 
   const sessions = [privateSession(V, 'Verification', 'azpr-review-verifier')];
   const known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' };
   const panel = buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), V, { known });
-  assert.equal(panel.conversation, CONVERSATION);
   assert.equal(panel.markdown, queuedReport());
   assert.equal(panel.documentHead, '', 'The report names its run itself.');
   assert.deepEqual(panel.rows.map(row => row.id), [V]);
@@ -757,7 +756,7 @@ test('a child of the conversation without AZPR\'s metadata on screen is a conver
   // Someone's own subagent session is a conversation of its own to the panel.
   const subagent = { id: 'ses_subagent0000000000000001', title: 'Explore the repository', parentID: CONVERSATION };
   const plain = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions: [subagent] }), subagent.id);
-  assert.deepEqual([plain.conversation, plain.run, plain.notices], [subagent.id, undefined, { sessionID: subagent.id, token: 'notices' }]);
+  assert.deepEqual([plain.run, plain.notices], [undefined, { sessionID: subagent.id, token: 'notices' }]);
 });
 
 test('the sessions of a run are listed in the order its stages run', () => {

@@ -418,7 +418,7 @@ test('a page whose comments are being checked when another page fails reads no f
   // its comment's anchor, eight values at a time; page 1 fails meanwhile. No plan will be made, so the values
   // after the batch that is under way are not read.
   const findings = Array.from({ length: PLANNING_FINDINGS_PER_PAGE + 1 }, (_, i) => finding(`F-${i + 1}`));
-  const { review, store } = await setup(t, findings, undefined);
+  const { review, store } = await setup(t, findings);
   // The file itself, which holds the line that page 2's comment quotes, is the last of them: it is not read.
   review.toolText.unshift(...await Promise.all(Array.from({ length: 20 }, (_, i) => captureObservation(store, 'azpr_read_diff', { path: '/src/Main.java', version: head, context: i }, `diff window ${i}\n`))));
   const checking = deferred(), failed = deferred();
@@ -450,7 +450,7 @@ test('a page whose comments are being checked when another page fails reads no f
   assert.deepEqual([turns, checked], [[0], undefined]);
   // The same for an answer that cannot be read at all: it is taken as its last turn would take it, and nothing
   // is asked of the model again.
-  const again = await setup(t, findings, undefined);
+  const again = await setup(t, findings);
   const entered = deferred(), broke = deferred();
   turns.length = 0;
   let taken;
@@ -463,7 +463,7 @@ test('a page whose comments are being checked when another page fails reads no f
   }, { parallel: 2 }), /Page 1 failed/);
   assert.deepEqual([turns, taken.comments, taken.skipped.map(item => item.findingId)], [[0], [], ['F-5']]);
   // While no page has failed, such an answer is asked to be corrected as ever.
-  const alone = await setup(t, [finding('F-1')], undefined);
+  const alone = await setup(t, [finding('F-1')]);
   turns.length = 0;
   const plan = await prepareComments(alone.review, alone.store, stages(async (payload, turn) => { turns.push(turn); return turn ? JSON.stringify({ status: 'READY', comments: [comment('F-1')], skipped: [] }) : 'This is no JSON.'; }).invoke);
   assert.deepEqual([turns, plan.comments.length], [[0, 1], 1]);
@@ -480,34 +480,32 @@ test('a comment stands in its own finding\'s file, and a page\'s plan is the sam
     ? { status: 'READY', comments: [{ ...comment('F-1'), path: '/src/B.java', startLine: 2, endLine: 2, anchor: 'only in B' }],
       skipped: ['F-2', 'F-3', 'F-4'].map(findingId => ({ findingId, cause: 'too-long', reason: 'Too long to state faithfully.' })) }
     : { status: 'READY', comments: [{ ...comment('F-5'), path: '/src/B.java', startLine: 2, endLine: 2, anchor: 'only in B' }], skipped: [] });
-  {
-    const plans = [];
-    for (const parallel of [1, 2]) {
-      const { review, store } = await setup(t, findings);
-      review.snapshot.files = ['/src/A.java', '/src/B.java'];
-      // No read of a review session is on record here: what counts as observed is what the runtime fetches for a page.
-      review.toolText = [];
-      // Two lanes: A is still being fetched while page 2 checks its answer, and
-      // page 1 checks its answer only after page 2, which fetched B, finished.
-      const aFetched = deferred(), secondDone = deferred();
-      const fetchSource = async path => { if (parallel === 2 && path === '/src/A.java') await inTime(aFetched.promise, 'page 2 to release the read of A'); return sources[path]; };
-      const { invoke } = stages(async payload => {
-        if (parallel === 2 && payload.commentWork.page === 1) await inTime(secondDone.promise, 'page 2 to finish before page 1 answers');
-        if (parallel === 2 && payload.commentWork.page === 2) setTimeout(aFetched.resolve, 20);
-        return answer(payload);
-      });
-      plans.push(await prepareComments(review, store, async (payload, handler) => {
-        const page = await invoke(payload, handler);
-        if (payload.commentWork.page === 2) secondDone.resolve();
-        return page;
-      }, { fetchSource, parallel }));
-    }
-    assert.deepEqual(plans[1], plans[0]);
-    // F-1's comment quotes another file, an excerpt of another place; F-5's stands. A finding needs an anchor in
-    // text the runtime read, and page 1 has not read B, which is said first.
-    assert.deepEqual(plans[0].comments.map(c => [c.findingId, c.path, c.startLine]), [['F-5', '/src/B.java', 2]]);
-    assert.match(plans[0].skipped.find(s => s.findingId === 'F-1').reason, /anchor text was not found in the HEAD source/);
+  const plans = [];
+  for (const parallel of [1, 2]) {
+    const { review, store } = await setup(t, findings);
+    review.snapshot.files = ['/src/A.java', '/src/B.java'];
+    // No read of a review session is on record here: what counts as observed is what the runtime fetches for a page.
+    review.toolText = [];
+    // Two lanes: A is still being fetched while page 2 checks its answer, and
+    // page 1 checks its answer only after page 2, which fetched B, finished.
+    const aFetched = deferred(), secondDone = deferred();
+    const fetchSource = async path => { if (parallel === 2 && path === '/src/A.java') await inTime(aFetched.promise, 'page 2 to release the read of A'); return sources[path]; };
+    const { invoke } = stages(async payload => {
+      if (parallel === 2 && payload.commentWork.page === 1) await inTime(secondDone.promise, 'page 2 to finish before page 1 answers');
+      if (parallel === 2 && payload.commentWork.page === 2) setTimeout(aFetched.resolve, 20);
+      return answer(payload);
+    });
+    plans.push(await prepareComments(review, store, async (payload, handler) => {
+      const page = await invoke(payload, handler);
+      if (payload.commentWork.page === 2) secondDone.resolve();
+      return page;
+    }, { fetchSource, parallel }));
   }
+  assert.deepEqual(plans[1], plans[0]);
+  // F-1's comment quotes another file, an excerpt of another place; F-5's stands. A finding needs an anchor in
+  // text the runtime read, and page 1 has not read B, which is said first.
+  assert.deepEqual(plans[0].comments.map(c => [c.findingId, c.path, c.startLine]), [['F-5', '/src/B.java', 2]]);
+  assert.match(plans[0].skipped.find(s => s.findingId === 'F-1').reason, /anchor text was not found in the HEAD source/);
 });
 
 /** Publication attempts as the store keeps them per PR; `fail` makes every write throw. */
@@ -973,7 +971,8 @@ test('the PR\'s status stops nothing and is named', async t => {
 const H2 = 'c'.repeat(40);
 const reviewedText = 'code for F-1\ncode for F-2\n';
 /** A planned review of this pipeline whose comments quote line 1 (F-1) and line 2 (F-2) of /src/Main.java at the reviewed head; the PR then moves to H2 with `after` as that file's text. */
-async function movedReview(t, after, { azure = fakeAzure() } = {}) {
+async function movedReview(t, after) {
+  const azure = fakeAzure();
   azure.state.sources[`${head}:/src/Main.java`] = reviewedText;
   const ctx = await plannedReview(t, azure);
   assert.deepEqual(ctx.review.plan.comments.map(c => [c.findingId, c.startLine, c.endLine]), [['F-1', 1, 1], ['F-2', 2, 2]]);
@@ -1071,7 +1070,7 @@ test('an inline comment whose quoted lines changed, moved apart or cannot be tol
   assert.deepEqual(limit.rows, [['F-1', 'CHANGED', 'its file changed too much since the reviewed commit to map the lines it quotes'], ['F-2', 'VERIFIED', '']]);
   // The file is not at that path at the commit the publication read.
   const gone = await outcome(undefined, (plan, azure) => { azure.state.missing.add(`${H2}:/src/Main.java`); });
-  assert.deepEqual(gone.rows.map(([id, state, reason]) => [id, state, reason]), [['F-1', 'CHANGED', 'its file is not at this path at the commit the publication read'], ['F-2', 'CHANGED', 'its file is not at this path at the commit the publication read']]);
+  assert.deepEqual(gone.rows, [['F-1', 'CHANGED', 'its file is not at this path at the commit the publication read'], ['F-2', 'CHANGED', 'its file is not at this path at the commit the publication read']]);
   // Only the summary was posted; that is what the status says, and the summary closes the adjustments as before.
   assert.equal(gone.result.status, 'POSTED');
   assert.deepEqual(gone.result.counts, { VERIFIED: 1, CHANGED: 2 });
@@ -1877,10 +1876,9 @@ test('a grouping pass that fails costs only the grouping; a stopped run is not c
   // Stopped while the files are read ahead of the pages: no further file is read, no pass is asked and no page starts.
   for (const stopAfter of [0, 2]) {
     const early = await placedSetup(t, findings), none = stages(async payload => groupwise(payload)), read = [];
-    let active = true;
+    let active = stopAfter > 0;
     await assert.rejects(prepareComments(early.review, early.store, none.invoke, { parallel: 1, active: () => active,
-      fetchSource: async path => { read.push(path); if (read.length >= stopAfter) active = false; return 'line one\nline two\nline three\n'; },
-      ...(stopAfter ? {} : { active: () => false }) }), /Comment planning was stopped/);
+      fetchSource: async path => { read.push(path); if (read.length >= stopAfter) active = false; return 'line one\nline two\nline three\n'; } }), /Comment planning was stopped/);
     assert.deepEqual([read.length, none.payloads.length], [stopAfter, 0]);
   }
 });
@@ -2182,7 +2180,6 @@ test('the pages of an earlier version in these tests are what that version wrote
 });
 // A reference as a review that 0.5.0 saved holds it: it names that version's pages.
 const savedEarlier = reference => ({ ...reference, pages: earlierPages(reference) });
-const rowsOf = async reference => (await readFile(reference.pages, 'utf8')).trimEnd().split('\n');
 const inode = async path => (await stat(path)).ino;
 // Whether the file system these tests write to has hard links. A value's rows are left under the earlier name as
 // one, and the tests that look at that name need them; without them the store works all the same, which a test
@@ -2217,7 +2214,7 @@ test('this version\'s pages are a file of their own name and one layout; a value
   await rm(stored.missing.pages);
   await leave(stored.empty.pages, '');
   await leave(stored['cut in a row'].pages, (await written('cut in a row')).slice(0, 2500));
-  await leave(stored['cut after a row'].pages, `${(await rowsOf(stored['cut after a row']))[0]}\n`);
+  await leave(stored['cut after a row'].pages, `${(await written('cut after a row')).split('\n')[0]}\n`);
   await leave(stored['another text'].pages, (await written('another text')).replace('another text', 'another TEXT'));
   await leave(stored['no rows'].pages, 'left by something else\n');
   await leave(stored['a row that says its text twice'].pages, (await written('a row that says its text twice')).replace('"text":', '"text":"something else","text":'));

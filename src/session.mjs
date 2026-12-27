@@ -114,13 +114,11 @@ export async function createReviewSession(context, { origin, title, role, model,
   return made;
 }
 
-function normalizeAnswer(message, sessionID) {
+function normalizeAnswer(message) {
   return {
     info: {
-      id: message.id, sessionID, role: 'assistant', agent: message.agent,
-      model: message.model, finish: message.finish,
+      id: message.id, model: message.model, finish: message.finish,
       ...(message.error === undefined ? {} : { error: message.error }),
-      time: message.time,
     },
     // Provider reasoning and previous tool turns never become final output.
     parts: message.content.filter(part => part?.type === 'text')
@@ -405,7 +403,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     try { onUsage(tokenUsage(assistants)); } catch { /* Missing usage cannot change the turn. */ }
   }
   const final = assistants.at(-1);
-  const answer = final && Array.isArray(final.content) ? normalizeAnswer(final, sessionID) : undefined;
+  const answer = final && Array.isArray(final.content) ? normalizeAnswer(final) : undefined;
   // A response of the turn that reached the model's output limit is the turn's own outcome: its answer is not whole,
   // whatever came after it, and the same input is likely to reach the limit again. In a turn that did not succeed,
   // the limit says how the turn ended only where its last response is such a one and the turn's marker records no
@@ -473,9 +471,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
   }
   if (answer.parts.some(part => typeof part.text !== 'string')) throw new Error('[AZPR] Invalid reviewer text content.');
   if (retried.size) answer.retriedSteps = retried.size;
-  // The instruction files the host loaded in this turn, up to its marker.
-  const loads = after.slice(0, after.indexOf(terminal)).filter(message => loaded.has(message)).length;
-  if (loads) answer.instructionLoads = loads;
   // The prompt of this turn, for the caller's next one in this session (`since`).
   answer.prompt = admitted.id;
   // The notices of this session's own commands that this turn looked at, also those that arrived before its
@@ -496,7 +491,6 @@ export async function interruptSession(context, { sessionID, signal }) {
   const result = await cancellable(() => api.interrupt({ sessionID, resume: false }), signal);
   if (!record(result) || typeof result.interrupted !== 'boolean') throw new Error('[AZPR] OpenCode V2 interruption was not acknowledged.');
   await cancellable(() => api.wait({ sessionID }), signal);
-  return { interrupted: result.interrupted, settled: true };
 }
 
 /**
@@ -519,5 +513,4 @@ export async function appendReport(context, { sessionID, text, signal, metadata 
       result.payload?.text !== text || result.delivery !== 'steer') {
     throw new Error('[AZPR] OpenCode V2 did not acknowledge the report.');
   }
-  return { queued: true, id: result.id };
 }

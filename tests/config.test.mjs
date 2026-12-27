@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  BLOCKED_NATIVE_TOOLS, NATIVE_TOOL_PERMISSIONS, PROMPTS, ROLES, allowedTools, buildAgents,
+  NATIVE_TOOL_PERMISSIONS, PROMPTS, ROLES, allowedTools, buildAgents,
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
   raterState, reviewerRoles, roleShell, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
@@ -476,7 +476,7 @@ test('the prompts have one wording: no variant markers are left, and the prompt 
 
 test('tools: an explicit allowlist of AZPR and read tools; denied natives and shell per setting', () => {
   for (const name of ['execute', 'edit', 'write', 'patch', 'skill', 'subagent', 'webfetch', 'websearch', 'question', 'opencode_session_rename', 'opencode_session_move', 'opencode_models']) {
-    assert.ok(BLOCKED_NATIVE_TOOLS.includes(name), name);
+    assert.ok(Object.hasOwn(NATIVE_TOOL_PERMISSIONS, name), name);
   }
   for (const name of ['read', 'glob', 'grep', 'shell']) assert.equal(Object.hasOwn(NATIVE_TOOL_PERMISSIONS, name), false, name);
   assert.equal(nativeToolPermissions('azpr-review-reviewerb', 'deny').shell, 'deny');
@@ -487,7 +487,7 @@ test('tools: an explicit allowlist of AZPR and read tools; denied natives and sh
   }
   assert.ok(allowedTools('azpr-deep-comment-plan', 'ask').includes('shell'));
   assert.deepEqual(allowedTools('build', 'inherit'), [], 'Ordinary agents are not governed by AZPR.');
-  for (const name of [...BLOCKED_NATIVE_TOOLS, 'ado_repo_file', 'repo_pull_request_thread_write']) assert.equal(allowedTools('azpr-review-reviewerb', 'inherit').includes(name), false, name);
+  for (const name of [...Object.keys(NATIVE_TOOL_PERMISSIONS), 'ado_repo_file', 'repo_pull_request_thread_write']) assert.equal(allowedTools('azpr-review-reviewerb', 'inherit').includes(name), false, name);
   // The rating reads the PR's repository and nothing that names a level: not the PR's discussions, and none of the
   // host's own read tools, which reach AZPR's private files. No shell either, whatever the setting.
   const repository = ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files'];

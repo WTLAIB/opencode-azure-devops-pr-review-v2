@@ -669,19 +669,19 @@ function panelPart(context) {
    * another plugin's panel is disturbed.
    */
   const show = (byItself) => {
-    if (disposed) return false
+    if (disposed) return
     const route = context.ui.router.current()
-    if (route.type !== "session") return false
+    if (route.type !== "session") return
     const sessionID = route.sessionID
     discover(sessionID)
     wanted.add(sessionID)
-    if (shown(sessionID)) return true
+    if (shown(sessionID)) return
     if (byItself && (occupied === sessionID || context.keymap.mode?.current?.() === "modal")) {
       if (byItself === "notice") context.ui.toast.show({ message: READY, variant: "info" })
-      return false
+      return
     }
     unasked = byItself
-    return context.ui.panel.open(PANEL)
+    context.ui.panel.open(PANEL)
   }
 
   const stop = data.listen((event) => {

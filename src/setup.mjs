@@ -376,12 +376,11 @@ export async function saveSetup(context, path, arguments_, environment = process
   // them when they are read: what this save leaves is said from what it read and wrote, never from a later
   // look, which could be at another writer's work.
   const held = await settingsTextProblem(previous);
-  const heldDigest = held.digest;
-  let next = raw, patFile = text(raw.azure?.patFile), leftDigest = heldDigest;
+  const kept = text(raw.azure?.patFile);
+  let next = raw, patFile = kept, leftDigest = held.digest;
   if (first) {
     const model = arguments_['--model'];
     const organization = organizationName(arguments_['--organization']);
-    const kept = typeof raw.azure?.patFile === 'string' && raw.azure.patFile ? raw.azure.patFile : '';
     patFile = arguments_['--pat-file'] ?? (kept || defaultPatFile(environment));
     if (typeof patFile !== 'string' || !isAbsolute(patFile) || resolve(patFile) === resolve(path)) {
       throw new Error('[AZPR] --pat-file must name an absolute path separate from settings.json.');
@@ -396,7 +395,7 @@ export async function saveSetup(context, path, arguments_, environment = process
     // anew; for a file they named already, the token is the one of the look above, whatever is there by now.
     try {
       const digest = digestOf(await readPatFile(patFile));
-      if (resolve(patFile) !== resolve(text(raw.azure?.patFile) || '/')) leftDigest = digest;
+      if (resolve(patFile) !== resolve(kept || '/')) leftDigest = digest;
     }
     catch (error) {
       if (arguments_['--pat-file'] !== undefined) throw error;
@@ -414,11 +413,9 @@ export async function saveSetup(context, path, arguments_, environment = process
   }
   const { settings } = withMissingSettings(next);
   validateSettings(settings);
-  // Judged on the text this save replaces, not on a second read: whether it is this save that makes the settings usable.
-  const unusable = Boolean(held.problem);
   await writeSettings(path, previous, settings);
-  return { organization: text(settings.azure?.organization), patFile, changed, first, unusable,
-    before: previous === null ? undefined : pairWith(previous, heldDigest), after: pairWith(settingsText(settings), leftDigest) };
+  return { organization: text(settings.azure?.organization), patFile, changed, first, unusable: Boolean(held.problem),
+    before: previous === null ? undefined : pairWith(previous, held.digest), after: pairWith(settingsText(settings), leftDigest) };
 }
 
 const mine = info => typeof process.getuid !== 'function' || info.uid === process.getuid();
@@ -974,7 +971,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
       }
       let { settings } = withMissingSettings(next);
       valid(validateSettings, settings);
-      let written = settingsText(settings), wrote = false, made = '', onDisk = previous;
+      let written = settingsText(settings), wrote = false, made = '';
       if (token !== undefined || written !== previous) {
         await withSetupLock(path, async () => {
           // Once more, under the lock and before anything is written: the file still is what the answers were
@@ -992,7 +989,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
               const differs = !(await readPatFile(settings.azure.patFile).then(kept => kept === token, () => false));
               if (differs) { await writeTokenFile(settings.azure.patFile, token); replaced = true; }
             }
-            if (written !== previous) { await replaceSettings(path, previous, settings, options.settingsPrepared); onDisk = written; }
+            if (written !== previous) await replaceSettings(path, previous, settings, options.settingsPrepared);
             wrote = Boolean(made) || replaced || written !== previous;
           } catch (error) {
             // The file this save made is named by nothing: it is taken away again, and the organization and its
@@ -1009,7 +1006,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
       // it was given, or else the one that was there when it read the settings. Never from another look at the
       // files, which could be at what another writer put there since.
       await saved({ made: unusable && wrote, before: typeof previous === 'string' ? pairWith(previous, heldDigest) : undefined,
-        after: pairWith(onDisk, token !== undefined ? digestOf(token) : heldDigest) });
+        after: pairWith(written, token !== undefined ? digestOf(token) : heldDigest) });
       // The token these settings had before is still in its file: a person decides what becomes of it.
       const stays = made && source && resolve(source) !== resolve(made) && await readPatFile(source).then(() => true, () => false);
       return { ok: true, status: await status(),
@@ -1221,8 +1218,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
 
   const service = createSetupService({ context, path, environment, options: { ...runtimeOptions, checkTimeoutMs, settingsPrepared }, loaded: () => use, turn,
     saved: async result => { await afterSave(result); } });
-  const registrations = [];
-  const registration = await context.command.transform(editor => {
+  const registrations = [await context.command.transform(editor => {
     editor.add({ name: 'pr-setup', description: SETUP_DESCRIPTION, async execute(event) {
       if (event.prompt.files?.length || event.prompt.agents?.length || event.prompt.skills?.length) throw new Error('[AZPR] Setup accepts literal options only.');
       const session = typeof context.session?.get === 'function' ? recordOf(await context.session.get({ sessionID: event.sessionID })) : null;
@@ -1262,8 +1258,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
       }
       await appendReport(context, { sessionID: event.sessionID, text, ...(metadata ? { metadata } : {}) });
     } });
-  });
-  registrations.push(registration);
+  })];
   try {
     // One of AZPR's commands that a client sent as an ordinary prompt is stopped here while this process has no
     // runtime, whose own hook does it afterwards (`strayCommand`): before a first setup, with settings that

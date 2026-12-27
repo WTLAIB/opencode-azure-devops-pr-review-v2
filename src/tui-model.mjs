@@ -740,7 +740,6 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // The report first, then the run under way, then in the order the stages run (sessionOrder).
   rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || sessionOrder(a.label, b.label));
   return {
-    conversation,
     run,
     status,
     progress: status === 'RUNNING' ? progress?.text.replace(/^\[AZPR [a-f0-9]{8}\] PROGRESS — /, '') : undefined,

@@ -431,11 +431,7 @@ export function deletedThreads(threads) {
 }
 
 /** Git's heuristic: a NUL byte in the first 8000 bytes means binary content. */
-export function isBinary(bytes) {
-  const length = Math.min(bytes.length, 8000);
-  for (let index = 0; index < length; index++) if (bytes[index] === 0) return true;
-  return false;
-}
+export const isBinary = bytes => bytes.subarray(0, 8000).includes(0);
 
 function retryAfterMs(header) {
   if (!header) return undefined;
@@ -711,8 +707,6 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
   }
 
   return {
-    organization,
-    request,
     /**
      * Whether Azure DevOps accepts the PAT for this organization and lets it read code: one small read that
      * needs no project (at most one pull request of the organization), for setup. It is sent once, since a

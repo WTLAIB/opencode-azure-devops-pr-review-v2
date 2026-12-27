@@ -530,11 +530,11 @@ export function reviewFollowUpPrompt({ gaps = [], uncovered = [] }) {
 }
 
 /** The flags a review command takes right after the PR URL, and the afterReview mode each sets for that run. */
-export const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
+const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
 /** The flag that sets an afterReview mode. */
 export const reviewFlag = mode => Object.keys(REVIEW_FLAGS).find(flag => REVIEW_FLAGS[flag] === mode);
 /** The option that asks for a review of what changed since an earlier review of the PR. */
-export const SINCE_FLAG = '--since';
+const SINCE_FLAG = '--since';
 const FLAG_NAMES = '--preview, --publish or --no-comment';
 const OPTION_NAMES = `${SINCE_FLAG} and at most one of ${FLAG_NAMES}`;
 // What looks like an option: dashes (also typographic ones) directly followed by a name.
@@ -586,13 +586,13 @@ export function parseReviewRequest(raw, { flags = true } = {}) {
   if (flags && match[1] === SINCE_FLAG) {
     const { taken, rest } = reviewOptions(match[2] ?? '', { since: true });
     if (azureUrl(/^\s*(\S+)/.exec(rest)?.[1] ?? '')) throw new Error(`[AZPR] What follows ${SINCE_FLAG} must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then ${SINCE_FLAG}. To give the URL as context, begin the context with a word, and put ${FLAG_NAMES} before that word: "${SINCE_FLAG} see <URL>" or "${SINCE_FLAG} --no-comment see <URL>". ${SINCE_FLAG} without a URL before it reviews the PR of this conversation's current review.`);
-    return { request: raw, current: true, userContext: rest, ...decided(taken) };
+    return { current: true, userContext: rest, ...decided(taken) };
   }
   if (OPTION.test(match[1])) throw new Error(`[AZPR] Put the PR URL first${flags ? `, then ${OPTION_NAMES}, then your context` : ''}.`);
   const target = parsePullRequestUrl(match[1]);
   if (!flags && OPTION.test(match[2] ?? '')) throw new Error('[AZPR] This command makes no comments and takes no option after the PR URL; start any context with a word.');
   const { taken, rest } = flags ? reviewOptions(match[2] ?? '') : { taken: {}, rest: match[2] ?? '' };
-  return { request: raw, prUrl: match[1], userContext: rest, target, ...decided(taken) };
+  return { prUrl: match[1], userContext: rest, target, ...decided(taken) };
 }
 
 /** A finding ID as the runtime writes it (F-1, Q-1001, V-2); f1 and F1 read as F-1. null otherwise. */

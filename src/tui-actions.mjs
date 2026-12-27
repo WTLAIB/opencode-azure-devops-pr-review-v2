@@ -175,13 +175,12 @@ export function createActions(host) {
    * nothing else would tell. The reason is the server's own text, on one line and cut to what a toast holds.
    */
   async function dispatch(sessionID, command, still) {
-    if (stopped) return false;
-    if (!still()) { changed(); return false; }
-    try { await send(sessionID, command); return true; }
+    if (stopped) return;
+    if (!still()) return changed();
+    try { await send(sessionID, command); }
     catch (error) {
       const reason = String(error?.message ?? error ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
       if (!stopped) toast({ title: 'AZPR', message: `/${command.name} was not started${reason ? `: ${reason}` : '.'}`, variant: 'error', duration: 10000 });
-      return false;
     }
   }
 
@@ -300,7 +299,6 @@ export function createActions(host) {
         if (!stopped) toast({ title: 'AZPR', message: 'That could not be done here. Type the command in the conversation instead.', variant: 'error', duration: 8000 });
       } finally { running = false; }
     },
-    get running() { return running; },
     /** The terminal part is being unloaded: an action that is open ends at its next step, and nothing is sent after it. */
     stop() { stopped = true; },
   };

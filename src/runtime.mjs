@@ -182,7 +182,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   const prompts = Object.fromEntries(await Promise.all(PROMPTS.map(async name =>
     [name, await readFile(join(baseDirectory, 'prompts', `${name}.md`), 'utf8')])));
   const agents = buildAgents(settings, prompts);
-  const state = { raw, settings, agents, fingerprints: {}, registrationPermissions: {}, pinnedProfiles: new Set() };
+  const state = { raw, agents, fingerprints: {}, registrationPermissions: {}, pinnedProfiles: new Set() };
   const queue = createToolQueue({ concurrency: settings.azure.concurrency, timeoutMs: options.azureTimeoutMs ?? settings.azure.callTimeoutSeconds * 1000 });
   const retryDelayMs = options.retryDelayMs ?? 1000;
   const stageIdleMs = options.stageIdleMs ?? settings.workflow.stageIdleSeconds * 1000;
@@ -571,7 +571,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       } catch { /* The next pass tries again. */ }
     };
     if (deletesSessions && !expiringNext) { expiringNext = true; expiring = expiring.then(pass); }
-    return expiring;
   }
   /**
    * The sessions of a run that ended, and those to delete now. OpenCode lists
@@ -752,7 +751,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       if (old.dataDirectory) openStores.delete(old.dataDirectory);
       // Behind any write of the record still under way, so none can bring the file back.
       await writes.write(old.id, () => store.remove(old)).catch(() => {});
-      old.data = undefined;
     }
     await store.enforceLimit(reviewInUse).catch(() => {});
   }
@@ -815,7 +813,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       retire: settled => queue(async () => {
         retired = true;
         await hooked('retire', () => (settled ? store.runs.remove(run.id) : store.runs.write(value(true))));
-      }).then(() => { retired = true; }),
+      }),
     };
   }
   // The sessions of a run that are still there as far as it knows: all but those its cleanup confirmed gone.
@@ -1840,7 +1838,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const shown = after && (after.mode !== 'none' || request.flag) ? after : undefined;
     // A run that builds on an earlier review says so when it starts, with the PR it took (its number and repository,
     // from the URL a person typed), so that a wrong pick shows before anything runs.
-    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${String(request.target.repository).slice(0, 60)}) and checks which of that review's findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
+    const sinceNote = request.since ? ` It reviews what changed since the latest saved review of PR #${request.target.pullRequestId} (${request.target.repository.slice(0, 60)}) and checks which of that review's findings are fixed; where it cannot build on that review it reviews nothing and names the command that reviews the whole PR.` : '';
     const startNote = sinceNote + (after?.mode === 'preview' ? ` After a COMPLETE review it previews the comments automatically (${after.source}); nothing is posted.`
       : after?.mode === 'publish' ? ` After a COMPLETE review it plans the comments and posts them automatically as the PAT owner (${after.source}); a comment that a safeguard holds back waits for a person.` : '');
     // What the run starts with, in its first notice: how many passes, with which models.
@@ -1875,7 +1873,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         reportSessions: new Set(run.stages.map(stage => stage.sessionID)), profile: run.profile,
         verification: final.verification, method: clone(final.method),
         request: input.arguments, prUrl: request.prUrl, target: request.target, snapshot: final.snapshot,
-        outputLanguage: settings.outputLanguage, provenance, final: clone({ ...final, initialReports: undefined, carriedAdjustments: undefined }),
+        outputLanguage: settings.outputLanguage, provenance, final: clone({ ...final, carriedAdjustments: undefined }),
         // A person's adjustments of the earlier review, for the findings a `--since` run carried: the review is made
         // with them, and no command has acted on it yet (`changes` is empty; `carried` names the earlier review).
         ...(final.carriedAdjustments ? { adjustments: { ...clone(final.carriedAdjustments), changes: [] } } : {}),
@@ -1934,7 +1932,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     }
     run.unsaved = unsavedOf(run);
     // A review that could not be saved does not survive a restart: the report the receipt encloses says so.
-    if (run.unsaved.has('review')) enclosed = enclosed.replace(commandsOf(run, run.afterReview ?? shown), commandsOf(run, run.afterReview ?? shown, { unsaved: true }));
+    if (run.unsaved.has('review')) enclosed = enclosed.replace(commandsOf(run, run.afterReview), commandsOf(run, run.afterReview, { unsaved: true }));
     // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt. The step of a
     // review without findings to comment on ends at once, with a notice.
     const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
@@ -2192,7 +2190,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // adjustments are on such a review it is not posted by itself, and whether they are is known under the lock.
     const planning = !publish || !review.plan || Boolean(adjust) || Boolean(auto && sinceOf(review));
     if (planning && !modeReady(settings, review.profile)) throw new Error(`[AZPR] Review ${review.id} is a /pr-${review.profile} review, and models.${review.profile}.reviewers names no model to plan its comments with. Name one there (its first entry plans the comments) and restart the OpenCode service${review.plan ? `, or post the saved preview with /pr-comment ${review.id} --publish` : ''}.`);
-    let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false;
+    let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false, moved;
     // The step of a review made with `--since` that a person adjusted: it plans the preview, and posting it is a person's.
     const previewsOnly = () => Boolean(auto && sinceOf(review) && everAdjusted(review));
     const step = auto && `(automatic ${auto.mode === 'publish' ? 'publication' : 'preview'} after review ${review.id} completed; ${auto.source})`;
@@ -2332,7 +2330,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review), automatic: Boolean(auto) });
       // Automatic publication sent nothing to a PR whose source is not the reviewed commit: the preview waits for a person.
       if (result.status === 'MOVED') {
-        run.movedHold = result.moved;
+        moved = result.moved;
         // Why nothing was posted comes first in the document, before the preview that can still be posted.
         return { status: 'PREVIEW', report: `Nothing was posted: the PR's source is not the reviewed commit (the review describes ${result.moved.reviewed.slice(0, 12)}; the PR is at ${result.moved.current.slice(0, 12)}), and automatic publication posts nothing then. /pr-comment ${review.id} --publish posts this preview, placing each inline comment where the lines it quotes are unchanged and naming those it leaves out.\n\n${preview}` };
       }
@@ -2397,7 +2395,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         : everAdjusted(review) && !review.plan && !unsavedOf(run).has('review') ? `\nThe adjustments are saved. Fix the cause, then run /pr-comment ${review.id} to plan the preview again.\n`
         : `\nThe review is kept. Fix the cause, then run /pr-comment ${review.id}${posting ? ' --publish' : ''} again; comments that already exist are skipped.\n` : '';
     const automatic = auto ? `Started automatically after review ${review.id} completed (${auto.source}).\n` : '';
-    const moved = run.movedHold;
     const holds = moved ? `Automatic publication posted nothing: the PR's source is not the reviewed commit (${moved.reviewed.slice(0, 12)} → ${moved.current.slice(0, 12)}).${held.length ? ` It would have held back ${held.length} item(s) for a person in any case: ${held.join('; ')}.` : ''} After reading the preview, post it with /pr-comment ${review.id} --publish\n`
       : !held.length ? '' : status === 'PREVIEW'
         ? `Automatic publication held back every item: ${held.join('; ')}. Nothing was posted; after reading the preview, post it with /pr-comment ${review.id} --publish\n`
@@ -2972,7 +2969,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           // agent is looked up, the command is already one of the conversation's: /pr-stop stops it, and another
           // command there waits its turn as it would for a running one.
           if (['review', 'deep', 'quick', 'check'].includes(COMMANDS[name]) && !HELP_ARGUMENT.test(String(event.prompt.text ?? '').trim())) {
-            if (sourceRuns.has(event.sessionID) || admitting.get(event.sessionID)?.size) throw Object.assign(new Error('[AZPR] A review/comment command is already running for this conversation or PR.'), { busy: true });
+            if (sourceRuns.has(event.sessionID) || admitting.get(event.sessionID)?.size) throw new Error('[AZPR] A review/comment command is already running for this conversation or PR.');
             const pending = { stopped: false }, waiting = admitting.get(event.sessionID) ?? new Set();
             admitting.set(event.sessionID, waiting.add(pending));
             let reviewer;
@@ -3012,6 +3009,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     await Promise.allSettled(registrations.reverse().map(r => r.dispose()));
   };
   // Setup asks with it whether the settings and the PAT file are still what is in use here (src/setup.mjs).
-  unload.settingsDrift = () => settingsDrift();
+  unload.settingsDrift = settingsDrift;
   return unload;
 }

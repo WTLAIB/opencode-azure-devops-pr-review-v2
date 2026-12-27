@@ -18,12 +18,11 @@ export class ToolTimeoutError extends Error {
 const abortReason = signal => signal?.reason instanceof Error ? signal.reason : new Error('Operation cancelled.');
 
 export function createToolQueue({ concurrency = 3, timeoutMs = 120000 } = {}) {
-  const limits = { concurrency, timeoutMs };
   const waiting = [];
   let active = 0;
 
   function pump() {
-    while (active < limits.concurrency && waiting.length) {
+    while (active < concurrency && waiting.length) {
       const next = waiting.shift();
       next.cleanup();
       active++;
@@ -53,7 +52,7 @@ export function createToolQueue({ concurrency = 3, timeoutMs = 120000 } = {}) {
    * Run one operation inside a slot, bounded by its timeout and signal. The
    * operation receives a signal that aborts on timeout or cancellation.
    */
-  async function run(operation, { signal, timeoutMs = limits.timeoutMs, label = 'Azure DevOps call' } = {}) {
+  async function run(operation, { signal, label = 'Azure DevOps call' } = {}) {
     await acquire(signal);
     const controller = new AbortController();
     let timer, onAbort;
@@ -85,11 +84,6 @@ export function createToolQueue({ concurrency = 3, timeoutMs = 120000 } = {}) {
 
   return {
     run,
-    configure({ concurrency: nextConcurrency, timeoutMs: nextTimeout } = {}) {
-      if (Number.isInteger(nextConcurrency) && nextConcurrency > 0) limits.concurrency = nextConcurrency;
-      if (Number.isInteger(nextTimeout) && nextTimeout > 0) limits.timeoutMs = nextTimeout;
-      pump();
-    },
-    stats: () => ({ active, queued: waiting.length, ...limits }),
+    stats: () => ({ active, queued: waiting.length }),
   };
 }

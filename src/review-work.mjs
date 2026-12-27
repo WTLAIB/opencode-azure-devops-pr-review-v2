@@ -602,7 +602,7 @@ export async function runReview(ctx, run, request) {
   if (unanswered.length) run.checkFailures = [...new Set(unanswered.map(({ error }) => error?.message || 'no usable answer'))];
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
-  const collected = [], reports = [], answerReports = [], answerGaps = [], initialReports = [], unusableTexts = [], discovered = new Set();
+  const collected = [], reports = [], answerReports = [], answerGaps = [], unusableTexts = [], discovered = new Set();
   // Per pass: the assigned paths a usable answer reported as reviewed. Retries, follow-ups and the parts of a
   // split shard belong to their pass; a path counts once per pass however often it is named.
   const reviewedBy = roles.map(() => new Set());
@@ -650,8 +650,6 @@ export async function runReview(ctx, run, request) {
       // An ID the parser had to give a finding (none, a malformed or a repeated one) is no ID the answer's text uses.
       collected.push({ ...verdict, finding: findingOnly(finding), localId: finding.id, suppliedId: finding.generatedId ? undefined : finding.id, task, session, position });
     });
-    initialReports.push({ role: task.role, shard: `${task.index + 1}/${task.count}${task.part ?? ''}`, ...(passes > 1 ? { pass: task.pass + 1 } : {}), files: task.files.length, status: result.status,
-      structured: result.structured, usable: isUsable, report: result.report, gaps: result.coverage.gaps, warnings: result.warnings });
     warnings.push(...result.warnings.map(message => `${stageName('Review', label)}: ${message}`));
   }
 
@@ -904,7 +902,7 @@ export async function runReview(ctx, run, request) {
     status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), listWhole: listedWhole(snapshot), ...(fixedOnPr ? { openComments: fixedOnPr } : {}), dispositions, newFindings: [], findings,
     report: reports.join('\n\n'),
     reviewWarnings: [...new Set(warnings)],
-    coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], initialReports, verification: 'none',
+    coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], verification: 'none',
     // How the findings were produced, for every later reader of the record: which models were asked for, what each
     // pass did, and whether the duplicate check and the rating ran.
     // A review that builds on an earlier one says so (version 3, `since`): the earlier review and its commit, which

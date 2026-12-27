@@ -150,7 +150,6 @@ test('several passes: every pass reviews every shard in a session of its own, wi
   assert.match(final.report, /^### Reviewer 1 of 2, part 1 of 3\n\nChecked 1\/3\n\n[\s\S]*### Reviewer 2 of 2, part 3 of 3\n\nChecked 3\/3$/);
   assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 6 session(s), 2 independent reviewers for each of 3 parts of the changed files; no separate verification follows.',
     'Review finished: 6 reported finding(s), 0 need more information; 5/5 file(s) reviewed, 5/5 by every reviewer.']);
-  assert.deepEqual(final.initialReports.map(report => [report.role, report.shard, report.pass, report.files, report.usable]).slice(2, 4), [['azpr-review-reviewer', '3/3', 1, 1, true], ['azpr-review-reviewerb', '1/3', 2, 2, true]]);
 });
 
 test('the session limit holds for the whole review, not per pass; four passes of one model are four independent sessions per shard', async t => {
@@ -241,7 +240,6 @@ test('nested splits use spare lanes, keep the global limit, and have the same fi
     assert.equal(peak, limit);
     assert.equal(final.coverageSummary.reviewedByAll, 4);
     assert.equal(final.dispositions.length, 8);
-    assert.deepEqual(final.initialReports.map(r => r.shard), ['1/1aa', '1/1ab', '1/1ba', '1/1bb', '1/1']);
     return { ...final, freshness: { ...final.freshness, checkedAt: undefined } };
   }
   assert.deepEqual(await review(2), await review(1));
@@ -257,7 +255,6 @@ test('a split queues its children behind waiting shards even with a single slot'
     } });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/2', '2/2', '1/2a', '1/2b']);
-  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/2a', '1/2b', '2/2']);
 });
 
 test('a split leaves waiting shards ahead of its children while another slot is busy', async t => {
@@ -273,7 +270,6 @@ test('a split leaves waiting shards ahead of its children while another slot is 
     } });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/3', '2/3', '3/3', '1/3a', '1/3b']);
-  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/3a', '1/3b', '2/3', '3/3']);
 });
 
 test('stopping a split review drains the active child and starts no queued child', async t => {

@@ -444,7 +444,7 @@ test('the terminal panel in a review\'s own session shows the comment run typed 
   assert.match(preview, /\] PREVIEW/);
   assert.equal(f.notices.filter(n => n.sessionID === 'ordinary').length, before, 'Nothing more was told to the conversation.');
   const inReport = buildPanel(panelSource(f), report);
-  assert.deepEqual([inReport.conversation, inReport.run, inReport.status], ['ordinary', reviewId(preview), 'PREVIEW']);
+  assert.deepEqual([inReport.run, inReport.status], [reviewId(preview), 'PREVIEW']);
   assert.match(inReport.markdown, /PR Review Summary/);
   assert.doesNotMatch(inReport.markdown, /^# AZPR /, 'The preview took the report\'s place.');
   assert.match(inReport.documentHead, new RegExp(`^\\[AZPR ${inReport.run}\\] PREVIEW; source review=${reviewId(receipt)}$`));
@@ -540,7 +540,7 @@ test('the terminal panel reads what a review, its report and its preview tell th
   assert.match(review.markdown, new RegExp(`^# AZPR ${review.run} — COMPLETE\\n\\n[\\s\\S]*REVIEW_REPORT`), 'The report queued to that session is the document.');
   assert.deepEqual([review.needs, review.inbox, review.deleted], [[], undefined, 0]);
   const inReport = buildPanel(source(), report);
-  assert.deepEqual([inReport.conversation, inReport.run, inReport.markdown], ['ordinary', review.run, review.markdown], 'In the report session the panel shows the same run.');
+  assert.deepEqual([inReport.run, inReport.markdown], [review.run, review.markdown], 'In the report session the panel shows the same run.');
   // A preview: its STARTED notice opens the panel, and its receipt encloses the document.
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW/);

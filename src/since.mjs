@@ -141,7 +141,7 @@ export function earlierReview(reviews, { snapshot, profile, settings }) {
 export function earlierCopy(review, comments) {
   const final = review.final ?? {};
   return structuredClone({
-    id: review.id, profile: review.profile, completedAt: review.completedAt, snapshot: review.snapshot, method: review.method,
+    id: review.id, snapshot: review.snapshot, method: review.method,
     final: { dispositions: final.dispositions, coverageSummary: final.coverageSummary ?? null, fileCoverage: final.fileCoverage ?? null },
     adjustments: isObject(review.adjustments) ? review.adjustments : null,
     models: (review.provenance?.stages ?? []).map(stage => stage?.model).filter(text),
@@ -570,7 +570,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     read: (path, version) => azure.fileBytes(run, snapshot, path, version), stopped: () => run.active === false });
   return {
     review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried, left: left.length,
-    rows, placed, origins, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
+    rows, placed, origins, retired: [...retiredBefore, ...retired], lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,
   };

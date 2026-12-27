@@ -37,7 +37,6 @@ export function discussionDigest(threads) {
       .filter(comment => comment?.isDeleted !== true && comment?.commentType !== 'system' && typeof comment?.content === 'string' && comment.content.trim());
     if (!comments.length) continue;
     const context = thread.threadContext ?? {};
-    const first = comments[0];
     // The places a thread covers are read only from the comment that opened it, as AZPR posts its
     // comments (never as a reply), and only in the runtime's own form: a reply that quotes such a
     // comment, marker and all, says nothing about the thread it is in. The opener is comment 1 of
@@ -49,7 +48,7 @@ export function discussionDigest(threads) {
     const alsoAt = context.filePath && opening?.content.match(MARKER) ? listedPlaces(opening.content) : [];
     // What a thread is about is said by the comment that opened it, also when a reply comes first in the
     // response: the author, the excerpt and the listed places are that one comment's.
-    const lead = opening ?? first;
+    const lead = opening ?? comments[0];
     live.push({
       threadId: thread.id, status: thread.status ?? null,
       ...(context.filePath ? { path: context.filePath, line: context.rightFileStart?.line ?? context.leftFileStart?.line ?? null } : {}),
@@ -489,7 +488,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
  * not written again until its marker appears or this long has passed; a
  * create that Azure DevOps completed even later would then appear twice.
  */
-export const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
+const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 
 // Why an inline comment could not be placed on the commit a publication read (`placeComments`), as its row says it.
 const UNPLACED = {

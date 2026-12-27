@@ -496,7 +496,7 @@ test('V2 output requires the granted agent/model in session and every assistant 
 test('V2 interruption requires settlement after acknowledgment, including idle no-op', async () => {
   for (const interrupted of [true, false]) {
     const { context, calls } = host({ interrupt: async () => ({ interrupted }) });
-    assert.deepEqual(await interruptSession(context, { sessionID }), { interrupted, settled: true });
+    await interruptSession(context, { sessionID });
     assert.deepEqual(calls, [{ name: 'interrupt', args: [{ sessionID, resume: false }] }, { name: 'wait', args: [{ sessionID }] }]);
   }
   const { context } = host({ wait: async () => { throw new Error('settlement unavailable'); } });
@@ -532,7 +532,7 @@ test('V2 local cancellation releases a pending wait without adding timers or ano
 
 test('V2 report delivery leaves the exact report in the inbox, steered, without starting a model call', async () => {
   const { context, calls } = host();
-  assert.deepEqual(await appendReport(context, { sessionID: 'ses_origin', text: 'Final report' }), { queued: true, id: 'msg_report' });
+  await appendReport(context, { sessionID: 'ses_origin', text: 'Final report' });
   assert.deepEqual(calls, [{ name: 'synthetic', args: [{ sessionID: 'ses_origin', text: 'Final report', description: 'Final report', delivery: 'steer', resume: false }] }]);
   // A host that stores the notice as a queued item would give it a turn of the conversation's model: refuse it.
   const queueing = host({ synthetic: async value => ({ id: 'msg_report', sessionID: value.sessionID, type: 'synthetic', payload: { text: value.text }, delivery: 'queue' }) });
@@ -936,17 +936,17 @@ test('what the host wrote of instructions into a session is no step of a turn an
   // an update between two steps, between a step that broke and its retry, after the answer, in an earlier turn,
   // and after the turn's marker.
   for (const [name, messages, fields = {}] of [
-    ['a load after a native read', [prompt, reading(), load(), assistant(), idle()], { instructionLoads: 1 }],
+    ['a load after a native read', [prompt, reading(), load(), assistant(), idle()]],
     ['an update between two steps', [prompt, reading(), update(), assistant(), idle()]],
     ['an update between a step that broke and its retry', [prompt, cut, update(), assistant(), idle()], { retriedSteps: 1 }],
     ['an update after the answer and before the marker', [prompt, assistant(), update(), idle()]],
-    ['several', [prompt, update('msg_u1'), reading(), load(), update('msg_u2'), assistant(), update('msg_u3'), idle()], { instructionLoads: 1 }],
+    ['several', [prompt, update('msg_u1'), reading(), load(), update('msg_u2'), assistant(), update('msg_u3'), idle()]],
     ['both in an earlier turn', [{ id: 'msg_first', type: 'user', text: 'first prompt' }, reading(), load(), update(), assistant({ id: 'msg_first_answer' }), { ...idle(), id: 'msg_idle_1' }, prompt, assistant(), idle()], { since: 'msg_first' }],
     ['both after the turn\'s marker', [prompt, reading(), assistant(), idle(), load(), update(), { ...idle(), id: 'msg_idle2', outcome: 'failed' }]],
   ]) {
     const { since, ...expected } = fields;
     const answer = await requestReview(host({ context: async () => messages }).context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(cut)]), ...(since ? { since } : {}) });
-    assert.deepEqual([answer.parts, answer.instructionLoads, answer.retriedSteps], [[{ type: 'text', text: '{"status":"COMPLETE"}' }], expected.instructionLoads, expected.retriedSteps], name);
+    assert.deepEqual([answer.parts, answer.retriedSteps], [[{ type: 'text', text: '{"status":"COMPLETE"}' }], expected.retriedSteps], name);
   }
   // Someone else's messages still end the turn: a synthetic message without the host's list of paths, a user
   // message that only looks like a load, and a foreign message next to a real load.

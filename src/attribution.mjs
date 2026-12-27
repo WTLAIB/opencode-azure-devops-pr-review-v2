@@ -270,7 +270,7 @@ export function reviewProvenance(run) {
  * duplicate check that merged, merged nothing or failed, a rating that set every level, some or none.
  */
 /** Whether a review of this version had a session that gave a usable review; a record without passes is taken as it was. */
-export const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
+const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
 
 export function methodText(method, language) {
   const m = words(language).method, passes = method?.passes ?? [], check = method?.duplicateCheck ?? {}, rating = method?.rating ?? {};
@@ -416,7 +416,7 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 
 // How many paths a list of the report names, of the files that changed after the reviewed commit (the findings in them
 // are matched against every listed path) and of those a review left out; the rest is counted.
-export const PATHS_SHOWN = 20;
+const PATHS_SHOWN = 20;
 
 /** A path, or another text of one line that is not the program's, as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
@@ -1054,9 +1054,7 @@ export function renderReceipt(run, report, status, error, settings) {
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
-    : run.mode === 'comment'
-      ? ''
-      : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
+    : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
   if (since && head) body += `This review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review ${since.review} covered it. ` +
     'That an earlier finding is fixed is a model\'s reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n';
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';

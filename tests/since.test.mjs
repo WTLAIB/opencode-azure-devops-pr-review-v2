@@ -328,7 +328,7 @@ test('what a run takes of the earlier review is a copy: nothing that happens to 
     r.plan = { comments: [] };
   });
   const copy = earlierCopy(review, [{ marker: 'm', thread: 3, findings: ['F-1'] }]);
-  assert.deepEqual(Object.keys(copy).sort(), ['adjustments', 'comments', 'completedAt', 'final', 'id', 'method', 'models', 'profile', 'snapshot']);
+  assert.deepEqual(Object.keys(copy).sort(), ['adjustments', 'comments', 'final', 'id', 'method', 'models', 'snapshot']);
   assert.deepEqual(Object.keys(copy.final).sort(), ['coverageSummary', 'dispositions', 'fileCoverage']);
   assert.deepEqual(copy.models, ['p/a', 'p/b#high']);
   const before = structuredClone(copy);
@@ -371,7 +371,7 @@ const fates = result => Object.fromEntries([
   ...result.retired.map(row => [row.id, `retired: ${row.reason}`]),
 ]);
 /** The same of a run's result, whose `retired` holds the whole chain's. */
-const fatesNow = result => fates({ ...result, retired: result.retiredNow });
+const fatesNow = result => fates({ ...result, retired: result.retired.filter(row => row.review === result.review) });
 
 test('a finding on a file with the earlier fingerprint is carried as it is, on either side, without a read', async () => {
   const a = entry('/a.js'), renamed = entry('/new.js', { type: 'edit, rename', from: '/old.js' }), gone = entry('/gone.js', { type: 'delete' });
@@ -747,7 +747,6 @@ test('--since settles which files are reviewed now, and of every earlier finding
   assert.deepEqual(result.reviewed, ['/c.js', '/d.js'], 'In the order of the PR\'s list now.');
   assert.deepEqual(result.carried, ['/a.js', '/b.js']);
   assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'alias of F-2', 'F-7': 'retired: needs-info', 'F-4': 'file only /c.js, was /c.js:7-9' });
-  assert.deepEqual(result.retired, result.retiredNow, 'An earlier review made without --since holds no retired findings.');
   // What a check of them compares from: the reviewed commit, against the base of its iteration, with what the comparison of the two iterations lists.
   assert.deepEqual([...result.origins], [[X, { commit: X, base: B, changes: [{ path: '/c.js', changeType: ['edit'] }], complete: true }]]);
   assert.deepEqual(result.rows.filter(row => row.status === 'REPORTED').map(row => [row.id, row.origin, row.check]), [['F-1', '/a.js:2'], ['F-2', '/c.js:3'], ['F-4', '/c.js:7-9']].map(([id, location]) => [id, { review: 'aaaaaaaa', commit: X, location }, undefined]));
@@ -771,7 +770,6 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   const result = await prepare(service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } }), { snapshot: snapshotOf(iterations), earlier });
   assert.equal(result.lastId, 41, 'The highest number the chain has used: of a row, of what the earlier review says, or of a finding retired along the chain.');
   assert.deepEqual(result.retired.map(row => [row.id, row.review, row.reason]), [['F-1', 'aaaaaaaa', 'changed'], ['F-41', '99999999', 'merged'], ['F-13', 'bbbbbbbb', 'needs-info']]);
-  assert.deepEqual(result.retiredNow.map(row => row.id), ['F-13']);
   assert.deepEqual(result.gaps, [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }], 'A gap keeps the review that named it.');
   assert.equal(result.adjustments, null, 'Adjustments of findings that are not kept are none.');
   assert.deepEqual(result.models, ['p/a', 'p/b', 'p/old']);

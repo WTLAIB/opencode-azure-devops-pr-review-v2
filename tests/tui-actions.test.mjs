@@ -297,8 +297,8 @@ test('an answer for what the panel no longer offers sends nothing, and says so',
   offered = true;
   const open = host([() => { offered = false; return 'F-1'; }, 'high', options => value(options, 'Apply')]);
   await open.actions.run('adjust', offer(), SESSION, () => offered);
-  assert.deepEqual([open.titles(), open.sent, open.left(), open.toasts.map(toast => toast.message), open.actions.running],
-    [['Adjust the findings before posting'], [], 2, [CHANGED], false]);
+  assert.deepEqual([open.titles(), open.sent, open.left(), open.toasts.map(toast => toast.message)],
+    [['Adjust the findings before posting'], [], 2, [CHANGED]]);
   // While the question about one finding is open: the list is not shown again, and nothing is applied.
   offered = true;
   const list = host(['F-1', () => { offered = false; return 'high'; }, options => value(options, 'Apply')]);
@@ -342,13 +342,12 @@ test('a command that was refused or did not get there is said with its reason; o
   const waiting = host([() => new Promise(resolve => { release = resolve; })]);
   const open = waiting.actions.run('publish', offer(), SESSION);
   await Promise.resolve();
-  assert.equal(waiting.actions.running, true);
   await waiting.actions.run('adjust', offer(), SESSION);
   await waiting.actions.run('publish', offer(), SESSION);
   assert.equal(waiting.shown.length, 1);
   release('keep');
   await open;
-  assert.deepEqual([waiting.actions.running, waiting.sent], [false, []]);
+  assert.deepEqual(waiting.sent, []);
   // What is not offered, or has no session to go to, is not done.
   const none = host([]);
   await none.actions.run('reset', offer(), SESSION);
@@ -430,7 +429,7 @@ test('a run that ended while the question was open is not stopped, and a stop th
   const open = waiting.actions.run('stop', running(), SESSION);
   await Promise.resolve();
   await waiting.actions.run('stop', running(), SESSION);
-  assert.deepEqual([waiting.actions.running, waiting.shown.length], [true, 1]);
+  assert.equal(waiting.shown.length, 1);
   // Unloaded while the question was open: nothing is sent or said, whatever the answer.
   waiting.actions.stop();
   release('stop');

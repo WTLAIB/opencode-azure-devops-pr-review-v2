@@ -34,10 +34,9 @@ export const NATIVE_TOOL_PERMISSIONS = Object.freeze({
   webfetch: 'deny', websearch: 'deny', question: 'deny',
   opencode_session_rename: 'deny', opencode_session_move: 'deny', opencode_models: 'deny',
 });
-export const BLOCKED_NATIVE_TOOLS = Object.freeze(Object.keys(NATIVE_TOOL_PERMISSIONS));
-export const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
+const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
 // Native tools the private roles may use besides AZPR's own Azure DevOps tools; the severity rating may not.
-export const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
+const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
 
 // One pipeline for every mode: reviewer passes, a duplicate check, a severity rating, comment planning; with
 // --since, beside the reviewer passes, a check of what became of the earlier review's findings.
@@ -303,7 +302,7 @@ export function validateSettings(raw) {
     enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
 }
 
-export function languagePrompt(role, language) {
+function languagePrompt(role, language) {
   // A reviewer writes findings and a report. The duplicate check and the rating write no finding, only a
   // reason per answer and a report; the check of earlier findings also says what is left of one.
   const rates = ROLES[role]?.format === 'rating';
@@ -387,7 +386,7 @@ export function buildAgents(settings, prompts) {
   return agents;
 }
 
-export function permissionRules(role, shell) {
+function permissionRules(role, shell) {
   return Object.entries(nativeToolPermissions(role, shell)).map(([action, effect]) => ({ action, resource: '*', effect }));
 }
 

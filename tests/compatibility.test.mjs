@@ -9,7 +9,6 @@ test('request parser preserves Unicode, multiline text, quotes and literal metac
   const url = 'https://dev.azure.com/org/project/_git/repo/pullrequest/12';
   const context = '重點檢查 API "compatibility"\n@../doc !`literal` ${value} \'single quotes\'\n';
   const parsed = parseReviewRequest(`${url} ${context}`);
-  assert.equal(parsed.request, `${url} ${context}`);
   assert.equal(parsed.prUrl, url);
   assert.equal(parsed.userContext, context);
   assert.deepEqual({ ...parsed.target, url: undefined }, { organization: 'org', project: 'project', repository: 'repo', pullRequestId: 12, url: undefined });
@@ -72,8 +71,8 @@ test('--since follows the PR URL with at most one comment flag, in either order,
 
   // Without a URL: the arguments begin with --since, and the runtime takes the PR of the conversation's current review.
   const current = parseReviewRequest('--since');
-  assert.deepEqual(current, { request: '--since', current: true, userContext: '', since: true });
-  assert.deepEqual(parseReviewRequest('  --since --publish  check the retry path\n'), { request: '  --since --publish  check the retry path\n', current: true, userContext: 'check the retry path\n', since: true, flag: '--publish', afterReview: 'publish' });
+  assert.deepEqual(current, { current: true, userContext: '', since: true });
+  assert.deepEqual(parseReviewRequest('  --since --publish  check the retry path\n'), { current: true, userContext: 'check the retry path\n', since: true, flag: '--publish', afterReview: 'publish' });
   assert.equal(parseReviewRequest('--since the --preview flag is context here').flag, undefined);
   assert.throws(() => parseReviewRequest('--since --since'), /--since was given twice/);
   assert.throws(() => parseReviewRequest('--since --preview --no-comment'), /at most one of/);

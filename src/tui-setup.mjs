@@ -217,7 +217,7 @@ export function createSetup(host) {
           { title: token === undefined ? 'Keep the saved token without checking it' : 'Save the token without checking it', value: 'unchecked', description: '/pr-check tells later whether it works' }] });
         if (next === undefined) return undefined;
         // Unchecked: the token that was entered is saved as it is, and where none was entered the saved one stays.
-        if (next === 'unchecked') return { token, unchecked: true };
+        if (next === 'unchecked') return { token };
         if (next === 'repair' && !(await repair(result.fix))) return undefined;
       }
     }

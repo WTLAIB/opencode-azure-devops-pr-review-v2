@@ -49,10 +49,3 @@ test('cancellation rejects queued and running calls and frees capacity', async (
   gate.resolve();
   await assert.rejects(queue.run(async () => 'x', { signal: controller.signal }), /stopped/);
 });
-
-test('configure changes limits for later calls', async () => {
-  const queue = createToolQueue({ concurrency: 1, timeoutMs: 1000 });
-  queue.configure({ concurrency: 4, timeoutMs: 10 });
-  assert.equal(queue.stats().concurrency, 4);
-  await assert.rejects(queue.run(() => new Promise(() => {})), /did not finish within 0 seconds|did not finish/);
-});

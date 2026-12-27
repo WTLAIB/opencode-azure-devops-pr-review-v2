@@ -8,7 +8,7 @@ const nonempty = v => typeof v === 'string' && v.trim().length > 0;
 const positive = v => Number.isSafeInteger(v) && v > 0;
 export const INLINE_SOFT_LIMIT = 1200;
 export const INLINE_HARD_LIMIT = 4000;
-export const SUMMARY_NOTE_LIMIT = 1200;
+const SUMMARY_NOTE_LIMIT = 1200;
 const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 const markerTag = fingerprint => `<!-- azpr-comment:${fingerprint} -->`;
@@ -135,8 +135,8 @@ export function parseLocation(location) {
     if (!['head', 'base'].includes(side) || typeof value.path !== 'string' || !value.path.startsWith('/') || /[\0\r\n]/.test(value.path)) return null;
     // An end it leaves out is its start; an end it gives that is no line number leaves the range unknown, as a
     // start that is none does: the file still takes a comment for one finding, and the place no other.
-    const start = Number.isSafeInteger(value.lineStart) && value.lineStart > 0 ? value.lineStart : null;
-    const end = value.lineEnd === undefined || value.lineEnd === null ? start : Number.isSafeInteger(value.lineEnd) && value.lineEnd > 0 ? value.lineEnd : null;
+    const start = positive(value.lineStart) ? value.lineStart : null;
+    const end = value.lineEnd === undefined || value.lineEnd === null ? start : positive(value.lineEnd) ? value.lineEnd : null;
     return { side, path: value.path, start: start && end ? start : null, end: start && end ? end : null };
   }
   const text = String(value ?? '').trim();
@@ -338,7 +338,7 @@ const ACTION_FINDINGS = 200;
 export function commentToken(review) {
   const { excluded, severity } = adjustmentsOf(review);
   const levels = Object.keys(severity).sort().map(id => [id, severity[id]]);
-  return createHash('sha256').update(JSON.stringify([review.id, review.plan ? String(review.planCreatedAt ?? '') : null, [...excluded].sort(), levels])).digest('hex').slice(0, 12);
+  return hash([review.id, review.plan ? String(review.planCreatedAt ?? '') : null, [...excluded].sort(), levels]).slice(0, 12);
 }
 
 /**
@@ -428,7 +428,7 @@ export function resolveAdjustments(review, { exclude, severity, reset = false })
 }
 
 /** Why a planner may skip a finding: the policy's grounds, one cause each. */
-export const SKIP_CAUSES = Object.freeze(['low-severity', 'no-inline-location', 'existing-thread', 'cannot-anchor', 'too-long']);
+const SKIP_CAUSES = Object.freeze(['low-severity', 'no-inline-location', 'existing-thread', 'cannot-anchor', 'too-long']);
 
 /**
  * The facts a skip's cause states that the runtime can check: a low finding,
@@ -843,7 +843,7 @@ export function automaticPublicationProblems(plan) {
 }
 
 /** Whitespace-insensitive anchor text, so re-reviews of unchanged code match. */
-export const normalizedAnchor = anchor => anchor.split(/\r?\n/).map(line => line.trim().replace(/\s+/g, ' ')).join('\n').trim();
+const normalizedAnchor = anchor => anchor.split(/\r?\n/).map(line => line.trim().replace(/\s+/g, ' ')).join('\n').trim();
 
 /**
  * Stable inline fingerprint: PR + path + normalized anchor (+ ordinal for
