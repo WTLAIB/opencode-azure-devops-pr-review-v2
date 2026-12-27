@@ -14,7 +14,7 @@ import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEa
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
 import { serializeReview, deserializeReview } from '../src/store.mjs';
-import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { replaced } from './replaced.mjs';
 import { byMarker, deferred, sleep, within } from './runtime-fixture.mjs';
 
@@ -805,6 +805,28 @@ test('an uncertain write is never repeated until its marker appears or the settl
   assert.equal(azure.state.threads.length, 3, 'After the settle time the missing items are written once.');
   review.publication.get(publicationItems(review.plan)[0].marker).state = 'SENDING';
   assert.equal((await publishPlan({ run, review, azure: api, attempts, now })).status, 'POSTED', 'Existing markers win over a leftover SENDING record.');
+});
+
+test('a create whose successful answer breaks off keeps its attempt on record: it is not sent again while the thread list lags', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  // Azure DevOps creates each thread and lists it only later; the connection ends inside its answer.
+  const landed = [];
+  azure.state.fail.createThread = call => {
+    landed.push({ id: 100 + landed.length, comments: [{ id: 1, content: call.body.comments[0].content }] });
+    return { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{"id": 10' };
+  };
+  const items = publicationItems(review.plan);
+  const first = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual(first.counts, { UNCERTAIN: items.length });
+  assert.ok(items.every(item => attempts.get(item.marker)?.state === 'SENDING'));
+  delete azure.state.fail.createThread;
+  const again = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual([again.counts, azure.callsTo('createThread').length, azure.state.threads.length], [{ UNCERTAIN: items.length }, items.length, 0]);
+  azure.state.threads.push(...landed);
+  const listed = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual([listed.status, listed.counts, azure.callsTo('createThread').length], ['POSTED', { ALREADY_PRESENT: items.length }, items.length]);
 });
 
 test('another review of the same PR does not resend an unresolved create', async t => {

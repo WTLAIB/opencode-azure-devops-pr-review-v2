@@ -561,7 +561,10 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         throw fromAzure(response.headers) ? httpFailure(203, undefined, label) : intermediaryFailure(response.status, label, method);
       }
       try { return await response.json(); }
-      catch (error) { throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, cause: error }); }
+      catch (error) {
+        // The status said that a write was carried out; only what it made is unknown.
+        throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, uncertain: method !== 'GET', cause: error });
+      }
     }
     // A page that Azure DevOps did not send is no file: a proxy answered the download itself.
     if (/^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i.test(type) && !fromAzure(response.headers)) {

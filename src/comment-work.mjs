@@ -464,10 +464,12 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
 }
 
 /**
- * A create whose outcome is unknown (timeout, lost connection, or a process
- * that stopped mid-request) can still land on the server later. Its item is
- * not written again until its marker appears or this long has passed; a
- * create that Azure DevOps completed even later would then appear twice.
+ * A create whose outcome is unknown (timeout, lost connection, a success whose
+ * answer broke off or could not be read, or a process that stopped
+ * mid-request) can still land on the server later, or be there while the
+ * thread list does not show it yet. Its item is not written again until its
+ * marker appears or this long has passed; a create that Azure DevOps
+ * completed even later would then appear twice.
  */
 const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 

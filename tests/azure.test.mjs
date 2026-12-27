@@ -304,6 +304,29 @@ test('access: one small read says whether the PAT is accepted for the organizati
   assert.ok(!JSON.stringify(records).includes(FAKE_PAT));
 });
 
+test('a create that Azure DevOps answered with success is uncertain where the answer breaks off or cannot be read, and is never sent again', async () => {
+  const azure = fakeAzure(), snapshot = await client(azure).snapshot(run(), target);
+  const breaking = () => new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('{"id": 10')); },
+    pull(controller) { controller.error(Object.assign(new TypeError('terminated'), { cause: { code: 'ECONNRESET' } })); },
+  });
+  for (const [status, body] of [[200, breaking], [201, breaking], [200, () => '{"id": 10'], [200, () => '']]) {
+    azure.state.fail.createThread = () => ({ status, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: body() });
+    const before = azure.callsTo('createThread').length;
+    await assert.rejects(client(azure).createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => {
+      assert.deepEqual([error.name, error.kind, error.uncertain], ['AzureError', 'network', true]);
+      return true;
+    });
+    assert.equal(azure.callsTo('createThread').length, before + 1);
+  }
+  // A read has nothing to be uncertain about: it is asked for again.
+  let broken = 0;
+  azure.state.fail.threads = () => (broken++ ? undefined : { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: breaking() });
+  assert.deepEqual(await client(azure).threads(run(), snapshot), []);
+  azure.state.fail.threads = () => ({ status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: breaking() });
+  await assert.rejects(client(azure).threads(run(), snapshot), error => error.kind === 'network' && error.uncertain === false);
+});
+
 test('client timeouts abort the request, retry reads and mark writes uncertain', async () => {
   const azure = fakeAzure();
   const c = client(azure, { timeoutMs: 30 });
