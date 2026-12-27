@@ -107,7 +107,6 @@ function tui(answers = [], { state = 'ready', without } = {}) {
       listen(handler) { handlers.listen.push(handler); return () => { log.stopped++; }; },
       session: { get: id => ({ location: { directory: `/projects/${id}` } }) },
       location: {
-        default: () => ({ directory: '/projects/default' }),
         model: { list: () => [], sync: async () => {} },
         provider: { list: () => [], sync: async () => {} },
       },
@@ -191,7 +190,7 @@ test('/pr-setup opens the dialogs only in the session on screen, and only for th
 test('the hint is asked for a little after the terminal UI started, and no timer outlives the part', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ui = tui([], { state: 'required' });
-  const stop = plugin.setup(ui.context);
+  plugin.setup(ui.context);
   assert.deepEqual(ui.places(), []);
   t.mock.timers.tick(1500);
   await settle();
@@ -244,8 +243,8 @@ const leaks = (text, token = SECRET) => { for (let at = 0; at + 4 <= token.lengt
 
 test('the token field takes keys and pastes itself and draws only bullets and a count', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  let field, closed = 0;
-  const ui = tui(['token', (created, onClose) => { field = mount(created); field.close = () => { closed++; onClose(); }; return ITSELF; }, undefined]);
+  let field;
+  const ui = tui(['token', created => { field = mount(created); return ITSELF; }, undefined]);
   t.after(plugin.setup(ui.context));
   ui.handlers.command.run();
   await settle();
@@ -405,7 +404,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     return drawn?.component(drawn.props);
   };
   const happens = (type, data) => { for (const handler of listening) handler({ details: { type, data } }); };
-  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, entries, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
 }
 
 const event = () => ({ button: 0, stopPropagation() {} });

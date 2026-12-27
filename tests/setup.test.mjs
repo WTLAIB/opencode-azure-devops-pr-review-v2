@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, writeFile, lstat, rm, symlink, readdir, cp, utimes } from 'node:fs/promises';
+import { chmod, link, mkdtemp, mkdir, readFile, writeFile, lstat, rm, symlink, readdir, cp, utimes } from 'node:fs/promises';
 import fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -333,7 +333,7 @@ test('setup refuses unsafe PAT, symlinked settings, writable directories and loc
   await symlink(f.pat, f.path);
   await assert.rejects(saveSetup(f.context, f.path, { ...f.args, '--replace': true }), /symbolic link/);
   assert.equal(await readFile(f.pat, 'utf8'), FAKE_PAT);
-  await unlinkForTest(f.path);
+  await rm(f.path);
   await chmod(join(f.root, 'private config'), 0o777);
   await assert.rejects(saveSetup(f.context, f.path, f.args), /writable by other users/);
   await chmod(join(f.root, 'private config'), 0o700);
@@ -341,8 +341,6 @@ test('setup refuses unsafe PAT, symlinked settings, writable directories and loc
   await assert.rejects(saveSetup(f.context, f.path, f.args), /Another setup is active, or its lock was left behind \(if none is running, delete settings\.json\.setup\.lock beside the settings file\)\. No settings changed\./);
   assert.equal(await readFile(`${f.path}.setup.lock`, 'utf8'), 'existing');
 });
-
-async function unlinkForTest(path) { await rm(path); }
 
 test('private reviewers and reserved command conflicts cannot use setup', async t => {
   const f = await fixture(t);
@@ -486,7 +484,6 @@ test('a settings file another writer holds: the load waits for it, then uses the
   assert.equal(await readFile(f.path, 'utf8'), minimal);
   await chmod(join(f.root, 'private config'), 0o700);
   // A file with a second name elsewhere is not replaced either.
-  const { link } = await import('node:fs/promises');
   await link(f.path, join(f.root, 'second name'));
   assert.match((await addMissingSettings(f.path)).problem, /^Setup requires a regular settings file owned by you, without hard links\.$/);
   assert.equal(await readFile(f.path, 'utf8'), minimal);
@@ -1071,7 +1068,6 @@ test('answers are checked without being saved; a saved proxy\'s user name and pa
   await assert.rejects(lstat(f.path), { code: 'ENOENT' }, 'Checking answers writes nothing.');
 
   // With a proxy that has a password saved, the dialog starts with the proxy alone; left as it is, it stands for the saved one.
-  await writeFile(f.pat, FAKE_PAT, { mode: 0o600 });
   assert.equal((await save({ changes: { organization: 'fixture', model: 'fixture/model', proxy: 'http://user:pw-secret@proxy.example:8080' }, token: FAKE_PAT })).ok, true);
   const row = rowsOf(await status({})).proxy;
   assert.deepEqual([row.value, row.current], ['http://proxy.example:8080 (with credentials)', 'http://proxy.example:8080']);
@@ -1645,7 +1641,7 @@ test('a process that found no usable settings loads nothing by itself: settings 
 
 test('a host call that fails while a first setup is loaded leaves the settings saved and the commands that say so', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   const original = f.context.command.list;
   f.context.command.list = async () => { throw new Error('socket closed: host detail'); };
   const receipt = await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`);
@@ -1669,7 +1665,7 @@ test('a host call that fails while a first setup is loaded leaves the settings s
 
 test('a review command name that another plugin took meanwhile stays its own when a first setup cannot be loaded', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   // Another plugin registers /pr-review after AZPR registered the commands that only say "setup required".
   let ran = 0;
   const theirs = { name: 'pr-review', description: 'Another plugin\'s review', async execute() { ran++; } };
@@ -1700,7 +1696,7 @@ test('a review command name that another plugin took meanwhile stays its own whe
   // A plugin can take the name at any moment, also after AZPR looked and before the runtime does: what is
   // listed is read again before the commands that say so come back.
   const late = await fixture(t);
-  t.after(await late.setup({ environment: environmentOf(late), releaseWaitMs: 50 }));
+  t.after(await late.setup({ environment: environmentOf(late) }));
   const original = late.context.command.list;
   let lists = 0;
   late.context.command.list = async () => {
@@ -1716,7 +1712,7 @@ test('a review command name that another plugin took meanwhile stays its own whe
   // And where the host cannot say which names are taken after the load failed, none is registered on what was
   // known before: the next /pr-setup looks again.
   const silent = await fixture(t);
-  t.after(await silent.setup({ environment: environmentOf(silent), releaseWaitMs: 50 }));
+  t.after(await silent.setup({ environment: environmentOf(silent) }));
   silent.commands.set('pr-review', theirs);
   const listed = silent.context.command.list;
   let asked = 0;
@@ -1733,7 +1729,7 @@ test('a review command name that another plugin took meanwhile stays its own whe
 
 test('settings that replaced the ones this setup saved are not loaded by its next save: they wait for the restart', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   // This setup's first save makes the settings usable, but loading them fails (another plugin has a command name).
   const original = f.context.command.list;
   f.context.command.list = async () => ({ data: [...(await original()).data, { name: 'pr-review', description: 'Another plugin\'s review' }] });
@@ -1751,7 +1747,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   // The token is part of what a setup saved: another one in the file these settings name, written by something
   // else after a load that failed, is not loaded by this setup's next save either.
   const h = await fixture(t), own = environmentOf(h);
-  t.after(await h.setup({ environment: own, releaseWaitMs: 50 }));
+  t.after(await h.setup({ environment: own }));
   const before = h.context.command.list;
   h.context.command.list = async () => ({ data: [...(await before()).data, { name: 'pr-review', description: 'Another plugin\'s review' }] });
   const first = await h.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT });
@@ -1767,7 +1763,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   await mkdir(join(k.root, 'private config'), { mode: 0o700 });
   const missing = join(k.root, 'token to come');
   await writeFile(k.path, settingsText(withMissingSettings({ version: 3, models: { review: { reviewers: ['fixture/model', 'fixture/model'] } }, azure: { organization: 'fixture', pat: '', patFile: missing } }).settings), { mode: 0o600 });
-  t.after(await k.setup({ environment: bare, releaseWaitMs: 50 }));
+  t.after(await k.setup({ environment: bare }));
   const changed = await k.rpc.handlers.save({ changes: { language: 'ja' } });
   assert.deepEqual([changed.ok, changed.status.state], [true, 'required']);
   // Someone else then puts the token there, which makes them usable; a save of this setup changes nothing about whose they are.
@@ -1782,7 +1778,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   await mkdir(join(once.root, 'private config'), { mode: 0o700 });
   const awaited = join(once.root, 'token that arrives');
   await writeFile(once.path, settingsText(withMissingSettings({ version: 3, models: { review: { reviewers: ['fixture/model', 'fixture/model'] } }, azure: { organization: 'fixture', pat: '', patFile: awaited } }).settings), { mode: 0o600 });
-  t.after(await once.setup({ environment: single, releaseWaitMs: 50 }));
+  t.after(await once.setup({ environment: single }));
   let looks = 0, arrived = false, outcome;
   const restore = replaced(t, fsPromises, 'open', open => async (file, ...rest) => {
     if (String(file) !== awaited || arrived) return open(file, ...rest);
@@ -1796,7 +1792,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
 
   // Settings that are switched off while this setup's save is being loaded load nothing, and that is no load.
   const off = await fixture(t), quiet = environmentOf(off);
-  t.after(await off.setup({ environment: quiet, releaseWaitMs: 50 }));
+  t.after(await off.setup({ environment: quiet }));
   const asked = off.context.command.list;
   let switched = false;
   off.context.command.list = async () => {
@@ -1816,7 +1812,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   // Or written in the moment this setup's own save ends: what a save leaves is what it wrote, not what a later
   // look at the token file finds.
   const r = await fixture(t), raced = environmentOf(r);
-  t.after(await r.setup({ environment: raced, releaseWaitMs: 50, settingsPrepared: async () => {
+  t.after(await r.setup({ environment: raced, settingsPrepared: async () => {
     // This setup has made its token file and is writing its settings; another writer replaces the token.
     await writeFile(join(raced.XDG_CONFIG_HOME, 'azpr', 'pat-fixture'), NEW_TOKEN, { mode: 0o600 });
   } }));
@@ -1826,7 +1822,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
 
   // Also when they take the file's place in the moment between this setup's save and the load of what it saved.
   const g = await fixture(t), shared = environmentOf(g);
-  t.after(await g.setup({ environment: shared, releaseWaitMs: 50 }));
+  t.after(await g.setup({ environment: shared }));
   const list = g.context.command.list;
   let swapped = false;
   g.context.command.list = async () => {
@@ -1848,7 +1844,7 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
 
 test('one setup saves at a time, whichever way it comes in, until the load that follows it has ended', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   const list = f.context.command.list;
   let held, release;
   // The load of the first setup waits on the host; meanwhile other saves arrive.
@@ -1876,7 +1872,7 @@ test('a token that arrives while /pr-setup --replace checks the model is not tha
   // Settings that are complete but name a token file that is not there: no usable settings when AZPR is loaded.
   await saveSetup(f.context, f.path, f.args);
   await rm(f.pat);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   assert.equal((await f.rpc.handlers.status({})).state, 'required');
   const models = f.context.model.list;
   // Another writer supplies the token after this save looked at the file and before it checks it once more.
@@ -1889,7 +1885,7 @@ test('a token that arrives while /pr-setup --replace checks the model is not tha
 
 test('putting the commands that say "setup required" back never comes after a load it did not see', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   const list = f.context.command.list;
   // A first setup is saved, but the host does not answer while it is loaded: no command is left but /pr-setup.
   f.context.command.list = async () => { throw new Error('host away'); };
@@ -1914,7 +1910,7 @@ test('putting the commands that say "setup required" back never comes after a lo
 
 test('a /pr-setup that runs while a first setup is being loaded puts no command in the way of the load', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  t.after(await f.setup({ environment, releaseWaitMs: 50 }));
+  t.after(await f.setup({ environment }));
   const list = f.context.command.list;
   let help;
   f.context.command.list = async () => {
@@ -1936,7 +1932,7 @@ test('a /pr-setup that runs while a first setup is being loaded puts no command 
 test('a first setup that cannot be loaded is saved and says why; a host without the RPC keeps the options', async t => {
   const f = await fixture(t), environment = environmentOf(f);
   delete f.context.rpc;
-  const cleanup = await f.setup({ environment, releaseWaitMs: 50 });
+  const cleanup = await f.setup({ environment });
   assert.equal(f.rpc.handlers, null, 'No RPC is registered where the host has none.');
   // Another plugin took a review command's name after AZPR was loaded: the runtime refuses to load beside it.
   const original = f.context.command.list;
@@ -1959,7 +1955,6 @@ test('a first setup that cannot be loaded is saved and says why; a host without 
   const unload = await late.setup({ environment: environmentOf(late) });
   const save = late.rpc.handlers.save;
   await unload();
-  await writeFile(late.pat, FAKE_PAT, { mode: 0o600 });
   const result = await save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT });
   assert.deepEqual([result.ok, result.status.state, late.agents.size, late.commands.size], [true, 'restart', 0, 0]);
 });
@@ -1991,7 +1986,7 @@ async function outdated(t, make = legacySettings) {
   const f = await fixture(t);
   const legacy = make(f), text = settingsText(legacy);
   await writeSettingsFile(f, text);
-  return { f, environment: environmentOf(f), legacy, text };
+  return { f, environment: environmentOf(f), text };
 }
 
 test('settings of AZPR 0.4.x are neither used nor touched: the commands say that this version does not read them, and loading AZPR completes nothing', async t => {

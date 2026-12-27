@@ -482,8 +482,6 @@ try {
   // the step to a row opens nothing and asks nothing.
   await dragInPanel('Review (reviewer 1 of 2, part 1 of 2)', 'Review (reviewer 2 of 2, part 2 of 2)');
   await dragInPanel('Stop this run…', 'Review (reviewer 1 of 2, part 2 of 2)');
-  await sleep(1000);
-  assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
   await quiet('rows-dragged', 'A drag from the step to a session\'s row asked to stop the run.');
   assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
   assert.ok(panelOpen(screen()) && reviewersRunning(screen()), 'A drag between the rows changed what the panel shows.');

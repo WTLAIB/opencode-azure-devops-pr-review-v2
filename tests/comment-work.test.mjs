@@ -158,7 +158,7 @@ test('on a large PR a page carries the files and dispositions of its findings an
   assert.ok(JSON.stringify(first).length < 9000, `${JSON.stringify(first).length} characters`);
   // A small PR keeps both lists inline, as before.
   const small = await setup(t, [finding('F-1')]);
-  const few = stages(async payload => JSON.stringify({ status: 'READY', comments: [comment('F-1')], skipped: [] }));
+  const few = stages(async () => JSON.stringify({ status: 'READY', comments: [comment('F-1')], skipped: [] }));
   await prepareComments(small.review, small.store, few.invoke);
   assert.deepEqual([few.payloads[0].snapshot.files, few.payloads[0].dispositions.length, few.payloads[0].allFiles, few.payloads[0].allDispositions], [['/src/Main.java'], 1, undefined, undefined]);
 });
@@ -1498,7 +1498,7 @@ test('planning payloads inline source excerpts and the discussion digest; tools 
   // index stays.
   const long = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
   const beyond = await setup(t, [{ ...finding('F-1'), location: JSON.stringify({ side: 'head', path: '/src/Main.java', lineStart: 600, lineEnd: 600 }) }]);
-  const third = stages(async payload => JSON.stringify({ status: 'READY', comments: [], skipped: [{ findingId: 'F-1', cause: 'no-inline-location', reason: 'Its line is not in the file.' }] }));
+  const third = stages(async () => JSON.stringify({ status: 'READY', comments: [], skipped: [{ findingId: 'F-1', cause: 'no-inline-location', reason: 'Its line is not in the file.' }] }));
   await prepareComments(beyond.review, beyond.store, third.invoke, { discussions: [], fetchSource: async () => long });
   assert.deepEqual([third.payloads[0].sourceExcerpts ?? [], Boolean(third.payloads[0].evidenceIndex)], [[], true]);
 });
@@ -1632,7 +1632,7 @@ test('a comment for several places planned onto lines that already carry a comme
   assert.deepEqual(plan.comments.map(c => [c.findingId, c.path, c.otherPlaces.map(other => other.place)]), [['F-2', '/src/B.java', ['/src/A.java:2', '/src/C.java:2']]]);
   // Once that comment is on the PR, the same plan made again is that very comment: nothing is sent back.
   const there = [...threads, { id: 32, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: plan.comments[0].content }], threadContext: { filePath: '/src/B.java', rightFileStart: { line: 2 } } }];
-  const again = stages(async payload => JSON.stringify({ status: 'READY', skipped: [], comments: [{ findingIds: ['F-1', 'F-2', 'F-3'], mergeReason: 'Same.', severity: 'high', path: '/src/B.java', startLine: 2, endLine: 2, anchor: 'line two', body: '🔴 high: Unchecked call\n\nBody.' }] }));
+  const again = stages(async () => JSON.stringify({ status: 'READY', skipped: [], comments: [{ findingIds: ['F-1', 'F-2', 'F-3'], mergeReason: 'Same.', severity: 'high', path: '/src/B.java', startLine: 2, endLine: 2, anchor: 'line two', body: '🔴 high: Unchecked call\n\nBody.' }] }));
   const same = await prepareComments(review, store, async (payload, handler) => { const page = await again.invoke(payload, handler); assert.deepEqual(page.corrections, []); return page; },
     { fetchSource: sourceOf, discussions: discussionDigest(there), posted: markersInThreads(there) });
   assert.equal(same.comments[0].marker, plan.comments[0].marker);

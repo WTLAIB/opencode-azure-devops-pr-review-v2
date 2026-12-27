@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { buildPanel, opensPanel } from '../src/tui-model.mjs';
 import {
-  COMPLETE, commentData, commentStep, defaultAnswer, fixture, leave, namesWritten, namingClosed, panelSource,
-  renames, reportSession, reviewId, sleep, until, within, noFindings
+  commentData, commentStep, defaultAnswer, fixture, namesWritten, namingClosed, panelSource,
+  renames, reportSession, reviewId, sleep, until, noFindings
 } from './runtime-fixture.mjs';
 
 const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };

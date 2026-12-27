@@ -342,20 +342,20 @@ test('what a run takes of the earlier review is a copy: nothing that happens to 
 const X = commit('X'), Y = commit('Y');
 const lines = (...rows) => `${rows.join('\n')}\n`;
 const numbered = (count, change = {}) => Array.from({ length: count }, (_, index) => change[index + 1] ?? `line ${index + 1}`);
-const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.`, ...more.finding } });
+const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.` } });
 
 /** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y (against B then, `base` now); `reads` names every file read. */
-async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', method, head = Y, base = commit('B2'), baseThen }) {
+async function carry({ x, y, between = [], rows, at = {}, method, head = Y, base = commit('B2'), baseThen }) {
   const reads = [];
   const read = async (path, version) => {
-    const where = version === X ? 'X' : version === Y ? 'Y' : version;
+    const where = version === X ? 'X' : 'Y';
     reads.push(`${where} ${path}`);
     const file = at[where]?.[path];
     if (file instanceof Error) throw file;
     if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
     return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
   };
-  const result = await carryFindings({ earlier: { id, snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, baseThen, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
+  const result = await carryFindings({ earlier: { id: 'aaaaaaaa', snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, baseThen, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
     changes: [...changedFiles(y).values()], map: rangeMapper(read, X, Y) });
   return { ...result, reads };
 }
@@ -663,13 +663,13 @@ function snapshotOf(iterations, { targetRef = 'refs/heads/main', pr = {}, comple
  * A saved review of a snapshot as a run copies it: two passes that covered every file, unless `uncovered` names files
  * per pass. `comments` are the rows of comments the runtime copies with it (`postedRows` in comments.mjs).
  */
-function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, stages = ['p/a', 'p/b'], comments = [] } = {}) {
+function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, comments = [] } = {}) {
   const count = snapshot.files.length;
   return earlierCopy({ id, profile: 'review', completedAt: '2026-12-01T00:00:00.000Z', snapshot,
     method: { kind: 'reviewers', version: 1, requested: ['p/a', 'p/b'], rating: { state: 'first', model: 'p/a' }, ...method },
     final: { dispositions: rows, coverageSummary: { complete: true, files: count, reviewedOnce: count, reviewedByAll: count },
       fileCoverage: { passes: [1, 2].map(pass => ({ pass, files: snapshot.files.filter(path => !(uncovered[pass] ?? []).includes(path)) })), gaps }, ...final },
-    adjustments, provenance: { stages: stages.map(model => ({ model })) } }, comments);
+    adjustments, provenance: { stages: [{ model: 'p/a' }, { model: 'p/b' }] } }, comments);
 }
 
 /**
@@ -856,13 +856,13 @@ test('a finding reported before the earlier review is compared from there: with 
   const zero = { id: 1, source: V, common: commit('B0'), entries: [A] }, one = { ...first, id: 2 }, two = { ...second(), id: 3 };
   const row = (id, commit, more) => reported(id, '/a.js:2', { origin: { review: '99999999', commit, location: '/a.js:1' }, ...more });
   const earlierOf = (rows, all) => reviewOf(snapshotOf(all.slice(0, -1)), { rows, method: { version: 3, since: { review: '99999999', commit: V, lastId: 9, retired: [] } } });
-  const run = async (rows, { all = [zero, one, two], between, ...more } = {}) => {
-    const world = service(all, { between: undefined, at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } }, ...more }), answer = world.azure.changesBetween;
+  const run = async (rows, { all = [zero, one, two], between } = {}) => {
+    const world = service(all, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } } }), answer = world.azure.changesBetween;
     world.azure.changesBetween = async (...input) => { const given = between?.(input[2], input[3]); if (given instanceof Error) { world.calls.push(`between ${input[2]}..${input[3]}`); throw given; } return answer(...input).then(result => ({ ...result, ...given })); };
     return { result: await prepare(world, { snapshot: snapshotOf(all), earlier: earlierOf(rows, all) }), calls: world.calls };
   };
   const changes = [{ path: '/a.js', changeType: ['delete'] }, { path: '/a.js', changeType: ['rename'], originalPath: '/from.js' }];
-  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { files: changes.slice(0, 1), entries: changes } : undefined) });
+  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { entries: changes } : undefined) });
   assert.deepEqual(calls, ['commits', 'list 2', 'between 2..3', 'between 1..3'], 'Each commit is asked for once.');
   assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes, complete: true }, { commit: X, base: B, changes: [], complete: true }], 'With every entry of a path.');
   // A list that was cut short, or whose pages did not end plainly, is not said to be complete.
@@ -1152,7 +1152,7 @@ function compared({ before, after, at = { X: { '/a.js': before }, Y: { '/a.js': 
     return typeof file === 'string' ? { path, version, latin1: file } : Array.isArray(file) ? { path, version, latin1: lines(...file) } : { path, version, ...file };
   };
   const same = sameCode({ X, Y, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between), covered, read, stopped });
-  return { reads, same, now: (location, options = { reviewed: true }) => same(location, options) };
+  return { reads, now: (location, options = { reviewed: true }) => same(location, options) };
 }
 
 test('code is as it was where its lines and three more on each side are: a line changed, taken out or put in there says otherwise, and one beyond them does not', async () => {
@@ -1300,7 +1300,7 @@ test('a comment can be closed where every finding it is about is fixed, whicheve
 });
 
 test('the round is one more than that of the earlier review after a push and the same without one; where a review of the chain said none, it is said to be that or a later one', async () => {
-  const W = commit('W'), pushed = [first, second()];
+  const pushed = [first, second()];
   const at = { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } };
   const since = (more = {}) => ({ version: 3, since: { review: '99999999', commit: W, lastId: 3, retired: [], models: ['p/a'], ...more } });
   // An earlier review of each kind: its own round, by what it says or by its two commits.

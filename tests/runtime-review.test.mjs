@@ -15,9 +15,9 @@ import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from 
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
-  defect, defectOf, deferred, draftSession, finding, fixture, garbled, leave, nextIn, offer, ownFinding, partialAnswer,
-  previewIds, quickSettings, receiptParts, repeating, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
-  twoPullRequests, until, within, gate, unplacedAnswer, temporary, namingReviewers
+  defect, deferred, draftSession, finding, fixture, garbled, nextIn, ownFinding, partialAnswer,
+  previewIds, quickSettings, receiptParts, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
+  twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers
 } from './runtime-fixture.mjs';
 
 test('completion and /pr-stop release the rendered pages of a live review', async t => {

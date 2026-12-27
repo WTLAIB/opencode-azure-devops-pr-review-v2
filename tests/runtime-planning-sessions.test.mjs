@@ -8,9 +8,9 @@ import { inlineMarker } from '../src/comments.mjs';
 import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
-  COMPLETE, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, finding, findingPerFile,
-  fixture, garbled, holding, oldReviews, ownFinding, quickSettings, repeating, reportSession, reviewId,
-  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, until, within, gate, unplacedAnswer, unansweredDeletion, temporary
+  COMPLETE, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, findingPerFile,
+  fixture, garbled, oldReviews, quickSettings, repeating, reportSession, reviewId,
+  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, within, gate, unplacedAnswer, unansweredDeletion, temporary
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 

@@ -1,16 +1,15 @@
 // What the tests of the runtime share (tests/runtime-*.test.mjs): the fixture that stands in for the host, the
 // models and Azure DevOps, and the helpers that read what a run left. Each of those files runs in a process of
 // its own, so nothing here is shared between them at run time.
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, cp, rm, readdir } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { ROLES } from '../src/config.mjs';
-import { inlineMarker, reviewMethod } from '../src/comments.mjs';
+import { inlineMarker } from '../src/comments.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
-import { createReviewStore, processIdentity, processState } from '../src/store.mjs';
+import { createReviewStore } from '../src/store.mjs';
 import { buildPanel } from '../src/tui-model.mjs';
 import { actionRows } from '../src/tui-actions.mjs';
 import { fakeAzure, toolRegistry, FAKE_PAT } from './fake-azure.mjs';
@@ -60,7 +59,7 @@ export const finding = (id, path, severity = 'high', summary = `Fixture defect $
 // every field. What a fixture reviewer reports therefore names its session (its pass and its shard), so that two
 // passes report two findings on a file; it names no finding ID, since the review gives those afterwards.
 export const defect = (pass = 1, shard = '1/1') => `Fixture defect (pass ${pass}, shard ${shard})`;
-export const defectOf = ({ role, packet }) => defect(ROLES[role].slot + 1, packet.assignment.shard);
+const defectOf = ({ role, packet }) => defect(ROLES[role].slot + 1, packet.assignment.shard);
 export const ownFinding = (input, path, severity = 'high', number = 1) => finding(`F-${number}`, path, severity, defectOf(input));
 
 /**
@@ -409,7 +408,7 @@ export async function fixture(t, opts = {}) {
   const cleanup = await setupAzurePrReview(context, directory, { stateDirectory, azureTimeoutMs: opts.azureTimeoutMs, removeTimeoutMs: opts.removeTimeoutMs, abortTimeoutMs: opts.abortTimeoutMs, stageIdleMs: opts.stageIdleMs, namingMs: opts.namingMs, namingUnloadMs: opts.namingUnloadMs, retryDelayMs: 5, fetch: azure.fetch,
     processIdentity: opts.processIdentity, processState: opts.processState, runRecordHook: opts.runRecordHook, reviewSaveHook: opts.reviewSaveHook });
   t.after(cleanup);
-  return { directory, stateDirectory, settings, agents, commands, sessions, hooks, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
+  return { directory, stateDirectory, settings, agents, commands, sessions, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
     prompts: () => calls.filter(call => call.kind === 'prompt'),
     // Resolves with the first truthy result of `find(notices)`, checked on every new notice.
     waitFor: find => new Promise(resolve => {
@@ -602,7 +601,7 @@ export const noCommentStep = async (f, origin = 'ordinary') => {
  * to happen is waited for, with a limit that only a fault reaches; what must not happen is given a pause in
  * which it would have happened.
  */
-export const NAMING_LIMIT = 15000;
+const NAMING_LIMIT = 15000;
 export function renames() {
   let count = 0;
   const waiting = [];
@@ -639,7 +638,7 @@ export const PLACE_SOURCES = [{ key: 'core/mcp-guidance', text: 'MCP SERVER SAYS
   { key: 'core/date', text: "Today's date: Wed Nov 25 2026" }, { key: 'core/environment', text: 'Here is some useful information about the environment you are running in:\n<env>\n</env>' }];
 export const placeSystem = (sources = PLACE_SOURCES) => [{ type: 'text', text: 'ROLE' }, { type: 'text', text: '# Your Model' }, { type: 'text', text: sources.map(source => source.text).join('\n\n'), metadata: { experimental: { instructions: clone(sources) } } }];
 export const LEAN_SYSTEM = ['ROLE', '# Your Model', `${PLACE_SOURCES[2].text}\n\n${PLACE_SOURCES[3].text}`];
-export const instructionLoad = (id = 'msg_load') => ({ id, type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED RULES', description: 'Loaded sub/CLAUDE.md', metadata: { instruction: { paths: ['/work/sub/CLAUDE.md'] } } });
+export const instructionLoad = () => ({ id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED RULES', description: 'Loaded sub/CLAUDE.md', metadata: { instruction: { paths: ['/work/sub/CLAUDE.md'] } } });
 
 // ---------------------------------------------------------------- what a run leaves when its process ends first
 export const runFiles = async f => (await readdir(join(f.stateDirectory, 'runs'))).sort();
@@ -726,7 +725,7 @@ export const unansweredDeletion = async t => {
 
 // The comments of a review made with `--since`: what the earlier review posted is not planned again.
 export const SECOND_LINE = { '/src/A.java': 'fixture code\na changed second line\n' };
-export const lineOne = (review, ordinal, path = '/src/A.java') => inlineMarker(review.target, { path, anchor: 'fixture code' }, ordinal);
+export const lineOne = (review, ordinal) => inlineMarker(review.target, { path: '/src/A.java', anchor: 'fixture code' }, ordinal);
 export const byMarker = rows => [...rows].sort((x, y) => x.marker.localeCompare(y.marker));
 export const holding = (f, marker) => f.azure.state.threads.filter(thread => !thread.isDeleted && thread.comments.some(c => c.content?.includes(marker))).map(thread => thread.id);
 export const skippedOnPr = (id, thread) => `- ${id}: AZPR's comment for this finding is on the PR (thread ${thread}, by the publication record); it is not planned again and remains in the summary index.`;

@@ -10,9 +10,9 @@ import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustment
 import { azureError } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
-  deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, offer, ownFinding, panelOf, panelSource,
+  deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
-  savedReviews, sleep, stageRecords, twoPullRequests, until, within, gate, unplacedAnswer, noFindings
+  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -1092,7 +1092,7 @@ test('a preview carries what it offers next for the terminal panel, as the revie
   assert.equal(f.prompts().length, prompts);
   // Posted with the command of its row: the receipt of a publication offers the next round alone, and names it.
   const posted = await f.command(publishCommand(next).name, publishCommand(next).text);
-  assert.match(posted, /\] (?:POSTED|PUBLISHED|COMPLETE)[;\n]/);
+  assert.match(posted, /\] POSTED; /);
   assert.deepEqual(noticeOf(posted).metadata.azpr.next, { review, target: offered.target, again });
   assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['again']);
   assert.match(posted, /\nThe next round, while review [a-f0-9]{8} is this conversation's current one: \/pr-review --since \(after a push, in the conversation: check which findings are fixed and review what changed\)\.\n/);

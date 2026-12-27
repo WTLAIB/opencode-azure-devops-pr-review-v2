@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { createReviewStore, processIdentity, processState } from '../src/store.mjs';
 import {
-  COMPLETE, GONE, LOOKUPS, RECEIPT, UNSETTLED_ABORT_MS, deferred, eventually, fixture, garbled, holding,
-  interruptedReceipts, leave, leftRun, reportSession, reviewFile, reviewId, runFiles, savedReview, sessionRecords,
-  sleep, slowStages, until, within, gate, unansweredDeletion
+  COMPLETE, GONE, LOOKUPS, RECEIPT, UNSETTLED_ABORT_MS, deferred, eventually, fixture, garbled,
+  interruptedReceipts, leave, leftRun, reportSession, reviewId, runFiles, savedReview, sessionRecords,
+  sleep, slowStages, within, gate, unansweredDeletion
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 const saved = (id, at, extra = {}) => ({ id, origin: 'ordinary', completedAt: at, usedAt: at, reportSessions: new Set([`ses_report_${id}`]), publication: new Map(), final: { dispositions: [] }, profile: 'review', verification: 'none', method: { kind: 'reviewers' }, ...extra });
@@ -177,7 +177,7 @@ test('the next load at a run\'s place deals with a run whose process ended: its 
   const { first } = await leave(t, directory => [leftRun(directory, 'aaaa0001'),
     leftRun(directory, 'aaaa0002', { stages: [{ sessionID: 'ses_one', role: 'azpr-review-reviewer', label: 'shard 1/2', status: 'COMPLETE' }, { sessionID: 'ses_two', role: 'azpr-review-reviewer', label: 'shard 2/2', status: 'RUNNING' }] })]);
   const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; } });
-  await g.waitFor(notices => interruptedReceipts(g).length === 2);
+  await g.waitFor(() => interruptedReceipts(g).length === 2);
   const [one, two] = ['aaaa0001', 'aaaa0002'].map(run => interruptedReceipts(g).find(notice => notice.text.startsWith(`[AZPR ${run}]`)));
   assert.equal(one.sessionID, 'ordinary');
   assert.equal(one.text, '[AZPR aaaa0001] INTERRUPTED\nReason: AZPR\'s record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n'

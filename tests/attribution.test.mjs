@@ -223,7 +223,7 @@ const final = (status = 'COMPLETE', extra = {}) => ({
   coverage: { 'azpr-review-reviewer': { assigned: 1, covered: 1, failedFiles: [], gaps: [] } }, coverageSummary: coverage(),
   dispositions: [reported('F-1'), { id: 'F-2', status: 'NEEDS_INFO', reason: 'The location check failed: /src/gone.ts does not exist at HEAD. [Runtime: not eligible for comments.]',
     partialFinding: body('F-2', 'medium'), shard: '1/1', pass: 1, localId: 'F-2', sessions: ['1/1'] }],
-  newFindings: [], findings: [finding('F-1'), finding('F-2', 'medium')], initialObservations: [], unstructuredInitials: [], ...extra,
+  initialObservations: [], unstructuredInitials: [], ...extra,
 });
 
 test('final reports show runtime-owned versions, coverage, warnings and what is no finding', () => {
@@ -301,7 +301,7 @@ test('provenance aggregates shard sessions per role and model: the passes in the
 
 // Two passes over three files in two shards. The second pass lost its second shard; the duplicate check merged its
 // report of F-1's defect into F-1, an identical record of F-3 was removed, and the rating raised F-1.
-const twoPasses = (status = 'COMPLETE', extra = {}) => final(status, {
+const twoPasses = () => final('COMPLETE', {
   method: method({ requested: ['p/a', 'p/b'], passes: [{ pass: 1, model: 'p/a', sessions: 2, failed: 0 }, { pass: 2, model: 'p/b', sessions: 2, failed: 1 }],
     duplicateCheck: { groups: 1, failed: 0, merged: 1, refused: 0 }, rating: { state: 'first', model: 'p/a', basis: 'source', sessions: 1, failed: 0, rated: 2, kept: 0 } }),
   snapshot: { ...final().snapshot, files: ['/src/a.ts', '/src/b.ts', '/src/c.ts'] },
@@ -316,7 +316,6 @@ const twoPasses = (status = 'COMPLETE', extra = {}) => final(status, {
     reported('F-3', 'low', { ratedSeverity: 'low', shard: '1/2 pass 1', sessions: ['1/2 pass 1', '1/2 pass 2'] }),
     { id: 'F-4', status: 'MERGED', mergedInto: 'F-3', reason: 'Identical in every field to F-3. [Runtime: exact duplicate.]', mergedFinding: body('F-3', 'low'), reviewerSeverity: 'low', shard: '1/2 pass 2', pass: 2, localId: 'F-2', sessions: ['1/2 pass 2'] },
   ],
-  findings: [], ...extra,
 });
 
 test('a report states status, coverage and method separately and keeps items that need information', () => {
@@ -474,12 +473,12 @@ test('a review\'s receipt says how to have the files it left out reviewed, and w
     assert.equal(notice({ ...none, reviewerFailures: { full: [], other: true } }, status), undefined, status);
     assert.equal(notice(none, status), undefined, status);
   }
-  // Nothing where every pass reviewed every file, for a run that was stopped, and for a comment run or a check.
+  // Nothing where every pass reviewed every file, for a run that was stopped, and for a check.
   assert.equal(notice({ reviewSummary: { coverage: coverage({ files: 4, passes: 2, reviewedOnce: 4, reviewedByAll: 4 }) } }), undefined);
   for (const status of ['CANCELLED', 'TIMED_OUT']) assert.equal(notice({ reviewerFailures: { full: ['p/a'], other: false } }, status), undefined, status);
   // A review that was stopped while its report was delivered stays COMPLETE.
   assert.equal(notice({ advice: { stopped: true, flag: '--publish' }, reviewerFailures: { full: ['p/a'], other: true } }), undefined);
-  for (const mode of ['comment', 'check']) assert.equal(notice({ mode, reviewerFailures: { full: ['p/a'], other: false } }), undefined, mode);
+  assert.equal(notice({ mode: 'check', reviewerFailures: { full: ['p/a'], other: false } }), undefined);
   // It stands among the run's notices, before the diagnostics and what COMPLETE means.
   const text = receipt({ since: { method: sinceMethod(), head: 'e'.repeat(40) } });
   assert.ok(text.indexOf('\nSince notice: ') < text.indexOf('\nCoverage notice: ') && text.indexOf('\nCoverage notice: ') < text.indexOf('\nPrivate debug directory: '), text);
@@ -516,7 +515,7 @@ test('a report gives the rating\'s reason under each finding whose level the rat
   // Lowered and raised with a reason; the same level, no rating, and a rating whose reason was empty: rows without one.
   const lowered = reported('F-1', 'low', { reviewerSeverity: 'high', ratedSeverity: 'low', ratingReason: why }), raised = earlier('F-2', 'high', { reviewerSeverity: 'medium', ratedSeverity: 'high', ratingReason: 'It loses stored data.' });
   const others = [reported('F-3', 'high', { ratedSeverity: 'high' }), reported('F-4'), reported('F-5', 'low', { reviewerSeverity: 'high', ratedSeverity: 'low' })];
-  const review = rows => final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head: 'e'.repeat(40) }, dispositions: rows, findings: [] });
+  const review = rows => final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head: 'e'.repeat(40) }, dispositions: rows });
   const bare = ({ ratingReason: _reason, ...row }) => row;
   for (const [language, label] of Object.entries(labels)) {
     const report = renderFinalReport(review([lowered, raised, ...others]), language), plain = renderFinalReport(review([lowered, raised, ...others].map(bare)), language);
@@ -744,9 +743,8 @@ test('a review\'s receipt carries coverage and verification on its first line, i
   assert.match(text, /\/pr-comment 12345678 --publish/);
   // Nothing recommends another mode for verification any more, whatever the findings and the comment step.
   assert.doesNotMatch(text, /Verification hint|quick review|independently verified|verifier/i);
-  // A check and a comment run are no reviews: their first line is the status alone.
+  // A check is no review: its first line is the status alone.
   assert.match(renderReceipt({ ...run(), mode: 'check', profile: 'review' }, 'report', 'READY', '', settings), /^\[AZPR 12345678\] READY\n/);
-  assert.match(renderReceipt({ ...run(), mode: 'comment', profile: 'review', reviewSummary: { coverage: missed } }, 'report', 'PREVIEW', '', settings), /^\[AZPR 12345678\] PREVIEW\n/);
 });
 
 test('the terminal panel reads a review\'s receipt: its status, its head, the report it encloses and the sessions of every pass', () => {
@@ -854,7 +852,7 @@ test('the receipt names the stages the inactivity watchdog stopped in the pipeli
     idleStop: { idleSeconds: 600, lastActivity: 'model request 1 was sent' } });
   const first = stopped('azpr-review-reviewer', 'pass 1/2', 'ses_first'), second = stopped('azpr-review-reviewerb', 'pass 2/2', 'ses_second');
   const notice = stages => /\nInactivity notice: [^\n]*\n/.exec(renderReceipt({ ...run(), stages }, '', 'INCOMPLETE', 'Every review session failed.', { ...settings, outputLanguage: 'en' }))?.[0];
-  assert.match(notice([first, second]), /ses_first[^\n]*ses_second|pass 1\/2[^\n]*pass 2\/2/);
+  assert.match(notice([first, second]), /pass 1\/2[^\n]*pass 2\/2/);
   assert.equal(notice([second, first]), notice([first, second]), 'Whichever session the host created first.');
 });
 
@@ -1078,7 +1076,7 @@ test('the report of a --since review has its opening first, marks each earlier f
   const retired = (id, reason, extra = {}) => ({ id, review: 'abcd1234', status: 'REPORTED', reason, severity: 'high', location: 'head:/src/old.ts:4-6', summary: `Old defect ${id}`, ...extra });
   const head = 'e'.repeat(40);
   const review = (since = {}, extra = {}) => final('COMPLETE', { method: sinceMethod(since), snapshot: { ...final().snapshot, head },
-    dispositions: [earlier('F-1'), earlier('F-2', 'medium', { origin: { ...CARRIED, location: 'head:/src/a`b.ts:9' } }), reported('F-8')], findings: [finding('F-1'), finding('F-2', 'medium'), finding('F-8')], ...extra });
+    dispositions: [earlier('F-1'), earlier('F-2', 'medium', { origin: { ...CARRIED, location: 'head:/src/a`b.ts:9' } }), reported('F-8')], ...extra });
   const texts = {
     en: { checked: '**Each reported finding was checked against the source only by the reviewer that reported it.**',
       carried: '**Earlier finding:** still there, reported in review abcd1234 of `cccccccccccc`', was: ', at `` head:/src/a`b.ts:9 ``', end: '.',
@@ -1235,7 +1233,7 @@ test('the report of a --since review says of each earlier finding whether it is 
   const at = { ...CARRIED, location: 'head:/src/a.ts:3' }, older = { review: '0000aaaa', commit: 'a'.repeat(40), location: 'head:/src/a.ts:1' }, head = 'e'.repeat(40);
   const gone = (id, extra = {}) => ({ id, review: 'abcd1234', status: 'REPORTED', reason: 'fixed', severity: 'low', location: 'head:/src/old.ts:4-6', summary: `Old defect ${id}`, origin: at, check: { reason: `${id} is corrected.`, evidence: ['head:/src/new.ts:7'] }, ...extra });
   const sectionOf = (rows, retired = [], language = 'en') => {
-    const report = renderFinalReport(final('COMPLETE', { method: sinceMethod({ retired }), snapshot: { ...final().snapshot, head }, dispositions: rows, findings: [] }), language);
+    const report = renderFinalReport(final('COMPLETE', { method: sinceMethod({ retired }), snapshot: { ...final().snapshot, head }, dispositions: rows }), language);
     // Its place is after the opening and its coverage, before the list of all findings.
     const from = report.search(/\n## (?:Earlier findings|先前的發現|先前的发现)\n/), to = report.indexOf('\n## PR Review Summary\n');
     return from < 0 ? '' : report.slice(from + 1, to).trimEnd();
@@ -1305,7 +1303,7 @@ test('the report of a --since review says of each earlier finding whether it is 
   assert.deepEqual(odd.split('\n').slice(2), ['### Partly fixed: 1', '', `- **F-3** (high, ${place}) — Defect F-3`, '  - A reviewer reported it again', '', '### Cannot tell (counts as not fixed): 2', '', `- **F-1** (high, ${place}) — Defect F-1`, `- **F-2** (high, ${place}) — Defect F-2`]);
 
   // Under the finding itself: its state, where it was reported, and what is left of a partly fixed one.
-  const report = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: rows, findings: [] }), 'en');
+  const report = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: rows }), 'en');
   const line = id => new RegExp(`### ${id} — [^\\n]*\\n\\n\\*\\*Location:[^\\n]*\\n\\n(\\*\\*Earlier finding:[^\\n]*)`).exec(report)?.[1];
   const from = 'reported in review abcd1234 of `cccccccccccc`';
   assert.deepEqual(['F-1', 'F-2', 'F-3', 'F-4', 'F-9'].map(line), [`**Earlier finding:** cannot tell, ${from}.`, `**Earlier finding:** partly fixed, ${from}. What is left: One caller is left.`, `**Earlier finding:** still there, ${from}.`,
@@ -1313,7 +1311,7 @@ test('the report of a --since review says of each earlier finding whether it is 
   // Of a state that was taken over it was the earlier review whose reviewer reported the finding again.
   const taken = earlier('F-21', 'high', { ...check('open', { said: 'fixed', again: 'F-9', review: 'abcd1234' }), origin: at });
   assert.ok(sectionOf([taken]).endsWith('  - A reviewer reported it again, though the check called it fixed. The check\'s reason: Read as open. (as review abcd1234 found; nothing was pushed since)'), sectionOf([taken]));
-  const later = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: [taken], findings: [] }), 'en');
+  const later = renderFinalReport(final('COMPLETE', { method: sinceMethod(), snapshot: { ...final().snapshot, head }, dispositions: [taken] }), 'en');
   assert.match(later, /\*\*Earlier finding:\*\* still there, reported in review abcd1234 of `cccccccccccc`\./);
   assert.doesNotMatch(later, /in this review/);
 });

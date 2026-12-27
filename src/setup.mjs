@@ -1021,7 +1021,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
  * of AZPR's commands that arrives as an ordinary prompt, as the runtime does once it is loaded.
  */
 export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, testOptions = {}) {
-  const { environment = process.env, settingsWaitMs, checkTimeoutMs, releaseWaitMs = RELEASE_WAIT_MS, noticeWaitMs = NOTICE_WAIT_MS, settingsPrepared, ...runtimeOptions } = testOptions;
+  const { environment = process.env, settingsWaitMs, checkTimeoutMs, noticeWaitMs = NOTICE_WAIT_MS, settingsPrepared, ...runtimeOptions } = testOptions;
   const path = await settingsFileFor(context.options ?? {}, sourceDirectory, environment);
   const first = await settingsProblem(path);
   if (first.disabled) return async () => {};
@@ -1111,7 +1111,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
         placeholders = undefined;
         // The host may list them a moment longer. What is listed under a review command's name and is not one
         // of them is another plugin's command: the runtime will refuse to load beside it.
-        for (const until = Date.now() + releaseWaitMs; ; ) {
+        for (const until = Date.now() + RELEASE_WAIT_MS; ; ) {
           const listed = (listOf(await context.command.list()) ?? []).filter(command => Object.hasOwn(COMMANDS, command?.name));
           if (listed.every(command => command.description !== PLACEHOLDER_DESCRIPTION) || Date.now() >= until) break;
           await new Promise(done => setTimeout(done, 50));

@@ -13,7 +13,7 @@ import {
   SINCE_HEAD, byMarker, carriesAdjustments, checkedFindings, commentCommands, commentStep, defaultAnswer, defect, describedAs,
   finding, fixture, holding, holdOnce, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextRound, nextSteps,
   notAttempted, offer, offersNothing, offersRound, panelAt, panelOf, plannedSince, receiptParts, reportSession,
-  reviewFile, reviewId, roundSent, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
+  reviewFile, reviewId, roundSent, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
   stepStarted, stepsOf, threadText, twoPullRequests, within
 } from './runtime-fixture.mjs';
 
@@ -450,7 +450,7 @@ test('/pr-review --since without a URL reviews the PR of the conversation\'s cur
   // neither, as always, and nor is the check of the earlier findings.
   const given = sent.filter(packet => packet.assignment?.findingIds === undefined || packet.assignment.kind === 'duplicates');
   assert.ok(sent.filter(packet => !given.includes(packet)).every(packet => packet.prUrl === undefined && packet.userContext === undefined));
-  assert.ok(given.length === 3 && given.every(packet => packet.userContext === 'focus on the retry path' && packet.prUrl === url), JSON.stringify(sent.map(packet => [packet.prUrl, packet.userContext]).length));
+  assert.ok(given.length === 3 && given.every(packet => packet.userContext === 'focus on the retry path' && packet.prUrl === url), JSON.stringify(sent.map(packet => [packet.prUrl, packet.userContext])));
   const saved = await savedReview(f, N);
   assert.deepEqual([saved.prUrl, saved.request, saved.method.since.review], [url, '--since focus on the retry path', R]);
 });

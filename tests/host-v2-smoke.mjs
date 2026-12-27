@@ -185,7 +185,7 @@ const catalogOf = messages => [...(messages ?? []).filter(message => message.rol
 // path holds.
 const withoutWorkspaceRoot = body => body.replace(/Workspace root folder: (?:[^"\\]|\\[^n])*/g, 'Workspace root folder: <project>');
 const kindOf = payload => payload?.assignment?.kind === 'duplicates' ? 'duplicates' : payload?.assignment?.kind === 'rating' ? 'rating' : payload?.assignment?.kind === 'fix-check' ? 'check'
-  : Array.isArray(payload?.assignment?.files) ? 'review' : ['group', 'plan'].includes(payload?.commentWork?.kind) ? payload.commentWork.kind : 'chat';
+  : Array.isArray(payload?.assignment?.files) ? 'review' : payload?.commentWork?.kind === 'plan' ? 'plan' : 'chat';
 const provider = createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
@@ -288,9 +288,6 @@ const provider = createServer(async (request, response) => {
   } else if (kind === 'rating') {
     // It answers with a level for every finding, above the reviewers'.
     final = JSON.stringify({ status: 'COMPLETE', ratings: payload.assignment.findingIds.map(id => ({ id, severity: 'high', reason: '一般使用就會遺失狀態。' })), report: '' });
-  } else if (kind === 'group') {
-    // The pass before several planning pages: nothing repeats in these reviews.
-    final = JSON.stringify({ status: 'READY', groups: [] });
   } else if (kind === 'plan' && commentDiscussed && Array.isArray(payload.existingDiscussions)) {
     // Every finding is already discussed by AZPR's own comment on the PR.
     const threadId = payload.existingDiscussions.find(thread => thread.azpr && thread.path)?.threadId;
@@ -499,9 +496,8 @@ try {
     await rawApi(`/api/experimental/session/${session}/wait`, {});
     const notices = await inbox(session);
     assert.ok(notices.length === 1 && notices[0].startsWith('[AZPR] /pr-check reached OpenCode as an ordinary prompt, not as a command, so AZPR stopped it: nothing ran and no model received it.'), JSON.stringify(notices));
-    const context = await rawApi(`/api/session/${session}/context`);
-    const messages = Array.isArray(context) ? context : context?.data;
-    assert.ok(Array.isArray(messages), `The conversation's messages were not answered as a list: ${JSON.stringify(context).slice(0, 200)}`);
+    const messages = (await rawApi(`/api/session/${session}/context`)).data;
+    assert.ok(Array.isArray(messages), `The conversation's messages were not answered as a list: ${JSON.stringify(messages)?.slice(0, 200)}`);
     assert.deepEqual(messages.filter(message => message.type === 'user').map(message => message.text), [], 'The refused prompt is no message of the conversation, so no later request holds it either.');
   };
   let nativeSetup;
@@ -967,8 +963,7 @@ try {
   assert.deepEqual([nestedRequests.length, new Set(nestedRequests.map(request => request.sessionID)).size], [3, 1], 'One reviewer session: the PR\'s file, the local file, then the answer.');
   assert.ok(nestedRequests[2].lastTool.includes(NESTED_NOTE), `The native read returned the local file: ${nestedRequests[2].lastTool}`);
   // Positive control: the host did leave the instruction file in that session, with its text.
-  const nestedContext = await rawApi(`/api/session/${nestedRequests[0].sessionID}/context`);
-  const nestedMessages = Array.isArray(nestedContext) ? nestedContext : nestedContext?.data ?? [];
+  const nestedMessages = (await rawApi(`/api/session/${nestedRequests[0].sessionID}/context`)).data;
   const loaded = nestedMessages.filter(message => message.type === 'synthetic' && Array.isArray(message.metadata?.instruction?.paths));
   assert.equal(loaded.length, 1, 'OpenCode left one message with the instruction file in the reviewer\'s session.');
   assert.ok(loaded[0].text.includes(MARKS.nested) && loaded[0].metadata.instruction.paths.length === 1 && loaded[0].metadata.instruction.paths[0].endsWith(join('work', 'nested', 'AGENTS.md')), JSON.stringify(loaded[0]).slice(0, 400));

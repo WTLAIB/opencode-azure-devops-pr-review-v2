@@ -53,7 +53,7 @@ const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'hom
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = Array.from({ length: 4 }, (_, i) => `/src/file-${i}.ts`);
 // The third review of the --cleanup run: whether the second pass's last request waits, and what lets it go on.
-let secondWaits = false, released = false, letGo;
+let secondWaits = false, letGo;
 const release = new Promise(done => { letGo = done; });
 const requests = [], receipts = [];
 let child, logs = '';
@@ -84,19 +84,14 @@ const provider = createServer(async (request, response) => {
       if (results < reads && fileTool) {
         call = { name: fileTool, arguments: fileTool === 'azpr_read_diff' ? { path: assigned[results] } : { path: assigned[results], version: 'head' } };
         if (results === 1) usage = large;
-      } else if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '') && !released) {
-        // The third review of the --cleanup run: the second pass's answer waits until the fixture has deleted the first
-        // pass's session.
-        secondWaits = true;
-        await release;
-        usage = large;
-        final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
       } else if (/\bnothing-reviewed\b/.test(payload.userContext ?? '')) {
         // The second review of the --cleanup run: an answer that names no reviewed file is not a usable review.
         usage = large;
         final = { status: 'PARTIAL', coverage: { files: [], gaps: ['The fixture reviewed nothing.'] }, findings: [], report: 'Nothing was reviewed.' };
       } else {
-        // The second pass's reviewer answers after its refused summary.
+        // The second pass's reviewer answers after its refused summary; in the third review of the --cleanup run, once the
+        // fixture has deleted the first pass's session.
+        if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '')) { secondWaits = true; await release; }
         usage = large;
         final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
       }
@@ -213,7 +208,7 @@ try {
     const deleted = await fetch(`${url}/api/session/${gone}`, { method: 'DELETE', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'x-opencode-directory': dirs.work } });
     assert.ok(deleted.ok, `The host deleted the session: ${deleted.status}`);
     assert.equal(await sessions.exists(gone), false);
-    released = true; letGo();
+    letGo();
     const third = await running, after = await kept(third);
     assert.match(third, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, third);
     assert.match(third, FAILED_PASS, third);

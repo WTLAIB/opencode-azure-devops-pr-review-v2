@@ -729,7 +729,7 @@ test('renameReferences: an answer\'s own IDs outside code become the review\'s; 
     ['```js\nconst s = "```"; // F-1001\n```\nThen F-1001.', '```js\nconst s = "```"; // F-1001\n```\nThen F-1.'],
     ['```\ncode F-1002\n````\nAfter the block F-1002.', '```\ncode F-1002\n````\nAfter the block F-2.'],
     // An unclosed span is code to the end of its paragraph only; a text written next to the ID is no name.
-    ['Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1001.', 'Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1.'.replace('and F-1002;', 'and F-2;')],
+    ['Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1001.', 'Inline `F-1001` and F-2; unclosed ` F-1001\n\nNext paragraph F-1.'],
     ['見F-1002的說明。', '見F-2的說明。'],
     // Text with CRLF line ends keeps its fences; an escaped backtick opens no span; a hyphen next to an underscore
     // run makes the ID part of a name.
@@ -799,8 +799,8 @@ test('a text that names a finding merged into another names the finding that sta
   const cause = (text = 'The guard is dropped') => finding('F-1001', 'head:/src/a.ts:1', text);
   for (const [name, second, dedupe] of [
     ['an exact copy', cause(), noDuplicates],
-    ['the duplicate check', cause('The same guard is missing'), async ({ payload }) => JSON.stringify({ status: 'COMPLETE', report: '',
-      merged: [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same root cause and correction.' }].filter(() => payload.assignment.findingIds.includes('F-2')) })],
+    ['the duplicate check', cause('The same guard is missing'), async () => JSON.stringify({ status: 'COMPLETE', report: '',
+      merged: [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same root cause and correction.' }] })],
   ]) {
     const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe,
       behave: reviewer((payload, pass) => pass === 0 ? [cause()] : [second, finding('F-1002', 'head:/src/a.ts:2', 'The retry runs twice', { evidence: 'See F-1001 for the cause.' })]) });
@@ -1114,7 +1114,7 @@ test('a parsed answer is not automatically usable: bad items degrade and a revie
   // A field that is not text is no text, however it would read once turned into one: the correction turn names it,
   // and a finding that keeps it is NEEDS_INFO. An answer whose only finding is such, and that reviewed no file, is
   // no usable review.
-  const typed = await context(t, { files: ['/src/a.ts'], behave: async ({ payload, read }) => {
+  const typed = await context(t, { files: ['/src/a.ts'], behave: async ({ read }) => {
     read('/src/a.ts');
     return JSON.stringify({ status: 'COMPLETE', coverage: { files: [], gaps: [] }, additionalFiles: [], report: '',
       findings: [{ ...finding('F-1001', 'head:/src/a.ts:2'), summary: false, evidence: [], counterevidence: {}, suggestion: false }] });
@@ -1423,7 +1423,7 @@ test('a review whose content search was refused lists that among its limitations
 // ------------------------------------------------------------------ a review of what changed since an earlier one
 
 /** The earlier review as a run copies it: a run's result, saved as the runtime saves a review. Its ID is part of none of the fixture's commits. */
-const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'], comments = [] } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
+const savedAs = (final, { id = '1234abcd', adjustments = null, models = ['p/a', 'p/b'], comments = [] } = {}) => earlierCopy({ id, profile: 'review', status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
   snapshot: final.snapshot, method: final.method, final, adjustments, provenance: { stages: models.map(model => ({ model })) } }, comments);
 /** A further run of a context that builds on an earlier review: a run of its own, and --since in the request. */
 const sinceRun = (f, earlier, more = {}) => runReview({ ...f.ctx, earlier: () => earlier }, { id: 'run67890', profile: f.run.profile, active: true, controller: new AbortController(), stages: [] }, { ...f.request, since: true, ...more });
@@ -2386,7 +2386,7 @@ test('--since: comments on the PR whose every finding is fixed and that are stil
 
 test('--since: a comment that can be closed on a file that is not among the PR\'s files any more, or that the PR deletes, is on record with the second it was posted in', async t => {
   const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, files = ['/src/a.ts', '/src/b.ts', '/src/c.ts'];
-  const f = await context(t, { files, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: reviewer((payload, pass) => (f.later ? [] : payload.assignment.files.map((path, index) => finding(`F-${index + 1}`, `${path}:3`, `Defect in ${path}`)))),
+  const f = await context(t, { files, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: reviewer(payload => (f.later ? [] : payload.assignment.files.map((path, index) => finding(`F-${index + 1}`, `${path}:3`, `Defect in ${path}`)))),
     check: checking(() => ({ state: 'fixed', reason: 'It is gone.', evidence: ['head:/src/a.ts:3'] })) });
   const first = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(rows(first), ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED']);

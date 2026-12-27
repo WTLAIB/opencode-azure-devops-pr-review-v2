@@ -1,5 +1,5 @@
-// A forward proxy for exact-host fixtures: HTTPS through CONNECT tunnels and
-// plain HTTP in absolute form, optionally requiring Basic credentials. It
+// A forward proxy for exact-host fixtures: HTTPS through CONNECT tunnels,
+// optionally requiring Basic credentials. It
 // records what a real proxy sees: tunnel targets and Proxy-Authorization, never
 // the TLS content inside a tunnel.
 import { Buffer } from 'node:buffer';
@@ -17,18 +17,10 @@ export async function fakeProxy({ credentials } = {}) {
   const allowed = header => !expected || header === expected;
   const track = socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); return socket; };
   const server = http.createServer((request, response) => {
-    const header = request.headers['proxy-authorization'] ?? null;
-    events.push({ type: 'http', target: request.url, proxyAuthorization: header });
-    if (!allowed(header)) { response.writeHead(407, { 'proxy-authenticate': 'Basic realm="fixture"' }); response.end(); return; }
-    const target = new URL(request.url);
-    const headers = { ...request.headers, host: target.host };
-    delete headers['proxy-authorization'];
-    const upstream = http.request({ hostname: target.hostname, port: target.port, path: target.pathname + target.search, method: request.method, headers }, answer => {
-      response.writeHead(answer.statusCode, answer.headers);
-      answer.pipe(response);
-    });
-    upstream.on('error', () => { response.writeHead(502); response.end(); });
-    request.pipe(upstream);
+    // Azure DevOps is reached over HTTPS alone: a plain request is recorded, for the fixture to fail on, and refused.
+    events.push({ type: 'http', target: request.url });
+    response.writeHead(502);
+    response.end();
   });
   server.on('connect', (request, socket, head) => {
     track(socket);

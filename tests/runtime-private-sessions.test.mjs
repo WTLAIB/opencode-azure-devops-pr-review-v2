@@ -8,8 +8,8 @@ import { COMMAND_NAMES } from '../src/config.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 import { fakeAzure } from './fake-azure.mjs';
 import {
-  COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, defect, finding, fixture, holding, instructionLoad,
-  leave, ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, until, unplacedAnswer
+  COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, fixture, instructionLoad,
+  ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, unplacedAnswer
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -446,7 +446,7 @@ test('a hook that cannot be registered fails the load like any other, also one f
   // OpenCode registers a hook under any name and never runs one it does not know: a registration that fails is no
   // sign of a host without that hook, and requests built outside a turn would keep AZPR's tools unnoticed.
   for (const name of ['session:compaction', 'session:generate', 'session:context']) {
-    await assert.rejects(fixture(t, { hookFailure: name }), new RegExp(`Fixture cannot register ${name.replace('.', '\\.')}`), name);
+    await assert.rejects(fixture(t, { hookFailure: name }), new RegExp(`Fixture cannot register ${name}`), name);
   }
 });
 

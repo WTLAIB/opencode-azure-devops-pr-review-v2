@@ -81,7 +81,7 @@ function server(start = {}) {
       const scripted = state.checkAnswers?.shift();
       return scripted ?? { ok: true, organization: input.organization };
     },
-    save: async ({ changes, token, organization }) => {
+    save: async ({ changes, token }) => {
       if (state.saveProblem) return { ok: false, problem: state.saveProblem };
       // Like the server part: a settings file that cannot be changed is not.
       if (!state.editable) return { ok: false, problem: status().fileProblem };
