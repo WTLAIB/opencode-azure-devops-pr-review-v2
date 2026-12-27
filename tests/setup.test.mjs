@@ -594,6 +594,18 @@ test('a settings file switched off while AZPR loads is not rewritten', async t =
   assert.equal(await readFile(f.path, 'utf8'), disabled, 'The file its user switched off stays as they saved it.');
 });
 
+test('settings that are switched off between setup\'s read and the runtime\'s read load no runtime', async t => {
+  const f = await fixture(t), usable = minimalSettings(f), list = f.context.command.list;
+  await writeSettingsFile(f, JSON.stringify(usable));
+  // Setup asks for the host's commands after its own look at the settings and before the runtime reads them.
+  f.context.command.list = async () => {
+    await writeFile(f.path, JSON.stringify({ ...usable, enabled: false }), { mode: 0o600 });
+    return list();
+  };
+  t.after(await f.setup());
+  assert.deepEqual([[...f.commands.keys()], f.agents.size, f.hooks.length, (await f.context.tool.list()).length], [['pr-setup'], 0, 0, 0]);
+});
+
 test('a load that stopped waiting for another writer accepts the completed file later; a person\'s change still blocks', async t => {
   const f = await fixture(t);
   const minimal = JSON.stringify(minimalSettings(f));

@@ -19,6 +19,7 @@ import {
   previewIds, quickSettings, receiptParts, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
   twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers
 } from './runtime-fixture.mjs';
+import { replaced } from './replaced.mjs';
 
 test('completion and /pr-stop release the rendered pages of a live review', async t => {
   for (const stop of [false, true]) {
@@ -1352,6 +1353,28 @@ test('a hung Azure DevOps read is aborted, retried and reported without blocking
   assert.equal(visible.metadata.isError, true);
   assert.match(receipt, /\] COMPLETE/);
   assert.match(receipt, /tool-timeouts=1/);
+});
+
+test('azure.concurrency and azure.callTimeoutSeconds bound the Azure DevOps calls of a review', async t => {
+  const azure = fakeAzure({ files: ['/src/A.java', '/src/B.java'] }), { fetch } = azure;
+  let active = 0, most = 0;
+  azure.fetch = async (...call) => {
+    most = Math.max(most, ++active);
+    try { await sleep(2); return await fetch(...call); } finally { active--; }
+  };
+  // The first call hangs until the timer of its limit, the last one set for eleven seconds, is run ahead of time.
+  let expire, hung = false;
+  replaced(t, globalThis, 'setTimeout', original => (callback, ms, ...rest) => { if (ms === 11000) expire = callback; return original(callback, ms, ...rest); });
+  azure.state.fail.pr = () => {
+    if (hung || !expire) return undefined;
+    hung = true;
+    setImmediate(expire);
+    return new Promise(() => {});
+  };
+  const f = await fixture(t, { azure, settings: s => { Object.assign(s.azure, { concurrency: 1, callTimeoutSeconds: 11 }); } });
+  assert.match(await f.command(), COMPLETE);
+  assert.equal(hung, true, 'A call has the limit of the settings, and one that reached it was made again.');
+  assert.equal(most, 1, 'No two calls overlap.');
 });
 
 test('a review whose PR source moved during it is COMPLETE, saved and commented on, and says so where a person reads it; a moved base stays COMPLETE', async t => {

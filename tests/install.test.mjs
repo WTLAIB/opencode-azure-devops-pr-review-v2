@@ -171,13 +171,16 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   original(s); clean(s);
 });
 
-test('replacement replaces the temporary entry symlink with a generated regular file', async () => {
+test('replacement replaces an earlier package.json and the temporary entry symlink with generated regular files', async () => {
   const s = setup(); ok(install(s, ['--settings', profile(s)]));
   rmSync(installed(s, 'server.js'), { force: true });
   symlinkSync('plugin.js', installed(s, 'server.js'));
+  const metadata = readFileSync(installed(s, 'package.json'), 'utf8');
+  writeFileSync(installed(s, 'package.json'), '{"type":"module","exports":"./plugin.js","private":true}\n');
   const settings = readFileSync(installed(s, 'settings.json'));
   ok(install(s, ['--replace']));
   await loadDirectoryEntry(s);
+  assert.equal(readFileSync(installed(s, 'package.json'), 'utf8'), metadata);
   assert.deepEqual(readFileSync(installed(s, 'settings.json')), settings);
   original(s); clean(s);
 });
@@ -561,6 +564,20 @@ test('failed replacement restores the original package and settings exactly', ()
   bad(install(s, ['--replace'], extra));
   assert.deepEqual(files.map(file => readFileSync(installed(s, file), 'utf8')), before);
   original(s); clean(s);
+});
+
+for (const args of [[], ['--replace']]) test(`a package that is only partly in place when its move fails is removed, and the directory is as it was: ${args[0] ?? 'first installation'}`, () => {
+  // Text files only, which tree() compares byte for byte.
+  const s = setup(); minimalSource(s);
+  if (args.length) ok(install(s, ['--settings', profile(s)]));
+  const before = tree(s.root), moved = join(s.temp, 'moved');
+  // As a move to another file system that fails midway: some files are at the target, and the source is still whole.
+  const extra = wrapper(s, '#!/bin/sh\ncase "$1" in --) shift;; esac\ncase "$1" in */new/plugins/azpr-v2) mkdir "$2" && cp "$1/runtime.mjs" "$1/settings.json" "$2/" && ls "$2" > "$MOVED"; exit 71;; esac\nexec /bin/mv "$@"\n');
+  bad(install(s, args, { env: { ...extra.env, MOVED: moved } }));
+  assert.equal(readFileSync(moved, 'utf8'), 'runtime.mjs\nsettings.json\n', 'The new package was partly at the target.');
+  const after = tree(s.root);
+  assert.deepEqual(Object.keys(after), Object.keys(before));
+  assert.deepEqual(Object.keys(before).filter(name => after[name] !== before[name]), [], 'Every file has its bytes and its mode.');
 });
 
 test('failed automatic recovery retains the original package and prints its recovery path', () => {

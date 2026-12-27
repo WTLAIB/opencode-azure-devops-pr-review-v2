@@ -1008,7 +1008,10 @@ test('a session created after its stage was stopped is on record and closed whil
   release.resolve();
   await eventually(async () => (await sessionRecords(f)).retried.flat().length === 2, 'The late sessions were not put on record.');
   const late = [...f.sessions.keys()];
-  assert.deepEqual((await sessionRecords(f)).retried.flat().sort(), [...late].sort(), 'A process that ended now would still know both.');
+  const { retried, names } = await sessionRecords(f);
+  assert.deepEqual(retried.flat().sort(), [...late].sort(), 'A process that ended now would still know both.');
+  // A record's name ends with its ID, and one of the same ID can replace another.
+  assert.equal(new Set(names.map(name => name.slice(name.lastIndexOf('-') + 1))).size, 2, `Each is recorded under an ID of its own: ${names.join()}`);
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: late[0], prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/);
   stalled.resolve();
   await eventually(async () => !f.sessions.size && !(await sessionRecords(f)).retried.length, 'The late sessions or their records stayed.');

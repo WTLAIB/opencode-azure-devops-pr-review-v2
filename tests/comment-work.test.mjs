@@ -1455,9 +1455,13 @@ test('locations and source windows', () => {
   assert.deepEqual(parseLocation('head:/src/a.ts:12-14'), { side: 'head', path: '/src/a.ts', start: 12, end: 14 });
   assert.deepEqual(parseLocation('/src/a.ts:7'), { side: 'head', path: '/src/a.ts', start: 7, end: 7 });
   assert.deepEqual(parseLocation('head:/src/a.ts'), { side: 'head', path: '/src/a.ts', start: null, end: null });
+  // Several leading slashes are one.
+  assert.deepEqual(parseLocation('head://src/a.ts:3'), { side: 'head', path: '/src/a.ts', start: 3, end: 3 });
   // A BASE location keeps its side, so HEAD source is never shown for BASE line numbers.
   assert.deepEqual(parseLocation('base:/src/old.ts:3'), { side: 'base', path: '/src/old.ts', start: 3, end: 3 });
   for (const nothing of ['somewhere', '', 'head:']) assert.equal(parseLocation(nothing), null, nothing);
+  // A path with one of these characters names no file.
+  for (const character of ['\0', '\r', '\n']) assert.equal(parseLocation(`head:/src/a${character}b.ts:3`), null, JSON.stringify(character));
   // A range stays as it was written, a reversed one too.
   assert.deepEqual(parseLocation('head:/a.ts:3-2'), { side: 'head', path: '/a.ts', start: 3, end: 2 });
   const small = sourceWindow('a\nb\nc\n', { start: 2 });

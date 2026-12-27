@@ -38,6 +38,22 @@ test('concurrent metrics writers keep the newest 20 commands and leave unrelated
   await assert.rejects(savePerformance(directory, { ...row(2), id: '../elsewhere' }), /Invalid performance/);
 });
 
+test('pruning statistics passes over a record that another process removed meanwhile, and removes the others beyond the limit', async t => {
+  const directory = await root(t), dir = join(directory, 'metrics');
+  const row = i => ({ id: i.toString(16).padStart(8, '0'), endedAt: new Date(1700000000000 + i).toISOString() });
+  const name = i => `azpr-${1700000000000 + i}-${row(i).id}.json`;
+  for (let i = 3; i <= 22; i++) await savePerformance(directory, row(i));
+  for (const i of [1, 2]) await writeFile(join(dir, name(i)), '');
+  // Record 2 is the first to be pruned. It goes right after the save listed the directory.
+  const restore = replaced(t, fsPromises, 'readdir', original => async (path, ...rest) => {
+    const entries = await original(path, ...rest);
+    if (path === dir) await rm(join(dir, name(2)));
+    return entries;
+  });
+  try { await savePerformance(directory, row(23)); } finally { restore(); }
+  assert.deepEqual((await readdir(dir)).sort(), Array.from({ length: 20 }, (_, i) => name(i + 4)));
+});
+
 test('interrupted statistics leave the previous complete file and recent writers alone', async t => {
   const directory = await root(t), dir = join(directory, 'metrics');
   const summary = { id: '1234abba', endedAt: new Date(1700000000000).toISOString() };

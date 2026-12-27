@@ -226,6 +226,14 @@ test('client: pinned api-version and Basic PAT, paged change list, threads and e
   assert.equal(r.azureCalls, azure.state.calls.length);
 });
 
+test('a snapshot is refused where Azure DevOps answers without an iteration list or without a change list, never taken for a PR without files', async () => {
+  for (const [route, message] of [['iterations', 'Azure DevOps returned no iteration list.'], ['changes', 'Azure DevOps returned no change list.']]) {
+    const azure = fakeAzure();
+    azure.state.fail[route] = () => ({ status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{}' });
+    await assert.rejects(client(azure).snapshot(run(), target), { name: 'AzureError', message });
+  }
+});
+
 test('client errors: a rejected PAT and not-found are permanent; 5xx, throttling and network failures retry reads only', async () => {
   const records = [];
   const azure = fakeAzure();
@@ -504,6 +512,13 @@ test('proxy, TLS and connection failures are classified with what to change', as
   await assert.rejects(refused.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === false && /set azure\.proxy\.$/.test(error.message));
   const viaProxy = failing(() => { throw bun('ECONNREFUSED', 'Unable to connect.'); }, proxy);
   await assert.rejects(viaProxy.c.threads(run(), snapshot), error => /after 3 attempts\. Check that the proxy http:\/\/10\.1\.2\.3:80 \(azure\.proxy\) is reachable\.$/.test(error.message));
+  // Bun has a code of its own for a connection that could not be opened: it means the same.
+  const unopened = failing(() => { throw bun('FailedToOpenSocket', 'Was there a typo in the url or port?'); }, proxy);
+  await assert.rejects(unopened.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => {
+    assert.deepEqual([error.kind, error.uncertain], ['network', false], 'Nothing was sent.');
+    assert.match(error.message, /network error \(FailedToOpenSocket\)\. Check that the proxy http:\/\/10\.1\.2\.3:80 \(azure\.proxy\) is reachable\.$/);
+    return true;
+  });
   const reset = failing(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); });
   await assert.rejects(reset.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === true && !/azure\.proxy/.test(error.message),
     'A reset after sending stays uncertain and gets no proxy hint.');

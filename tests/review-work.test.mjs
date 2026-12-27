@@ -379,7 +379,9 @@ test('a run remembers for its receipt whose context a single file filled, in the
 });
 
 test('a moved source changes no status: the review stays one of the reviewed commit and records what it saw; a moved base is a warning', async t => {
-  const behave = reviewer(() => [finding('F-1', 'head:/src/a.ts:1'), finding('F-2', 'head:/src/b.ts:1')]);
+  // A finding's file is told from its location in every form: a line, a range, and one in BASE.
+  const found = reviewer(() => [finding('F-1', 'head:/src/a.ts:1'), finding('F-2', 'head:/src/b.ts:1-2'), finding('F-3', 'base:/src/b.ts:2')]);
+  const behave = async input => { input.read('/src/b.ts', 'base'); return found(input); };
   const moved = await context(t, { files: ['/src/a.ts', '/src/b.ts'], behave });
   moved.azure.state.afterVersions = { base: 'd'.repeat(40) };
   const drift = await runReview(moved.ctx, moved.run, moved.request);
@@ -394,13 +396,13 @@ test('a moved source changes no status: the review stays one of the reviewed com
   const final = await runReview(changed.ctx, changed.run, changed.request);
   assert.equal(final.status, 'COMPLETE');
   assert.equal(final.snapshot.head, 'b'.repeat(40), 'The review stays one of the reviewed commit.');
-  assert.deepEqual(rows(final), ['F-1:REPORTED', 'F-2:REPORTED']);
+  assert.deepEqual(rows(final), ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED']);
   assert.deepEqual(final.initialObservations, [], 'A COMPLETE review keeps no reference observations.');
   assert.deepEqual(final.sourceMoved, { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, checkedAt: final.freshness.checkedAt,
-    files: ['/src/b.ts', '/docs/notes.md'], complete: true, findings: ['F-2'] });
+    files: ['/src/b.ts', '/docs/notes.md'], complete: true, findings: ['F-2', 'F-3'] });
   // On record only: the review's warnings are what comment planning is given, and nobody reviewed what changed.
   assert.ok(!final.reviewWarnings.some(message => /moved|\/docs\/notes\.md/.test(message)), JSON.stringify(final.reviewWarnings));
-  assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2. Publication posts an inline comment only where the lines it quotes did not change.');
+  assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2, F-3. Publication posts an inline comment only where the lines it quotes did not change.');
   // The comparison is between the two iterations, named on its request.
   assert.deepEqual(changed.azure.state.calls.filter(call => call.query.$compareTo).map(call => [call.path.split('/').slice(-2).join('/'), call.query.$compareTo]), [['2/changes', '1']]);
   // A finding on a file that was renamed meanwhile is among those named, whichever of two entries of the new path says so.
