@@ -785,6 +785,9 @@ test('a session whose deletion OpenCode never answered stays closed to commands,
   await eventually(() => removed.includes(f.unanswered), 'Tried again at the pass after the load.');
   await assert.rejects(typed(g), /This reviewer session is being deleted: its run has ended/);
   assert.match(await g.command('pr-comment', '--list', report), /Reviews saved for this conversation \(1\)/, 'The review\'s own session still works.');
+  // Evicted with its review, its sessions are asked to be deleted.
+  for (let n = 1; n <= 20; n++) assert.match(await g.command('pr-review', f.azure.prUrl(), `origin-${n}`), COMPLETE);
+  assert.ok(removed.includes(report));
   // Once OpenCode deletes it, no record names it any more.
   refuse = false;
   assert.match(await g.command('pr-check'), /\] READY\n/);
