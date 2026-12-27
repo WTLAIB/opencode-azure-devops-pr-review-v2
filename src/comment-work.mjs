@@ -1,12 +1,11 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
 import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf } from './comments.mjs';
 import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, PAGE_CHARACTERS } from './comment-data.mjs';
-import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
+import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha, text, MARKER_PATTERN } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
-import { parseModelJSON, syntaxProblem } from './output.mjs';
-import { rangeMapper } from './diff.mjs';
+import { parseModelJSON, parseRepairPrompt, syntaxProblem } from './output.mjs';
+import { rangeMapper, splitLines } from './diff.mjs';
 
-const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
 // page's working set; every remaining finding gets its own page.
 export const PLANNING_FINDINGS_PER_PAGE = 4;
@@ -19,7 +18,6 @@ const canonical = value => Array.isArray(value) ? value.map(canonical)
 const evidenceKeys = evidence => [...new Set(evidence.map(item =>
   JSON.stringify([item.tool, canonical(item.input), item.result?.sha256])))].sort();
 
-const MARKER = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
 const INLINE_BUDGET = 40000;
 // The findings of the grouping pass are always inline. Above this size they go without the evidence, and a
 // list that is still larger is not grouped: the pass never gets a reference it would have to read first.
@@ -45,7 +43,7 @@ export function discussionDigest(threads) {
     // is the comment without a parent.
     const numbered = thread.comments.some(comment => comment?.id === 1);
     const opening = comments.find(comment => numbered ? comment.id === 1 : !(comment.parentCommentId > 0));
-    const alsoAt = context.filePath && opening?.content.match(MARKER) ? listedPlaces(opening.content) : [];
+    const alsoAt = context.filePath && opening?.content.match(MARKER_PATTERN) ? listedPlaces(opening.content) : [];
     // What a thread is about is said by the comment that opened it, also when a reply comes first in the
     // response: the author, the excerpt and the listed places are that one comment's.
     const lead = opening ?? comments[0];
@@ -54,8 +52,8 @@ export function discussionDigest(threads) {
       ...(context.filePath ? { path: context.filePath, line: context.rightFileStart?.line ?? context.leftFileStart?.line ?? null } : {}),
       author: lead.author?.displayName ?? lead.author?.uniqueName ?? null,
       comments: comments.length,
-      azpr: comments.some(comment => comment.content.match(MARKER)),
-      excerpt: lead.content.replace(MARKER, '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      azpr: comments.some(comment => comment.content.match(MARKER_PATTERN)),
+      excerpt: lead.content.replace(MARKER_PATTERN, '').replace(/\s+/g, ' ').trim().slice(0, 300),
       ...(alsoAt.length ? { alsoAt } : {}),
     });
   }
@@ -161,17 +159,9 @@ export function candidatePages(findings, candidates) {
   return { pages, offered };
 }
 
-/** The lines of a text as `sourceWindow` numbers them: a line break at the end begins no line. */
-const sourceLines = text => {
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  return lines;
-};
-const lineTotal = text => sourceLines(text).length;
-
 /** Numbered source lines: the whole file when small, else a window around the lines. */
 export function sourceWindow(text, { start = null, end = null, context = 25, wholeFileLines = 400 } = {}) {
-  const lines = sourceLines(text);
+  const lines = splitLines(text);
   let first = 1, last = lines.length;
   if (lines.length > wholeFileLines) {
     if (start) { first = Math.max(1, start - context); last = Math.min(lines.length, (end ?? start) + context); }
@@ -299,7 +289,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     const lineCounts = new Map();
     for (const path of paths) {
       const head = await source(path);
-      if (head !== null) lineCounts.set(path, lineTotal(head));
+      if (head !== null) lineCounts.set(path, splitLines(head).length);
     }
     // A place the file does not have is none, which may leave another finding without its partner.
     eligible = usable(eligible.filter(finding => (at => at.end <= (lineCounts.get(at.path) ?? 0))(parseLocation(finding.location))));
@@ -320,7 +310,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
           async evaluate(answer) {
             const { result, issues, corrections } = evaluateGrouping(answer, { findings: eligible });
             // A parsed answer is usable: if a correction turn fails, it is finalized as it is.
-            return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: issues.length ? groupingRepairPrompt(issues, { parseOnly: !result && syntaxProblem(issues) }) : undefined };
+            return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: !issues.length ? undefined : !result && syntaxProblem(issues) ? parseRepairPrompt(issues) : groupingRepairPrompt(issues) };
           },
           async finalize(answer) {
             const { result, corrections } = evaluateGrouping(answer, { findings: eligible, final: true });
@@ -415,7 +405,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         async evaluate(answer) {
           const { result, issues, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options });
           // A parsed page is usable: if a correction turn fails, it is finalized as it is, item by item.
-          return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: issues.length ? planRepairPrompt(issues, { parseOnly: !result && syntaxProblem(issues) }) : undefined };
+          return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: !issues.length ? undefined : !result && syntaxProblem(issues) ? parseRepairPrompt(issues) : planRepairPrompt(issues) };
         },
         async finalize(answer) {
           const { result, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options, final: true });

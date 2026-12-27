@@ -29,6 +29,9 @@ const RETRY = 'retry';
 // with it (`<id>.claim.<claimant>.json`, the claimant's identity as base64url-encoded JSON). Anything else there,
 // such as the temporary file of a write, is no record.
 const RUN_FORMAT = 1;
+// What a file system without hard links answers to `link`.
+const NO_HARD_LINKS = ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'];
+const REVIEW_FILE = /^[a-f0-9]{8}\.json$/;
 const RUN_NAME = /^([a-f0-9]{8})\.json$/, CLAIM_NAME = /^([a-f0-9]{8})\.claim\.([A-Za-z0-9_-]+)\.json$/;
 
 // The start time of a process (field 22 of /proc/<pid>/stat, in clock ticks since the boot), or undefined where
@@ -97,6 +100,7 @@ export function stateRoot(env = process.env) {
   return join(base, 'opencode', 'azpr-v2');
 }
 
+const ofThisUser = info => { const uid = process.getuid?.(); return uid === undefined || info.uid === uid; };
 const checksum = value => createHash('sha256').update(value).digest('hex');
 const inside = (root, path) => { const rel = relative(root, path); return rel && !rel.startsWith('..') && !isAbsolute(rel); };
 
@@ -152,8 +156,7 @@ export function createReviewWrites() {
 export async function privateDirectory(path, { link = false } = {}) {
   await mkdir(path, { recursive: true, mode: 0o700 });
   const look = () => (link ? stat(path) : lstat(path));
-  const uid = process.getuid?.();
-  const own = info => info.isDirectory() && (uid === undefined || info.uid === uid);
+  const own = info => info.isDirectory() && ofThisUser(info);
   let info = await look();
   if (!own(info)) throw new Error(`${path} is not a directory of this user.`);
   if (!(info.mode & 0o022)) return;
@@ -176,8 +179,7 @@ async function readOwn(path) {
   catch (error) { if (error?.code === 'ELOOP') throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' }); throw error; }
   try {
     const info = await handle.stat();
-    const uid = process.getuid?.();
-    if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' });
+    if (!info.isFile() || !ofThisUser(info) || (info.mode & 0o022)) throw Object.assign(new Error(`${path} is not a file of AZPR's own.`), { code: 'ENOTOWN' });
     return await handle.readFile('utf8');
   } finally { await handle.close(); }
 }
@@ -241,8 +243,8 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   const made = await writeFile(probe, '', { mode: 0o600, flag: 'wx' }).then(() => true, () => false);
   if (made) {
     try {
-      const info = await lstat(probe), uid = process.getuid?.();
-      if (!info.isFile() || (uid !== undefined && info.uid !== uid) || (info.mode & 0o022)) throw new Error(`files in ${root} stay writable by others: its file system keeps no modes.`);
+      const info = await lstat(probe);
+      if (!info.isFile() || !ofThisUser(info) || (info.mode & 0o022)) throw new Error(`files in ${root} stay writable by others: its file system keeps no modes.`);
     } finally { await rm(probe, { force: true }).catch(() => {}); }
   }
   // The records of runs are new in 0.5.5: where their directory cannot be made, or is not AZPR's own, the rest of the
@@ -265,7 +267,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
   }
 
   async function listReviews() {
-    const files = (await readdir(dirs.reviews).catch(() => [])).filter(name => /^[a-f0-9]{8}\.json$/.test(name));
+    const files = (await readdir(dirs.reviews).catch(() => [])).filter(name => REVIEW_FILE.test(name));
     const reviews = (await Promise.all(files.map(readReview))).filter(Boolean);
     return reviews.sort((a, b) => String(a.completedAt ?? '').localeCompare(String(b.completedAt ?? '')));
   }
@@ -298,7 +300,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       catch (error) {
         if (error?.code === 'EEXIST') return false;
         // A file system without hard links: created exclusively all the same, though not in one step.
-        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(error?.code)) throw error;
+        if (!NO_HARD_LINKS.includes(error?.code)) throw error;
         try { await writeFile(path, runText(record), { mode: 0o600, flag: 'wx' }); return true; }
         catch (again) { if (again?.code === 'EEXIST') return false; throw again; }
       } finally { await rm(temporary, { force: true }).catch(() => { /* The record is made or not; a temporary file left over is no record. */ }); }
@@ -359,7 +361,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       const target = runFile(`${id}.json`);
       try { await link(runFile(name), target); }
       catch (error) {
-        if (error?.code === 'EEXIST' || !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(error?.code)) throw error;
+        if (error?.code === 'EEXIST' || !NO_HARD_LINKS.includes(error?.code)) throw error;
         // A file system without hard links: the name is free by a look, and taken by a rename.
         if (await lstat(target).then(() => true, () => false)) throw Object.assign(new Error(`${target} exists.`), { code: 'EEXIST' });
         await rename(runFile(name), target);
@@ -413,7 +415,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       // Only a regular file is opened: an entry of another kind (a link, a pipe) leaves the whole sweep for later.
       const referenced = new Set();
       try {
-        for (const name of (await readdir(dirs.reviews)).filter(file => /^[a-f0-9]{8}\.json$/.test(file))) {
+        for (const name of (await readdir(dirs.reviews)).filter(file => REVIEW_FILE.test(file))) {
           let raw;
           try {
             if (!(await lstat(join(dirs.reviews, name))).isFile()) return [];

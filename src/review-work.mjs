@@ -8,15 +8,14 @@
  * with entry i. No stage verifies a finding: the runtime never judges whether a
  * defect is real.
  */
-import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
+import { reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
 import { searchLimitation, stageName } from './attribution.mjs';
-import { listedWhole, openThreads, threadPlaces } from './azure.mjs';
-import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
+import { listedWhole, openThreads, text, threadPlaces } from './azure.mjs';
+import { splitLines } from './diff.mjs';
+import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, parseRepairPrompt, locationPath, FINDING_FIELDS } from './output.mjs';
 import { applyChecks, batchLabel, batchRunner, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
-import { splitsWork } from './session.mjs';
 import { prepareSince, undecided, fixedComments, markUnchangedCode, LOCATION } from './since.mjs';
 
-const text = value => typeof value === 'string' && value.trim().length > 0;
 /**
  * How a reviewer session is named in notices, titles and receipts: which reviewer it is (its pass, when a mode has
  * several) and which part of the changed files it reviews (its shard, when there are several; a split part adds a
@@ -82,30 +81,16 @@ async function prepareSnapshot(ctx, run, request) {
  * gives the review's IDs once every pass has answered.
  */
 function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }) {
-  const { runStage, progress, settings } = ctx;
+  const { settings } = ctx;
   const changes = new Map(snapshot.changes.map(change => [change.path, change]));
-  async function reviewTask(task) {
-    const payload = {
+  return batchRunner(ctx, run, task => ({
+    payload: {
       prUrl: request.prUrl, userContext: request.userContext, outputLanguage: settings.outputLanguage, snapshot: modelSnapshot,
       assignment: { shard: `${task.index + 1}/${task.count}${task.part ?? ''}`, files: task.files, changes: task.files.map(path => changes.get(path)).filter(Boolean),
         firstFindingId: `${LOCAL_PREFIX}-${task.base ?? 1}`, discoverFiles: !snapshot.filesComplete },
-    };
-    try {
-      const result = await runStage(run, task.role, payload, handlerFor(task), { label: sessionLabel(task) });
-      return { task, result };
-    } catch (error) {
-      if (!run.active) throw error;
-      if (splitsWork(error?.failureClass) && task.files.length > 1) {
-        const middle = Math.ceil(task.files.length / 2);
-        const reached = error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit';
-        progress(run, `${stageName(ROLES[task.role].label, sessionLabel(task))} ${reached} on ${task.files.length} files; splitting that part in two.`);
-        const halves = [task.files.slice(0, middle), task.files.slice(middle)].map((files, half) => ({ ...task, files, part: `${task.part ?? ''}${half ? 'b' : 'a'}` }));
-        return { children: halves };
-      }
-      return { task, error };
-    }
-  }
-  return reviewTask;
+    },
+    handler: handlerFor(task),
+  }), { key: 'files', labelOf: sessionLabel, split: 'files; splitting that part in two' });
 }
 
 /**
@@ -214,11 +199,6 @@ async function openComments(ctx, run, snapshot, { comments, retired }) {
 
 // The prefix of finding IDs: an answer numbers its own findings F-1, F-2, …, and the review's IDs use it too.
 const LOCAL_PREFIX = 'F';
-const lineCount = source => {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  return lines.length;
-};
 export const REPORTED_REASON = 'Reported by its reviewer, which checked it against the source it read; it passed the runtime\'s format and source checks. No separate verification ran.';
 
 /**
@@ -252,7 +232,7 @@ export async function checkLocation(finding, { snapshot, azure, run, reads }) {
     return { problem: `${path} is ${file.binary ? 'a binary file' : 'larger than AZPR reads'} at ${label}, so its lines cannot be read: locate the finding at the readable code or configuration that supports it, or move it to report.`, repairable: true };
   }
   if (!start) return { problem: `location ${finding.location} needs a line or line range.`, repairable: true };
-  const lines = lineCount(file.text);
+  const lines = splitLines(file.text).length;
   if (end < start || end > lines) return { problem: `lines ${start}${end === start ? '' : `-${end}`} are outside ${path} at ${label}, which has ${lines} line(s).`, repairable: true };
   if (!reads?.has(`${version}\n${path}`)) {
     return { problem: `this session did not read ${path} at ${label} with azpr_read_diff or azpr_read_file; read it and confirm the location, or move the concern to report.`, repairable: true };
@@ -294,7 +274,7 @@ export async function evaluateReview(answer, { task, snapshot, azure, run, reads
   const uncovered = task.files.filter(path => !result.coverage.files.includes(path));
   const unfinished = result.status === 'PARTIAL' && (result.coverage.gaps.length > 0 || uncovered.length > 0);
   return { result: checked, issues: all, usable,
-    repairPrompt: all.length ? reviewRepairPrompt(all, { parseOnly: !result.structured && syntaxProblem(all) }) : undefined,
+    repairPrompt: !all.length ? undefined : !result.structured && syntaxProblem(all) ? parseRepairPrompt(all) : reviewRepairPrompt(all),
     ...(usable && !all.length && unfinished ? { followUp: { prompt: reviewFollowUpPrompt({ gaps: result.coverage.gaps, uncovered }), gaps: result.coverage.gaps, uncovered } } : {}) };
 }
 
@@ -396,7 +376,7 @@ function placeKey(entry) {
 function byPlaceAndSource(a, b) {
   const x = placeKey(a), y = placeKey(b);
   return x.located - y.located || x.side - y.side || (x.path < y.path ? -1 : x.path > y.path ? 1 : 0) || x.start - y.start || x.end - y.end ||
-    a.task.pass - b.task.pass || a.task.index - b.task.index || ((a.task.part ?? '') < (b.task.part ?? '') ? -1 : (a.task.part ?? '') > (b.task.part ?? '') ? 1 : 0) || a.position - b.position;
+    byPass(a, b) || a.position - b.position;
 }
 
 /**
@@ -498,7 +478,7 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
           const { result, issues } = evaluateRatings(answer, { ids });
           // Usable where it rated something: its valid ratings stand if a correction turn fails.
           return { result, issues, usable: result.ratings.length > 0,
-            repairPrompt: issues.length ? ratingRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
+            repairPrompt: !issues.length ? undefined : !result.structured && syntaxProblem(issues) ? parseRepairPrompt(issues) : ratingRepairPrompt(issues) };
         },
       },
     };
@@ -771,7 +751,7 @@ export async function runReview(ctx, run, request) {
             const { result, issues } = evaluateDuplicates(answer, { ids, sessions });
             // Usable where it decided something: its valid merges stand if a correction turn fails.
             return { result, issues, usable: result.decided === true,
-              repairPrompt: issues.length ? duplicateRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
+              repairPrompt: !issues.length ? undefined : !result.structured && syntaxProblem(issues) ? parseRepairPrompt(issues) : duplicateRepairPrompt(issues) };
           },
         }, { label: task.count > 1 ? `group ${task.index + 1} of ${task.count}` : '' });
         return { ...task, result };

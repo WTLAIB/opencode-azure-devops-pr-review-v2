@@ -1,15 +1,14 @@
 // Comment plans: per-item validation, stable markers and saved publication text.
 import { createHash } from 'node:crypto';
-import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, describeReview, namesEarlier, madeSince } from './attribution.mjs';
-import { targetKey } from './azure.mjs';
-import { parseModelJSON, canonicalKey, parseRepairPrompt, isObject } from './output.mjs';
+import { renderReviewSummary, summaryRows, publicationEntries, renderOtherPlaces, listablePlace, OTHER_PLACES_HEADINGS, namesEarlier, madeSince, pick, severityIcons } from './attribution.mjs';
+import { targetKey, text as nonempty, MARKER_PATTERN } from './azure.mjs';
+import { argumentValues } from './comment-data.mjs';
+import { parseModelJSON, canonicalKey, isObject } from './output.mjs';
 
-const nonempty = v => typeof v === 'string' && v.trim().length > 0;
 const positive = v => Number.isSafeInteger(v) && v > 0;
 export const INLINE_SOFT_LIMIT = 1200;
 export const INLINE_HARD_LIMIT = 4000;
 const SUMMARY_NOTE_LIMIT = 1200;
-const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 const markerTag = fingerprint => `<!-- azpr-comment:${fingerprint} -->`;
 const escapeComments = value => value.replaceAll('<!--', '&lt;!--').replaceAll('-->', '--&gt;');
@@ -344,8 +343,7 @@ export function commentToken(review) {
  * that notice, which no model reads.
  * `plan` says that the review has no preview yet: planning one comes first, so nothing can be posted.
  * `publish` says whether the preview can be posted as it is (`held` leaves that out, as the text does),
- * `posts` how many comment items it holds, `target` which review and PR it is, in the runtime's words, and
- * `adjust` whether its findings can still be adjusted (not once its publication has started).
+ * `posts` how many comment items it holds, and `adjust` whether its findings can still be adjusted (not once its publication has started).
  * `findings` are the findings this review can publish: each with the level it is published at, the level the
  * review gave it where a person changed that (`original`), whether a person left it out (`excluded`), and its
  * summary, which is the review's text and is only ever shown. `state` is the word for the review's comments as
@@ -358,9 +356,7 @@ export function previewActions(review, { held = false, plannable = true } = {}) 
   const { excluded, severity } = adjustmentsOf(review);
   const left = new Set(excluded);
   return {
-    review: review.id,
     state: commentToken(review),
-    target: describeReview(review),
     // Planning and adjusting need a model of the review's mode (`plannable`); posting a saved preview needs none.
     plan: !review.plan && plannable,
     publish: Boolean(review.plan) && !held && !everyFindingExcluded(review),
@@ -653,7 +649,6 @@ const UNSEEN_TEXT = [
   // A comment, declaration, processing instruction or malformed end tag, which a browser does not show.
   ['HTML that hides text', [/<[!?]|<\/(?![a-z])/i], {}],
 ];
-const OWN_MARKER = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
 // The named character references for ASCII punctuation, tab and line feed: besides
 // letters and digits, the only characters the script-link and mention checks read.
 const NAMED_REFERENCES = Object.freeze({
@@ -826,7 +821,7 @@ function codeSpans(paragraph) {
 /** The saved items whose text automatic publication leaves to a person: { marker, reason } each. */
 export function automaticPublicationProblems(plan) {
   return publicationItems(plan).flatMap(item => {
-    const text = item.content.replace(OWN_MARKER, ''), shown = withoutCode(text);
+    const text = item.content.replace(MARKER_PATTERN, ''), shown = withoutCode(text);
     const forms = { all: [text, decodedText(text)], shown: [shown, decodedText(shown)] };
     const kinds = UNSEEN_TEXT.filter(([, patterns, { decoded, code, url }]) => {
       const [plain, decodedForm] = code ? forms.all : forms.shown;
@@ -904,12 +899,6 @@ export function summaryMarker(target, head, inlineMarkers) {
   return markerTag(hash([targetKey(target), 'summary', head, [...inlineMarkers].sort()]));
 }
 
-function argumentStrings(value) {
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) return value.flatMap(argumentStrings);
-  return isObject(value) ? Object.values(value).flatMap(argumentStrings) : [];
-}
-
 /**
  * Resolve a quoted anchor against source text observed during the review.
  * Prefer the declared lines; otherwise accept one unique matching range.
@@ -919,7 +908,7 @@ export function restoreAnchor(comment, review) {
   const forms = new Set([trim(comment.anchor), trim(comment.anchor.replace(/\\"/g, '"'))]);
   const count = comment.endLine - comment.startLine + 1;
   const observations = (review.toolText ?? []).filter(observation => {
-    const values = argumentStrings(observation.input);
+    const values = argumentValues(observation.input);
     return values.includes(review.snapshot.head) && (values.includes(comment.path) || values.includes(comment.path.replace(/^\//, ''))) &&
       typeof observation.output === 'string';
   });
@@ -1324,27 +1313,20 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
   if (note && !allowSummary) corrections.push({ action: 'drop-unallowed-summary' });
   else if (note && !summary) corrections.push({ action: 'drop-invalid-summary-note' });
   let summaryDetails = nonempty(value.summaryDetails) ? escapeComments(value.summaryDetails.trim()) : '';
-  // A finding a person excluded appears nowhere in the summary either; after repairs the text that names it is dropped.
-  for (const [field, text] of [['summary', summary], ['summaryDetails', summaryDetails]]) {
-    const named = namedExcluded(text, excluded);
+  // A finding a person excluded appears nowhere in the summary either, nor one that is none of this review's any
+  // more; after repairs the text that names it is dropped.
+  for (const [ids, kind, why] of [[excluded, 'excluded', () => 'a person excluded from publication'],
+    [retired, 'retired', one => `${one ? 'is no finding' : 'are no findings'} of this review any more`]]) for (const field of ['summary', 'summaryDetails']) {
+    const named = namedExcluded(field === 'summary' ? summary : summaryDetails, ids), one = named.length === 1;
     if (!named.length) continue;
-    if (!final) issues.push(`${field} names ${named.join(', ')}, which a person excluded from publication; leave ${named.length === 1 ? 'it' : 'them'} out.`);
-    else if (field === 'summary') { summary = undefined; corrections.push({ action: 'drop-summary-note-naming-excluded', findingIds: named }); }
-    else { summaryDetails = ''; corrections.push({ action: 'drop-summary-details-naming-excluded', findingIds: named }); }
-  }
-  // The same for a finding that is none of this review's any more.
-  for (const field of ['summary', 'summaryDetails']) {
-    const named = namedExcluded(field === 'summary' ? summary : summaryDetails, retired);
-    if (!named.length) continue;
-    if (!final) issues.push(`${field} names ${named.join(', ')}, which ${named.length === 1 ? 'is no finding' : 'are no findings'} of this review any more; leave ${named.length === 1 ? 'it' : 'them'} out.`);
-    else if (field === 'summary') { summary = undefined; corrections.push({ action: 'drop-summary-note-naming-retired', findingIds: named }); }
-    else { summaryDetails = ''; corrections.push({ action: 'drop-summary-details-naming-retired', findingIds: named }); }
+    if (!final) issues.push(`${field} names ${named.join(', ')}, which ${why(one)}; leave ${one ? 'it' : 'them'} out.`);
+    else if (field === 'summary') { summary = undefined; corrections.push({ action: `drop-summary-note-naming-${kind}`, findingIds: named }); }
+    else { summaryDetails = ''; corrections.push({ action: `drop-summary-details-naming-${kind}`, findingIds: named }); }
   }
   return { result: { status, comments, skipped, summary, summaryDetails, ...(continuation ? { continuation } : {}) }, issues, corrections };
 }
 
-export function planRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function planRepairPrompt(issues) {
   const listed = issues.slice(0, 25).map(issue => `- ${issue}`).join('\n');
   return `AZPR runtime: this comment plan page needs correction before it can be saved.\n${listed}\n\nReturn the complete corrected JSON object for this page (status, comments, skipped, optional summary and summaryDetails). Keep valid comments unchanged.`;
 }
@@ -1411,21 +1393,18 @@ export function evaluateGrouping(answerText, { findings, final = false }) {
   return { result: { status: 'READY', groups }, issues, corrections };
 }
 
-export function groupingRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function groupingRepairPrompt(issues) {
   const listed = issues.slice(0, 25).map(issue => `- ${issue}`).join('\n');
   return `AZPR runtime: this grouping needs correction before it can be used.\n${listed}\n\nReturn the complete corrected JSON object (status, groups). When unsure whether findings are one defect, leave them out of every group.`;
 }
 
 function summaryComment(review, note, details, inlineMarkers) {
-  const chinese = /^zh(?:-|$)/i.test(review.outputLanguage ?? '');
-  const traditional = chinese && new Intl.Locale(review.outputLanguage).maximize().script === 'Hant';
-  const heading = chinese ? traditional ? '審查說明' : '审查说明' : 'Review notes';
+  const heading = pick(review.outputLanguage, 'Review notes', '審查說明', '审查说明');
   const notes = nonempty(note) ? `**${heading}**\n\n${note.trim()}` : '';
   // The commit the review describes, since the PR may have moved before or after the summary is posted: its index
   // lists that commit's places.
   const head = /^[a-f0-9]{40}$/.test(review.snapshot?.head ?? '') ? review.snapshot.head.slice(0, 12) : '';
-  const reviewed = head ? `${chinese ? traditional ? '審查的來源 commit：' : '审查的源 commit：' : 'Reviewed source commit: '}\`${head}\`` : '';
+  const reviewed = head ? `${pick(review.outputLanguage, 'Reviewed source commit: ', '審查的來源 commit：', '审查的源 commit：')}\`${head}\`` : '';
   // A review made with `--since` lists every finding it holds, the carried ones among them: a paragraph of its own
   // names the commit the earlier review reviewed and the findings listed here that were reported new since.
   const since = sinceOf(review), earlier = since ? since.commit.slice(0, 12) : '';
@@ -1434,9 +1413,9 @@ function summaryComment(review, note, details, inlineMarkers) {
   // list alone: that nothing was reported new would be false of the review.
   const left = earlier && !fresh.length && newSince(review, publishableFindings(review)).length > 0;
   const sinceNote = !earlier ? '' : fresh.length
-    ? `${chinese ? traditional ? `自 \`${earlier}\` 的審查之後新回報：` : `自 \`${earlier}\` 的审查之后新报告：` : `Reported new since the review of \`${earlier}\`: `}${fresh.join(chinese ? '、' : ', ')}`
-    : left ? chinese ? traditional ? `此處列出的發現均非自 \`${earlier}\` 的審查之後新回報。` : `此处列出的发现均非自 \`${earlier}\` 的审查之后新报告。` : `None of the findings listed here was reported new since the review of \`${earlier}\`.`
-    : chinese ? traditional ? `自 \`${earlier}\` 的審查之後沒有新回報的發現。` : `自 \`${earlier}\` 的审查之后没有新报告的发现。` : `Nothing was reported new since the review of \`${earlier}\`.`;
+    ? `${pick(review.outputLanguage, `Reported new since the review of \`${earlier}\`: `, `自 \`${earlier}\` 的審查之後新回報：`, `自 \`${earlier}\` 的审查之后新报告：`)}${fresh.join(pick(review.outputLanguage, ', ', '、', '、'))}`
+    : left ? pick(review.outputLanguage, `None of the findings listed here was reported new since the review of \`${earlier}\`.`, `此處列出的發現均非自 \`${earlier}\` 的審查之後新回報。`, `此处列出的发现均非自 \`${earlier}\` 的审查之后新报告。`)
+    : pick(review.outputLanguage, `Nothing was reported new since the review of \`${earlier}\`.`, `自 \`${earlier}\` 的審查之後沒有新回報的發現。`, `自 \`${earlier}\` 的审查之后没有新报告的发现。`);
   const index = renderReviewSummary(commentFindings(review), review.outputLanguage ?? 'en', notes);
   // The summary's disclosure may add that coverage was incomplete.
   const attribution = review.summaryAttribution ?? review.attribution;
@@ -1453,18 +1432,13 @@ function summaryComment(review, note, details, inlineMarkers) {
 export function assemblePlan(review, pages, { reserved = null } = {}) {
   const ordinals = new Map();
   // Comments that are alike in what their marker is made of are told apart by their order in the plan: each takes
-  // the number of those before it.
-  const ordinalOf = (...key) => {
-    const name = JSON.stringify(key), ordinal = ordinals.get(name) ?? 0;
-    ordinals.set(name, ordinal + 1);
-    return ordinal;
-  };
+  // the number of those before it. The marker with ordinal 0 is the same for exactly those.
   const numbered = pages.flatMap(page => page.comments).map(c => {
-    const anchor = normalizedAnchor(c.anchor);
     // One defect made at several places is known by a marker of its own (`sharedMarker`).
     const make = c.otherPlaces?.length ? ordinal => sharedMarker(review.target, c, ordinal) : ordinal => inlineMarker(review.target, c, ordinal);
-    const key = c.otherPlaces?.length ? ['shared', c.path, anchor, c.otherPlaces.map(other => other.place).sort()] : ['inline', c.path, anchor];
-    return { c, make, marker: make(ordinalOf(...key)) };
+    const first = make(0), ordinal = ordinals.get(first) ?? 0;
+    ordinals.set(first, ordinal + 1);
+    return { c, make, marker: make(ordinal) };
   });
   // Where markers are reserved, only a comment that would take one of them is numbered otherwise: it takes the
   // first ordinal whose marker is neither reserved nor another comment's of the plan. Every other comment has the
@@ -1484,17 +1458,13 @@ export function assemblePlan(review, pages, { reserved = null } = {}) {
   const comments = numbered.map(({ c, marker }) => {
     // Azure positions are one-based UTF-16 offsets within their lines.
     const endOffset = Math.max(1, c.anchor.split('\n').at(-1).length);
-    if (!c.otherPlaces?.length) {
-      return { ...c, kind: 'inline', startOffset: 1, endOffset, marker,
-        content: `${c.body}${review.attribution ? `\n\n---\n${review.attribution}` : ''}\n\n${marker}` };
-    }
     // One defect made at several places: the runtime lists the other places under the comment's own text.
     // Before the comment's own marker stands the one that says a comment for several places is on these quoted
     // lines (`linesMarker`), which planning reads.
-    const lines = linesMarker(review.target, c);
-    const list = escapeComments(renderOtherPlaces(c.otherPlaces, review.outputLanguage ?? 'en'));
-    return { ...c, kind: 'inline', startOffset: 1, endOffset, marker, linesMarker: lines,
-      content: `${c.body}\n\n${list}${review.attribution ? `\n\n---\n${review.attribution}` : ''}\n\n${lines}\n\n${marker}` };
+    const lines = c.otherPlaces?.length ? linesMarker(review.target, c) : '';
+    const list = lines ? `\n\n${escapeComments(renderOtherPlaces(c.otherPlaces, review.outputLanguage ?? 'en'))}` : '';
+    return { ...c, kind: 'inline', startOffset: 1, endOffset, marker, ...(lines ? { linesMarker: lines } : {}),
+      content: `${c.body}${list}${review.attribution ? `\n\n---\n${review.attribution}` : ''}${lines ? `\n\n${lines}` : ''}\n\n${marker}` };
   });
   const skipped = pages.flatMap(page => page.skipped);
   const intro = pages.map(page => page.summary).find(Boolean);

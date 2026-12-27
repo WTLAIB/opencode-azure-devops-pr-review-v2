@@ -24,7 +24,7 @@ import { automaticPublicationProblems, automaticPublicationRepeats, automaticPub
   postedRows, givenRows, postedCover, adjustExamples, previewNextSteps, previewActions, commentToken, NEXT_ROUND } from './comments.mjs';
 import { wrapUp, wrapUpLine, renderWrapUp } from './wrap-up.mjs';
 import { createToolQueue } from './tool-queue.mjs';
-import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pemCertificates, proxyLabel, pullRequestPage, restBaseUrl, targetKey, threadPage } from './azure.mjs';
+import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pause, pemCertificates, proxyLabel, pullRequestPage, restBaseUrl, targetKey, text, threadPage } from './azure.mjs';
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy, unfit } from './since.mjs';
@@ -32,16 +32,10 @@ import { createReviewStore, createReviewWrites, savePerformance, stateRoot, proc
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { literalPath, stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
-const text = v => typeof v === 'string' && v.trim().length > 0;
 const clone = v => JSON.parse(JSON.stringify(v));
 const errorText = e => e instanceof Error ? e.message : typeof e?.message === 'string' ? e.message : 'OpenCode SDK operation failed.';
 const abortError = signal => signal.reason instanceof Error ? signal.reason : new Error('Review cancelled or timed out.');
 const remainingRunMs = run => run.deadlineAt === null ? null : Math.max(0, run.deadlineAt - Date.now());
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
-  const onAbort = () => { clearTimeout(timer); reject(abortError(signal)); };
-  signal?.addEventListener('abort', onAbort, { once: true });
-});
 
 const SESSION_REMOVALS = 8;
 // A retry wait the host announces suspends the inactivity watchdog at most this long.
@@ -227,7 +221,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   // createReviewWrites). `savedUse` is the use time each saved record carries, as far as this
   // process knows: a choice of the current review is written until its record carries it.
   const writes = createReviewWrites(), savedUse = new Map();
-  for (const review of await store.load().catch(() => [])) {
+  function takeUp(review) {
     completed.set(review.id, review);
     savedUse.set(review.id, review.usedAt);
     // A deletion an earlier process asked for and never saw answered may still be carried out.
@@ -236,6 +230,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
     for (const sessionID of [...review.reportSessions, ...(review.closingSessions ?? [])]) createdEarlier.add(sessionID);
     for (const time of [review.completedAt, review.usedAt]) if (Number.isFinite(Date.parse(time))) lastStamp = Math.max(lastStamp, Date.parse(time));
   }
+  for (const review of await store.load().catch(() => [])) takeUp(review);
   // So do the sessions the records name: kept from unfinished runs, or still to be deleted. The latter take no
   // commands either: a deletion may have been asked for and never answered.
   const recorded = await store.recordedSessions().catch(() => ({ kept: [], due: [] }));
@@ -955,11 +950,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
    */
   function adopt(review) {
     if (completed.has(review.id) || reviewInUse(review.id)) return false;
-    completed.set(review.id, review);
-    savedUse.set(review.id, review.usedAt);
-    for (const sessionID of review.closingSessions ?? []) closing.add(sessionID);
-    for (const sessionID of [...review.reportSessions, ...(review.closingSessions ?? [])]) createdEarlier.add(sessionID);
-    for (const time of [review.completedAt, review.usedAt]) if (Number.isFinite(Date.parse(time))) lastStamp = Math.max(lastStamp, Date.parse(time));
+    takeUp(review);
     return true;
   }
 
@@ -997,7 +988,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
         return { queued: true, attempts: attempt };
       } catch (error) {
         failure = error;
-        if (attempt < 3) await sleep(attempt * retryDelayMs);
+        if (attempt < 3) await pause(attempt * retryDelayMs);
       }
     }
     const file = await store.writeReceipt(runId ?? 'unknown', body).catch(() => null);
@@ -2162,13 +2153,12 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
    */
   async function commentOn(review, options, output, dispatch) {
     // In flight until its last write of the record, which carries the choices made meanwhile.
-    commenting.set(review.id, (commenting.get(review.id) ?? 0) + 1);
+    const ended = hold(commenting, review.id);
     try { return await commentRun(review, options, output, dispatch); }
     finally {
-      const others = commenting.get(review.id) - 1;
-      if (others) commenting.set(review.id, others); else commenting.delete(review.id);
+      ended();
       // A choice made after that write, or a run refused before writing, is written now.
-      if (!others) await saveSelection(review);
+      if (!commenting.has(review.id)) await saveSelection(review);
     }
   }
   /** What refuses to comment on a review whose method this version does not know. */
@@ -2991,7 +2981,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
     // replaced is still written back. A host that does not answer is not waited for without end.
     if (namings.size) {
       const waited = new AbortController();
-      await Promise.race([Promise.allSettled([...namings.values()].map(watch => watch.finish())), sleep(options.namingUnloadMs ?? NAMING_UNLOAD_MS, waited.signal).catch(() => {})]);
+      await Promise.race([Promise.allSettled([...namings.values()].map(watch => watch.finish())), pause(options.namingUnloadMs ?? NAMING_UNLOAD_MS, waited.signal).catch(() => {})]);
       waited.abort();
       for (const watch of [...namings.values()]) watch.end();
     }

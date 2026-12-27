@@ -1192,7 +1192,7 @@ test('the same next steps travel as data for the terminal panel: what can be pos
   const three = { ...review([finding('F-1'), finding('R-2', 'medium', { summary: 'A summary\nover two lines   with spaces' }), finding('F-3', 'low')]),
     snapshot: { head, base: 'a'.repeat(40), files: ['/src/a.ts'], prId: 7, project: 'proj', repository: 'repo' },
     plan: { summary: { kind: 'summary', marker: 's' }, comments: [{ marker: 'a' }, { marker: 'b' }], skipped: [] } };
-  assert.deepEqual(previewActions(three), { review: 'abcdef12', state: commentToken(three), target: 'review abcdef12 (/pr-review) of PR #7 in proj/repo', plan: false, publish: true, posts: 3, adjust: true, findings: [
+  assert.deepEqual(previewActions(three), { state: commentToken(three), plan: false, publish: true, posts: 3, adjust: true, findings: [
     { id: 'F-1', severity: 'high', summary: 'Defect F-1' }, { id: 'R-2', severity: 'medium', summary: 'A summary over two lines with spaces' }, { id: 'F-3', severity: 'low', summary: 'Defect F-3' }] });
   // A person's adjustments: the level a finding is published at, the review's own beside it, and what is left out.
   const adjusted = { ...three, adjustments: { excluded: ['F-1'], severity: { 'R-2': 'low' } } };

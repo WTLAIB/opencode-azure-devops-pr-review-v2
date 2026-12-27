@@ -8,11 +8,10 @@
  * It is a count of what this review found and could settle, and no approval. Nothing here is ever posted to the PR or
  * handed to a model of AZPR.
  */
-import { literalPath as literal, pick, sinceRecord, roundOf } from './attribution.mjs';
+import { literalPath as literal, pick, sinceRecord, roundOf, COMMIT, oneLine, leftFixed } from './attribution.mjs';
 import { adjustmentsOf, reviewMethod } from './comments.mjs';
 import { undecided, unfit } from './since.mjs';
 
-const COMMIT = /^[a-f0-9]{40}$/;
 const short = sha => (COMMIT.test(sha ?? '') ? sha.slice(0, 12) : '—');
 const LEVELS = Object.freeze(['high', 'medium', 'low']);
 // The states of an earlier finding, in the order this section names them.
@@ -66,7 +65,7 @@ export function wrapUp(review) {
       if (row.carried && row.check && undecided(row.check)) again.push(row.id);
     }
   }
-  if (since) for (const row of since.retired) if (row.review === since.review && row.reason === 'fixed') states.fixed.push({ id: row.id });
+  if (since) for (const row of since.retired) if (leftFixed(row, since)) states.fixed.push({ id: row.id });
   const { error, threads } = final.openComments ?? {}, fix = blocks.high.length > 0 || blocks.medium.length > 0;
   const ready = !fix && !blocks.files && !blocks.partial && !blocks.newer, barred = unfit(review), whole = Boolean(barred) || blocks.partial;
   return { ready, round: roundOf(review), commit: short(head), now: short(last.head), blocks, beside, again,
@@ -148,7 +147,7 @@ export function wrapUpLine(facts) {
 // How much of what is left of a partly fixed finding the opening quotes, as literal text: a check wrote it, and it stands
 // among IDs and levels that are the program's. The section on the earlier findings has all of it.
 const QUOTED = 160;
-const quoted = value => { const line = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''; return line.length > QUOTED ? `${line.slice(0, QUOTED).trimEnd()}…` : line; };
+const quoted = value => { const line = oneLine(value); return line.length > QUOTED ? `${line.slice(0, QUOTED).trimEnd()}…` : line; };
 
 /**
  * The answer as the opening of the review's report, in the report's language: the round and the commits, what became

@@ -108,7 +108,10 @@ const within = (at, event) => {
  */
 const inside = (event) => within(event.currentTarget, event)
 /**
- * What one clickable thing keeps to tell a release the host made up from a real one. OpenTUI 0.9 (OpenCode 2.4.0
+ * The press, drag and release handlers of one clickable thing: `over` says whether the pointer is on it, `press`
+ * and `lift` are its click, and any other press or release ends what was pressed (`forget`).
+ *
+ * It keeps what tells a release the host made up from a real one. OpenTUI 0.9 (OpenCode 2.4.0
  * and later) ends a drag whose release it never saw, as when the window lost the pointer with the button down,
  * at the next press of the button: wherever and whenever that press is, the element that was pressed is first
  * sent a release at the place of the pointer's last movement, which can be on that element, and no field of
@@ -127,20 +130,29 @@ const inside = (event) => within(event.currentTarget, event)
  * waited meanwhile (the process was stopped, or busy for that long), a made-up release that is handled right
  * after its movement is still taken for a click.
  */
-const hold = () => {
+const hold = ({ over, press, lift, forget }) => {
   let moved
+  const madeUp = () => {
+    if (!moved) return false
+    const day = Date.now() - moved.day
+    const steady = performance.now() - moved.steady
+    return !(day >= 0 && day <= MOVED_MS && steady >= 0 && steady <= MOVED_MS)
+  }
   return {
-    down: () => {
+    down: (event) => {
+      if (event.button !== MouseButton.LEFT) return forget()
+      event.stopPropagation()
+      if (!over(event)) return forget()
       moved = undefined
+      press()
     },
     drag: (event) => {
       if (event?.button === MouseButton.LEFT) moved = { day: Date.now(), steady: performance.now() }
     },
-    madeUp: () => {
-      if (!moved) return false
-      const day = Date.now() - moved.day
-      const steady = performance.now() - moved.steady
-      return !(day >= 0 && day <= MOVED_MS && steady >= 0 && steady <= MOVED_MS)
+    up: (event) => {
+      if (!clicked(event) || madeUp()) return forget()
+      event.stopPropagation()
+      lift(over(event))
     },
   }
 }
@@ -158,8 +170,7 @@ const STATE_WIDTH = 8
  */
 function Row(props) {
   const [hover, setHover] = createSignal(false)
-  const held = hold()
-  const over = (event) => inside(event) && props.shown(event)
+  const held = hold({ over: (event) => inside(event) && props.shown(event), press: () => props.press(), lift: (over) => props.lift(over), forget: () => props.forget() })
   // One solid dot for every state. The state comes first, in the dot's colour, and then what the session is:
   // a name such as "Review (reviewer 1 of 2, part 3 of 7)" was read as a result when the state came last, dim.
   const mark = () => props.colors[toneOf(props.row.state)]
@@ -171,19 +182,9 @@ function Row(props) {
       backgroundColor={hover() ? props.colors.hover : undefined}
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
-      onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT) return props.forget()
-        event.stopPropagation()
-        if (!over(event)) return props.forget()
-        held.down()
-        props.press()
-      }}
+      onMouseDown={held.down}
       onMouseDrag={held.drag}
-      onMouseUp={(event) => {
-        if (!clicked(event) || held.madeUp()) return props.forget()
-        event.stopPropagation()
-        props.lift(over(event))
-      }}
+      onMouseUp={held.up}
     >
       <text fg={mark()} flexShrink={0} selectable={false}>
         ●
@@ -216,7 +217,7 @@ function Row(props) {
  */
 function Button(props) {
   const [hover, setHover] = createSignal(false)
-  const held = hold()
+  const held = hold({ over: inside, press: () => props.press(props.item.id), lift: (over) => props.lift(props.item.id, over), forget: () => props.forget() })
   return (
     <box
       flexDirection="row"
@@ -225,19 +226,9 @@ function Button(props) {
       backgroundColor={hover() ? props.colors.hover : undefined}
       onMouseOver={() => setHover(true)}
       onMouseOut={() => setHover(false)}
-      onMouseDown={(event) => {
-        if (event.button !== MouseButton.LEFT) return props.forget()
-        event.stopPropagation()
-        if (!inside(event)) return props.forget()
-        held.down()
-        props.press(props.item.id)
-      }}
+      onMouseDown={held.down}
       onMouseDrag={held.drag}
-      onMouseUp={(event) => {
-        if (!clicked(event) || held.madeUp()) return props.forget()
-        event.stopPropagation()
-        props.lift(props.item.id, inside(event))
-      }}
+      onMouseUp={held.up}
     >
       <text fg={props.live ? props.colors.link : props.colors.muted} flexShrink={0} selectable={false}>
         {`[${props.item.key}]`}
@@ -329,8 +320,8 @@ function Panel(props) {
     const was = lifted(id, over)
     if (was && was.offer !== undefined && was.offer === model().next?.offer) act(id)
   }
-  // What tells a release the host made up for `close` from a real one (see `hold`).
-  const closing = hold()
+  // The click on `close` (see `hold`).
+  const closing = hold({ over: inside, press: () => press("close"), lift: (over) => lifted("close", over) && close(), forget })
   // Whether the pointer is where the scroll area shows its content: a session's row out of sight is not under it.
   const shown = (event) => within(scroll?.viewport, event)
 
@@ -343,10 +334,7 @@ function Panel(props) {
   // The two steps below run a moment after the panel mounted. By then the host may show another plugin's panel in
   // this place, or another session: each step acts only while this panel is the one open here, and none outlives it.
   const timers = new Set()
-  const mine = () => {
-    const current = context.ui.panel.current()
-    return current?.name === PANEL && current.sessionID === props.panel.sessionID
-  }
+  const mine = () => state.isOpen(props.panel.sessionID)
   const later = (step, delay) => {
     const timer = setTimeout(() => {
       timers.delete(timer)
@@ -449,19 +437,9 @@ function Panel(props) {
             fg={palette().muted}
             flexShrink={0}
             selectable={false}
-            onMouseDown={(event) => {
-              if (event.button !== MouseButton.LEFT) return forget()
-              event.stopPropagation()
-              if (!inside(event)) return forget()
-              closing.down()
-              press("close")
-            }}
+            onMouseDown={closing.down}
             onMouseDrag={closing.drag}
-            onMouseUp={(event) => {
-              if (!clicked(event) || closing.madeUp()) return forget()
-              event.stopPropagation()
-              if (lifted("close", inside(event))) close()
-            }}
+            onMouseUp={closing.up}
           >
             close
           </text>
@@ -632,6 +610,7 @@ function panelPart(context) {
     lookup: reader.lookup,
     readInbox: reader.readInbox,
     dismiss: (sessionID) => void wanted.delete(sessionID),
+    isOpen: (sessionID) => shown(sessionID),
     takeUnasked: () => {
       const value = unasked
       unasked = undefined

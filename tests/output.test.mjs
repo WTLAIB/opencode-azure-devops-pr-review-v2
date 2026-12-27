@@ -186,7 +186,6 @@ test('evaluateDuplicates only merges within the checked file and never loses a f
   assert.equal(chained.issues.length, 4);
   assert.deepEqual(chained.result.warnings, ['Some duplicate-check merges were invalid and were not applied; those findings stay reported.']);
   assert.match(duplicateRepairPrompt(chained.issues), /only when both state the same root cause and need the same correction; two findings of one session stay separate\.$/);
-  assert.equal(duplicateRepairPrompt(chained.issues, { parseOnly: true }), parseRepairPrompt(chained.issues));
   // A cycle names no survivor: nothing in it is merged, and a merge outside it still is.
   const cycle = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-1', mergedInto: 'F-2', reason: 'a' }, { id: 'F-2', mergedInto: 'F-1', reason: 'b' },
     { id: 'F-4', mergedInto: 'F-3', reason: 'c' }], report: '' }), { ids });
@@ -347,7 +346,6 @@ test('evaluateFixChecks reads the form of each check: a state of the four, a rea
   const asked = fixCheckRepairPrompt(['F-1: x']);
   assert.match(asked, /^AZPR runtime: your check of the earlier findings needs correction\.\n- F-1: x\n\n/);
   assert.match(asked, /exactly one entry for every ID in assignment\.findingIds; keep the entries that need no correction as they are\. Where no line that changed between the two commits holds a correction, the state is open or unclear\.$/);
-  assert.equal(fixCheckRepairPrompt(prose.issues, { parseOnly: true }), parseRepairPrompt(prose.issues));
 });
 
 test('evaluateRatings only sets levels: a finding without a usable rating keeps its reviewer\'s severity', () => {
@@ -376,7 +374,6 @@ test('evaluateRatings only sets levels: a finding without a usable rating keeps 
   assert.deepEqual(prose.result.ratings, []);
   assert.match(prose.issues[0], /could not be used/);
   assert.deepEqual(prose.result.warnings, [`The severity rating gave no usable answer; its ${ids.length} finding(s) keep their reviewer's severity.`]);
-  assert.equal(ratingRepairPrompt(prose.issues, { parseOnly: true }), parseRepairPrompt(prose.issues));
 });
 
 test('unescaped quotes inside inline code are repaired locally and disclosed', () => {
@@ -400,8 +397,7 @@ test('repair prompts: syntax errors ask for the same content; other problems ask
   assert.equal(broken.result.structured, false);
   assert.ok(syntaxProblem(broken.issues));
   assert.match(parseRepairPrompt(broken.issues), /identical content: do not shorten/);
-  assert.equal(reviewRepairPrompt(broken.issues, { parseOnly: true }), parseRepairPrompt(broken.issues));
-  assert.match(reviewRepairPrompt(['x could not be parsed'], { parseOnly: true }), /not valid JSON[\s\S]*identical content/);
+  assert.match(parseRepairPrompt(['x could not be parsed']), /not valid JSON[\s\S]*identical content/);
   assert.match(reviewRepairPrompt(['coverage missing']), /^AZPR runtime: your previous answer needs correction before it can be used\.\n- coverage missing\n\nReturn the complete corrected JSON object/);
   assert.match(reviewRepairPrompt(['F-1: x']), /read the file with azpr_read_diff or azpr_read_file and correct the location/);
   assert.match(reviewRepairPrompt(['F-1: x']), /keep the existing wording of fields that need no correction\.$/);

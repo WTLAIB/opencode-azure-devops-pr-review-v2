@@ -9,11 +9,10 @@
  * a merge or a rating that cannot be used is left out, and every other result
  * stays usable.
  */
-import { parsePullRequestUrl } from './azure.mjs';
+import { parsePullRequestUrl, text } from './azure.mjs';
 
 /** An object that is no array; null is none. */
 export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const text = value => typeof value === 'string' && value.trim().length > 0;
 const asText = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 export const canonicalKey = key => String(key).trim().replace(/[_\s-]/g, '').toLowerCase();
 const canonicalEnum = value => typeof value === 'string' ? value.trim().toUpperCase().replace(/[\s-]+/g, '_') : '';
@@ -178,6 +177,12 @@ export function parseModelJSON(raw, { keys = [] } = {}) {
   return { problem: failure ? `the JSON could not be parsed (${String(failure.message).slice(0, 200)})` : 'no JSON object was found' };
 }
 
+/** A model's answer parsed, and the warnings on it, which begin with a slip in its JSON that was repaired. */
+function readAnswer(answerText, keys) {
+  const parsed = parseModelJSON(answerText, { keys });
+  return { parsed, warnings: new Set(parsed.corrections ? ['A JSON formatting slip (unescaped quotes in inline code) was repaired locally.'] : []) };
+}
+
 /** Map aliased keys (case, underscores, spaces) onto the expected names. */
 function aliasFields(value, names, warnings) {
   if (!isObject(value)) return {};
@@ -271,8 +276,7 @@ const listIssues = issues => issues.slice(0, MAX_LISTED_ISSUES).map(issue => `- 
  * @param {{prefix: string, assigned?: string[], inventory?: string[], filesComplete?: boolean}} options
  */
 export function evaluateInitial(answerText, { prefix, assigned = [], inventory = [], filesComplete = true }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'findings', 'coverage', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'findings', 'coverage', 'report']);
   if (!parsed.value) {
     const report = String(answerText ?? '').trim();
     return {
@@ -282,7 +286,6 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
         invalid: {}, envelope: { findings: false, coverage: false } },
     };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'coverage', 'additionalFiles', 'findings', 'report'], warnings);
   const issues = [];
   const coverage = aliasFields(source.coverage, ['files', 'gaps'], warnings);
@@ -345,13 +348,11 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
  * @param {{ids: string[], sessions?: Record<string, string[]>}} options the findings of the checked file
  */
 export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'merged', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'merged', 'report']);
   if (!parsed.value) {
     return { issues: [`Your answer could not be used: ${parsed.problem}.`],
       result: { status: 'COMPLETE', structured: false, merges: [], report: '', warnings: ['The duplicate check gave no usable answer; no finding was merged.'] } };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'merged', 'report'], warnings);
   const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
   // Only one list of merges decides anything: another value merges nothing, however it could be read as one, and of
@@ -419,13 +420,11 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
  * @param {{ids: string[]}} options the findings to rate
  */
 export function evaluateRatings(answerText, { ids }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'ratings', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'ratings', 'report']);
   if (!parsed.value) {
     return { issues: [`Your answer could not be used: ${parsed.problem}.`],
       result: { status: 'COMPLETE', structured: false, ratings: [], report: '', warnings: [`The severity rating gave no usable answer; its ${ids.length} finding(s) keep their reviewer's severity.`] } };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'ratings', 'report'], warnings);
   const assigned = new Set(ids), issues = [], byId = new Map();
   if (!Array.isArray(source.ratings)) issues.push('"ratings" must be an array with one entry per assigned finding.');
@@ -460,10 +459,8 @@ export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']
  * @param {{ids: string[]}} options the findings to check
  */
 export function evaluateFixChecks(answerText, { ids }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['checks'] });
+  const { parsed, warnings } = readAnswer(answerText, ['checks']);
   if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const assigned = new Set(ids), issues = [], byId = new Map(), seen = new Set(), twice = new Set();
   // Only one list is read: one written as a string would be parsed without the rule that no key stands twice.
   const lists = new Set(), { checks } = aliasFields(parsed.value, ['checks'], lists), listed = Array.isArray(checks) && !lists.size;
@@ -491,18 +488,15 @@ export function evaluateFixChecks(answerText, { ids }) {
   return { issues, result: { structured: true, checks: ids.flatMap(id => byId.get(id) ?? []), warnings: [...warnings], ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };
 }
 
-export function fixCheckRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function fixCheckRepairPrompt(issues) {
   return `AZPR runtime: your check of the earlier findings needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (checks) with exactly one entry for every ID in assignment.findingIds; keep the entries that need no correction as they are. Where no line that changed between the two commits holds a correction, the state is open or unclear.`;
 }
 
-export function ratingRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function ratingRepairPrompt(issues) {
   return `AZPR runtime: your severity rating needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (status, ratings, report) with exactly one rating (high, medium or low) for every ID in assignment.findingIds.`;
 }
 
-export function duplicateRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function duplicateRepairPrompt(issues) {
   return `AZPR runtime: your duplicate check needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (status, merged, report). Merge an assigned finding only into another assigned finding that stays, and only when both state the same root cause and need the same correction; two findings of one session stay separate.`;
 }
 
@@ -514,8 +508,7 @@ export const syntaxProblem = issues => issues.some(issue => /could not be parsed
 export const parseRepairPrompt = issues => `AZPR runtime: your previous answer was not valid JSON.\n${listIssues(issues)}\n\n${VERBATIM}`;
 
 /** Repair request for a reviewer: the whole object, with what to do about failed locations. */
-export function reviewRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function reviewRepairPrompt(issues) {
   return `AZPR runtime: your previous answer needs correction before it can be used.\n${listIssues(issues)}\n\nReturn the complete corrected JSON object for the same review (status, coverage, additionalFiles, findings, report). For a location problem, read the file with azpr_read_diff or azpr_read_file and correct the location, locate the finding at readable source that supports it, or move the concern to report. Keep every finding you still stand behind and keep the existing wording of fields that need no correction.`;
 }
 

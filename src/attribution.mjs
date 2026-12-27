@@ -94,7 +94,8 @@ function words(language) {
 }
 export const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : words(language) === vocabulary.cn ? cn : en;
 
-const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/, FINDING = /^[A-Za-z]+-\d+$/;
+export const COMMIT = /^[a-f0-9]{40}$/;
+const REVIEW_ID = /^[a-f0-9]{8}$/, FINDING = /^[A-Za-z]+-\d+$/;
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 // What a finding of the review that a `--since` review builds on can be in it, in the order a person reads them:
 // what is left to do first.
@@ -214,6 +215,7 @@ export function conversationTitle(target) {
   return `AZPR: PR #${target.pullRequestId} (${String(target.repository).slice(0, 60)})`;
 }
 
+const slot = role => (typeof ROLES[role]?.slot === 'number' ? ROLES[role].slot : 0);
 /**
  * A run's stages in an order of their own, for everything a person sees: the run records a stage when OpenCode
  * has created its session, and sessions that start side by side are created in whichever order the host answers.
@@ -222,7 +224,6 @@ export function conversationTitle(target) {
  * ran one after another, so they keep the order in which they were recorded.
  */
 export function stagesInOrder(stages) {
-  const slot = role => (typeof ROLES[role]?.slot === 'number' ? ROLES[role].slot : 0);
   const parts = label => String(label ?? '').match(/\d+|\D+/g) ?? [];
   const byLabel = (x, y) => {
     const a = parts(x), b = parts(y);
@@ -260,8 +261,7 @@ export function reviewProvenance(run) {
     row.findings += stage.result?.findings?.length ?? 0;
     rows.set(key, row);
   }
-  const position = role => (typeof ROLES[role].slot === 'number' ? ROLES[role].slot : 0);
-  return { mode: run.profile, stages: [...rows.values()].sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || position(a.role) - position(b.role)) };
+  return { mode: run.profile, stages: [...rows.values()].sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || slot(a.role) - slot(b.role)) };
 }
 
 /**
@@ -284,19 +284,16 @@ export function methodText(method, language) {
   // A review that builds on an earlier one says so first, and says of this run only what this run did: how many of
   // the earlier findings were checked, and that its reviewers reviewed the files reviewed now and checked and rated
   // the findings this run reported. Without a reviewer (no file had to be reviewed) it says that.
-  const since = sinceRecord(method);
+  const since = sinceRecord(method), v = since ? m.since : m, opening = [];
   if (since) {
-    const v = m.since, { findings, sessions: asked, failed: lost } = since.check;
+    const { findings, sessions: asked, failed: lost } = since.check;
     const earlier = [...(asked ? [v.checked(findings, asked)] : []), ...(lost ? [v.checkFailed(lost)] : [])];
     if (!sessions) return [v.none(since.review, since.short, since.files.carried), ...earlier, v.level, m.end].join(pick(language, ' ', '', ''));
-    return [v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier,
-      passes.length > 1 ? v.several(passes.length) : v.one, ...(failed ? [m.failed(failed, sessions)] : []), all ? v.checks : v.checksSome,
-      ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
-      rated ? v[ratedAs] : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
+    opening.push(v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier);
   }
-  return [passes.length > 1 ? m.several(passes.length) : m.one, ...(failed ? [m.failed(failed, sessions)] : []), !ok ? m.unchecked : all ? m.checks : m.checksSome,
+  return [...opening, passes.length > 1 ? v.several(passes.length) : v.one, ...(failed ? [m.failed(failed, sessions)] : []), !ok && !since ? m.unchecked : all ? v.checks : v.checksSome,
     ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
-    rated ? m[ratedAs] : m.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
+    rated ? v[ratedAs] : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
 }
 
 export function provenanceReport(provenance, final, language) {
@@ -418,11 +415,13 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 // are matched against every listed path) and of those a review left out; the rest is counted.
 const PATHS_SHOWN = 20;
 
+/** Backticks that enclose a text whatever it holds: one more than its longest run of them, and at least `least`. */
+const fenceFor = (text, least = 1) => '`'.repeat((text.match(/`+/g) ?? []).reduce((length, run) => Math.max(length, run.length + 1), least));
+
 /** A path, or another text of one line that is not the program's, as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
   const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
-  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
-  const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
+  const fence = fenceFor(text), pad = fence.length > 1 || /^ | $/.test(text) ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
@@ -494,9 +493,8 @@ const ROW_BRACKETS = [[' (', ')'], ['（', '）']];
 /** One row of that list: the place in a code span that holds any text (longer than the longest run of backticks inside it), then the finding ID. */
 function placeRow(place, findingId, [open, close]) {
   const text = String(place).replace(/[\r\n\t]+/g, ' ');
-  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
-  const fence = '`'.repeat(run + 1);
-  return `- ${run ? `${fence} ${text} ${fence}` : `\`${text}\``}${open}${String(findingId).replace(/[^A-Za-z0-9_-]/g, '')}${close}`;
+  const fence = fenceFor(text);
+  return `- ${fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``}${open}${String(findingId).replace(/[^A-Za-z0-9_-]/g, '')}${close}`;
 }
 
 /**
@@ -578,10 +576,10 @@ export function summaryRows(findings) {
   return [...findings].sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
 }
 
+export const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
 /** A compact index of existing claims, not another model-authored assessment. */
 export function renderReviewSummary(findings, language, introduction = '') {
   const w = reportWords(language);
-  const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
   const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
   findings = summaryRows(findings);
   const counts = ['high', 'medium', 'low'].map(level => `${level}: ${findings.filter(f => f.severity === level).length}`).join(' · ');
@@ -596,9 +594,7 @@ function extraOutput(value, known) {
   const entries = Object.entries(value ?? {}).filter(([key, content]) => !known.includes(key) && content !== '' && content !== null && content !== undefined);
   if (!entries.length) return '';
   const text = JSON.stringify(Object.fromEntries(entries), null, 2);
-  let length = 3;
-  for (const match of text.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1);
-  const fence = '`'.repeat(length);
+  const fence = fenceFor(text, 3);
   return `\n\n${fence}json\n${text}\n${fence}`;
 }
 /** What a row of a review made with `--since` says became of its finding (fix-check.mjs), as an object; its state is one of `EARLIER_STATES`, and what is none counts as "cannot tell". */
@@ -606,7 +602,7 @@ const checkOf = row => (row.check !== null && typeof row.check === 'object' ? { 
 /** The review whose word a state is, where it was taken over from an earlier one with nothing pushed since (`knownState` in since.mjs); '' for this review's own. */
 const stateOf = check => (typeof check.review === 'string' && REVIEW_ID.test(check.review) ? check.review : '');
 /** A model's words as one line. */
-const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+export const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
 /**
  * One finding of a report. `row` is given for a finding of the earlier review that a review made with `--since`
@@ -699,7 +695,7 @@ function renderEarlier(final, since, w) {
   return `## ${v.heading}\n\n${judged ? `${v.judged}\n\n` : ''}${shown.map(state => `### ${v.group(v.groups[state], groups[state].length)}\n\n${groups[state].map(item).join('\n')}`).join('\n\n')}\n\n`;
 }
 /** Whether a finding left the findings in this review because it is fixed: the section above lists it. */
-const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
+export const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
 
 /** The counts of a review's earlier findings by their state, for its receipt: all four, or that there are none. */
 const earlierCounts = since => (EARLIER_STATES.some(state => since.findings[state]) ? EARLIER_STATES.map(state => `${since.findings[state]} ${reportVocabulary.en.since.states[state]}`).join(', ') : 'none');

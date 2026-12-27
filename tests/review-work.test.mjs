@@ -572,6 +572,15 @@ test('findings that different sessions reported in one file get a duplicate chec
   assert.equal(final.status, 'COMPLETE');
 });
 
+test('a reviewer, a duplicate check and a rating whose JSON breaks off are asked for the same content again, not for a corrected answer', async t => {
+  const cut = stage => async call => call.turn ? stage(call) : '{"status":"COMPLETE","report":"';
+  const whole = twice();
+  const f = await context(t, { ...whole, behave: cut(whole.behave), dedupe: cut(noDuplicates), rate: cut(async ({ payload }) => ratings(payload)) });
+  await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(f.calls.map(call => call.repairs.length), [1, 1, 1, 1]);
+  for (const { role, repairs: [prompt] } of f.calls) assert.match(prompt, /^AZPR runtime: your previous answer was not valid JSON\.[\s\S]*identical content/, role);
+});
+
 test('the duplicate check never puts two findings of one session into one finding; what it gets wrong is left unmerged', async t => {
   // F-1 and F-3 are pass 1's two findings. The check insists on merging them, in every correction turn.
   const direct = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-3', mergedInto: 'F-1', reason: 'Both are about the call.' }], report: '' }) }));

@@ -1,10 +1,9 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, GO_ACTIVE, HOST_CONTINUE_TEXT, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, GO_ACTIVE, HOST_CONTINUE_TEXT, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, isRecord as record, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
-const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function sessionApi(context, methods) {
   requireMethods(context, methods.map(method => `session.${method}`), 'the review session transport');

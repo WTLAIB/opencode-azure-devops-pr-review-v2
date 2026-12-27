@@ -384,9 +384,8 @@ export const CLAUDE_INSTRUCTIONS_OPTION = 'claudeCodeInstructions';
 export function claudeOption(options) {
   // Options are a plain object as the host builds them. In anything else a property that says it can be written
   // need not take a value (an object of a module's exports says so and refuses), so nothing is taken from it.
-  if (!recordFields(options)) return undefined;
-  const property = Reflect.getOwnPropertyDescriptor(options, CLAUDE_INSTRUCTIONS_OPTION);
-  return property && typeof property.value === 'string' ? property.value : undefined;
+  const value = recordFields(options)?.get(CLAUDE_INSTRUCTIONS_OPTION);
+  return typeof value === 'string' ? value : undefined;
 }
 
 /**

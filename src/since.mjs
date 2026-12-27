@@ -10,13 +10,12 @@
  * common commit.
  */
 import { madeSince, namesEarlier, roundOf, sinceRecord } from './attribution.mjs';
-import { listingOf, noSuchFile } from './azure.mjs';
+import { listingOf, noSuchFile, text } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
 import { rangeMapper } from './diff.mjs';
 import { CHECK_STATES, isObject } from './output.mjs';
 
-const text = value => typeof value === 'string' && value.trim().length > 0;
 const short = sha => String(sha).slice(0, 12);
 
 // ------------------------------------------------------------------ fingerprints and lists
@@ -24,7 +23,7 @@ const short = sha => String(sha).slice(0, 12);
 const BLOB = /^[0-9a-f]{40}$/i;
 const CHANGE_TYPES = new Set(['add', 'edit', 'delete', 'rename']);
 const typesOf = file => new Set(Array.isArray(file?.changeType) ? file.changeType : []);
-const sameTypes = (a, b) => a.size === b.size && [...a].every(type => b.has(type));
+const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item));
 
 /**
  * Whether two entries of change lists (`listedFiles` in azure.mjs) say the same of a file, so that its diff is byte
@@ -37,7 +36,7 @@ const sameTypes = (a, b) => a.size === b.size && [...a].every(type => b.has(type
 export function sameFingerprint(a, b) {
   if (!a || !b || a.repeated || b.repeated || !text(a.path) || a.path !== b.path) return false;
   const types = typesOf(a);
-  if (!types.size || !sameTypes(types, typesOf(b)) || [...types].some(type => !CHANGE_TYPES.has(type))) return false;
+  if (!types.size || !sameSet(types, typesOf(b)) || [...types].some(type => !CHANGE_TYPES.has(type))) return false;
   if ((a.originalPath ?? null) !== (b.originalPath ?? null)) return false;
   const sides = { head: !types.has('delete'), base: !types.has('add') };
   if (!sides.head && !sides.base) return false;
@@ -61,7 +60,7 @@ export function sameList(saved, listed) {
     const now = listed.get(file?.path);
     if (!now || seen.has(file.path)) return false;
     seen.add(file.path);
-    return sameTypes(typesOf(file), typesOf(now)) && (file.originalPath ?? null) === (now.originalPath ?? null);
+    return sameSet(typesOf(file), typesOf(now)) && (file.originalPath ?? null) === (now.originalPath ?? null);
   });
 }
 
@@ -202,7 +201,6 @@ const earlierPaths = (list, path) => {
 };
 /** Every path that is, in a list, the earlier path of an entry of another path. */
 const renamedFrom = list => new Set([...list.values()].flatMap(file => [file.originalPath ?? null, ...(file.also ?? [])]).filter(text));
-const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item));
 const NO_EARLIER_PATH = new Set([null]);
 
 /**

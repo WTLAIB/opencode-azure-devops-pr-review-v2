@@ -50,6 +50,13 @@ const baseModel = value => text(value).split('#')[0];
 const variantOf = value => { const variant = text(value).includes('#') ? text(value).slice(text(value).indexOf('#') + 1) : ''; return variant === 'default' ? '' : variant; };
 // One model and variant however it is written: provider/model and provider/model#default are the same.
 const effective = value => text(value).replace(/#default$/, '');
+/** A list as runs of one model: [[model, count], …]. */
+export const runs = list => list.reduce((all, model) => { if (all.at(-1)?.[0] === model) all.at(-1)[1]++; else all.push([model, 1]); return all; }, []);
+/**
+ * A list of models as text, as both parts give and take it: entries separated by commas, passes in a row as MODEL*N.
+ * Also a single one carries its count (MODEL*1): a model named alone means the mode's usual number of passes.
+ */
+export const passesText = list => runs(list).map(([model, count]) => `${model}*${count}`).join(',');
 
 /**
  * @param {object} host
@@ -142,9 +149,6 @@ export function createSetup(host) {
     return variant === undefined ? undefined : variant ? `${picked}#${variant}` : picked;
   }
 
-  // A list of models as the server part takes it as text: MODEL*N for passes in a row, entries separated by commas.
-  const passesText = passes => passes.reduce((runs, model) => { if (runs.at(-1)?.[0] === model) runs.at(-1)[1]++; else runs.push([model, 1]); return runs; }, [])
-    .map(([model, count]) => `${model}*${count}`).join(',');
   const shortModel = model => text(model).slice(text(model).indexOf('/') + 1);
 
   /**

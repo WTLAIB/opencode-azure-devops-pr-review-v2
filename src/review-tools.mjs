@@ -9,7 +9,7 @@
  * (`baseKind`): the answers then name that one. Output is bounded and says how
  * to read further.
  */
-import { isCommitSha, normalizePath } from './azure.mjs';
+import { isCommitSha, normalizePath, MARKER_PATTERN } from './azure.mjs';
 import { DIFF_DEFAULTS, diffHunks, renderHunk, splitLines } from './diff.mjs';
 import { repositoryArchive, searchArchive } from './search.mjs';
 
@@ -28,8 +28,6 @@ const LIST_ENTRIES = 1000;
 const FIND_RESULTS = 200;
 const THREAD_BYTES = 40000;
 const COMMENT_EXCERPT = 2000;
-const MARKERS = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
-const HAS_MARKER = /<!-- azpr-comment:[a-f0-9]{32} -->/;
 
 export class ToolInputError extends Error {
   constructor(message) { super(message); this.name = 'ToolInputError'; }
@@ -155,8 +153,7 @@ export function renderFile(file, { label, startLine, endLine, startColumn }) {
   const head = `${file.path} at ${label} ${file.version.slice(0, 12)}`;
   if (file.binary) return { text: `${head} is a binary file (${file.size} bytes); its content is not shown.` };
   if (file.tooLarge) return { text: `${head} is larger than AZPR reads (${file.size} bytes); its content is not shown.` };
-  const lines = file.text.replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
+  const lines = splitLines(file.text);
   const total = lines.length;
   if (!total) return { text: `${head} is empty.` };
   if (startLine && startLine > total) return { text: `${head} has ${total} lines; startLine ${startLine} is past the end.` };
@@ -279,13 +276,15 @@ export function pathMatcher(pattern) {
   return path => regex.test(path);
 }
 
+/** The sorted paths of a listing without its folder; `match` sees a path without the slash that marks a folder. */
+const listedPaths = (items, folder, match = () => true) => items
+  .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== folder && match(normalizePath(item.path)))
+  .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
+  .sort();
+
 /** Matching paths of a recursive listing, folders marked with a trailing slash. */
 export function renderMatches(items, { pattern, path, label, version }) {
-  const match = pathMatcher(pattern);
-  const found = (Array.isArray(items) ? items : [])
-    .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== path && match(normalizePath(item.path)))
-    .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
-    .sort();
+  const found = listedPaths(items, path, pathMatcher(pattern));
   const head = `${found.length} path(s) under ${path} at ${label} ${version.slice(0, 12)} match ${JSON.stringify(pattern)}`;
   if (!found.length) return `${head}. Check the folder with azpr_list_files or try a broader pattern.`;
   const shown = found.slice(0, fitting(found.slice(0, FIND_RESULTS), READ_BYTES));
@@ -316,10 +315,7 @@ export function renderSearch(result, { query, label, version, archive }) {
 
 /** Folder entries, folders marked with a trailing slash. */
 export function renderListing(items, { path, label, version }) {
-  const entries = (Array.isArray(items) ? items : [])
-    .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== path)
-    .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
-    .sort();
+  const entries = listedPaths(items, path);
   const shown = entries.slice(0, fitting(entries.slice(0, LIST_ENTRIES), READ_BYTES));
   const more = entries.length > shown.length ? `\n${entries.length - shown.length} more entries are not shown; list a subfolder instead.` : '';
   return { text: `${path} at ${label} ${version.slice(0, 12)} — ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}.\n${shown.join('\n')}${more}` };
@@ -349,7 +345,7 @@ function boundThread(row) {
 /** Live discussion threads in a compact JSON form. */
 export function renderThreads(threads, { path, threadId }) {
   const rows = [];
-  for (const thread of Array.isArray(threads) ? threads : []) {
+  for (const thread of threads) {
     if (thread?.isDeleted === true || (threadId !== undefined && thread?.id !== threadId)) continue;
     const context = thread.threadContext ?? {};
     const file = typeof context.filePath === 'string' ? normalizePath(context.filePath) : null;
@@ -357,7 +353,7 @@ export function renderThreads(threads, { path, threadId }) {
     const comments = (Array.isArray(thread.comments) ? thread.comments : [])
       .filter(comment => comment?.isDeleted !== true && comment?.commentType !== 'system' && typeof comment?.content === 'string' && comment.content.trim())
       .map(comment => {
-        const content = comment.content.replace(MARKERS, '').trim();
+        const content = comment.content.replace(MARKER_PATTERN, '').trim();
         const shortened = threadId === undefined && content.length > COMMENT_EXCERPT;
         return { author: comment.author?.displayName ?? comment.author?.uniqueName ?? null, published: comment.publishedDate ?? null,
           content: shortened ? `${content.slice(0, COMMENT_EXCERPT)} [shortened; read threadId ${thread.id} for the full text]` : content };
@@ -366,7 +362,7 @@ export function renderThreads(threads, { path, threadId }) {
     rows.push({ threadId: thread.id, status: thread.status ?? null,
       ...(file ? { path: file, startLine: context.rightFileStart?.line ?? context.leftFileStart?.line ?? null,
         endLine: context.rightFileEnd?.line ?? context.leftFileEnd?.line ?? null, side: context.rightFileStart ? 'right' : context.leftFileStart ? 'left' : null } : {}),
-      azpr: (Array.isArray(thread.comments) ? thread.comments : []).some(comment => HAS_MARKER.test(comment?.content ?? '')),
+      azpr: (Array.isArray(thread.comments) ? thread.comments : []).some(comment => String(comment?.content ?? '').match(MARKER_PATTERN)),
       comments });
   }
   let shown = rows, note = '';
