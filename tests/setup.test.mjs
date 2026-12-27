@@ -5,7 +5,7 @@ import fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addMissingSettings, defaultPatFile, settingsFileFor, parseSetupArguments, saveSetup, setupPlugin } from '../src/setup.mjs';
-import { AFTER_REVIEW, COMMANDS, COMMAND_NAMES, MAX_REVIEWERS, EARLIER_SETTINGS, EARLIER_UPDATE, SETTING_DEFAULTS, TERMINAL_PANEL, settingsText, validateSettings, withMissingSettings } from '../src/config.mjs';
+import { AFTER_REVIEW, COMMANDS, COMMAND_NAMES, MAX_REVIEWERS, EARLIER_SETTINGS, SETTING_DEFAULTS, TERMINAL_PANEL, settingsText, validateSettings, withMissingSettings } from '../src/config.mjs';
 import { AZURE_HEADERS, FAKE_PAT, azureError, fakeAzure, toolRegistry } from './fake-azure.mjs';
 import { SETUP_RPC, createSetup } from '../src/tui-setup.mjs';
 import { replaced } from './replaced.mjs';
@@ -1528,7 +1528,6 @@ test('a settings file setup cannot change is reported, never rewritten', async t
     for (const answer of [await validate({ changes: { language: 'ja' } }), await check({ organization: 'fixture', token: FAKE_PAT }), await save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT })]) {
       assert.deepEqual([answer.ok, answer.problem], [false, problem], content);
     }
-    assert.deepEqual(await save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE }, content);
     // The dialogs only say so, with the problem.
     const told = dialogs(f, []);
     await told.setup.open();
@@ -1855,8 +1854,6 @@ test('one setup saves at a time, whichever way it comes in, until the load that 
   const text = await readFile(f.path, 'utf8');
   assert.equal(await f.invoke('pr-setup', '--language ja'), '[AZPR] Another setup is active.');
   assert.deepEqual(await f.rpc.handlers.save({ changes: { language: 'ja' } }), { ok: false, problem: 'Another setup is being saved.' });
-  // The word of an earlier terminal part gets its one answer here too: nothing is saved for it at any time.
-  assert.deepEqual(await f.rpc.handlers.save({ migrate: '0123456789ab', changes: { language: 'ja' } }), { ok: false, problem: EARLIER_UPDATE });
   assert.equal(await readFile(f.path, 'utf8'), text, 'None of them changed what is being loaded.');
   release();
   const saved = await first;
@@ -2071,7 +2068,7 @@ test('/pr-setup alone and --help show the guide with the message for settings of
   assert.ok(f.reports.every(report => !report.includes(FAKE_PAT)));
 });
 
-test('the dialogs\' server part lists nothing to change for settings of 0.4.x, and checks, sends and saves nothing for them, also not for the word of an earlier terminal part', async t => {
+test('the dialogs\' server part lists nothing to change for settings of 0.4.x, and checks, sends and saves nothing for them', async t => {
   const { f, environment, text } = await outdated(t);
   // The token file as it is before anything is asked of setup: what follows may not write, replace or touch it.
   const tokenFile = await lstat(f.pat);
@@ -2087,7 +2084,7 @@ test('the dialogs\' server part lists nothing to change for settings of 0.4.x, a
     [['not set', '', []], ['off', '', []], ['off', '', []]]);
   assert.ok(!JSON.stringify(refused).includes('fixture/'), 'No model of the file is anywhere in the answer.');
   // Nothing is checked, sent or saved for such settings: not a setting, not a first setup, not a token.
-  const REFUSAL = { ok: false, problem: EARLIER_SETTINGS }, NO_UPDATE = { ok: false, problem: EARLIER_UPDATE };
+  const REFUSAL = { ok: false, problem: EARLIER_SETTINGS };
   for (const changes of [{ language: 'ja' }, { reviewModel: 'fixture/model' }, { deepModel: 'off' }, { organization: 'fixture', model: 'fixture/model' }, {}]) {
     assert.deepEqual(await validate({ changes }), REFUSAL, JSON.stringify(changes));
     assert.deepEqual(await save({ changes }), REFUSAL, JSON.stringify(changes));
@@ -2098,13 +2095,7 @@ test('the dialogs\' server part lists nothing to change for settings of 0.4.x, a
   for (const input of [{}, { organization: 'fixture' }, { organization: 'fixture', token: FAKE_PAT }, { organization: 'fixture', token: FAKE_PAT, proxy: 'http://proxy.example:8080' }]) {
     assert.deepEqual(await check(input), { ok: false, fix: '', problem: EARLIER_SETTINGS }, JSON.stringify(Object.keys(input)));
   }
-  // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update: whatever word it carries, alone or with
-  // other answers, also answers that are no text, it saves nothing.
-  for (const input of [{ migrate: '0123456789ab' }, { migrate: '' }, { migrate: true }, { migrate: null }, { migrate: { word: 'x' } }, { migrate: '0123456789ab', changes: { language: 'ja' } },
-    { migrate: '0123456789ab', token: NEW_TOKEN, organization: 'fixture' }, { migrate: '0123456789ab', token: 7 }, { migrate: '0123456789ab', organization: ['fixture'] }]) {
-    assert.deepEqual(await save(input), NO_UPDATE, JSON.stringify(input));
-  }
-  // Without that word, an answer that is no text is refused as that, before the file is looked at.
+  // An answer that is no text is refused as that, before the file is looked at.
   assert.deepEqual([await save({ token: 7 }), await check({ organization: 7 })], Array(2).fill({ ok: false, fix: '', problem: 'Setup takes each answer as text.' }));
   const tokenAfter = await lstat(f.pat);
   assert.equal(await readFile(f.path, 'utf8'), text, 'Nothing was written for any of them');
@@ -2112,19 +2103,6 @@ test('the dialogs\' server part lists nothing to change for settings of 0.4.x, a
     [FAKE_PAT, tokenFile.ino, tokenFile.mtimeMs, tokenFile.ctimeMs, ['settings.json']], 'also not the token, a lock or a file beside the settings.');
   await assert.rejects(lstat(join(environment.XDG_CONFIG_HOME, 'azpr')), { code: 'ENOENT' });
   assert.deepEqual([f.azure.state.calls.length, f.agents.size, f.notices.length], [0, 0, 0]);
-
-  // A field `migrate` saves nothing on settings of this version either, with or without other answers; without it,
-  // the same answers are saved.
-  const g = await fixture(t);
-  await saveSetup(g.context, g.path, g.args);
-  t.after(await g.setup({ environment: environmentOf(g) }));
-  const current = await readFile(g.path, 'utf8');
-  for (const input of [{ migrate: '0123456789ab' }, { migrate: '0123456789ab', changes: { language: 'ja' } }, { migrate: '', changes: { language: 'ja' }, token: NEW_TOKEN, organization: 'fixture' }]) {
-    assert.deepEqual(await g.rpc.handlers.save(input), NO_UPDATE, JSON.stringify(input));
-    assert.equal(await readFile(g.path, 'utf8'), current, JSON.stringify(input));
-  }
-  const saved = await g.rpc.handlers.save({ changes: { language: 'ja' } });
-  assert.deepEqual([saved.ok, JSON.parse(await readFile(g.path, 'utf8')).outputLanguage], [true, 'ja']);
 });
 
 test('every settings file of 0.4.x, whatever else is in it, is refused with the one message, shows nothing of itself, and is changed by nothing', async t => {
@@ -2160,7 +2138,6 @@ test('every settings file of 0.4.x, whatever else is in it, is refused with the 
     for (const input of [{ changes: { language: 'ja' } }, { changes: { organization: 'fixture', model: 'fixture/model' }, token: NEW_TOKEN }, { token: NEW_TOKEN, organization: 'fixture' }]) {
       assert.deepEqual(await save(input), { ok: false, problem: EARLIER_SETTINGS }, name);
     }
-    assert.deepEqual(await save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE }, name);
     assert.deepEqual([await validate({ changes: { language: 'ja' } }), await check({ organization: 'fixture' })], [{ ok: false, problem: EARLIER_SETTINGS }, { ok: false, fix: '', problem: EARLIER_SETTINGS }], name);
     assert.deepEqual(await addMissingSettings(f.path), { added: [] }, name);
     assert.deepEqual([await readFile(f.path, 'utf8'), await readFile(f.pat, 'utf8'), f.azure.state.calls.length, f.agents.size], [text, FAKE_PAT, 0, 0], name);
@@ -2211,7 +2188,6 @@ test('settings of 0.4.x that take the place of settings in use: the runtime keep
   const refused = await h.rpc.handlers.status({});
   assert.deepEqual([refused.state, refused.problem, refused.editable, refused.fileProblem, Object.hasOwn(refused, 'migration')], ['restart', '', false, EARLIER_SETTINGS, false]);
   assert.deepEqual(await h.rpc.handlers.save({ changes: { language: 'ja' } }), { ok: false, problem: EARLIER_SETTINGS });
-  assert.deepEqual(await h.rpc.handlers.save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
   assert.equal(await h.invoke('pr-setup', '--language ja'), `[AZPR] ${EARLIER_SETTINGS}`);
   assert.equal(await h.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${h.pat}" --replace`), `[AZPR] ${EARLIER_SETTINGS}`);
   // The guide of a process whose own settings are in use names no problem of the load, and says what the file is now.

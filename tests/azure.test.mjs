@@ -424,13 +424,13 @@ test('proxy, TLS and connection failures are classified with what to change', as
   const altName = failing(() => { throw bun('ERR_TLS_CERT_ALTNAME_INVALID', 'altname'); });
   await assert.rejects(altName.c.threads(run(), snapshot), error => error.kind === 'tls');
 
-  // Bun's ConnectionRefused: reads retry, writes are known not to have been sent, and the hint names the proxy setting.
-  const refused = failing(() => { throw bun('ConnectionRefused', 'Unable to connect. Is the computer able to access the url?'); });
+  // A refused connection: reads retry, writes are known not to have been sent, and the hint names the proxy setting.
+  const refused = failing(() => { throw bun('ECONNREFUSED', 'Unable to connect. Is the computer able to access the url?'); });
   await assert.rejects(refused.c.threads(run(), snapshot), error => error.kind === 'network' &&
-    error.message === 'Azure DevOps PR threads failed: network error (ConnectionRefused) after 3 attempts. If this network reaches dev.azure.com only through a proxy, set azure.proxy.');
+    error.message === 'Azure DevOps PR threads failed: network error (ECONNREFUSED) after 3 attempts. If this network reaches dev.azure.com only through a proxy, set azure.proxy.');
   assert.equal(refused.calls(), 3);
   await assert.rejects(refused.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === false && /set azure\.proxy\.$/.test(error.message));
-  const viaProxy = failing(() => { throw bun('ConnectionRefused', 'Unable to connect.'); }, proxy);
+  const viaProxy = failing(() => { throw bun('ECONNREFUSED', 'Unable to connect.'); }, proxy);
   await assert.rejects(viaProxy.c.threads(run(), snapshot), error => /after 3 attempts\. Check that the proxy http:\/\/10\.1\.2\.3:80 \(azure\.proxy\) is reachable\.$/.test(error.message));
   const reset = failing(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); });
   await assert.rejects(reset.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === true && !/azure\.proxy/.test(error.message),

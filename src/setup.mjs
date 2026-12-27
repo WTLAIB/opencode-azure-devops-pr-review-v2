@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { COMMANDS, MODES, REPOSITORY, SETTING_CHECKS, MAX_REVIEWERS, EARLIER_SETTINGS, EARLIER_UPDATE, isModelReference, modelRef, patProblem, privateAgent, settingsText, strayCommand, strayNotice, strayRefusal, validateSettings, withMissingSettings } from './config.mjs';
+import { COMMANDS, MODES, REPOSITORY, SETTING_CHECKS, MAX_REVIEWERS, EARLIER_SETTINGS, isModelReference, modelRef, patProblem, privateAgent, settingsText, strayCommand, strayNotice, strayRefusal, validateSettings, withMissingSettings } from './config.mjs';
 import { isObject as object, parseUniqueJSON } from './output.mjs';
 import { appendReport } from './session.mjs';
 import { UNUSABLE_VARIANTS, fetchTransportSupported, listOf, recordOf, requireMethods, unusableVariant } from './host.mjs';
@@ -914,9 +914,6 @@ function createSetupService({ context, path, environment, options, loaded, saved
    * settings are not written: nothing names it.
    */
   async function save(input) {
-    // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update of settings of 0.4.x: nothing is saved
-    // for it, whatever else the request carries and whatever setup is doing.
-    if (input?.migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
     if (turn.busy) return { ok: false, problem: 'Another setup is being saved.' };
     turn.busy = true;
     try {

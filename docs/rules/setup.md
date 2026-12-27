@@ -145,10 +145,8 @@ written, and write a new one there, not here.
 - Setup changes no settings file of 0.4.x: `/pr-setup` with options and the
   RPC's `validate`, `check` and `save` answer with `EARLIER_SETTINGS` and
   write nothing, `status` names it (`fileProblem`, `editable: false`), and
-  the dialogs show such a file as one that needs repair. A
-  `save` that carries `migrate`, which the terminal part of 0.5.0 to 0.6.1
-  sent to confirm an update, answers `EARLIER_UPDATE` whatever file is
-  there. The conditions: [Settings of 0.4.x are
+  the dialogs show such a file as one that needs repair.
+  The conditions: [Settings of 0.4.x are
   refused](../ARCHITECTURE.md#settings-of-04x-are-refused).
 - When a first setup is loaded, nothing is told to the terminal part: the
   terminal UI reads the changed commands again by itself, and the setup

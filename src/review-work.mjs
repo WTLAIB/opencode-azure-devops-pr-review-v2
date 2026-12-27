@@ -445,8 +445,8 @@ function filesForRating({ changes, filesComplete }) {
  * finding of a failed session, keeps its reviewer's severity, which the record
  * keeps in any case (`reviewerSeverity`), with the rating's reason where the
  * level changed (`ratingReason`). Returns what the method description
- * says of the rating; `basis` tells it from one that knew the texts alone, as
- * reviews saved before 0.10.0 have.
+ * says of the rating, and with it `basis`, which only the record keeps: a
+ * rating of a review saved before 0.10.0 knew the texts alone and has none.
  */
 async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
   const { progress, settings } = ctx;

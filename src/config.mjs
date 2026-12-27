@@ -194,8 +194,6 @@ function raterOf(value, at) {
 }
 /** What a settings file of AZPR 0.4.x gets instead of being used. Nothing here reads such a file, and nothing rewrites it. */
 export const EARLIER_SETTINGS = 'settings.json is from AZPR 0.4.x (settings version 2), which this version does not read or change. Update it with AZPR 0.6.1, whose /pr-setup shows the update and writes it, or move the file away and run /pr-setup to set AZPR up anew.';
-/** What a request to update such a file gets, whatever file is there: the terminal part of AZPR 0.5.0 to 0.6.1 could send one. */
-export const EARLIER_UPDATE = 'This version of AZPR does not update settings of AZPR 0.4.x.';
 /** A forward proxy for Azure DevOps calls. Never echo it: it may carry credentials. */
 function proxyUrl(value) {
   const message = 'azure.proxy must be empty or a proxy URL such as http://proxy.example.com:8080, optionally with percent-encoded credentials (http://user:password@host:port), without a path, query or fragment.';
@@ -222,9 +220,6 @@ export const patProblem = value => typeof value !== 'string' || !/^[\x21-\x7e]{2
 export function validateSettings(raw) {
   // A settings file of AZPR 0.4.x is not read at all, whatever else it holds.
   if (isObject(raw) && raw.version === 2) throw new Error(EARLIER_SETTINGS);
-  if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, 'mcp')) {
-    throw new Error('settings.mcp is no longer used: AZPR calls the Azure DevOps REST API itself. Move concurrency and callTimeoutSeconds to azure, set azure.organization and azure.patFile (or azure.pat), and remove mcp.');
-  }
   keys(raw, ['$schema', 'version', 'enabled', 'models', 'debug', 'outputLanguage', 'returnReport', 'runTimeoutSeconds',
     'shell', 'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure', 'workflow'], 'settings');
   if (raw.version !== 3) throw new Error('settings.version must be 3. Use the settings example of this version; older layouts are not supported.');

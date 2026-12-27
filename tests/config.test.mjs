@@ -25,7 +25,7 @@ test('settings reject removed transports and unknown keys', () => {
   }
   for (const version of [1, 4, '3', undefined]) assert.throws(() => validateSettings({ ...input(), version }), error => /version must be 3/.test(error.message) && error.needsMigration === undefined, String(version));
   // A file of AZPR 0.4.x is not read at all, whatever else it holds: its one message comes first, also before
-  // the faults of an otherwise broken file and before the refusal of mcp.
+  // the faults of an otherwise broken file.
   for (const changes of [{}, { models: 'p/m', azure: { organization: '' }, outputLanguage: 7 }, { mcp: { server: 'x' } }, { shell: 'always', workflow: { shardFindings: 15 } }]) {
     assert.throws(() => validateSettings({ ...input(), ...changes, version: 2 }), error => error.message === EARLIER_SETTINGS, JSON.stringify(changes));
   }
@@ -40,7 +40,7 @@ test('settings reject removed transports and unknown keys', () => {
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, quick: { reviewer: 'p/m' } } }), /Unknown setting models\.quick\.reviewer;/);
   assert.equal(Object.hasOwn(schema.properties.workflow.properties, 'shardFindings'), false);
   assert.equal(Object.hasOwn(schema.properties.models.properties, '_help'), false);
-  assert.throws(() => validateSettings({ ...input(), mcp: { server: 'x' } }), /settings\.mcp is no longer used/);
+  assert.throws(() => validateSettings({ ...input(), mcp: { server: 'x' } }), /Unknown setting settings\.mcp/);
   assert.throws(() => validateSettings({ ...input(), azure: { ...input().azure, server: 'x' } }), /Unknown setting azure\.server/);
   assert.throws(() => validateSettings({ ...input(), workflow: { shards: 2 } }), /Unknown setting workflow\.shards/);
 });

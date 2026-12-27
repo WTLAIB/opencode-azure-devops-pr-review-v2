@@ -56,7 +56,7 @@ any request.
 ## Proxies and TLS inspection
 
 When dev.azure.com is reachable only through a proxy, a direct connection fails
-and `/pr-check` reports `network error (ConnectionRefused)` (or a timeout, or
+and `/pr-check` reports `network error (ECONNREFUSED)` (or a timeout, or
 `ENOTFOUND`) under PR metadata. Point AZPR at the proxy in `settings.json` and
 restart the OpenCode service:
 
@@ -286,7 +286,7 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 | `Azure DevOps could not find … (HTTP 404 TF…)` | Wrong project, repository, PR ID or path; Azure's error code is shown. |
 | `The PR belongs to organization "x", but azure.organization is "y"` | Configure the PAT and organization of that PR. |
 | `… did not finish within the per-call timeout` | Azure DevOps or the network did not answer; reads were retried. |
-| `network error (ConnectionRefused)` (or `ETIMEDOUT`, `ENOTFOUND`) | OpenCode cannot reach dev.azure.com; behind a corporate proxy set `azure.proxy`. With a proxy set, the proxy itself is unreachable. |
+| `network error (ECONNREFUSED)` (or `ETIMEDOUT`, `ENOTFOUND`) | OpenCode cannot reach dev.azure.com; behind a corporate proxy set `azure.proxy`. With a proxy set, the proxy itself is unreachable. |
 | `the server's TLS certificate was not accepted (…)` | A proxy inspects HTTPS with its own CA (or the clock is wrong); set `azure.caFile`. Not retried. |
 | `A proxy refused … it requires authentication (HTTP 407)` | Put the proxy credentials in `azure.proxy`. |
 | `A proxy or gateway answered … instead of Azure DevOps` | A proxy or firewall answered (no Azure DevOps response headers), for example for a blocked destination; check its policy for dev.azure.com. |

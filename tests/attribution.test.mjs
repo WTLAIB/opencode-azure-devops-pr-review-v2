@@ -548,7 +548,7 @@ const SENTENCES = {
     some: 'Each reviewer session that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every reported finding.',
     merged: 'A duplicate check merged repeated reports of one defect.', nothing: 'A duplicate check compared what different sessions reported in one file and merged nothing.',
     unchecked: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
-    rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', fromText: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
+    rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`,
     own: 'The severities are the reviewers\' own.', end: 'No separate verification ran, and nothing was decided by voting.' },
   'zh-TW': { join: '', one: '每個分片的變更檔交由一個審查工作階段審查。', several: n => `變更檔已安排 ${n} 次獨立審查，每個分片各使用一個工作階段。`,
     failed: (count, of) => `${of} 個審查工作階段中有 ${count} 個失敗或沒有可用的審查結果；因此未審查的部分見覆蓋範圍。`,
@@ -557,7 +557,7 @@ const SENTENCES = {
     some: '提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
     merged: '重複檢查合併了同一個缺陷的重複回報。', nothing: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
     unchecked: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
-    rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', fromText: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
+    rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`,
     own: '嚴重度由審查者自行評定。', end: '沒有另外的驗證，也不是多數決。' },
   'zh-CN': { join: '', one: '每个分片的变更文件交由一个审查会话审查。', several: n => `变更文件已安排 ${n} 次独立审查，每个分片各使用一个会话。`,
     failed: (count, of) => `${of} 个审查会话中有 ${count} 个失败或没有可用的审查结果；因此未审查的部分见覆盖范围。`,
@@ -566,7 +566,7 @@ const SENTENCES = {
     some: '提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
     merged: '重复检查合并了同一个缺陷的重复报告。', nothing: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
     unchecked: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
-    rated: '严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。', fromText: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`,
+    rated: '严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`,
     own: '严重度由审查者自行评定。', end: '没有另外的验证，也不是多数决。' },
 };
 const passes = (...counts) => ({ passes: counts.map(([sessions, failed], index) => ({ pass: index + 1, model: index ? 'p/b' : 'p/a', sessions, failed })) });
@@ -574,7 +574,6 @@ const check = (groups, failed, merged) => ({ duplicateCheck: { groups, failed, m
 
 test('the provenance says how the findings were produced, in fixed sentences from the method the review records', () => {
   const rating = (state, rated, kept, failed = 0) => ({ rating: { state, ...(state === 'off' ? {} : { model: state === 'named' ? 'p/r' : 'p/a' }), ...(state === 'off' ? {} : { basis: 'source' }), sessions: state === 'off' ? 0 : 1, failed, rated, kept } });
-  const fromText = (rated, kept, more = {}) => ({ rating: { state: 'first', model: 'p/a', sessions: 1, failed: 0, rated, kept, ...more } });
   // What a review's record holds, and the sentences that say it. A sentence says only what the record holds.
   const cases = [
     ['one pass, no file with findings of two sessions, every level rated', {}, s => [s.one, s.checks, s.rated, s.end]],
@@ -601,12 +600,6 @@ test('the provenance says how the findings were produced, in fixed sentences fro
     ['a rating that set some levels: the others keep their reviewer\'s', rating('named', 25, 5, 1), s => [s.one, s.checks, s.rated, s.kept(5), s.end]],
     ['a rating session that failed set no level', rating('first', 0, 3, 1), s => [s.one, s.checks, s.own, s.end]],
     ['nothing to rate', rating('first', 0, 0), s => [s.one, s.checks, s.own, s.end]],
-    // A record says how its levels came about: one that a version before 0.10.0 saved has no `basis`, and its rating
-    // knew the texts alone. So does a record with a word that this version does not know: it claims nothing more.
-    ['a rating of a version before 0.10.0', fromText(3, 0), s => [s.one, s.checks, s.fromText, s.end]],
-    ['one that left levels as they were', fromText(25, 5), s => [s.one, s.checks, s.fromText, s.kept(5), s.end]],
-    ['one that set none', fromText(0, 3), s => [s.one, s.checks, s.own, s.end]],
-    ['a word of another version', fromText(3, 0, { basis: 'other' }), s => [s.one, s.checks, s.fromText, s.end]],
     ['all of it at once', { ...passes([2, 0], [2, 1]), ...check(3, 1, 2), ...rating('first', 4, 2) }, s => [s.several(2), s.failed(1, 4), s.some, s.merged, s.unchecked(1), s.rated, s.kept(2), s.end]],
   ];
   for (const [language, s] of Object.entries(SENTENCES)) for (const [name, record, expected] of cases) {
@@ -925,7 +918,6 @@ test('the method of a --since review says what it builds on first, and of this r
       some: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
       unchecked: 'The duplicate check of 1 file(s) failed, so their findings may repeat each other.',
       rated: 'A rating session with read access to the source set the severities of the findings this run reported, without being shown the reviewers\' levels; an earlier finding keeps the level it had.',
-      fromText: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; an earlier finding keeps the level it had.',
       kept: '2 finding(s) got no usable rating and keep their reviewer\'s level.',
       own: 'The findings this run reported have their reviewers\' own severities; an earlier finding keeps the level it had.', level: 'An earlier finding keeps the level it had.',
       end: 'No separate verification ran, and nothing was decided by voting.' },
@@ -939,7 +931,6 @@ test('the method of a --since review says what it builds on first, and of this r
       some: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
       unchecked: '1 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。',
       rated: '本次回報的發現，嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。先前的發現維持原等級。',
-      fromText: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
       kept: '2 則發現沒有可用的評定，沿用審查者評定的等級。',
       own: '本次回報的發現，嚴重度由審查者自行評定；先前的發現維持原等級。', level: '先前的發現維持原等級。',
       end: '沒有另外的驗證，也不是多數決。' },
@@ -953,12 +944,11 @@ test('the method of a --since review says what it builds on first, and of this r
       some: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
       unchecked: '1 个文件的重复检查失败，这些文件的发现可能彼此重复。',
       rated: '本次报告的发现，严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。先前的发现维持原等级。',
-      fromText: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
       kept: '2 则发现没有可用的评定，沿用审查者评定的等级。',
       own: '本次报告的发现，严重度由审查者自行评定；先前的发现维持原等级。', level: '先前的发现维持原等级。',
       end: '没有另外的验证，也不是多数决。' },
   };
-  const rating = (state, rated, kept, basis = 'source') => ({ rating: { state, ...(state === 'off' ? {} : { model: 'p/a', ...(basis ? { basis } : {}) }), sessions: state === 'off' ? 0 : 1, failed: 0, rated, kept } });
+  const rating = (state, rated, kept) => ({ rating: { state, ...(state === 'off' ? {} : { model: 'p/a', basis: 'source' }), sessions: state === 'off' ? 0 : 1, failed: 0, rated, kept } });
   const checks = (findings, sessions, failed = 0) => ({ check: { findings, sessions, failed } });
   // After what the review builds on come the earlier findings' check and what failed of it, then this run's own work.
   const cases = [
@@ -971,7 +961,6 @@ test('the method of a --since review says what it builds on first, and of this r
     ['findings that got no usable rating', {}, rating('first', 1, 2), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.rated, s.kept, s.end]],
     ['no rating: the reviewers\' own levels', {}, rating('off', 0, 0), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.own, s.end]],
     ['a rating that rated nothing', {}, rating('first', 0, 0), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.own, s.end]],
-    ['a rating of a version before 0.10.0', {}, rating('first', 1, 0, null), s => [s.lead, s.checked(2, 1), s.one, s.checks, s.fromText, s.end]],
     ['a session of the check that failed', checks(41, 3, 1), {}, s => [s.lead, s.checked(41, 3), s.lost(1), s.one, s.checks, s.rated, s.end]],
     ['no earlier finding to check', checks(0, 0), {}, s => [s.lead, s.one, s.checks, s.rated, s.end]],
     // No file had to be reviewed: no reviewer ran, and nothing is said of passes, a duplicate check or a rating.
