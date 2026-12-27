@@ -11,7 +11,7 @@ import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
-import { movedLimitation } from '../src/attribution.mjs';
+import { movedLimitation, renderFinalReport } from '../src/attribution.mjs';
 import { earlierCopy, SinceRefusal } from '../src/since.mjs';
 
 test('shard helpers keep directories together', () => {
@@ -1134,6 +1134,12 @@ test('a parsed answer is not automatically usable: bad items degrade and a revie
   assert.ok(partial.reviewWarnings.includes('The review session returned no usable review (no reviewed file or usable finding); its 1 file(s) count as not reviewed.'));
   assert.equal(g.of('rating').length + g.of('dedupe').length, 0, 'Nothing reported: nothing to compare or rate.');
   assert.equal(partial.initialObservations.length, partial.findings.length);
+  // The role that reported an observation is the runtime's own mark on it: the record has it, and the report does not
+  // print it as a field that a model wrote.
+  assert.ok(untyped.initialObservations.length && untyped.initialObservations.every(row => row.origin === typed.calls[0].role), JSON.stringify(untyped.initialObservations));
+  const shown = renderFinalReport(untyped, 'en');
+  assert.match(shown, /\n## Review observations \(reference only, not final conclusions\)\n\n### F-1 — /);
+  assert.doesNotMatch(shown, /```json|"origin"/);
   // With two passes, one usable answer is enough for a review; the other pass's text is kept as it is.
   const mixed = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, behave: async ({ payload, pass, read }) => {
     if (pass === 1) return 'I looked at the change and it seems fine.';
