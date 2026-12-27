@@ -240,7 +240,6 @@ export async function checkLocation(finding, { snapshot, azure, run, reads }) {
   return { ok: true, inline: side === 'head' && Boolean(change) && !change.changeType?.includes('delete') };
 }
 
-
 /**
  * A parsed reviewer answer is usable only with a findings array and at least
  * one reviewed file or accepted finding. Uses the answer's own IDs, which key

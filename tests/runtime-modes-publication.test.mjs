@@ -277,14 +277,6 @@ test('reviews of the same head: a comment whose marker is on the PR is not poste
   assert.equal(g.azure.state.threads.length, 4);
 });
 
-/**
- * A review as 0.4.x saved it, made of one this version saved (its PR, snapshot, private data and sessions stay):
- * - 'verified': a /pr-review or /pr-deep whose findings a verifier confirmed. Its rows are CONFIRMED and carry the
- *   verifier's claim (`verifiedFinding`), the IDs have the reviewer's letter (F- functional, R- risk), the provenance
- *   names the three roles of that pipeline, and the record says `verification: 'independent'` and has no `method`.
- * - 'quick': a /pr-quick. Its rows are REPORTED with their shard, the IDs are Q- and counted per shard (Q-1,
- *   Q-1001), and the record says `verification: 'none'` and has no `method`.
- */
 test('a correction turn that fails leaves the answer before it standing where it was usable; so does a follow-up that overflows on a one-file shard', async t => {
   // One pass over one file: its answer has one finding that passes and one without a location. The correction turn fails.
   const f = await fixture(t, { settings: quickSettings, answer(input) {

@@ -517,12 +517,9 @@ function placeComments(run, review, azure, head) {
  *   result names such a status (`prStatus`) for the receipt.
  * - Records first, in the plan's order, what needs no request: an item whose marker is on the PR, one an earlier
  *   attempt created, and one whose earlier attempt has an outcome still unknown; and saves that before it reads or
- *   sends anything else. Then sends the others one at a time,
- *   each create awaited before the next: the inline comments in the reverse of the order of the summary index's rows
- *   and the summary last (`sendingOrder`), since the Azure DevOps web UI lists newer threads first. Only the order of
- *   the requests is new: each item is sent, skipped, placed and recorded as before, a halt or a stop leaves what was
- *   recorded first as it is, and what the result lists (the items left unplaced) and the receipts list
- *   (`renderPublication`) follow the plan's order.
+ *   sends anything else. Then sends the others one at a time, each create awaited before the next, in the order of
+ *   `sendingOrder`; what the result lists (the items left unplaced) and the receipts list (`renderPublication`)
+ *   follow the plan's order.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
  * - Coordinates through `attempts` (per PR, shared by every review; not a
  *   lock between processes): an attempt is saved before its request and

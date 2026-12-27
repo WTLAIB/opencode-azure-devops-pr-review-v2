@@ -826,7 +826,6 @@ function createSetupService({ context, path, environment, options, loaded, saved
     for (const [id, answer] of Object.entries(changes)) {
       const rows = id === 'model' ? [rowOf('reviewModel'), rowOf('quickModel')] : [rowOf(id)];
       if (rows.some(row => !row?.set)) throw new Error('[AZPR] Setup does not know one of the settings it was given.');
-      // Every answer is text, as a dialog or an option gives it: anything else is no answer, not an empty one.
       if (typeof answer !== 'string') throw new Error('[AZPR] Setup takes each setting as text.');
       for (const row of rows) {
         const value = await row.accept(context, answer, next, row);
@@ -1242,7 +1241,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
                 : `To load them, ${RESTART}, then run /pr-check <PR URL>. No model or Azure request was made.${wasBlocked ? '' : ' Existing reviews keep their original settings.'}`);
         }
       } catch (error) {
-        // OS errors may include file contents only through custom providers; report codes, not arbitrary text.
+        // AZPR's own words only: an OS or host message may quote a value or a file.
         text = typeof error.message === 'string' && error.message.startsWith('[AZPR]') ? error.message : '[AZPR] Setup could not save settings. Check the model ID, organization, PAT file and local file permissions; existing settings were preserved.';
       }
       await appendReport(context, { sessionID: event.sessionID, text, ...(metadata ? { metadata } : {}) });

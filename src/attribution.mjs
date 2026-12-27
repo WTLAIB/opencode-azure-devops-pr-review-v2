@@ -264,14 +264,14 @@ export function reviewProvenance(run) {
   return { mode: run.profile, stages: [...rows.values()].sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || slot(a.role) - slot(b.role)) };
 }
 
+/** Whether a review of this version had a session that gave a usable review; a record without passes is taken as it was. */
+const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
+
 /**
  * How a review of this pipeline produced its findings, in fixed sentences, from the method its record states:
  * what ran, and what of it failed. A sentence says only what the record holds: sessions that failed, a
  * duplicate check that merged, merged nothing or failed, a rating that set every level, some or none.
  */
-/** Whether a review of this version had a session that gave a usable review; a record without passes is taken as it was. */
-const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
-
 export function methodText(method, language) {
   const m = words(language).method, passes = method?.passes ?? [], check = method?.duplicateCheck ?? {}, rating = method?.rating ?? {};
   const sessions = passes.reduce((sum, pass) => sum + (pass.sessions ?? 0), 0), failed = passes.reduce((sum, pass) => sum + (pass.failed ?? 0), 0);

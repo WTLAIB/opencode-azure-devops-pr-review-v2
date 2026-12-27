@@ -18,7 +18,6 @@ import { serializeReview, deserializeReview } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 
 const head = 'b'.repeat(40);
-// Comments are planned for a review of this pipeline, and `setup` builds one.
 // The attribution of a comment as the runtime writes it, in English.
 const ATTRIBUTION = commentAttribution({ stages: [{ model: 'fixture/reviewer' }] }, 'en', 'fixture/planner');
 // The lines AZPR 0.5.0 to 0.6.1 wrote under the comments of a verified and of a quick review saved by 0.4.x, word for
@@ -967,7 +966,6 @@ test('the PR\'s status stops nothing and is named', async t => {
   assert.match(renderPublication(review, active), /^Publication \(ALREADY_PRESENT=3\):\n/);
 });
 
-// ------------------------------------------------------------ publication to a PR whose source moved
 const H2 = 'c'.repeat(40);
 const reviewedText = 'code for F-1\ncode for F-2\n';
 /** A planned review of this pipeline whose comments quote line 1 (F-1) and line 2 (F-2) of /src/Main.java at the reviewed head; the PR then moves to H2 with `after` as that file's text. */
@@ -1561,9 +1559,9 @@ async function placedSetup(t, findings) {
   prepared.review.snapshot.files = [...new Set(findings.map(f => parseLocation(f.location).path))];
   return prepared;
 }
-// The planning pages among recorded payloads, in page order (lanes record them as they start).
 // Whether any two of these findings could share a planning page.
 const pairFits = findings => pairable(findings).length > 0;
+// The planning pages among recorded payloads, in page order (lanes record them as they start).
 const pagesOf = payloads => payloads.filter(p => p.commentWork.kind !== 'group').sort((x, y) => x.commentWork.page - y.commentWork.page);
 // A planner that writes one comment for every listed group and its own comment for every other finding.
 const groupwise = payload => {
@@ -2025,7 +2023,6 @@ test('a person\'s adjustments reach the planner only when there are some; the pl
 });
 
 test('an excluded finding is no repeat candidate; the other one is planned on its own', async t => {
-  // The same rule for a group of one defect at two places, as a review of this pipeline has it.
   const { review, store } = await placedSetup(t, [placed('F-1', 'A'), placed('F-2', 'B')]);
   const plain = stages(async payload => groupwise(payload));
   await prepareComments(review, store, plain.invoke, { fetchSource: sourceOf });
@@ -2109,8 +2106,8 @@ test('without a local record, a refused write whose marker the read-back finds i
   assert.deepEqual(entries.filter(entry => entry.earlierText).map(entry => entry.kind === 'summary' ? 'summary' : entry.findingId), ['summary', 'F-1']);
 });
 
-// OpenCode's native read cuts a line at HOST_READ_LINE_CHARACTERS and says so at its end; a model reads the
-// pages of a private value with that tool, one row per line.
+// The rows are kept under HOST_READ_LINE_CHARACTERS, where the native read of earlier hosts cut a line and said so at
+// its end (`hostRead` below); a model reads the pages of a private value with that tool, one row per line.
 test('the rows of a private value\'s pages come back whole through the host\'s read, and together they are the value', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -2201,11 +2198,11 @@ test('this version\'s pages are a file of their own name and one layout; a value
   const first = await createCommentData({ root: directory });
   const text = Array.from({ length: 300 }, (_, i) => `line ${i} of a tool output that a review saved`).join('\n');
   const right = async (reference, value) => assert.deepEqual([await readFile(reference.file, 'utf8'), await readFile(`${reference.file}.rows.jsonl`, 'utf8')], [value, writtenPages(value)]);
-  // A value as 0.5.0 saved it: its object, and pages with rows the host's read cuts. No pages of this version.
+  // A value as 0.5.0 saved it: its object, and pages with rows that the read of earlier hosts cut. No pages of this version.
   const put = await first.put(text), saved = savedEarlier(put);
   await rm(put.pages);
   await leave(saved.pages, earlierRows(text));
-  assert.ok((await readFile(saved.pages, 'utf8')).split('\n').some(row => row.length > HOST_READ_LINE_CHARACTERS), 'The earlier rows are longer than the host returns.');
+  assert.ok((await readFile(saved.pages, 'utf8')).split('\n').some(row => row.length > HOST_READ_LINE_CHARACTERS), 'The earlier rows are longer than this version\'s rows may be.');
   // Pages of this version in every state a writer that was cut off, or anything else, can leave them in.
   const values = Object.fromEntries(['missing', 'empty', 'cut in a row', 'cut after a row', 'another text', 'no rows', 'a row that says its text twice', 'rows of another length'].map(name => [name, `${name}: ${'v'.repeat(4000)}`]));
   const stored = {};
@@ -2577,11 +2574,11 @@ test('a value is stored as the text a file can hold; a saved review\'s observati
   packs = 0; wanted = true;
   const many = without.slice(0, 20).map((item, at) => ({ ...item, input: { path: `/src/packed-${at}.ts`, note: 'p'.repeat(3000) } }));
   assert.deepEqual([await observationIndex(packing, many, () => wanted), packs, await objects()], [undefined, 8, before + 3 + 8 * 3]);
-  // An observation whose arguments cannot be stored is left out, like one whose output cannot be handed out,
-  // and the others are listed.
   // Where no observation can be listed the index is an empty value, not a line of nothing.
   const none = await observationIndex(reopened, [elsewhere]);
   assert.deepEqual([none.characters, await reopened.read(none), await readFile(none.pages, 'utf8')], [0, '', '']);
+  // An observation whose arguments cannot be stored is left out, like one whose output cannot be handed out,
+  // and the others are listed.
   const unpacked = { ...reopened, async pack(value, size) { if (value.path === '/src/packed-3.ts') throw new Error('The arguments cannot be written.'); return reopened.pack(value, size); } };
   const some = (await reopened.read(await observationIndex(unpacked, many.slice(0, 5)))).trim().split('\n').map(row => JSON.parse(row));
   assert.deepEqual(await Promise.all(some.map(async row => JSON.parse(await reopened.read(row.arguments.azprData)).path)), [0, 1, 2, 4].map(at => `/src/packed-${at}.ts`));

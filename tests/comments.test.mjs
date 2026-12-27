@@ -34,7 +34,7 @@ const reviewersRows = (dispositions, toolText = []) => ({
     coverageSummary: { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 } } });
 
 // What a reviewer session read of /src/a.ts at HEAD. A finding whose reviewer alone checked it gets an inline comment
-// only on a quote found in such text, so the fixtures of the kinds without a verifier have this read on record by default.
+// only on a quote found in such text, so the fixtures have this read on record by default.
 const observed = [{ input: { path: '/src/a.ts', version: head }, output: 'line one\nconst value = load();\nline three\nline four\nline five\nline six\n' }];
 // `review(findings, toolText)`: a review of this pipeline whose findings can all be published, one REPORTED row each.
 const review = (findings = [finding('F-1')], toolText = observed) => reviewersRows(findings.map(f => row(f)), toolText);
@@ -42,7 +42,7 @@ const review = (findings = [finding('F-1')], toolText = observed) => reviewersRo
 const comment = (extra = {}) => ({ findingId: 'F-1', severity: 'high', path: '/src/a.ts', startLine: 2, endLine: 2, anchor: 'const value = load();', body: '🔴 high: Value is lost\n\nBody.', ...extra });
 const answer = (comments, skipped = [], extra = {}) => JSON.stringify({ status: 'READY', comments, skipped, ...extra });
 
-test('titles are normalized to the verified severity label without double prefixes', () => {
+test('titles are normalized to the finding\'s severity label without double prefixes', () => {
   assert.equal(normalizeTitle('🔴 High: Title', 'high'), '🔴 high: Title');
   assert.equal(normalizeTitle('**🟡 medium: Title**', 'medium'), '🟡 medium: **Title**');
   assert.equal(normalizeTitle('issue (high): Title', 'high'), '🔴 high: Title');
@@ -376,12 +376,10 @@ test('the disclosure line of a review, in each language, holds nothing that auto
   }
 });
 
-// ------------------------------------------------------------ combined comments
 const lines = 'line one\nconst value = load();\nline three\nline four\n';
 const combined = (ids, extra = {}) => ({ findingIds: ids, severity: 'medium', path: '/src/a.ts', startLine: 2, endLine: 2, anchor: 'const value = load();',
   body: '🟡 medium: Value is lost\n\nBody.', mergeReason: 'Both describe the dropped load result.', ...extra });
 
-// ------------------------------------------------------------ one defect at several places
 const twoFiles = [{ input: { path: '/src/a.ts', version: head }, output: lines }, { input: { path: '/src/b.ts', version: head }, output: 'first\nsecond\nthird\n' }];
 // F-1 at /src/a.ts:2, F-2 at /src/b.ts:2-3, F-3 at /src/a.ts:4: three places, one severity. A review of
 // this pipeline, with both files on record as read at HEAD.
@@ -1238,7 +1236,7 @@ test('one word names a review\'s preview and adjustments: another preview or ano
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The comments of a review made with `--since` (version 2 of the method): the rows of comments it was given, what
+// The comments of a review made with `--since` (version 3 of the method): the rows of comments it was given, what
 // its plan is made around, and what its summary and its checks say of the review it builds on.
 
 const EARLIER = 'c'.repeat(40);
@@ -1471,7 +1469,7 @@ test('the summary of a --since review names the commit of the earlier review and
     assert.ok(read.includes('| F-2 — The \\`retry\\_count\\` \\| is \\*lost\\* |') && read.endsWith(`\n\n${paragraph}\n`), read);
     assert.doesNotMatch(read, /azpr-comment|&#/, language);
   }
-  // A version-2 record that does not name the earlier review and its commit, each by its form, is no review of a
+  // A version-3 record that does not name the earlier review and its commit, each by its form, is no review of a
   // known kind: nothing is said of what it builds on, and nothing of it becomes a comment.
   for (const [name, value] of [['commit', undefined], ['commit', 'cccccccccccc'], ['commit', `${EARLIER}0`], ['commit', EARLIER.toUpperCase()], ['commit', 7], ['commit', [EARLIER]],
     ['review', undefined], ['review', 12345678], ['review', '1234ABCD'], ['review', '1234abcde'], ['review', ['1234abcd']]]) {

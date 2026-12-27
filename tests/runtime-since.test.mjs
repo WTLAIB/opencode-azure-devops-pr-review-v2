@@ -696,7 +696,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.equal(f.azure.callsTo('createThread').length, 0, 'Nothing was written to the PR.');
   };
 
-  // Case 1: no step follows (afterReview: none here). The receipt and the report say, where they list the comment
+  // No step follows (afterReview: none here). The receipt and the report say, where they list the comment
   // commands, that the comments are previewed first; the receipt offers that preview and the findings to adjust,
   // as they are adjusted, and no publication.
   {
@@ -735,7 +735,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.deepEqual([excluded, severity], [['F-1', 'F-3'], { 'F-2': 'low', 'F-4': 'low' }]);
   }
 
-  // Case 4: a preview, by the flag or by the setting. It is planned with the adjustments, in a run of its own.
+  // A preview, by the flag or by the setting. It is planned with the adjustments, in a run of its own.
   for (const [flag, source, settings] of [[' --preview', '--preview'], ['', 'afterReview.review: preview', s => { s.afterReview.review = 'preview'; }]]) {
     const made = await carrying(flag, { settings }), { f, R, N, receipt } = made;
     assert.equal(commentCommands(receipt), `**Automatic preview** (\`${source}\`): AZPR now plans a comment preview as a separate command with its own receipt; nothing is posted. A review without findings to comment on gets no preview.\n\n${commands}\n\n${carriesAdjustments(R)}`);
@@ -745,7 +745,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     await previewed(made, step, stepHead(step.run, 'PREVIEW', N, source), flag.trim(), '--preview');
   }
 
-  // Case 5: publication. It is not attempted: the step plans the preview and posts nothing, and its receipt says
+  // Publication. It is not attempted: the step plans the preview and posts nothing, and its receipt says
   // why the preview waits and names the command that posts it.
   {
     const made = await carrying(' --publish'), { f, R, N, receipt } = made;
@@ -902,7 +902,7 @@ test('a --since review whose record never reached the disk does not say that its
 });
 
 test('a --since review with no finding to publish gets the notice of a skipped step and no comment run; one whose carried adjustments exclude every finding ends NOTHING_TO_POST and names --reset', async t => {
-  // Case 2. The push corrects both findings of R, and nothing is reported new.
+  // The push corrects both findings of R, and nothing is reported new.
   {
     const { f, state, url } = await sinceFixture(t);
     const R = reviewId(await f.command());
@@ -929,7 +929,7 @@ test('a --since review with no finding to publish gets the notice of a skipped s
     assert.ok(receipt.includes('\nWrap-up notice: can be wrapped up; round 2; commit eeeeeeeeeeee. In the way: nothing. Not in the way: nothing. After another push, run /pr-review --since --publish in this conversation.\n'), receipt);
   }
 
-  // Case 3. A person left both findings of R out; N carries both, and the exclusions with them, and nothing is new.
+  // A person left both findings of R out; N carries both, and the exclusions with them, and nothing is new.
   const { f, state, url } = await sinceFixture(t);
   const R = reviewId(await f.command());
   assert.match(await f.command('pr-comment', '--exclude F-1,F-2'), /\] NOTHING_TO_POST; source review=/);
@@ -976,7 +976,7 @@ test('a --since review that no person adjusted is posted by itself under --publi
   const earlier = await savedReview(f, R);
   const [m0, m1] = [lineOne(earlier, 0), lineOne(earlier, 1)], [t0] = holding(f, m0), [t1] = holding(f, m1);
 
-  // Case 6. A push, and one new finding on the line of the two posted comments; the command says --publish.
+  // A push, and one new finding on the line of the two posted comments; the command says --publish.
   f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
   state.later = 'one';
   let before = new Set(f.azure.state.threads.map(thread => thread.id)), prompts = f.prompts().length;
@@ -1351,7 +1351,7 @@ test('a --since review that was given rows of comments plans nothing where the P
 
 test('text that names a finding a carried adjustment excludes, or one the review no longer holds, holds the preview of a --since review: its step posts nothing and names no command that posts it', async t => {
   const POSTS = /\/pr-comment(?: [a-f0-9]{8})? --publish/;
-  // Case 5, held. In R, F-3's summary names F-2, and a person left F-2 out: R's preview is held. N carries all
+  // A held preview. In R, F-3's summary names F-2, and a person left F-2 out: R's preview is held. N carries all
   // three findings and that exclusion, so its summary row of F-3 names an excluded finding as well.
   {
     const { f, state, url } = await sinceFixture(t, { reviewers: namingReviewers('/src/A.java') });
@@ -1375,7 +1375,7 @@ test('text that names a finding a carried adjustment excludes, or one the review
     assert.equal(f.azure.callsTo('createThread').length, 0);
   }
 
-  // Case 6, held, with nothing new. R's second pass reports F-2 on A.java and F-3 on B.java, whose summary names
+  // A held preview, with nothing new. R's second pass reports F-2 on A.java and F-3 on B.java, whose summary names
   // F-2; R is posted. The push corrects F-1 and F-2, F-3 is still there, and its summary row names a finding N no
   // longer holds.
   const { f, state, url } = await sinceFixture(t, { reviewers: namingReviewers('/src/B.java') });

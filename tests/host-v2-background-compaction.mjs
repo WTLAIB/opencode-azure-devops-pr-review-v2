@@ -2,9 +2,8 @@ import { privateSessions, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 /** Opt-in exact-host fixture for the summary OpenCode writes in the background before a compaction.
  * node tests/host-v2-background-compaction.mjs /absolute/path/opencode
- * OpenCode 2.3.1 and later write such a summary by default (compaction.background;
- * the experimental.background_compaction option of 2.3.0 and earlier is gone), so
- * the fixture leaves the host's compaction settings alone.
+ * OpenCode 2.3.1 and later write such a summary by default (compaction.background),
+ * so the fixture leaves the host's compaction settings alone.
  * A review of two passes over one shard. Each pass's reviewer reports, with
  * its second response, a context past the host's background-summary threshold
  * but below its compaction threshold, so the host asks for a summary in the

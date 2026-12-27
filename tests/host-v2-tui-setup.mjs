@@ -4,17 +4,9 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * The real TUI runs in a detached tmux session (tmux is required): the fixture reads its screen and
  * drives its keyboard.
  *
- * A first setup: AZPR starts without usable settings. Checked on the screen and on
- * disk: the TUI says once how to set AZPR up; /pr-setup opens the dialogs; the organization is taken from
- * a PR URL; the proxy question can be skipped; the token is pasted into a field that never shows it, a
- * refused one is asked again with the reason, the next one is typed key by key, and an unreachable Azure
- * DevOps offers the proxy before the same token is checked again; one model is picked from the host's list; the token file and the settings
- * file are written owner-only, the settings with that model twice for /pr-review and once for /pr-quick;
- * and /pr-check then answers READY without a restart. /pr-setup then lists the settings. A model row is a
- * list of passes: its editor asks for one model and then for the passes (a pass is added, of the same
- * model or another one, the last one is taken away, between one pass and four), and saves nothing until
- * the passes are accepted; left with Escape, /pr-deep stays off. The review models and the language are
- * changed, which waits for a restart and says so, and after the restart they are in use. The token is
+ * A first setup: AZPR starts without usable settings, and the dialogs of /pr-setup set it up, with a
+ * refused token and an unreachable Azure DevOps on the way; /pr-check is then READY without a restart.
+ * The settings are changed in the list /pr-setup shows, and are in use after a restart. The token is
  * searched for in everything the fixture's OpenCode wrote.
  * From source the installer leaves a settings file with placeholders; with --native the package is
  * installed by OpenCode's plugin manager and starts without any settings file.

@@ -211,7 +211,7 @@ const aboutOf = next => (typeof next.target === 'string' ? next.target.replace(/
  * them: the review, the word for its comments (`state`) and each finding by their form, each level by name. A
  * summary is the review's own text and is only ever shown. Anything that is not as expected makes the whole of
  * it nothing: a person then types the commands, as the receipt says them. That includes an offer without the
- * word, which an earlier version left: its commands could not say what they were picked for.
+ * word: its commands could not say what they were picked for.
  */
 export function nextOf(metadata, review) {
   const next = metadata?.azpr?.next;

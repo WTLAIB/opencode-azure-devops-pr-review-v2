@@ -167,7 +167,6 @@ test('a range is mapped only where every line of it is unchanged, consecutive an
   assert.deepEqual(mapRange([...many, 'tail'], [...changed, 'tail'], 3001, 3001), { start: 3001, end: 3001 });
 });
 
-// ------------------------------------------------------------ ranges of a file at one commit, at another
 /** A reader over fixture files (`version path` -> what a byte read answers); `calls` lists what was asked, in order. */
 function reader(files) {
   const calls = [];

@@ -50,12 +50,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  *   fixture lets the command end. Its notice wakes the session, and the
  *   request of the execution OpenCode starts then is refused too: no command
  *   is under way any more.
- * OpenCode 2.4.4 and earlier record the end of a step declined without a
- * message as a shutdown (no idle marker follows it), and a notice that waits
- * then wakes the session at once (see the comparison of OpenCode 2.4.5 with
- * 2.4.2, which docs/VALIDATION_HISTORY.md links). The fixture holds the forms of the
- * tested host that AZPR tells the end of such a turn by: the step's message
- * and the marker after it.
+ * The fixture holds the forms of the tested host that AZPR tells the end of a
+ * declined turn by: the step's message and the marker after it.
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';

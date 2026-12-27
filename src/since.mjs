@@ -45,14 +45,14 @@ export function sameFingerprint(a, b) {
     : a[side] === undefined && b[side] === undefined);
 }
 
+/** Whether a change list gives a path in two entries: it does not say which of them the file is, so `--since` builds on no such list, and nothing it decides can depend on the order of the two. */
+const listsTwice = files => [...files.values()].some(file => file.repeated);
+
 /**
  * Whether a change list as Azure DevOps lists it now (`listed`, by path) is the list a review saved with its
  * snapshot (`saved`, its `changes`): the same paths, each with its change types and earlier path. The order is not
  * compared: a list read in several pages comes in another order than the same list read at once.
  */
-/** Whether a change list gives a path in two entries: it does not say which of them the file is, so `--since` builds on no such list, and nothing it decides can depend on the order of the two. */
-const listsTwice = files => [...files.values()].some(file => file.repeated);
-
 export function sameList(saved, listed) {
   if (saved.length !== listed.size) return false;
   const seen = new Set();

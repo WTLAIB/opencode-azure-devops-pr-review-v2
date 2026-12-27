@@ -505,7 +505,6 @@ export const oldReviews = async (directory, count) => {
   }
 };
 
-// ------------------------------------------------------------------ /pr-quick, follow-up turns, reviews saved by 0.4.x
 export const quickSettings = s => { s.models.quick.reviewers = ['fixture/quick-reviewer']; };
 export const savedReviews = async f => Promise.all((await readdir(join(f.stateDirectory, 'reviews'))).map(async file =>
   JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', file), 'utf8')).body)));
@@ -716,9 +715,6 @@ export const laterReviewers = state => input => {
     findings: reports ? [finding('F-1', files[0], 'high', `Later defect (pass ${pass})`)] : [] };
 };
 
-// What follows a review made with `--since` by itself. Each test names the run whose receipt it reads and checks
-// that receipt whole: what the runtime says before the document it encloses, the document, and what follows it;
-// what the notice offers the terminal panel; and what was written to the PR.
 export const sinceFixture = async (t, { reviewers = laterReviewers, ...options } = {}) => {
   const state = {};
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer: reviewers(state), ...options });

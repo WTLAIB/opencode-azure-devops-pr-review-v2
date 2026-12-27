@@ -254,7 +254,7 @@ test('the earlier review is of this pipeline, PR and mode, made with the reviewe
     ['a review that is not complete', r => { r.status = 'PARTIAL'; }],
     ['a review whose findings a verifier confirmed (0.4.x)', r => { delete r.method; r.verification = 'independent'; }],
     ['a quick review of 0.4.x', r => { delete r.method; r.profile = 'quick'; }],
-    ['a method of a later version', r => { r.method.version = 3; }],
+    ['a method of a later version', r => { r.method.version = 4; }],
     ['a version-2 record that does not say what it builds on', r => { r.method.version = 2; }],
     // A record that lacks one of the facts is no candidate.
     ['no reviewer list', r => { delete r.method.requested; }],

@@ -8,8 +8,7 @@ import { VIEW, compiledView } from './view-compiled.mjs';
 // not. Stand-ins take their place: elements are plain objects that keep their properties and children, a
 // signal is a value, an effect runs once (and again when a test says that what it read changed), and a component that
 // would be created is noted with its properties.
-// That is enough for what draws nothing (the wiring of setup) and for one component a test runs itself: the
-// field a token is typed into.
+// That is enough for the wiring of setup and for the components a test runs itself.
 const source = compiledView();
 const imported = {};
 for (const [, list, from] of source.matchAll(/^import \{([^}]+)\} from "(@opentui\/solid|@opentui\/core|solid-js)";$/gm)) {

@@ -62,8 +62,6 @@ const verdict = async (evidence, repository) => {
 };
 const REFUSED = { state: 'unclear', code: 'unverified', said: 'fixed' };
 
-// ------------------------------------------------------------------ what counts as a correction
-
 test('a correction is taken where a cited line with text is new now or gone since: a replacement, a deletion, a new file, a deleted file, another file', async () => {
   const o = { '/a.js': lines('a', 'b', 'c', 'd'), '/old.js': lines('x', 'y') }, y = { '/a.js': lines('a', 'B', 'c'), '/new.js': lines('guard', '', 'end') };
   for (const [what, evidence, kept = evidence] of [
@@ -119,8 +117,6 @@ test('where the comparison stops at its limit, only a line whose text stands now
   assert.deepEqual(await verdict(['head:/a.js:900'], { o, y }), { ...REFUSED, asked: ['F-1: state fixed needs lines that changed; head:/a.js:900 holds no line that differs between base and head.'] });
   assert.deepEqual((await verdict(['base:/a.js:500', 'head:/a.js:901'], { o, y })).evidence, ['head:/a.js:901']);
 });
-
-// ------------------------------------------------------------------ an answer and its corrections
 
 const REPO = { o: { '/a.js': lines('a', 'b', 'c') }, y: { '/a.js': lines('a', 'B', 'c') } };
 
@@ -199,8 +195,6 @@ test('where a finding\'s own lines are not known, what is left needs a place at 
   for (const location of ['', 'head:/a.js:1', 'nonsense']) assert.deepEqual(await placeOf(location, { placed: ['F-1'] }), ['open', undefined, undefined, []], location);
 });
 
-// ------------------------------------------------------------------ the sessions
-
 test('a session holds findings of one commit in the order of their places, up to twenty and up to its size, and at least one', () => {
   const other = commit('earlier'), origins = new Map([[O, { commit: O }], [other, { commit: other }]]);
   const batches = rows => checkTasks({ rows, origins }, ROLE).map(task => [task.origin.commit === O ? 'O' : 'earlier', task.rows.map(item => item.id).join(' '), `${task.index + 1} of ${task.count}`]);
@@ -253,8 +247,6 @@ test('a session that is too long is split in two, and every other failure costs 
   for (const fail of ['overflow', 'cancelled']) await assert.rejects(check({ rows, ...REPO, fail, stopped: true }), /The session failed\./, fail);
   await assert.rejects(check({ rows: rows.slice(0, 1), ...REPO, y: { '/a.js': new Error('Stopped by the user.') }, stopped: true, answers: [answerOf(said('F-1', 'fixed'))] }), /Stopped by the user\./);
 });
-
-// ------------------------------------------------------------------ what becomes of the findings
 
 test('an answer goes onto its finding\'s row, with the place it names where the row has no lines; a finding without an answer is "cannot tell"', () => {
   const rows = [row('F-1'), row('F-2', '/a.js:2', { finding: { severity: 'low', location: '/a.js:7' }, inline: true }), row('F-3'), row('F-4', '/a.js:4', { check: { state: 'open', code: 'same-commit' } }), { id: 'F-5', status: 'MERGED', mergedInto: 'F-1' }];

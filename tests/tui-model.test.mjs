@@ -262,8 +262,8 @@ test('a preview offers its next steps from what the runtime stored with its noti
   // Commands are made of these values: anything that is not of the expected form offers nothing at all.
   assert.equal(nextOf(offer(), '7d23e170'), undefined, 'Another review than the one shown.');
   assert.equal(nextOf(offer({ review: 'bb6a8570 --publish' }), RUN), undefined);
-  // The word for the review's comments goes into every command: one of another form, or none (an offer that an
-  // earlier version left), offers nothing.
+  // The word for the review's comments goes into every command: one of another form, or none,
+  // offers nothing.
   for (const state of [undefined, '', '0f1e2d3c4b5', '0f1e2d3c4b5a0', '0F1E2D3C4B5A', '0f1e2d3c4b5a --publish', 12, null]) assert.equal(nextOf(offer({ state }), RUN), undefined, String(state));
   for (const findings of [undefined, 'F-1', [{ id: 'F-1 --publish', severity: 'low' }], [{ id: 'f-1', severity: 'low' }], [{ id: 'F-1', severity: 'critical' }], [{ id: 'F-1', severity: 'low', original: 'none' }],
     [{ id: 'F-1', severity: 'low' }, { id: 'F-1', severity: 'high' }], [null], [{ id: 'F-1' }]]) {

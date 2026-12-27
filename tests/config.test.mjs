@@ -344,14 +344,6 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
 test('prompts: the review roles stay byte-identical; every mode runs them and differs only in its models; none claims a verification', async () => {
   const { createHash } = await import('node:crypto');
   const sha = value => createHash('sha256').update(value).digest('hex');
-  // System prompts of the review roles as of 0.5.0, which replaced the two reviewer roles, the verifier and
-  // the quick reviewer of 0.4.x with one reviewer prompt for every pass of every mode: the reviewer checks
-  // each finding against the source itself, since no later stage does; the duplicate check compares the
-  // findings that different sessions reported in one file on one side of the change, and learned that the
-  // same kind of mistake at several places is several findings; the rating reads the code of each finding and
-  // sets its level by what the code shows (since 0.10.0; before, by the finding's text alone). The shared rules
-  // lost the passages that described the verifier. The comment planner
-  // says that the findings come from this review's reviewers.
   // Changing a review prompt is a deliberate change: update these together with the validation notes.
   // Every reviewer position, and every mode, runs the same prompts with other models.
   const golden = {

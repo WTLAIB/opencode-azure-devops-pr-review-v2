@@ -2,42 +2,12 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 /** Opt-in exact-host fixture for the terminal panel. Fake loopback models and Azure DevOps REST only.
  * node tests/host-v2-tui-panel.mjs /absolute/path/opencode [--native [--package SPEC]]
  * The real TUI runs in a detached tmux session (tmux is required): the fixture reads its screen and
- * drives its keyboard and mouse. A review of six files starts from the TUI: two passes (two models
- * in models.review.reviewers) over two shards, so four reviewer sessions, which are held until the
- * panel was seen with them running under the names the runtime gave them (Review (reviewer 1 of 2,
- * part 1 of 2) and so on), each row beginning with its state. The second pass files one finding per file and the first pass one more on the last file, so
- * the review goes through every stage of the pipeline: a duplicate check merges that one, and the
- * severity rating (rater: "", the default: the first reviewer model rates) sets every level, which
- * the counts of the report and the preview then show. Checked on the screen: while a run is under way
- * the panel offers to stop it, which asks first and then sends /pr-stop for that run (a first review
- * is stopped that way, with a click and with the key); the panel opens by itself
- * and leaves the keyboard with the prompt; a click on a row opens that session, and the panel is
- * back with the conversation; the report and the comment preview are rendered Markdown, the report
- * read from the session of the last stage (the rating), which is the one session the review keeps;
- * /pr-panel,
- * the panel's one command; a terminal too narrow for two panes is not taken over; after a review or
- * a preview the panel lists what can be done next in one row at its foot, level with the host's
- * status bar, and one that is picked asks first and then sends the command: findings are left out
- * (applied from the foot of their list, with a click and with its key) and the comments posted
- * without typing a command; a click there leaves the keyboard with the prompt, and a preview that
- * is planned again is shown from its beginning. The scroll bar is read from the colours of the
- * cells as well (tmux capture-pane -e): drawn only while the text is taller than the panel, in its
- * last column over the content's margin, its track on the panel's ground beside the conversation
- * and full screen (also when the open panel is widened and narrowed), its thumb in the colour of
- * close and moving with the text; thumb, track and wheel (three rows a notch) scroll without taking
- * the keyboard, and nothing a drag ends on is picked: a step (also one whose press lost its
- * release), close, or a session's row. The host is then
- * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
- * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
- * them, and commands start all the same.
- * Last, a review made with --since after a push that changed no file of the PR, started with the panel's
- * step for the new commits, which asks first: its one session checks the earlier findings, and the panel
- * lists it and shows the report it holds, which opens with the round and what is in the way of wrapping
- * the PR up, with a review's steps under it. The same step with nothing pushed, before that review and
- * after it: the run reviews nothing, and the panel goes back to the preview or report it showed, with its
- * steps, under a line that says so. And a fork of the conversation, whose panel is about what was said last
- * there and offers the next round of its review. In a terminal of 120 columns, a click where the step of a run
- * under way stood until that run ended: it meets the step that resets a person's adjustments, which asks first.
+ * drives its keyboard and mouse. A review of six files runs as two passes (two models in
+ * models.review.reviewers) over two shards: its four sessions are held until the panel was seen with
+ * them running, and it then goes through every stage of the pipeline. The numbered steps below say what each one
+ * checks: stopping a run, the report and the previews, the scroll bar (read from the colours of the
+ * cells, tmux capture-pane -e), the keyboard, a narrow terminal, terminalPanel: manual, the steps at the
+ * panel's foot, --since, a fork, and a prompt taken back. The settings file lacks some newer settings.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
