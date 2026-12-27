@@ -1236,6 +1236,14 @@ test('a placement is never given to another thread: the read-back that finds a c
   f.azure.state.fail.threads = () => (lists++ === 0 ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) } : undefined);
   await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
   assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, Object.hasOwn(row(f.review, 'F-1'), 'sentAt')], ['VERIFIED', 1001, false]);
+  // The record of the earlier creation is not the read-back's to change. Once the other thread is gone and thread
+  // 1000 is listed again, the row of that thread still says where the comment was sent.
+  const sentAt = { head: H2, startLine: 1, endLine: 1 };
+  assert.deepEqual([f.attempts.entries[markerF1].state, f.attempts.entries[markerF1].threadId, f.attempts.entries[markerF1].sentAt], ['CREATED', 1000, sentAt]);
+  const other = f.azure.state.threads.find(thread => thread.id === 1001);
+  f.azure.state.threads.splice(f.azure.state.threads.indexOf(other), 1, { ...other, id: 1000 });
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, row(f.review, 'F-1').sentAt], ['ALREADY_PRESENT', 1000, sentAt]);
 });
 
 test('the place of a comment is on record before it is sent, and a publication of an unmoved PR reads no file and sends what it always sent', async t => {

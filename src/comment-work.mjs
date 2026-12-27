@@ -527,8 +527,8 @@ function placeComments(run, review, azure, head) {
  *   lock between processes): an attempt is saved before its request and
  *   nothing is sent if that fails; a create that returned a thread ID is never
  *   sent again, and one with an unknown outcome not within UNCERTAIN_SETTLE_MS.
- *   The thread of an item found on the PR, in the list read first or in the
- *   one read back, is recorded the same way.
+ *   The thread of an item found on the PR is recorded the same way: by the
+ *   list read first, and by the one read back where no creation is on record.
  * - Reads every created marker back from Azure DevOps. A recorded thread whose
  *   comment was deleted on the PR is DELETED: settled, and never sent again.
  * - With `only` (a set of markers), handles just those items; the others stay
@@ -659,8 +659,10 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
         const found = after.get(item.marker);
         if (entry.sentAt && entry.threadId !== found) delete entry.sentAt;
         Object.assign(entry, { state: 'VERIFIED', threadId: found, ...(earlierText ? { earlierText: true } : {}) });
-        // Remembered now, not by the next publication's first list: the comment may be deleted before that.
-        await remember(item.marker, found);
+        // Where no creation is on record (an unknown outcome, a refused create), the thread is remembered now and
+        // not by the next publication's first list: the comment may be deleted before that. A recorded creation is
+        // not the read-back's to change: it says where the comment was sent.
+        if (attempts.get(item.marker)?.state !== 'CREATED') await remember(item.marker, found);
       }
       else if (entry.state === 'POSTED') entry.state = removedAfter.has(entry.threadId) ? 'DELETED' : 'UNVERIFIED';
     }
