@@ -553,7 +553,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const record = (item, entry) => ledger.set(item.marker, {
     ...(item.kind === 'summary' ? { kind: 'summary' } : { kind: 'inline', findingId: item.findingId, ...(item.findingIds ? { findingIds: item.findingIds } : {}), path: item.path, startLine: item.startLine }),
     ...entry, at: at() });
-  // Remember the thread of every item found on the PR (also one an uncertain create, a refused one or an earlier
+  // Remember the thread of an item found on the PR (also one an uncertain create, a refused one or an earlier
   // version left without a record), so a comment deleted there later is not posted again.
   const remember = async (marker, threadId) => {
     const earlier = attempts.get(marker);

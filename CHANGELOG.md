@@ -5,10 +5,11 @@
 Bug fixes, and code that did no work is gone. No setting, command or flag is new.
 
 - A comment could be posted twice where Azure DevOps had created it but its
-  answer broke off. It is now `UNCERTAIN` instead of `FAILED`, and is not sent
-  again before AZPR has looked for it for 15 minutes. When the publication
-  itself finds such a comment on the PR, AZPR records it at once, so it is not
-  posted again if someone deletes it afterwards.
+  answer broke off. It is now `UNCERTAIN` instead of `FAILED`, and a later
+  publication sends it again only where it is not on the PR and 15 minutes have
+  passed since the attempt. When the publication itself finds such a comment on
+  the PR, AZPR records it at once, so it is not posted again if someone deletes
+  it afterwards.
 - A file or repository archive whose download breaks off is read again.
 - One saved review that could not be removed hid all the others after a start,
   and kept the other reviews over the limit from being removed.
