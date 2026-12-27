@@ -380,7 +380,7 @@ export async function saveSetup(context, path, arguments_, environment = process
     valid(SETTING_CHECKS.model, model, 'The model');
     next = { ...withReviewers(withReviewers(raw, 'review', Array(USUAL_PASSES.review).fill(model)), 'quick', Array(USUAL_PASSES.quick).fill(model)),
       azure: { ...raw.azure, organization, pat: '', patFile } };
-    validateSettings(withMissingSettings(next).settings);
+    valid(validateSettings, withMissingSettings(next).settings);
     await checkModels(context, [model]);
     // The PAT file must be usable. Its token goes with what this save leaves when the settings name the file
     // anew; for a file they named already, the token is the one of the look above, whatever is there by now.
@@ -403,7 +403,7 @@ export async function saveSetup(context, path, arguments_, environment = process
     changed.push(row.label);
   }
   const { settings } = withMissingSettings(next);
-  validateSettings(settings);
+  valid(validateSettings, settings);
   await writeSettings(path, previous, settings);
   return { organization: text(settings.azure?.organization), patFile, changed, first, unusable: Boolean(held.problem),
     before: previous === null ? undefined : pairWith(previous, held.digest), after: pairWith(settingsText(settings), leftDigest) };

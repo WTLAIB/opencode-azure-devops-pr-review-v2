@@ -300,7 +300,7 @@ test('invalid JSON and unknown settings are never silently replaced or leaked', 
     ['{"version":2,"version":2}', /^\[AZPR\] settings\.json must be a JSON object without duplicate keys; repair it manually before setup\.$/],
     [JSON.stringify({ version: 2, unknown: 'PRIVATE_TOKEN' }), { test: message => message === `[AZPR] ${EARLIER_SETTINGS}` }],
     ['{"version":3,"version":3}', /^\[AZPR\] settings\.json must be a JSON object without duplicate keys; repair it manually before setup\.$/],
-    [JSON.stringify({ version: 3, unknown: 'PRIVATE_TOKEN' }), /^Unknown setting settings\.unknown; check for a typo\.$/]]) {
+    [JSON.stringify({ version: 3, unknown: 'PRIVATE_TOKEN' }), /^\[AZPR\] Unknown setting settings\.unknown; check for a typo\.$/]]) {
     await writeFile(f.path, content);
     await assert.rejects(saveSetup(f.context, f.path, { ...f.args, '--replace': true }), error => problem.test(error.message) && !error.message.includes('PRIVATE_TOKEN'), content);
     assert.equal(await readFile(f.path, 'utf8'), content);
@@ -308,6 +308,36 @@ test('invalid JSON and unknown settings are never silently replaced or leaked', 
   t.after(await f.setup());
   assert.match(await f.invoke('pr-review'), /SETUP REQUIRED/);
   assert.equal(f.agents.size, 0);
+});
+
+test('/pr-setup with options names the setting that is wrong in the file, as the dialogs do, and none of its values', async t => {
+  const f = await fixture(t), environment = environmentOf(f), secret = 'PRIVATE_VALUE';
+  t.after(await f.setup({ environment }));
+  const base = withMissingSettings(minimalSettings(f)).settings;
+  for (const [wrong, problem] of [
+    [{ shell: secret }, 'shell must be deny, ask or inherit.'],
+    [{ shel: secret }, 'Unknown setting settings.shel; check for a typo.'],
+    // A long name may be a pasted token: it is not named.
+    [{ [secret.repeat(4)]: 'ask' }, 'Unknown setting in settings (its name is not shown because it does not look like a setting name); check for a typo.'],
+    [{ workflow: { ...base.workflow, shardFiles: secret } }, 'workflow.shardFiles must be an integer from 1 to 1000.'],
+    [{ models: { ...base.models, deep: { reviewers: [secret], rater: '' } } }, 'models.deep.reviewers[0]: select an actual provider/model ID from opencode models, optionally with a variant as provider/model#variant; do not use a display name or placeholder.'],
+    [{ azure: { ...base.azure, pat: secret } }, 'Set either azure.pat or azure.patFile, not both: leave azure.pat empty when the PAT is in a file.'],
+    [{ azure: { ...base.azure, pat: secret, patFile: '' } }, 'azure.pat must be an Azure DevOps personal access token for azure.organization (scopes: Code Read; Pull Request Threads Read & write), or leave it empty and set azure.patFile.'],
+    [{ azure: { ...base.azure, proxy: `http://user:${secret}@proxy.example:8080/path` } }, 'azure.proxy must be empty or a proxy URL such as http://proxy.example.com:8080, optionally with percent-encoded credentials (http://user:password@host:port), without a path, query or fragment.'],
+  ]) {
+    const content = settingsText({ ...base, ...wrong });
+    await writeSettingsFile(f, content);
+    assert.equal(await f.invoke('pr-setup', '--language ja'), `[AZPR] ${problem}`);
+    const answer = await f.rpc.handlers.save({ changes: { language: 'ja' } });
+    assert.deepEqual([answer.ok, answer.problem], [false, problem]);
+    assert.equal(await readFile(f.path, 'utf8'), content, problem);
+  }
+  // A first setup, whose settings are the options' own.
+  await rm(f.path);
+  assert.equal(await f.invoke('pr-setup', `--organization "${secret} org" --model fixture/model --pat-file "${f.pat}"`),
+    '[AZPR] azure.organization must be your Azure DevOps organization name (the <org> in https://dev.azure.com/<org>).');
+  await assert.rejects(lstat(f.path), { code: 'ENOENT' });
+  assert.ok(!JSON.stringify(f.notices).includes(secret));
 });
 
 test('model availability, tool capability and variant errors leave no settings file', async t => {
