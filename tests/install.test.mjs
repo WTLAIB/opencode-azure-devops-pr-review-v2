@@ -71,7 +71,7 @@ async function installedAgents(s) {
   const settings = validateSettings(JSON.parse(readFileSync(join(s.root, destination, 'settings.json'), 'utf8')));
   const prompts = Object.fromEntries(names.map(name => [name, readFileSync(join(s.root, destination, 'prompts', name + '.md'), 'utf8')]));
   const agents = buildAgents(settings, prompts);
-  // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
+  // Review and deep, two passes each: per mode the fix check, two reviewers, the duplicate check, the rating and the planner. Quick is off.
   assert.equal(Object.keys(agents).length, 12);
   return agents;
 }

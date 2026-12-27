@@ -438,7 +438,7 @@ test('a completed review keeps only the session holding its report; its other se
   assert.deepEqual([...f.sessions.keys()], [report]);
   assert.deepEqual((await savedReview(f, review)).reportSessions, [report]);
   assert.doesNotMatch(preview, /Session notice/, 'A comment receipt names no session.');
-  // Nothing is removed twice, and the kept session goes with the review.
+  // Nothing is removed twice.
   assert.equal(new Set(removed()).size, removed().length);
 });
 
@@ -453,10 +453,10 @@ test('while debugging every session of a review and of its comment runs is kept 
   assert.deepEqual((await savedReview(f, review)).reportSessions.sort(), [...f.sessions.keys()].sort(), 'Kept sessions are deleted when the review is.');
 });
 
-test('a session whose deletion fails stays on record and is deleted later with the review or the kept sessions', async t => {
-  let stuck;
+test('a session whose deletion fails stays on record and is deleted later with the review', async t => {
+  let stuck, refusing = true;
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-    remove(sessionID) { stuck ??= sessionID; if (sessionID === stuck) throw new Error('Fixture deletion failed'); } });
+    remove(sessionID) { stuck ??= sessionID; if (refusing && sessionID === stuck) throw new Error('Fixture deletion failed'); } });
   const receipt = await f.command();
   const review = reviewId(receipt);
   const report = reportSession(receipt);
@@ -467,6 +467,13 @@ test('a session whose deletion fails stays on record and is deleted later with t
   assert.deepEqual([...f.sessions.keys()].sort(), [report, stuck].sort());
   // It is still there, so it is one of the review's own sessions and takes commands.
   assert.match(await f.command('pr-comment', '--list', stuck), /Reviews saved for this conversation \(1\)/);
+  // Nineteen later reviews and the next one put it beyond the limit of twenty: it goes, and both sessions with it.
+  const store = await createReviewStore({ root: f.stateDirectory }), [saved] = await store.load();
+  for (let i = 0; i < 19; i++) await store.save({ ...saved, id: i.toString(16).padStart(8, '0'), completedAt: `2999-01-${String(i + 1).padStart(2, '0')}T00:00:00Z`, dataDirectory: undefined, reportSessions: new Set() });
+  refusing = false;
+  const next = await f.command();
+  assert.equal((await savedReviews(f)).some(item => item.id === review), false, 'The review was evicted.');
+  assert.deepEqual([...f.sessions.keys()], [reportSession(next)]);
 });
 
 test('a deletion OpenCode refuses because the session is gone already needs no further attempt', async t => {

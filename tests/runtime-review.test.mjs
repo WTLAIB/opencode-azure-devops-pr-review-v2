@@ -1314,12 +1314,13 @@ test('shell: "inherit" keeps the host decision and exposes the tool; only an all
 });
 
 test('the check of earlier findings is offered the tools that read source and no other, whatever the shell setting, and reads its BASE at the commit the findings were reported at', async t => {
-  const seen = [];
+  // Looked at after the run: a turn would take a failed assertion for a failure of its session.
+  const seen = [], called = [];
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], settings(s) { s.shell = 'inherit'; }, async during({ session, role, invoke }) {
     if (role !== 'azpr-review-fix-check' || session.turns > 1) return;
     seen.push(session.visibleTools.slice().sort());
     seen.push((await invoke(session, 'azpr_read_file', { path: '/src/A.java', version: 'base' })).output.split('\n')[0]);
-    for (const [tool, input] of [['azpr_pr_threads', {}], ['shell', { command: 'ls' }]]) await assert.rejects(invoke(session, tool, input), /./, tool);
+    for (const [tool, input] of [['azpr_pr_threads', {}], ['shell', { command: 'ls' }]]) called.push(await invoke(session, tool, input).then(() => `${tool} ran`, error => error.message));
   } });
   await f.command();
   const X = f.azure.state.head;
@@ -1328,6 +1329,7 @@ test('the check of earlier findings is offered the tools that read source and no
   assert.deepEqual(seen[0], ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'glob', 'grep', 'read']);
   assert.ok(f.sessionsFor('azpr-review-reviewer')[0].visibleTools.includes('shell') && f.sessionsFor('azpr-review-reviewer')[0].visibleTools.includes('azpr_pr_threads'), 'A reviewer has both under this setting.');
   assert.match(seen[1], new RegExp(`^/src/A\\.java at BASE \\(the commit the findings were reported at\\) ${X.slice(0, 12)}`));
+  assert.deepEqual(called, ['azpr_pr_threads', 'shell'].map(tool => `[AZPR] ${tool} is not available to this private reviewer.`), 'It is refused both where it calls them all the same.');
 });
 
 test('a hung Azure DevOps read is aborted, retried and reported without blocking the review', async t => {

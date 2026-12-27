@@ -316,6 +316,8 @@ test('receipts are written privately and bounded', async t => {
   for (let i = 0; i < 55; i++) await store.writeReceipt(`run${String(i).padStart(5, '0')}`, `receipt ${i}`);
   const files = await readdir(store.dirs.receipts);
   assert.equal(files.length, 50);
+  assert.equal((await stat(store.dirs.receipts)).mode & 0o777, 0o700);
+  for (const name of files) assert.equal((await stat(join(store.dirs.receipts, name))).mode & 0o777, 0o600, name);
   assert.equal(await readFile(join(store.dirs.receipts, files.at(-1)), 'utf8'), 'receipt 54');
 });
 

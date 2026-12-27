@@ -522,9 +522,9 @@ function publisher(azure, attempts = memoryAttempts()) {
 // Publication reads a review's saved plan, its snapshot and its ledger, and its findings only for the order of the
 // summary index's rows, which it takes as the summary was rendered. The tests below post the plan of a review of this
 // pipeline; one of them posts it with the disclosure line an earlier version wrote (`attribution`) as well.
-async function plannedReview(t, azure, attribution = ATTRIBUTION) {
+async function plannedReview(t, azure, { attribution = ATTRIBUTION, id = 'abcdef12' } = {}) {
   const ctx = await setup(t, [finding('F-1'), finding('F-2')], azure);
-  ctx.review.attribution = attribution;
+  Object.assign(ctx.review, { attribution, id });
   const { invoke } = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
   ctx.review.plan = await prepareComments(ctx.review, ctx.store, invoke);
   return ctx;
@@ -560,12 +560,12 @@ test('a review finds the comments an earlier version posted for a review of 0.4.
   const azure = fakeAzure();
   // AZPR 0.6.1 posted the comments of a verified review of 0.4.x of this commit, with the line it wrote for such a
   // review and in the order of a publication: the comments in reverse, then the summary.
-  const earlier = (await plannedReview(t, azure, EARLIER_ATTRIBUTIONS.verified)).review;
+  const earlier = (await plannedReview(t, azure, { attribution: EARLIER_ATTRIBUTIONS.verified })).review;
   const { api, run, attempts } = publisher(azure);
   for (const item of createdOrder(earlier.plan)) await api.createThread(run, earlier.snapshot, item);
   const writes = azure.callsTo('createThread').length;
   // The same commit reviewed again by this version: the same findings, quoted on the same lines.
-  const later = (await plannedReview(t, azure)).review;
+  const later = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   const markers = review => publicationItems(review.plan).map(item => item.marker), texts = review => publicationItems(review.plan).map(item => item.content);
   assert.deepEqual(markers(later), markers(earlier), 'A marker holds nothing of the review that made the comment.');
   assert.ok(texts(later).every((text, index) => text !== texts(earlier)[index]), 'The texts differ: each says how its review was made.');
@@ -831,7 +831,7 @@ test('a create whose successful answer breaks off keeps its attempt on record: i
 
 test('another review of the same PR does not resend an unresolved create', async t => {
   const azure = fakeAzure();
-  const first = (await plannedReview(t, azure)).review, second = (await plannedReview(t, azure)).review;
+  const first = (await plannedReview(t, azure)).review, second = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   assert.deepEqual(publicationItems(second.plan).map(item => item.marker), publicationItems(first.plan).map(item => item.marker));
   const { api, run, attempts } = publisher(azure);
   azure.state.fail.createThread = () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [] }) });
@@ -874,7 +874,7 @@ test('a comment deleted on the PR is DELETED, settled and never posted again, al
   assert.equal(again.status, 'POSTED', 'A deleted comment is not a failure to retry.');
   assert.deepEqual(again.counts, { ALREADY_PRESENT: 1, DELETED: 2 });
   assert.deepEqual([...review.publication.values()].filter(entry => entry.state === 'DELETED').map(entry => entry.threadId), inline.map(thread => thread.id));
-  const other = (await plannedReview(t, azure)).review;
+  const other = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   assert.deepEqual((await publishPlan({ run, review: other, azure: api, attempts })).counts, { ALREADY_PRESENT: 1, DELETED: 2 });
   assert.equal(azure.callsTo('createThread').length, writes, 'Neither review posts the deleted comments again.');
 });

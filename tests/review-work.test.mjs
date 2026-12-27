@@ -23,7 +23,8 @@ test('shard helpers keep directories together', () => {
 
 test('runPool keeps order and bounds parallelism', async () => {
   let active = 0, peak = 0;
-  const results = await runPool([1, 2, 3, 4, 5], 2, async value => { active++; peak = Math.max(peak, active); await new Promise(r => setTimeout(r, 5)); active--; return value * 2; });
+  // The first task takes longest, so the tasks do not end in their order.
+  const results = await runPool([1, 2, 3, 4, 5], 2, async value => { active++; peak = Math.max(peak, active); await new Promise(r => setTimeout(r, value === 1 ? 40 : 5)); active--; return value * 2; });
   assert.deepEqual(results, [2, 4, 6, 8, 10]);
   assert.equal(peak, 2);
 });
@@ -1779,13 +1780,14 @@ test('--since: a check that failed leaves nothing to check again where a reviewe
 
 test('--since: a run remembers for its receipt why its checks gave no answer, in the order of the batches, and no warning, saved record or other session is told', async t => {
   const file = lines(20), script = { find: () => [3, 5, 7, 9].map(line => finding(`F-${line}`, `/src/a.ts:${line}`, `The guard of line ${line} is dropped`)) };
-  let last, ended = new Promise(resolve => { last = resolve; });
+  let last, ended = new Promise(resolve => { last = resolve; }), answering = [];
   const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(payload, pass)),
     // Every finding ends up in a session of its own. F-1's is the last to fail, F-2's gives no usable answer, F-3's fails like
     // F-1's, and F-4's fails first, for another cause.
-    check: async ({ payload }) => {
-      const { findingIds } = payload.assignment;
+    check: async input => {
+      const { findingIds } = input.payload.assignment;
       if (findingIds.length > 1) throw Object.assign(new Error('The context is full.'), { failureClass: 'overflow' });
+      if (answering.includes(findingIds[0])) return checking()(input);
       if (findingIds[0] === 'F-2') return 'It is fixed.';
       if (findingIds[0] !== 'F-4') await ended;
       else setTimeout(last, 5);
@@ -1799,7 +1801,13 @@ test('--since: a run remembers for its receipt why its checks gave no answer, in
   assert.deepEqual(run.checkFailures, ['The session ended.', 'no usable answer', 'The provider is down.']);
   assert.deepEqual(second.method.since.check, { findings: 4, sessions: 4, failed: 4, undecided: 4 });
   for (const told of [JSON.stringify(second), JSON.stringify(f.calls.slice(calls).filter(call => ROLES[call.role].format !== 'fix-check').map(call => call.payload))]) assert.doesNotMatch(told, /session ended|provider is down|no usable answer/);
-  // A run whose checks all answered remembers none, and neither does one without a check.
+  // A check that answered adds no cause. A run whose checks all answered remembers none, and neither does one without a check.
+  for (const [ids, failed, causes] of [[['F-1', 'F-2', 'F-3'], 1, ['The provider is down.']], [['F-1', 'F-2', 'F-3', 'F-4'], 0, undefined]]) {
+    answering = ids;
+    const other = { id: 'run24680', profile: 'review', active: true, controller: new AbortController(), stages: [] };
+    const { method } = await runReview({ ...f.ctx, earlier: () => savedAs(first, { models: ['p/a'] }) }, other, { ...f.request, since: true });
+    assert.deepEqual([method.since.check.sessions, method.since.check.failed, other.checkFailures], [4, failed, causes]);
+  }
   assert.equal(f.run.checkFailures, undefined);
 });
 

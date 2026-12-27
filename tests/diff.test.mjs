@@ -96,7 +96,7 @@ test('a change repeated across a file folds to one line per repeat with the valu
   assert.equal(twice.filter(hunk => hunk.repeats).length, 0);
   const renamed = Array.from({ length: 5 }, (_, i) => [`call(${i})`, ...Array(10).fill('pad')]).flat();
   const edited = renamed.map((line, i) => line.startsWith('call') ? (i % 2 ? `invoke(${i})` : `invoke${i}(x)`) : line);
-  assert.ok(diffHunks(renamed.join('\n'), edited.join('\n')).hunks.filter(hunk => hunk.repeats).length < 4);
+  assert.equal(diffHunks(renamed.join('\n'), edited.join('\n')).hunks.filter(hunk => hunk.repeats).length, 0);
 });
 
 test('the lines that differ between two versions are those the diff shows; past its limit of edits, only those whose text the other version has nowhere', () => {
