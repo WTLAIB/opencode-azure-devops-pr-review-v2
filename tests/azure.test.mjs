@@ -359,6 +359,55 @@ test('file reads: exact text, binary detection, oversized files and a per-run ca
   assert.deepEqual(listing.map(item => item.path), ['/', '/a.json', '/logo.png']);
 });
 
+test('a file or an archive whose download breaks off is read again like any read, and a stopped run ends it at once', async () => {
+  const path = '/src/a.ts', azure = fakeAzure({ files: [path], sources: { [path]: 'whole\n' } }), snapshot = await client(azure).snapshot(run(), target);
+  const breaking = () => {
+    let sent = false;
+    return new ReadableStream({ pull(controller) {
+      if (sent) return controller.error(Object.assign(new TypeError('terminated'), { cause: { code: 'ECONNRESET' } }));
+      sent = true;
+      controller.enqueue(new TextEncoder().encode('who'));
+    } });
+  };
+  const cut = () => ({ status: 200, headers: { 'content-type': 'application/octet-stream', ...AZURE_HEADERS }, body: breaking() });
+  // An answer without a stream reader is read whole, and breaks off the same way.
+  const whole = async (url, init) => {
+    const response = await azure.fetch(url, init);
+    return { status: response.status, headers: response.headers, arrayBuffer: () => response.arrayBuffer() };
+  };
+  for (const fetch of [azure.fetch, whole]) {
+    const reads = [
+      ['readFile', (c, r) => c.readFile(r, snapshot, path, snapshot.head), file => assert.equal(file.text, 'whole\n')],
+      ['fileBytes', (c, r) => c.fileBytes(r, snapshot, path, snapshot.head), file => assert.equal(file.latin1, 'whole\n')],
+      ['archive', (c, r) => c.archive(r, snapshot, snapshot.head), archive => assert.ok(archive.bytes.length > 22)],
+    ];
+    for (const [name, read, check] of reads) {
+      let broken = 0;
+      azure.state.fail.items = () => (broken++ ? undefined : cut());
+      const r = run();
+      check(await read(client(azure, { fetch }), r));
+      assert.deepEqual([broken, r.azureRetries], [2, 1], name);
+      broken = 0;
+      azure.state.fail.items = () => { broken++; return cut(); };
+      await assert.rejects(read(client(azure, { fetch }), run()), error => error.name === 'AzureError' && error.kind === 'network' && error.transient === true && error.uncertain === false &&
+        / failed: network error \(ECONNRESET\) after 3 attempts\.$/.test(error.message), name);
+      assert.equal(broken, 3, name);
+    }
+  }
+  // A stop while the body is read is no network error: it stays the stop, and nothing is asked for again.
+  let asked = 0;
+  const r = run(), stopped = new Error('Stopped by a person.');
+  const slow = client(azure, { fetch: async (_url, init) => {
+    asked++;
+    return new Response(new ReadableStream({
+      start(controller) { init.signal.addEventListener('abort', () => controller.error(init.signal.reason)); },
+      pull() { queueMicrotask(() => r.controller.abort(stopped)); },
+    }), { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+  } });
+  await assert.rejects(slow.readFile(r, snapshot, path, snapshot.head), error => error === stopped);
+  assert.deepEqual([asked, r.azureRetries], [1, undefined]);
+});
+
 test('commits: messages reach the snapshot shortened; an unreadable list is a warning, not a failure', async () => {
   const long = 'Use list schema for bare MutableSequence\n\n' + 'detail '.repeat(200);
   const azure = fakeAzure({ commits: [{ commitId: 'c'.repeat(40), comment: long }, { commitId: 'd'.repeat(40), comment: 'Second', commentTruncated: true }, { commitId: 'e'.repeat(40), comment: '  ' }] });
