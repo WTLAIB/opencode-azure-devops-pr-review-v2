@@ -302,14 +302,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       'The terminal panel adds --seen WORD to the commands it sends: the word names the preview and the adjustments its step was offered for, and the command is refused when they have changed since. A typed command needs none.',
   };
   const HELP_ARGUMENT = /^(?:--help|-h)$/;
-  const commandDescription = name => COMMAND_DESCRIPTIONS[name];
 
   async function checkCommands(signal) {
     const catalog = listOf(await scoped(() => context.command.list(), signal));
     if (!catalog) throw new Error('[AZPR] Invalid OpenCode command catalog.');
     for (const name of Object.keys(COMMANDS)) {
       const matches = catalog.filter(command => command?.name === name);
-      if (matches.length !== 1 || matches[0].description !== commandDescription(name)) {
+      if (matches.length !== 1 || matches[0].description !== COMMAND_DESCRIPTIONS[name]) {
         throw new Error('[AZPR] A reserved review command is missing or shadowed; resolve the host command conflict and reload.');
       }
     }
@@ -2960,7 +2959,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     }));
     registrations.push(await context.command.transform(editor => {
       for (const name of Object.keys(COMMANDS)) editor.add({
-        name, description: commandDescription(name),
+        name, description: COMMAND_DESCRIPTIONS[name],
         async execute(event) {
           if (event.prompt.files?.length || event.prompt.agents?.length || event.prompt.skills?.length) {
             throw new Error('[AZPR] Review commands accept a literal PR URL and text context only.');

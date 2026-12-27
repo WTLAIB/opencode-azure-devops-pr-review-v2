@@ -137,11 +137,7 @@ export const SETTING_DEFAULTS = deepFreeze({
   azure: { pat: '', patFile: '', concurrency: 6, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
   workflow: { shardFiles: 25, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 },
 });
-const DEFAULTS = Object.freeze({
-  afterReview: SETTING_DEFAULTS.afterReview,
-  azure: Object.freeze({ organization: '', ...SETTING_DEFAULTS.azure }),
-  workflow: SETTING_DEFAULTS.workflow,
-});
+const AZURE_DEFAULTS = Object.freeze({ organization: '', ...SETTING_DEFAULTS.azure });
 const withDefault = (value, fallback) => value === undefined ? fallback : value;
 
 /**
@@ -249,7 +245,7 @@ export function validateSettings(raw) {
   const returnReport = withDefault(raw.returnReport, SETTING_DEFAULTS.returnReport);
   if (!['receipt', 'full'].includes(returnReport)) throw new Error('returnReport must be receipt or full.');
   const outputLanguage = languageTag(withDefault(raw.outputLanguage, SETTING_DEFAULTS.outputLanguage));
-  const debug = raw.debug === undefined ? { enabled: SETTING_DEFAULTS.debug.enabled, directory: SETTING_DEFAULTS.debug.directory } : raw.debug;
+  const debug = withDefault(raw.debug, SETTING_DEFAULTS.debug);
   keys(debug, ['enabled', 'directory', 'keepRuns'], 'debug');
   if (typeof debug.enabled !== 'boolean' || (debug.directory !== undefined &&
       (typeof debug.directory !== 'string' || /[\0\r\n]/.test(debug.directory) || debug.directory.startsWith('~')))) throw new Error('debug requires enabled (boolean) and an optional directory path; use an absolute path or a project-relative path, not ~.');
@@ -268,9 +264,9 @@ export function validateSettings(raw) {
   const terminalPanel = withDefault(raw.terminalPanel, SETTING_DEFAULTS.terminalPanel);
   if (!TERMINAL_PANEL.includes(terminalPanel)) throw new Error('terminalPanel must be auto or manual.');
   // A mode left out has the default.
-  const afterReview = { ...DEFAULTS.afterReview, ...(raw.afterReview === undefined ? {} : (keys(raw.afterReview, MODES, 'afterReview'), raw.afterReview)) };
+  const afterReview = { ...SETTING_DEFAULTS.afterReview, ...(raw.afterReview === undefined ? {} : (keys(raw.afterReview, MODES, 'afterReview'), raw.afterReview)) };
   for (const mode of MODES) if (!AFTER_REVIEW.includes(afterReview[mode])) throw new Error(`afterReview.${mode} must be none, preview or publish.`);
-  const azure = { ...DEFAULTS.azure, ...(raw.azure === undefined ? {} : (keys(raw.azure, Object.keys(DEFAULTS.azure), 'azure'), raw.azure)) };
+  const azure = { ...AZURE_DEFAULTS, ...(raw.azure === undefined ? {} : (keys(raw.azure, Object.keys(AZURE_DEFAULTS), 'azure'), raw.azure)) };
   // Never echo the PAT in an error.
   if (typeof azure.organization !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/.test(azure.organization)) {
     throw new Error('azure.organization must be your Azure DevOps organization name (the <org> in https://dev.azure.com/<org>).');
@@ -291,7 +287,7 @@ export function validateSettings(raw) {
     throw new Error('azure.caFile must be empty or the absolute path of a PEM file with CA certificates.');
   }
   if (typeof azure.verifyTls !== 'boolean') throw new Error('azure.verifyTls must be boolean.');
-  const workflow = { ...DEFAULTS.workflow, ...(raw.workflow === undefined ? {} : (keys(raw.workflow, Object.keys(DEFAULTS.workflow), 'workflow'), raw.workflow)) };
+  const workflow = { ...SETTING_DEFAULTS.workflow, ...(raw.workflow === undefined ? {} : (keys(raw.workflow, Object.keys(SETTING_DEFAULTS.workflow), 'workflow'), raw.workflow)) };
   integer(workflow.shardFiles, 'workflow.shardFiles', 1, 1000);
   integer(workflow.parallelSessions, 'workflow.parallelSessions', 1, 16);
   integer(workflow.repairAttempts, 'workflow.repairAttempts', 0, 3);

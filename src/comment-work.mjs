@@ -62,8 +62,6 @@ export function discussionDigest(threads) {
   return live;
 }
 
-export { parseLocation };
-
 /**
  * Whether the comments of a review are planned without a model: there are findings to plan, and the runtime skips
  * each of them because its comment is on the PR (`cover`, `postedCover` in comments.mjs). The plan is then those

@@ -177,7 +177,7 @@ export function repeatProblems(members) {
   const at = members.map(member => parseLocation(member.location));
   if (at.some(location => location?.side !== 'head' || !location.start || location.end < location.start)) {
     problems.push('every combined finding must be located on lines of a HEAD file');
-    return { problems };
+    return problems;
   }
   const unlistable = members.filter(member => !listablePlace(placeOf(member)));
   if (unlistable.length) problems.push(`the file name of ${unlistable.map(member => member.id).join(', ')} cannot be written into a list of places as it is`);
@@ -186,7 +186,7 @@ export function repeatProblems(members) {
       problems.push(`${members[i].id} and ${members[j].id} are on the same lines, which is not another place`);
     }
   }
-  return { problems };
+  return problems;
 }
 
 // A finding ID as a text names it (F-1, and in reviews of 0.4.x also R-2, Q-1001, V-2): not inside a name, but
@@ -1189,7 +1189,7 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     else if (!repeats.some(group => ids.every(id => group.includes(id)))) problems.push('the findings are not all in one listed group (mergeCandidates or repeatCandidates)');
     else if (members.some(member => handled.has(member.id))) problems.push('a combined finding already has a comment or skip');
     else {
-      problems.push(...repeatProblems(members).problems);
+      problems.push(...repeatProblems(members));
       // Every place a comment lists is a place of this PR's changes as it is at HEAD: a changed
       // file whose text the runtime read for this page, and lines that file has.
       const absent = members.filter(member => {
@@ -1404,7 +1404,7 @@ export function evaluateGrouping(answerText, { findings, final = false }) {
     if (unknown.length) { refuse(ids, `${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not in findings`); continue; }
     const again = ids.filter(id => taken.has(id));
     if (again.length) { refuse(ids, `${again.join(', ')} already ${again.length === 1 ? 'belongs' : 'belong'} to another group`); continue; }
-    const { problems } = repeatProblems(ids.map(id => byId.get(id)));
+    const problems = repeatProblems(ids.map(id => byId.get(id)));
     if (problems.length) { refuse(ids, problems.join('; ')); continue; }
     for (const id of ids) taken.add(id);
     // In the order of the findings, so that pages and their comments do not depend on how the answer listed them.

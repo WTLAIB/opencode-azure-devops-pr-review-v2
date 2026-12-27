@@ -63,10 +63,6 @@ export function recordOf(value) {
   return isRecord(value) ? value : null;
 }
 
-export function hostVersion(context) {
-  return typeof context?.app?.version === 'string' ? context.app.version : 'unknown';
-}
-
 // The parts of a release number (Semantic Versioning 2.0.0): a number without a leading zero, and an identifier of
 // build metadata.
 const NUMBER = '(?:0|[1-9]\\d*)', BUILD = '[0-9A-Za-z-]+';
@@ -93,7 +89,7 @@ export function hostSupport(version) {
 
 export function hostCapabilities(context) {
   const fn = path => typeof path.split('.').reduce((value, key) => value?.[key], context) === 'function';
-  const version = hostVersion(context);
+  const version = typeof context?.app?.version === 'string' ? context.app.version : 'unknown';
   return {
     version,
     support: hostSupport(version),
@@ -587,10 +583,6 @@ function isLoadAsBuilt(message, load) {
     (!fields.has('metadata') || sameData(fields.get('metadata'), load.metadata)) && oneText(fields.get('content')) === load.text;
 }
 
-// The ID a request's message holds of its own, where it is a text: read from its descriptor, so that a message
-// that would work its ID out when asked is not asked.
-const ownID = message => ownText(message, 'id');
-
 /**
  * A request's messages without what OpenCode wrote into the session by itself: its loads of instruction files
  * and its updates of the instructions. Which messages those are is the session's own word (`stored`, its
@@ -629,7 +621,7 @@ export function withoutHostMessages(requested, stored) {
   // is called and looking at it changes nothing: one that is no plain data is not known to be the host's, and
   // stays like anything else that is not.
   const messages = items.filter(message => {
-    const id = ownID(message);
+    const id = ownText(message, 'id');
     if (id !== undefined && loads.has(id)) {
       if (isLoadAsBuilt(message, loads.get(id))) { found.loads.add(id); return false; }
       changed = true;

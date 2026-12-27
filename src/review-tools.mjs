@@ -208,20 +208,13 @@ function wholeFile(file, { title, mark, version }) {
 }
 
 /**
- * BASE → HEAD hunks of one file, bounded by characters with hunk paging.
- * `base`/`head` are file reads, or null where the file does not exist.
- */
-export function renderDiff(options) {
-  return diffView(options).text;
-}
-
-/**
  * The diff text and the versions ("base", "head") whose source it shows,
  * taken from the rows actually emitted after hunk paging and byte cuts: a
  * row with a blank mark counts for both, "-" for BASE, "+" for HEAD; a
  * folded repeat and a hunk title show no row. None for binary, oversized,
  * missing or identical files or a hunk past the end; one side for an added or
- * deleted file with content.
+ * deleted file with content. `base`/`head` are file reads, or null where the
+ * file does not exist.
  */
 export function diffView({ path, change, base, head, snapshot, context, fromHunk = 1 }) {
   const kind = change ? `${change.changeType.join(', ') || 'changed'}${change.originalPath ? ` from ${change.originalPath}` : ''}`

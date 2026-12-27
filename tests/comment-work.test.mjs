@@ -5,12 +5,12 @@ import fileSystem, { chmod, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFi
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, parseLocation, pairable, sourceWindow, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
+import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, pairable, sourceWindow, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
 import { createCommentData, captureObservation, observationIndex, anchorObservations, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
 import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
-import { publicationItems, sendingOrder, assemblePlan, describeEarlierText, inlineMarker, sharedMarker, summaryMarker, publishableFindings, publicationStarted,
+import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEarlierText, inlineMarker, sharedMarker, summaryMarker, publishableFindings, publicationStarted,
   postedRows, postedCover, automaticPublicationRepeats, automaticPublicationNothingNew } from '../src/comments.mjs';
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';

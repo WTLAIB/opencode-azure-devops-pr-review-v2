@@ -75,7 +75,6 @@ export function createSetup(host) {
   const secret = live(options => host.secret(options));
   const models = live(() => host.models());
   const toast = options => { if (!stopped) host.toast(options); };
-  const pin = () => host.pin?.();
 
   /**
    * A text answer the server part accepts, or undefined when the person left: `value` is its saved form and
@@ -357,7 +356,7 @@ export function createSetup(host) {
       if (running || stopped) return;
       running = true;
       // One setup talks to one server part, from its first question to its save.
-      const release = pin();
+      const release = host.pin?.();
       try {
         let status;
         try { status = await call('status', {}); } catch { toast({ title: 'AZPR setup', message: UNAVAILABLE, variant: 'error', duration: 10000 }); return; }

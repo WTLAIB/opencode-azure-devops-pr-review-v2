@@ -16,7 +16,6 @@ import { applyChecks, batchLabel, batchRunner, checkRunner, checkTasks, hasLines
 import { splitsWork } from './session.mjs';
 import { prepareSince, undecided, fixedComments, markUnchangedCode, LOCATION } from './since.mjs';
 
-export { locationPath };
 const text = value => typeof value === 'string' && value.trim().length > 0;
 /**
  * How a reviewer session is named in notices, titles and receipts: which reviewer it is (its pass, when a mode has

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, renderDiff, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
+import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, diffView, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
 import { zipFiles } from './fake-azure.mjs';
 
 const snapshot = { head: 'b'.repeat(40), base: 'a'.repeat(40), baseKind: 'merge-base' };
@@ -355,10 +355,10 @@ test('a single very long source line is read losslessly in parts and bounded in 
   assert.equal(rebuilt.split('\n')[0], line, 'Every character of the line is returned exactly once.');
   assert.match(text, /lines 1-2 of 2 \(line 1 from character \d+\)\./, 'The last part of the line is followed by the next line.');
   assert.match(renderFile(source, { label: 'x', startLine: 2, startColumn: 9 }).text, /line 2 has 4 characters; startColumn 9 is past its end/);
-  const diff = renderDiff({ path: '/min.js', change: { changeType: ['edit'] }, snapshot,
-    base: { path: '/min.js', version: snapshot.base, text: 'short\n' }, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } });
+  const diff = diffView({ path: '/min.js', change: { changeType: ['edit'] }, snapshot,
+    base: { path: '/min.js', version: snapshot.base, text: 'short\n' }, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } }).text;
   assert.ok(Buffer.byteLength(diff) < 48000, `diff is ${Buffer.byteLength(diff)} bytes`);
-  const added = renderDiff({ path: '/min.js', change: { changeType: ['add'] }, snapshot, base: null, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } });
+  const added = diffView({ path: '/min.js', change: { changeType: ['add'] }, snapshot, base: null, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } }).text;
   assert.ok(Buffer.byteLength(added) < 48000);
   assert.match(added, /continue it with azpr_read_file \(version "head", startLine 1, startColumn \d+\)/);
 });
