@@ -44,7 +44,7 @@ test('pruning statistics passes over a record that another process removed meanw
   const name = i => `azpr-${1700000000000 + i}-${row(i).id}.json`;
   for (let i = 3; i <= 22; i++) await savePerformance(directory, row(i));
   for (const i of [1, 2]) await writeFile(join(dir, name(i)), '');
-  // Record 2 is the first to be pruned. It goes right after the save listed the directory.
+  // Records 3, 2 and 1 are pruned, in that order. Record 2 goes right after the save listed the directory.
   const restore = replaced(t, fsPromises, 'readdir', original => async (path, ...rest) => {
     const entries = await original(path, ...rest);
     if (path === dir) await rm(join(dir, name(2)));

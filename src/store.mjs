@@ -398,9 +398,10 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       await writeAtomic(join(dirs.reviews, `${review.id}.json`), JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
     },
     /**
-     * Remove the oldest reviews on disk beyond the limit; returns evicted IDs.
+     * Remove the oldest reviews on disk beyond the limit; returns the IDs of those it removed with their data.
      * `inUse(id)` names reviews a command is working on, which stay. So does one that cannot be removed, and the
-     * ones after it go all the same.
+     * ones after it go all the same. One whose record went and whose data did not is not among the IDs: `sweep`
+     * removes such data later.
      */
     async enforceLimit(inUse = () => false) {
       const reviews = await listReviews();
