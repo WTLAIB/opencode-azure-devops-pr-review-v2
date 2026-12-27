@@ -38,6 +38,22 @@ test('concurrent metrics writers keep the newest 20 commands and leave unrelated
   await assert.rejects(savePerformance(directory, { ...row(2), id: '../elsewhere' }), /Invalid performance/);
 });
 
+test('pruning statistics passes over a record that another process removed meanwhile, and removes the others beyond the limit', async t => {
+  const directory = await root(t), dir = join(directory, 'metrics');
+  const row = i => ({ id: i.toString(16).padStart(8, '0'), endedAt: new Date(1700000000000 + i).toISOString() });
+  const name = i => `azpr-${1700000000000 + i}-${row(i).id}.json`;
+  for (let i = 3; i <= 22; i++) await savePerformance(directory, row(i));
+  for (const i of [1, 2]) await writeFile(join(dir, name(i)), '');
+  // Records 3, 2 and 1 are pruned, in that order. Record 2 goes right after the save listed the directory.
+  const restore = replaced(t, fsPromises, 'readdir', original => async (path, ...rest) => {
+    const entries = await original(path, ...rest);
+    if (path === dir) await rm(join(dir, name(2)));
+    return entries;
+  });
+  try { await savePerformance(directory, row(23)); } finally { restore(); }
+  assert.deepEqual((await readdir(dir)).sort(), Array.from({ length: 20 }, (_, i) => name(i + 4)));
+});
+
 test('interrupted statistics leave the previous complete file and recent writers alone', async t => {
   const directory = await root(t), dir = join(directory, 'metrics');
   const summary = { id: '1234abba', endedAt: new Date(1700000000000).toISOString() };
@@ -103,6 +119,48 @@ test('the newest reviews are kept; evicted reviews lose their data directory', a
   assert.deepEqual(await store.enforceLimit(), ['aaaaaaaa']);
   assert.deepEqual((await store.load()).map(r => r.id), ['bbbbbbbb', 'cccccccc']);
   await assert.rejects(stat(data.directory));
+});
+
+test('a review over the limit that cannot be removed takes no other review with it, and what is left of it goes later', async t => {
+  const directory = await root(t);
+  let clock = Date.now(), refused;
+  const store = await createReviewStore({ root: directory, limit: 2, now: () => clock });
+  const data = await createCommentData({ root: store.dirs.data });
+  await store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z', { dataDirectory: data.directory }));
+  for (const [id, day] of [['bbbbbbbb', 2], ['cccccccc', 3], ['dddddddd', 4]]) await store.save(review(id, `2026-01-0${day}T00:00:00Z`));
+  const restore = replaced(t, fsPromises, 'rm', original => async (path, ...rest) => {
+    if (path === refused) throw Object.assign(new Error('Fixture removal refused'), { code: 'EACCES' });
+    return original(path, ...rest);
+  });
+  const loaded = async () => (await store.load()).map(saved => saved.id), records = async () => (await readdir(store.dirs.reviews)).sort();
+  try {
+    refused = join(store.dirs.reviews, 'aaaaaaaa.json');
+    assert.deepEqual(await loaded(), ['cccccccc', 'dddddddd']);
+    assert.deepEqual(await records(), ['aaaaaaaa.json', 'cccccccc.json', 'dddddddd.json'], 'The next one over the limit went all the same.');
+    await stat(data.directory);
+    // The next load finds the record again. Once it is gone, data that cannot be removed is data no record names.
+    refused = data.directory;
+    assert.deepEqual(await loaded(), ['cccccccc', 'dddddddd']);
+    assert.deepEqual(await records(), ['cccccccc.json', 'dddddddd.json']);
+    await stat(data.directory);
+  } finally { restore(); }
+  clock += 48 * 3600 * 1000;
+  assert.deepEqual(await store.sweep(), [data.directory]);
+});
+
+test('a review over the limit that cannot be removed while the process runs keeps no later one from being evicted', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory, limit: 2 });
+  for (const [id, day] of [['aaaaaaaa', 1], ['bbbbbbbb', 2], ['cccccccc', 3], ['dddddddd', 4]]) await store.save(review(id, `2026-01-0${day}T00:00:00Z`));
+  const refused = join(store.dirs.reviews, 'aaaaaaaa.json');
+  const restore = replaced(t, fsPromises, 'rm', original => async (path, ...rest) => {
+    if (path === refused) throw Object.assign(new Error('Fixture removal refused'), { code: 'EACCES' });
+    return original(path, ...rest);
+  });
+  try {
+    assert.deepEqual(await store.enforceLimit(), ['bbbbbbbb']);
+    assert.deepEqual((await readdir(store.dirs.reviews)).sort(), ['aaaaaaaa.json', 'cccccccc.json', 'dddddddd.json']);
+  } finally { restore(); }
 });
 
 test('evicted reviews are reported once for session cleanup', async t => {
@@ -289,6 +347,8 @@ test('receipts are written privately and bounded', async t => {
   for (let i = 0; i < 55; i++) await store.writeReceipt(`run${String(i).padStart(5, '0')}`, `receipt ${i}`);
   const files = await readdir(store.dirs.receipts);
   assert.equal(files.length, 50);
+  assert.equal((await stat(store.dirs.receipts)).mode & 0o777, 0o700);
+  for (const name of files) assert.equal((await stat(join(store.dirs.receipts, name))).mode & 0o777, 0o600, name);
   assert.equal(await readFile(join(store.dirs.receipts, files.at(-1)), 'utf8'), 'receipt 54');
 });
 

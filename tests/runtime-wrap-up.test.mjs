@@ -36,9 +36,10 @@ async function rounds(t, { files = FILES, target, ...options } = {}) {
       delete state.meanwhile;
       happens?.();
       const own = (slot ? state.second : state.first).filter(item => packet.assignment.files.includes(pathOf(item.location)));
-      // `state.omitted` is a file that the second pass leaves out.
+      // `state.omitted` is a file that the second pass leaves out, `state.unread` one that both leave out.
       const answer = state.gaps ? partialAnswer(packet, own, state.gaps) : completeAnswer(packet, own);
-      return slot && state.omitted ? { ...answer, coverage: { ...answer.coverage, files: packet.assignment.files.filter(path => path !== state.omitted) } } : answer;
+      const without = state.unread ?? (slot ? state.omitted : undefined);
+      return without ? { ...answer, coverage: { ...answer.coverage, files: packet.assignment.files.filter(path => path !== without) } } : answer;
     }
     // The level a finding is given stands in its summary, which is all the rating reads of it.
     if (format === 'rating') return { status: 'COMPLETE', report: '', ratings: packet.assignment.findings.map(({ id, summary }) => ({ id, severity: /\((high|medium|low)\)/.exec(summary)[1], reason: 'Fixture rating.' })) };
@@ -196,6 +197,12 @@ test('what nobody reviewed, a PR that moved and one that could not be looked at 
   delete azure.state.fail.pr;
   assert.match(unknown, /\] COMPLETE; coverage incomplete/);
   assert.match(noticeOf(unknown), /^cannot be wrapped up yet; round 2; commit eeeeeeeeeeee\. In the way: whether there are newer commits is not known: the last look at the PR failed\. Not in the way: [^;]+\. Run \/pr-review --since in this conversation; nothing has to be pushed first\. It says so when there is nothing newer\.$/);
+  // A file that neither pass reviewed.
+  const other = await rounds(t);
+  other.state.unread = '/src/B.java';
+  const unread = await other.f.command('pr-review', other.url);
+  assert.match(unread, /\] COMPLETE; coverage incomplete/);
+  assert.equal(noticeOf(unread), 'cannot be wrapped up yet; round 1; commit bbbbbbbbbbbb. In the way: 1 changed file(s) that no pass reviewed. Not in the way: nothing. Run /pr-review --since in this conversation; nothing has to be pushed first.');
 });
 
 test('the next round is named as a person types it and offered as a whole command: with the flag that was typed for the review, else with the one its setting stands for', async t => {

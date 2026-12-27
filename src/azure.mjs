@@ -561,7 +561,10 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         throw fromAzure(response.headers) ? httpFailure(203, undefined, label) : intermediaryFailure(response.status, label, method);
       }
       try { return await response.json(); }
-      catch (error) { throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, cause: error }); }
+      catch (error) {
+        // The status said that a write was carried out; only what it made is unknown.
+        throw new AzureError(`Azure DevOps returned unreadable JSON for ${label}.`, { kind: 'network', transient: true, uncertain: method !== 'GET', cause: error });
+      }
     }
     // A page that Azure DevOps did not send is no file: a proxy answered the download itself.
     if (/^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i.test(type) && !fromAzure(response.headers)) {
@@ -573,15 +576,21 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
       await response.body?.cancel?.().catch(() => {});
       return { tooLarge: true, size: length };
     }
+    // A connection that breaks inside the body is a network error like one that breaks before it. A stop or a
+    // timeout needs no word here: the queue has answered the call with it by then, and nothing reads this error.
+    const received = reading => reading.catch(error => {
+      const code = error?.cause?.code ?? error?.code;
+      throw new AzureError(`Azure DevOps ${label} failed: network error${code ? ` (${clean(code)})` : ''}.`, { kind: 'network', transient: true, uncertain: method !== 'GET', cause: error });
+    });
     // Stop reading once the limit is passed; a missing or wrong length cannot exhaust memory.
     if (!response.body?.getReader) {
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = new Uint8Array(await received(response.arrayBuffer()));
       return bytes.length > maxBytes ? { tooLarge: true, size: bytes.length } : { bytes };
     }
     const reader = response.body.getReader(), chunks = [];
     let size = 0;
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await received(reader.read());
       if (done) break;
       size += value.length;
       if (size > maxBytes) { await reader.cancel().catch(() => {}); return { tooLarge: true, size }; }

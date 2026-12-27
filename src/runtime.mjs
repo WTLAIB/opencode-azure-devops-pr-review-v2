@@ -1154,7 +1154,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
     // Marks the session as AZPR's: its run, role and conversation, and for a comment run the review it acts on.
     const metadata = { azpr: { run: run.id, role, conversation: run.origin, ...(run.review ? { review: run.review.id } : {}) } };
     const made = await bounded(() => createReviewSession(context, { origin: run.origin, title, role, model: modelRef(idModel), metadata, signal,
-      // Created after its stage was cancelled: no stage knows this session, so it is deleted here.
+      // Created while or after its stage was cancelled: no stage knows this session, so it is deleted here.
       onLate: late => { seenSessions.add(late.id); void discardSessions([late.id], undefined, true); } }), signal);
     if (!text(made.id) || made.id === run.origin || seenSessions.has(made.id)) throw new Error('SDK did not return a new independent session.');
     seenSessions.add(made.id);

@@ -584,7 +584,7 @@ export function renderReviewSummary(findings, language, introduction = '') {
   return `## PR Review Summary\n\n${introduction ? `${introduction}\n\n` : ''}${counts}\n\n${rows ? `| Severity | Summary | ${w.location} |\n| --- | --- | --- |\n${rows}` : empty}`;
 }
 
-const findingFields = ['id', 'summary', 'severity', 'reviewerSeverity', 'location', 'evidence', 'counterevidence', 'suggestion', 'origin', 'shardId', 'originalId', 'generatedId'];
+const findingFields = ['id', 'summary', 'severity', 'reviewerSeverity', 'location', 'evidence', 'counterevidence', 'suggestion', 'originalId', 'generatedId'];
 function extraOutput(value, known) {
   const entries = Object.entries(value ?? {}).filter(([key, content]) => !known.includes(key) && content !== '' && content !== null && content !== undefined);
   if (!entries.length) return '';
@@ -780,7 +780,9 @@ export function renderFinalReport(final, language, opening = '') {
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...(carriedIds.length ? [`- **${carriedIds.join(', ')} — REPORTED:** ${w.since.decision(since.review)}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
-  const reference = [...final.initialObservations.map(f => renderFinding(f, w)), ...final.unstructuredInitials].join('\n\n');
+  // The `origin` of an observation is the role that reported it, which the runtime put there (review-work.mjs): it is
+  // no field of the finding, and a field of that name that a model wrote is not among these.
+  const reference = [...final.initialObservations.map(({ origin, ...f }) => renderFinding(f, w)), ...final.unstructuredInitials].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
   // The report in two parts, around the section of what else a review made with `--since` does not hold: that
   // section lists what the rest of the report names, so it is given the rest as it is shown.

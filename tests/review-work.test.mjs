@@ -11,7 +11,7 @@ import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
-import { movedLimitation } from '../src/attribution.mjs';
+import { movedLimitation, renderFinalReport } from '../src/attribution.mjs';
 import { earlierCopy, SinceRefusal } from '../src/since.mjs';
 
 test('shard helpers keep directories together', () => {
@@ -23,7 +23,8 @@ test('shard helpers keep directories together', () => {
 
 test('runPool keeps order and bounds parallelism', async () => {
   let active = 0, peak = 0;
-  const results = await runPool([1, 2, 3, 4, 5], 2, async value => { active++; peak = Math.max(peak, active); await new Promise(r => setTimeout(r, 5)); active--; return value * 2; });
+  // The first task takes longest, so the tasks do not end in their order.
+  const results = await runPool([1, 2, 3, 4, 5], 2, async value => { active++; peak = Math.max(peak, active); await new Promise(r => setTimeout(r, value === 1 ? 40 : 5)); active--; return value * 2; });
   assert.deepEqual(results, [2, 4, 6, 8, 10]);
   assert.equal(peak, 2);
 });
@@ -378,7 +379,9 @@ test('a run remembers for its receipt whose context a single file filled, in the
 });
 
 test('a moved source changes no status: the review stays one of the reviewed commit and records what it saw; a moved base is a warning', async t => {
-  const behave = reviewer(() => [finding('F-1', 'head:/src/a.ts:1'), finding('F-2', 'head:/src/b.ts:1')]);
+  // A finding's file is told from its location in every form: a line, a range, and one in BASE.
+  const found = reviewer(() => [finding('F-1', 'head:/src/a.ts:1'), finding('F-2', 'head:/src/b.ts:1-2'), finding('F-3', 'base:/src/b.ts:2')]);
+  const behave = async input => { input.read('/src/b.ts', 'base'); return found(input); };
   const moved = await context(t, { files: ['/src/a.ts', '/src/b.ts'], behave });
   moved.azure.state.afterVersions = { base: 'd'.repeat(40) };
   const drift = await runReview(moved.ctx, moved.run, moved.request);
@@ -393,13 +396,13 @@ test('a moved source changes no status: the review stays one of the reviewed com
   const final = await runReview(changed.ctx, changed.run, changed.request);
   assert.equal(final.status, 'COMPLETE');
   assert.equal(final.snapshot.head, 'b'.repeat(40), 'The review stays one of the reviewed commit.');
-  assert.deepEqual(rows(final), ['F-1:REPORTED', 'F-2:REPORTED']);
+  assert.deepEqual(rows(final), ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED']);
   assert.deepEqual(final.initialObservations, [], 'A COMPLETE review keeps no reference observations.');
   assert.deepEqual(final.sourceMoved, { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, checkedAt: final.freshness.checkedAt,
-    files: ['/src/b.ts', '/docs/notes.md'], complete: true, findings: ['F-2'] });
+    files: ['/src/b.ts', '/docs/notes.md'], complete: true, findings: ['F-2', 'F-3'] });
   // On record only: the review's warnings are what comment planning is given, and nobody reviewed what changed.
   assert.ok(!final.reviewWarnings.some(message => /moved|\/docs\/notes\.md/.test(message)), JSON.stringify(final.reviewWarnings));
-  assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2. Publication posts an inline comment only where the lines it quotes did not change.');
+  assert.equal(movedLimitation(final.sourceMoved), 'The PR source moved during the review (bbbbbbbbbbbb → cccccccccccc). This review describes bbbbbbbbbbbb; changes after it were not reviewed. Azure DevOps lists 2 changed path(s) between the two: `/src/b.ts`, `/docs/notes.md`. Reported findings in them: F-2, F-3. Publication posts an inline comment only where the lines it quotes did not change.');
   // The comparison is between the two iterations, named on its request.
   assert.deepEqual(changed.azure.state.calls.filter(call => call.query.$compareTo).map(call => [call.path.split('/').slice(-2).join('/'), call.query.$compareTo]), [['2/changes', '1']]);
   // A finding on a file that was renamed meanwhile is among those named, whichever of two entries of the new path says so.
@@ -1134,6 +1137,12 @@ test('a parsed answer is not automatically usable: bad items degrade and a revie
   assert.ok(partial.reviewWarnings.includes('The review session returned no usable review (no reviewed file or usable finding); its 1 file(s) count as not reviewed.'));
   assert.equal(g.of('rating').length + g.of('dedupe').length, 0, 'Nothing reported: nothing to compare or rate.');
   assert.equal(partial.initialObservations.length, partial.findings.length);
+  // The role that reported an observation is the runtime's own mark on it: the record has it, and the report does not
+  // print it as a field that a model wrote.
+  assert.ok(untyped.initialObservations.length && untyped.initialObservations.every(row => row.origin === typed.calls[0].role), JSON.stringify(untyped.initialObservations));
+  const shown = renderFinalReport(untyped, 'en');
+  assert.match(shown, /\n## Review observations \(reference only, not final conclusions\)\n\n### F-1 — /);
+  assert.doesNotMatch(shown, /```json|"origin"/);
   // With two passes, one usable answer is enough for a review; the other pass's text is kept as it is.
   const mixed = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, behave: async ({ payload, pass, read }) => {
     if (pass === 1) return 'I looked at the change and it seems fine.';
@@ -1773,13 +1782,14 @@ test('--since: a check that failed leaves nothing to check again where a reviewe
 
 test('--since: a run remembers for its receipt why its checks gave no answer, in the order of the batches, and no warning, saved record or other session is told', async t => {
   const file = lines(20), script = { find: () => [3, 5, 7, 9].map(line => finding(`F-${line}`, `/src/a.ts:${line}`, `The guard of line ${line} is dropped`)) };
-  let last, ended = new Promise(resolve => { last = resolve; });
+  let last, ended = new Promise(resolve => { last = resolve; }), answering = [];
   const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer((payload, pass) => script.find(payload, pass)),
     // Every finding ends up in a session of its own. F-1's is the last to fail, F-2's gives no usable answer, F-3's fails like
     // F-1's, and F-4's fails first, for another cause.
-    check: async ({ payload }) => {
-      const { findingIds } = payload.assignment;
+    check: async input => {
+      const { findingIds } = input.payload.assignment;
       if (findingIds.length > 1) throw Object.assign(new Error('The context is full.'), { failureClass: 'overflow' });
+      if (answering.includes(findingIds[0])) return checking()(input);
       if (findingIds[0] === 'F-2') return 'It is fixed.';
       if (findingIds[0] !== 'F-4') await ended;
       else setTimeout(last, 5);
@@ -1793,7 +1803,13 @@ test('--since: a run remembers for its receipt why its checks gave no answer, in
   assert.deepEqual(run.checkFailures, ['The session ended.', 'no usable answer', 'The provider is down.']);
   assert.deepEqual(second.method.since.check, { findings: 4, sessions: 4, failed: 4, undecided: 4 });
   for (const told of [JSON.stringify(second), JSON.stringify(f.calls.slice(calls).filter(call => ROLES[call.role].format !== 'fix-check').map(call => call.payload))]) assert.doesNotMatch(told, /session ended|provider is down|no usable answer/);
-  // A run whose checks all answered remembers none, and neither does one without a check.
+  // A check that answered adds no cause. A run whose checks all answered remembers none, and neither does one without a check.
+  for (const [ids, failed, causes] of [[['F-1', 'F-2', 'F-3'], 1, ['The provider is down.']], [['F-1', 'F-2', 'F-3', 'F-4'], 0, undefined]]) {
+    answering = ids;
+    const other = { id: 'run24680', profile: 'review', active: true, controller: new AbortController(), stages: [] };
+    const { method } = await runReview({ ...f.ctx, earlier: () => savedAs(first, { models: ['p/a'] }) }, other, { ...f.request, since: true });
+    assert.deepEqual([method.since.check.sessions, method.since.check.failed, other.checkFailures], [4, failed, causes]);
+  }
   assert.equal(f.run.checkFailures, undefined);
 });
 

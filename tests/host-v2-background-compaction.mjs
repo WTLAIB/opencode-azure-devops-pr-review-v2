@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), binary = process.argv[2], cleanup = process.argv[3] === '--cleanup';
 assert.ok(binary?.startsWith('/'));
-assert.ok(cleanup || process.argv[3] === undefined, 'The only option is --cleanup.');
+assert.ok(process.argv.length === (cleanup ? 4 : 3), 'The only option is --cleanup.');
 await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-background-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));

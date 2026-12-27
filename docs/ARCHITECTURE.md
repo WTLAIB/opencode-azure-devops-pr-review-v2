@@ -1197,9 +1197,9 @@ no session is forgotten and none is taken from a command that needs it:
   that neither list replaces the other, and its kept record is removed only
   after what is left of it was recorded. With `deletePrivateSessions: false`
   the records are left as they are.
-- A cancellation can overtake the host: a session OpenCode creates after its
-  stage gave up is known to no stage, so it is put on record and deleted when
-  it arrives.
+- A cancellation can overtake the host: a session OpenCode creates while or
+  after its stage gives up is known to no stage, so it is put on record and
+  deleted when it arrives.
 
 ### The record of a run
 

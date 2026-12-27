@@ -178,6 +178,7 @@ async function scenario({ name, service, debug }) {
     assert.deepEqual(requests.filter(entry => entry.phase === 2), [], 'No model was asked anything after the restart.');
     assert.equal(requests.filter(entry => entry.phase === 1 && entry.reviewer).length, 1);
     results[name] = outcome;
+    return env;
   } finally {
     if (host?.proc && host.proc.exitCode === null && host.proc.signalCode === null) { const stopped = once(host.proc, 'exit'); host.proc.kill('SIGTERM'); const timer = setTimeout(() => host.proc.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
     provider.closeAllConnections(); await new Promise(done => provider.close(done));
@@ -186,8 +187,9 @@ async function scenario({ name, service, debug }) {
 }
 
 try {
-  for (const each of SCENARIOS) await scenario(each);
-  const host = /v(\d+\.\d+\.\d+)/.exec(spawnSync(binary, ['--version'], { encoding: 'utf8' }).stdout)?.[1] ?? 'unknown';
+  let env;
+  for (const each of SCENARIOS) env = await scenario(each);
+  const host = /v(\d+\.\d+\.\d+)/.exec(spawnSync(binary, ['--version'], { encoding: 'utf8', env }).stdout)?.[1] ?? 'unknown';
   console.log(JSON.stringify({ status: 'PASS', host,
     service: 'opencode serve --service, debug on: the host resumed the session and AZPR refused its request; INTERRUPTED in the conversation; the session kept on a record; /pr-check there refused, also once no record names it',
     serve: 'opencode serve, debug off: INTERRUPTED in the conversation; the session deleted; no record left', results }, null, 2));

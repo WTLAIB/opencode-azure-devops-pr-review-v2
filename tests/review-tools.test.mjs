@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, diffView, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
+import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, diffView, pathMatcher, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
 import { zipFiles } from './fake-azure.mjs';
 
 const snapshot = { head: 'b'.repeat(40), base: 'a'.repeat(40), baseKind: 'merge-base' };
@@ -224,10 +224,151 @@ test('files are found by glob or plain text in one cached recursive listing', as
   assert.deepEqual(await find('/src/**/config*'), ['/src/config.ts', '/src/lib/config.yml'], '"**/" spans whole folders only.');
   assert.deepEqual(await find('tests/*.py'), ['/tests/test_app.py']);
   assert.deepEqual(await find('routing'), ['/docs/Routing.md'], 'Plain text is a case-insensitive substring.');
+  assert.deepEqual(await find('ROUTING.md'), ['/docs/Routing.md']);
   assert.deepEqual(await find('lib'), ['/src/lib/', '/src/lib/config.yml', '/src/lib/myconfig.ts']);
   assert.match((await runReviewTool('azpr_find_files', { pattern: '*.rs' }, context)).text, /^0 path\(s\) under \/ at HEAD \(PR source\) bbbbbbbbbbbb match "\*\.rs"\. Check the folder/);
   assert.equal(listings, 1, 'One recursive listing serves every search of the same folder and commit.');
   await assert.rejects(runReviewTool('azpr_find_files', { pattern: ' ' }, context), /pattern must be a glob/);
+});
+
+test('a glob matches the same paths wherever its "**" and "*" stand', () => {
+  const paths = ['/', '/a.py', '/src/a.py', '/src/lib/a.py', '/src/lib/deep/b.PY', '/src/xsrc/a.py', '/srcs/a.py', '/src', '/src/lib', '/xaxy', '/a(1)+[b].py', '/src/line\nbreak.py', '/é/ß.py'];
+  for (const [pattern, expected] of [
+    // "**" crosses no line break, which "*" does.
+    ['**', paths.filter(path => !path.includes('\n'))],
+    ['*', paths], ['/*', ['/', '/a.py', '/src', '/xaxy', '/a(1)+[b].py']],
+    ['/**', paths.filter(path => !path.includes('\n'))],
+    ['**/a.py', ['/a.py', '/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py', '/srcs/a.py']],
+    ['/**/a.py', ['/a.py', '/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py', '/srcs/a.py']],
+    ['**/**/a.py', ['/a.py', '/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py', '/srcs/a.py']],
+    ['src/**/a.py', ['/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py']],
+    // A glob without a leading "/" begins at any name of the path, also where it holds a "/" itself.
+    ['lib/*.py', ['/src/lib/a.py']], ['lib/**/*.py', ['/src/lib/a.py', '/src/lib/deep/b.PY']],
+    ['/src/**/**/a.py', ['/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py']],
+    ['/src/**/*.py', ['/src/a.py', '/src/lib/a.py', '/src/lib/deep/b.PY', '/src/xsrc/a.py', '/src/line\nbreak.py']],
+    ['/src/**/lib/**/*.py', ['/src/lib/a.py', '/src/lib/deep/b.PY']],
+    ['/src/**', ['/src/a.py', '/src/lib/a.py', '/src/lib/deep/b.PY', '/src/xsrc/a.py', '/src/lib']],
+    ['/src**', ['/src/a.py', '/src/lib/a.py', '/src/lib/deep/b.PY', '/src/xsrc/a.py', '/srcs/a.py', '/src', '/src/lib']],
+    ['src/**/', []], ['**/', ['/']], ['/**/', ['/']], ['**/**/', ['/']],
+    ['/src/**a.py', ['/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py']],
+    ['***/a.py', ['/a.py', '/src/a.py', '/src/lib/a.py', '/src/xsrc/a.py', '/srcs/a.py']],
+    ['*x**/y', ['/xaxy']], ['x**/y', []],
+    ['?.PY', ['/a.py', '/src/a.py', '/src/lib/a.py', '/src/lib/deep/b.PY', '/src/xsrc/a.py', '/srcs/a.py', '/é/ß.py']],
+    ['/src?a.py', []], ['/src/???', ['/src/lib']],
+    ['a(1)+[b].*', ['/a(1)+[b].py']], ['/É/*', ['/é/ß.py']], ['SS.*', []],
+  ]) assert.deepEqual(paths.filter(pathMatcher(pattern)), expected, pattern);
+  // A letter outside ASCII is never one inside it, whatever its other case is: a long s is no "s", a dotless i no "i".
+  // Nor are two letters one because the other case of both is the same three characters, as of U+0390 and U+1FD3.
+  // Nor is a kelvin sign a "k", although that is its small letter, or a letter the one that differs in its top bit.
+  // A micro sign is a Greek mu, whose capital is its own, although each is a small letter.
+  const odd = ['/s.py', '/S.py', '/\u017f.py', '/i.py', '/I.py', '/\u0131.py', '/\u0390.py', '/\u1fd3.py', '/k.py', '/\u212a.py', '/\u4e2d.py', '/\uce2d.py',
+    '/\u00b5.py', '/\u03bc.py'];
+  for (const [pattern, expected] of [['s.*', ['/s.py', '/S.py']], ['\u017f.*', ['/\u017f.py']], ['I.*', ['/i.py', '/I.py']], ['\u0131.*', ['/\u0131.py']],
+    ['\u0390.*', ['/\u0390.py']], ['\u1fd3.*', ['/\u1fd3.py']], ['K.*', ['/k.py']], ['\u212a.*', ['/\u212a.py']], ['\u4e2d.*', ['/\u4e2d.py']],
+    ['\u00b5.*', ['/\u00b5.py', '/\u03bc.py']]]) {
+    assert.deepEqual(odd.filter(pathMatcher(pattern)), expected, JSON.stringify(pattern));
+  }
+  // A glob of more than 31 steps: a step, a "**/" that stands for nothing and a run of wildcards at the 32nd.
+  // And a glob with a leading "/" begins at the start of the path alone, also where a name of the path is empty.
+  const head = 'a'.repeat(30), tail = 'b'.repeat(40), letters = String.fromCharCode(...Array.from({ length: 299 }, (_, index) => 0x4e00 + 7 * index));
+  for (const [pattern, path, expected] of [
+    [`/${head}**/${tail}`, `/${head}${tail}`, true], [`/${head}**/${tail}`, `/${head}x/y/${tail}`, true], [`/${head}**/${tail}`, `/${head}x${tail}`, false],
+    [`${head}***${tail}`, `${head}${tail}`, true], [`${head}***${tail}`, `${head}/x/${tail}`, true], [`${head}*?${tail}`, `${head}${tail}`, false],
+    [`*a${head}`, `a${head}`, true], [`*${head}`, head, true], [`*a${head}`, head, false], [`**/${head}?${tail}`, `/x/${head}-${tail}`, true],
+    ['/?.py', '//a.py', false], ['?.py', '//a.py', true],
+    // A glob that holds a letter in both cases: a character of the path is both of them. Two letters of a glob are
+    // not one for having the same capital, or the same three characters as theirs.
+    ['*.Spec.ts', '/x.spec.ts', true], ['*.Spec.ts', '/x.SPEC.TS', true], ['*.Spec.ts', '/x.spec.tx', false],
+    ['s\u017f*', '/s\u017f', true], ['s\u017f*', '/\u017fs', false], ['\u0390\u1fd3*', '/\u1fd3\u0390', false],
+    // A whole word of wildcards that nothing has reached leads nowhere, one that the word before it reaches leads
+    // through, and a glob of more than 128 steps matches.
+    [`a${'**/'.repeat(64)}b`, '/ab', true], [`a${'**/'.repeat(64)}b`, '/axb', false],
+    [`${'**/'.repeat(32)}x`, 'ax', false], [`${'**/'.repeat(32)}x`, 'a/x', true], [`/${'b'.repeat(31)}${'*'.repeat(64)}z`, '/z', false],
+    [`*${'a'.repeat(299)}`, 'a'.repeat(299), true], [`*${'a'.repeat(299)}`, 'a'.repeat(298), false], [`${'a'.repeat(130)}*b`, `${'a'.repeat(130)}xb`, true],
+    [`${'a'.repeat(130)}*b`, `${'a'.repeat(129)}xb`, false], ['*.py', `/${'a'.repeat(70000)}.py`, true], ['*.py', `/${'a'.repeat(70000)}.pz`, false],
+    // A glob of 299 different letters: each is a kind of character of its own, also when it comes again.
+    [`${letters}*`, `/${letters}${letters}`, true], [`${letters}*`, `/${letters.slice(1)}${letters}`, false],
+    // "**" stops at every kind of line break, and so does "**/", which "*" and "?" do not. A line break can be a
+    // character of the glob, and nothing else ends a line.
+    ['**', '/a\rb', false], ['**', '/a\u2028b', false], ['**', '/a\u2029b', false], ['/**/a.py', '/x\ny/a.py', false], ['*', '/a\rb', true],
+    ['a?b', '/a\nb', true], ['a\u2028*', '/a\u2028b', true], ['**', '/a\u0085b', true],
+    // A "?" or a "*" of a path is a character like any other, and "*" and "?" take every character of a name: a
+    // space, a dot, a tab. "**" takes every character of a line, and a backslash is no "/".
+    ['a?b', '/a?b', true], ['*.md', '/*.md', true], ['my*.md', '/my file.md', true], ['a?b*', '/a.b.md', true], ['a?b', '/a\tb', true],
+    ['a*b', '/a\tb', true], ['**', '/a\fb', true], ['**', '/a\vb', true], ['**/b*', '/\\b', false],
+    // "***" is "**" and "*", also before a "/": it stands for no "/" of the glob.
+    ['src***/a.py', '/srca.py', false], ['src***/a.py', '/src/a.py', true], ['src***/a.py', '/srcx/y/a.py', true],
+    // The "**" behind a "**/" takes characters after the "/" that the "**/" took.
+    ['**/**x', '/ax', true], ['**/**x', '/ay', false],
+    // A glob is taken as written: "./" is a folder named ".", and a "/" at its end, or a second one, stands in the path.
+    ['./a*', '/a.md', false], ['src/l*b/', '/src/lib', false], ['src//*.md', '/src/a.md', false], ['src//*.md', '/src//a.md', true],
+    // A character is one UTF-16 code unit, in the glob as in the path, up to the last of them.
+    ['??', '/\u{1f600}', true], ['?', '/\u{1f600}', false], ['\u{1f600}*', '/\u{1f600}.md', true], ['\u{1f600}*', '/\u{1f601}.md', false],
+    ['\uff21*', '/\uff21.md', true], ['\uff21*', '/\uff41.md', true], ['\uffff*', '/\uffff.md', true], ['\uffff*', '/\ufffe.md', false],
+    // A character that means something in a regular expression is that character.
+    ['a.b*', '/axb', false], ['a+b*', '/a+b', true], ['a+b*', '/aab', false], ['a^b*', '/a^b', true], ['a^b*', '/axb', false], ['a$b*', '/a$b', true], ['a$b*', '/axb', false],
+    ['a|b*', '/a|b', true], ['a|b*', '/axb', false], ['a|b*', '/a', false], ['a(b)*', '/a(b)', true], ['a[b]*', '/a[b]', true],
+    ['a{2}*', '/a{2}', true], ['a{2}*', '/aa', false], ['a\\d*', '/a\\d', true], ['a\\d*', '/a1', false],
+    // Or in a class of characters: at its start, between two others, at its end.
+    ['^a*', '/^a', true], ['^a*', '/ba', false], ['z-a*', '/z-a', true], ['a-z*', '/b', false], [']a*', '/]a', true], ['a\\*', '/a\\', true],
+    // And a class holds the glob's character alone.
+    ['a*', '/~', false], ['-*', '/~', false],
+  ]) assert.equal(pathMatcher(pattern)(path), expected, `${JSON.stringify(pattern)} on ${JSON.stringify(path)}`);
+});
+
+// The time the process spent working: what else the machine does lengthens the time on the clock, and with it a
+// test would fail by chance.
+const processorMs = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
+test('no glob takes longer than a moment on paths that do not match it', async () => {
+  const context = paths => ({ azure: { listItems: async () => paths.map(path => ({ path })) }, run: {}, snapshot });
+  const folders = Array.from({ length: 50 }, (_, index) => `/a/b/c/d/e/f/g/h/i/j/file${index}.txt`);
+  const letters = Array.from({ length: 50 }, (_, index) => `/${'a'.repeat(40)}/${'a/'.repeat(40)}${'a'.repeat(40)}${index}`);
+  // Names that differ at every place: after "**a" each "?" may stand at any of them.
+  let seed = 1;
+  const varied = Array.from({ length: 20000 }, () => Array.from({ length: 100 }, () => 'ab'[(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 31]).join(''));
+  for (const [pattern, paths] of [[`${'**/'.repeat(12)}zz.py`, folders], [`${'**/'.repeat(90)}zz.py`, folders], [`${'**/a/'.repeat(50)}zz.py`, letters],
+    [`${'*a'.repeat(100)}*z`, letters], [`${'**a'.repeat(90)}**z`, letters], [`${'*?'.repeat(100)}z`, letters], [`${'***/'.repeat(70)}z`, letters],
+    [`**a${'?'.repeat(90)}z`, varied]]) {
+    const started = processorMs();
+    assert.match((await runReviewTool('azpr_find_files', { pattern }, context(paths))).text, /^0 path\(s\)/, pattern);
+    const took = processorMs() - started;
+    assert.ok(took < 1500, `${pattern} took ${Math.round(took)} ms for ${paths.length} paths.`);
+  }
+});
+
+test('a glob takes little longer where the names, or the glob itself, hold many different letters', () => {
+  // Names by a fixed formula, each letter drawn from so many letters from `first` on: by the formula's upper half,
+  // as its lowest bits repeat at once.
+  let seed = 1;
+  const drawn = new Uint16Array(199);
+  const draw = letters => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 16) % letters;
+  const names = (first, letters) => Array.from({ length: 10000 }, () => `/${String.fromCharCode(...drawn.map(() => first + draw(letters)))}`);
+  const two = names(0x61, 2), thousands = names(0x4e00, 20992), thousand = thousands.slice(0, 1000);
+  const letters = String.fromCharCode(...Array.from({ length: 299 }, (_, index) => 0x4e00 + 7 * index));
+  const runs = {
+    plain: ['*.ts', two], names: ['*.ts', thousands],
+    // The glob's letters are among the names': a thousand names hold nearly every letter, and take little time.
+    glob: [`*${letters}`, thousand], repeated: [`*${'z'.repeat(299)}`, thousand],
+    // Both letters of these names are letters of the glob.
+    own: ['*abcdefghijklmnopqrstuvwxyz0123', two], same: [`*${'a'.repeat(30)}`, two]
+  };
+  // The fastest of three turns each, taken in turn.
+  const fastest = {};
+  for (let turn = 0; turn < 3; turn++) {
+    for (const [name, [pattern, paths]] of Object.entries(runs)) {
+      const started = processorMs();
+      assert.equal(paths.filter(pathMatcher(pattern)).length, 0);
+      fastest[name] = Math.min(fastest[name] ?? Infinity, processorMs() - started);
+    }
+  }
+  const ms = Object.fromEntries(Object.entries(fastest).map(([name, took]) => [name, Math.round(took)]));
+  // The bounds are wide on purpose: beside twelve processes that copy memory without pause the first ratio reached
+  // 2.5 and the second 5.3 (1.2 and 1.6 on a quiet machine), and the defects the three are there for measure over
+  // 7, 20 and 5.
+  assert.ok(fastest.names < 4 * fastest.plain + 10, `Names of 20,992 letters took ${ms.names} ms, names of two ${ms.plain} ms.`);
+  assert.ok(fastest.glob < 10 * fastest.repeated + 10, `A glob of 299 different letters took ${ms.glob} ms, one of the same letter 299 times ${ms.repeated} ms.`);
+  assert.ok(fastest.own < 2 * fastest.same + 50, `A glob of 30 different letters took ${ms.own} ms on names of two of them, one of the same letter 30 times ${ms.same} ms.`);
 });
 
 test('a transiently missing HEAD cannot make a later diff look like a deletion', async () => {

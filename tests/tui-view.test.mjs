@@ -1100,6 +1100,35 @@ test('a press on the scroll bar ends what was pressed: a step whose release was 
   }
 });
 
+test('letting go of the scroll bar presses nothing: whatever the release reaches next, no session opens, the panel stays and nothing is asked or sent', async t => {
+  const draw = () => {
+    const ui = panelTui([reviewNotice, previewNotice], [], { sessions: reviewSessions });
+    t.after(ui.stop);
+    return ui;
+  };
+  // The sessions the panel lists, in its order, and everything in it that can be clicked.
+  const listed = draw().all.filter(node => Array.isArray(node.props?.each)).map(node => node.props.each).find(each => each.includes(PASS));
+  assert.deepEqual(listed, [PASS, RATED]);
+  const targets = {
+    ...Object.fromEntries(listed.map(id => [`the row of ${id}`, ui => ui.sessionRow(id)])),
+    ...Object.fromEntries(draw().rows.map(({ item }) => [`the step ${item.id}`, ui => ui.rows.find(row => row.item.id === item.id).element])),
+    '`close`': ui => ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close')),
+  };
+  assert.deepEqual(Object.keys(targets).slice(listed.length), ['the step publish', 'the step adjust', 'the step reset', '`close`']);
+  const outcome = ui => [ui.log.opened, ui.log.closed, ui.log.shown.length, ui.log.sent];
+  for (const [name, target] of Object.entries(targets)) {
+    const ui = draw(), scroll = ui.all.find(node => node.tag === 'scrollbox');
+    scroll.props.onMouseDown(event());
+    scroll.props.onMouseUp(event());
+    await settle();
+    assert.deepEqual(outcome(ui), [[], 0, 0, []], 'The release on the bar itself.');
+    // OpenTUI sends the release of a drag of the bar, unmarked, to what lies under the pointer as well.
+    target(ui).props.onMouseUp(event());
+    await settle();
+    assert.deepEqual(outcome(ui), [[], 0, 0, []], name);
+  }
+});
+
 test('a session\'s row and `close` are clicked like a step: pressed and let go on that one thing, with the pointer still on it', async t => {
   const on = place => ({ ...event(), x: place.x + 1, y: place.y, currentTarget: place });
   const off = place => ({ ...event(), x: place.x + 40, y: place.y + 9, currentTarget: place });

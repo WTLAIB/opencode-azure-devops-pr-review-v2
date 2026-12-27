@@ -1,7 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: comment planning, and a run's sessions and their deletion.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { readFile, readdir } from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
@@ -438,7 +438,7 @@ test('a completed review keeps only the session holding its report; its other se
   assert.deepEqual([...f.sessions.keys()], [report]);
   assert.deepEqual((await savedReview(f, review)).reportSessions, [report]);
   assert.doesNotMatch(preview, /Session notice/, 'A comment receipt names no session.');
-  // Nothing is removed twice, and the kept session goes with the review.
+  // Nothing is removed twice.
   assert.equal(new Set(removed()).size, removed().length);
 });
 
@@ -453,10 +453,10 @@ test('while debugging every session of a review and of its comment runs is kept 
   assert.deepEqual((await savedReview(f, review)).reportSessions.sort(), [...f.sessions.keys()].sort(), 'Kept sessions are deleted when the review is.');
 });
 
-test('a session whose deletion fails stays on record and is deleted later with the review or the kept sessions', async t => {
-  let stuck;
+test('a session whose deletion fails stays on record and is deleted later with the review', async t => {
+  let stuck, refusing = true;
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-    remove(sessionID) { stuck ??= sessionID; if (sessionID === stuck) throw new Error('Fixture deletion failed'); } });
+    remove(sessionID) { stuck ??= sessionID; if (refusing && sessionID === stuck) throw new Error('Fixture deletion failed'); } });
   const receipt = await f.command();
   const review = reviewId(receipt);
   const report = reportSession(receipt);
@@ -467,6 +467,13 @@ test('a session whose deletion fails stays on record and is deleted later with t
   assert.deepEqual([...f.sessions.keys()].sort(), [report, stuck].sort());
   // It is still there, so it is one of the review's own sessions and takes commands.
   assert.match(await f.command('pr-comment', '--list', stuck), /Reviews saved for this conversation \(1\)/);
+  // Nineteen later reviews and the next one put it beyond the limit of twenty: it goes, and both sessions with it.
+  const store = await createReviewStore({ root: f.stateDirectory }), [saved] = await store.load();
+  for (let i = 0; i < 19; i++) await store.save({ ...saved, id: i.toString(16).padStart(8, '0'), completedAt: `2999-01-${String(i + 1).padStart(2, '0')}T00:00:00Z`, dataDirectory: undefined, reportSessions: new Set() });
+  refusing = false;
+  const next = await f.command();
+  assert.equal((await savedReviews(f)).some(item => item.id === review), false, 'The review was evicted.');
+  assert.deepEqual([...f.sessions.keys()], [reportSession(next)]);
 });
 
 test('a deletion OpenCode refuses because the session is gone already needs no further attempt', async t => {
@@ -1004,12 +1011,28 @@ test('a session created after its stage was stopped is on record and closed whil
   release.resolve();
   await eventually(async () => (await sessionRecords(f)).retried.flat().length === 2, 'The late sessions were not put on record.');
   const late = [...f.sessions.keys()];
-  assert.deepEqual((await sessionRecords(f)).retried.flat().sort(), [...late].sort(), 'A process that ended now would still know both.');
+  const { retried, names } = await sessionRecords(f);
+  assert.deepEqual(retried.flat().sort(), [...late].sort(), 'A process that ended now would still know both.');
+  // A record's name ends with its ID, and one of the same ID can replace another.
+  assert.equal(new Set(names.map(name => name.slice(name.lastIndexOf('-') + 1))).size, 2, `Each is recorded under an ID of its own: ${names.join()}`);
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: late[0], prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/);
   stalled.resolve();
   await eventually(async () => !f.sessions.size && !(await sessionRecords(f)).retried.length, 'The late sessions or their records stayed.');
   // A later prompt in such a session is refused like any private session's.
   await assert.rejects(f.emit('session', 'prompt', { sessionID: late[0], prompt: { text: 'anything' } }), /Only the exact plugin-started reviewer input is authorized/);
+});
+
+test('a run stopped in any microtask after the host created a session leaves no session behind', async t => {
+  for (let after = 0; after <= 12; after++) {
+    let stopping;
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
+      created() {
+        stopping ??= (async () => { for (let turn = 0; turn < after; turn++) await null; return f.command('pr-stop', ''); })();
+      } });
+    assert.match(await f.command(), /\] CANCELLED/);
+    assert.match(await stopping, /cancellation requested/);
+    await eventually(async () => !f.sessions.size && !(await sessionRecords(f)).retried.length, `Stopped ${after} microtask(s) after the first session was created, a session or its record stayed.`);
+  }
 });
 
 test('the review whose receipt arrives last is the current one, also when its cleanup waited while another review was used', async t => {
@@ -1259,6 +1282,24 @@ test('evicted reviews take their private sessions with them; deletePrivateSessio
     const removed = f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
     assert.deepEqual(removed, keep ? [] : ['ses_old_0']);
   }
+});
+
+test('a saved review whose data cannot be deleted at a start hides none of the others: they are shown, and their sessions stay private', async t => {
+  const directory = await temporary(t);
+  await oldReviews(directory, 21);
+  const store = await createReviewStore({ root: join(directory, 'state') });
+  const data = join(store.dirs.data, 'oldest'), locked = join(data, 'locked');
+  await mkdir(locked, { recursive: true });
+  await writeFile(join(locked, 'entry'), '');
+  await store.save({ ...await store.saved('00000000'), dataDirectory: data });
+  await store.save({ ...await store.saved('00000014'), origin: 'ordinary' });
+  await chmod(locked, 0o500);
+  try {
+    const f = await fixture(t, { directory });
+    assert.match(await f.command('pr-comment', '--show'), /^\[AZPR\] Review 00000014 has no saved preview/);
+    await assert.rejects(f.commands.get('pr-check').execute({ sessionID: 'ses_old_15', prompt: { text: f.azure.prUrl() } }), /not a reviewer session/);
+    assert.equal((await savedReviews(f)).length, 20);
+  } finally { await chmod(locked, 0o700); }
 });
 
 test('private sessions are deleted a few at a time, so a host that stalls on deletion costs one timeout per batch', async t => {

@@ -137,6 +137,29 @@ test('a session the host creates after the call was cancelled is handed to the c
   assert.deepEqual(timely.late, []);
 });
 
+test('a session whose creation is answered while the call is being cancelled is either returned or handed to the caller', async () => {
+  // The cancellation comes a number of microtasks after the host's answer: every one from the answer itself until the
+  // caller has the session. The caller gives up by the same signal, as the runtime does.
+  const outcomes = [];
+  while (outcomes.at(-1) !== 'returned') {
+    const after = outcomes.length, controller = new AbortController(), late = [];
+    assert.ok(after < 50, 'The call never returned its session.');
+    const { context } = host({ create: value => {
+      let turns = Promise.resolve();
+      for (let turn = 0; turn < after; turn++) turns = turns.then(() => {});
+      turns.then(() => controller.abort(new Error('manual cancellation')));
+      return { id: sessionID, ...value };
+    } });
+    const stopped = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
+    const made = await Promise.race([createReviewSession(context, { origin: 'ses_origin', title: 'review', role: 'azpr-review-functional', model,
+      signal: controller.signal, onLate: session => late.push(session.id) }), stopped]).catch(error => { assert.match(error.message, /manual cancellation/); });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...(made ? [made.id] : []), ...late], [sessionID], `Cancelled ${after} microtask(s) after the answer, the caller has the session exactly once.`);
+    outcomes.push(made ? 'returned' : 'handed over');
+  }
+  assert.ok(outcomes.includes('handed over'));
+});
+
 test('V2 creation accepts the host-normalized default model variant', async () => {
   const { context } = host({ create: async value => ({ ...value, id: sessionID, model: { ...value.model, variant: 'default' } }) });
   const made = await createReviewSession(context, { origin: 'ses_origin', title: 'review', role: 'azpr-review-functional', model });

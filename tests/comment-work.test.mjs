@@ -14,7 +14,7 @@ import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEa
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
 import { serializeReview, deserializeReview } from '../src/store.mjs';
-import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { replaced } from './replaced.mjs';
 import { byMarker, deferred, sleep, within } from './runtime-fixture.mjs';
 
@@ -522,9 +522,9 @@ function publisher(azure, attempts = memoryAttempts()) {
 // Publication reads a review's saved plan, its snapshot and its ledger, and its findings only for the order of the
 // summary index's rows, which it takes as the summary was rendered. The tests below post the plan of a review of this
 // pipeline; one of them posts it with the disclosure line an earlier version wrote (`attribution`) as well.
-async function plannedReview(t, azure, attribution = ATTRIBUTION) {
+async function plannedReview(t, azure, { attribution = ATTRIBUTION, id = 'abcdef12' } = {}) {
   const ctx = await setup(t, [finding('F-1'), finding('F-2')], azure);
-  ctx.review.attribution = attribution;
+  Object.assign(ctx.review, { attribution, id });
   const { invoke } = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
   ctx.review.plan = await prepareComments(ctx.review, ctx.store, invoke);
   return ctx;
@@ -560,12 +560,12 @@ test('a review finds the comments an earlier version posted for a review of 0.4.
   const azure = fakeAzure();
   // AZPR 0.6.1 posted the comments of a verified review of 0.4.x of this commit, with the line it wrote for such a
   // review and in the order of a publication: the comments in reverse, then the summary.
-  const earlier = (await plannedReview(t, azure, EARLIER_ATTRIBUTIONS.verified)).review;
+  const earlier = (await plannedReview(t, azure, { attribution: EARLIER_ATTRIBUTIONS.verified })).review;
   const { api, run, attempts } = publisher(azure);
   for (const item of createdOrder(earlier.plan)) await api.createThread(run, earlier.snapshot, item);
   const writes = azure.callsTo('createThread').length;
   // The same commit reviewed again by this version: the same findings, quoted on the same lines.
-  const later = (await plannedReview(t, azure)).review;
+  const later = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   const markers = review => publicationItems(review.plan).map(item => item.marker), texts = review => publicationItems(review.plan).map(item => item.content);
   assert.deepEqual(markers(later), markers(earlier), 'A marker holds nothing of the review that made the comment.');
   assert.ok(texts(later).every((text, index) => text !== texts(earlier)[index]), 'The texts differ: each says how its review was made.');
@@ -807,9 +807,31 @@ test('an uncertain write is never repeated until its marker appears or the settl
   assert.equal((await publishPlan({ run, review, azure: api, attempts, now })).status, 'POSTED', 'Existing markers win over a leftover SENDING record.');
 });
 
+test('a create whose successful answer breaks off keeps its attempt on record: it is not sent again while the thread list lags', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  // Azure DevOps creates each thread and lists it only later; the connection ends inside its answer.
+  const landed = [];
+  azure.state.fail.createThread = call => {
+    landed.push({ id: 100 + landed.length, comments: [{ id: 1, content: call.body.comments[0].content }] });
+    return { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{"id": 10' };
+  };
+  const items = publicationItems(review.plan);
+  const first = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual(first.counts, { UNCERTAIN: items.length });
+  assert.ok(items.every(item => attempts.get(item.marker)?.state === 'SENDING'));
+  delete azure.state.fail.createThread;
+  const again = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual([again.counts, azure.callsTo('createThread').length, azure.state.threads.length], [{ UNCERTAIN: items.length }, items.length, 0]);
+  azure.state.threads.push(...landed);
+  const listed = await publishPlan({ run, review, azure: api, attempts });
+  assert.deepEqual([listed.status, listed.counts, azure.callsTo('createThread').length], ['POSTED', { ALREADY_PRESENT: items.length }, items.length]);
+});
+
 test('another review of the same PR does not resend an unresolved create', async t => {
   const azure = fakeAzure();
-  const first = (await plannedReview(t, azure)).review, second = (await plannedReview(t, azure)).review;
+  const first = (await plannedReview(t, azure)).review, second = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   assert.deepEqual(publicationItems(second.plan).map(item => item.marker), publicationItems(first.plan).map(item => item.marker));
   const { api, run, attempts } = publisher(azure);
   azure.state.fail.createThread = () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comments: [] }) });
@@ -852,7 +874,7 @@ test('a comment deleted on the PR is DELETED, settled and never posted again, al
   assert.equal(again.status, 'POSTED', 'A deleted comment is not a failure to retry.');
   assert.deepEqual(again.counts, { ALREADY_PRESENT: 1, DELETED: 2 });
   assert.deepEqual([...review.publication.values()].filter(entry => entry.state === 'DELETED').map(entry => entry.threadId), inline.map(thread => thread.id));
-  const other = (await plannedReview(t, azure)).review;
+  const other = (await plannedReview(t, azure, { id: 'fedcba98' })).review;
   assert.deepEqual((await publishPlan({ run, review: other, azure: api, attempts })).counts, { ALREADY_PRESENT: 1, DELETED: 2 });
   assert.equal(azure.callsTo('createThread').length, writes, 'Neither review posts the deleted comments again.');
 });
@@ -881,6 +903,39 @@ test('a comment found on the PR without a record of its own is remembered, so it
   const writes = azure.callsTo('createThread').length;
   assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { DELETED: 3 });
   assert.equal(azure.callsTo('createThread').length, writes);
+});
+
+test('a comment that only the list read back shows is remembered at once, so its deletion before the next publication is recognized', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  let clock = Date.parse('2026-01-01T00:00:00Z');
+  const now = () => clock;
+  // Every item is on the PR once its create was answered, and no create returns a thread. The first is refused
+  // while the same comment arrives from elsewhere; the answers to the others break off after Azure DevOps created
+  // their threads.
+  let id = 70;
+  azure.state.fail.createThread = call => {
+    azure.state.threads.push({ id: ++id, comments: [{ id: 1, content: call.body.comments[0].content }] });
+    return id === 71 ? azureError(400, 'InvalidArgumentValueException', 'No.') : { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{"id": 7' };
+  };
+  const first = await publishPlan({ run, review, azure: api, attempts, now });
+  assert.deepEqual([first.status, first.counts], ['POSTED', { VERIFIED: 3 }]);
+  // Each marker is recorded with the thread that was read back, whatever its create answered.
+  for (const item of publicationItems(review.plan)) {
+    const thread = azure.state.threads.find(each => each.comments[0].content === item.content);
+    assert.deepEqual([attempts.entries[item.marker]?.state, attempts.entries[item.marker]?.threadId], ['CREATED', thread.id], item.findingId ?? 'summary');
+  }
+  // Someone deletes all three before another publication has listed them.
+  delete azure.state.fail.createThread;
+  azure.state.threads.forEach(deleteOnPr);
+  const writes = azure.callsTo('createThread').length;
+  // One minute later, and once the time in which an unknown outcome is not sent again has passed.
+  for (const minutes of [1, 15]) {
+    clock += minutes * 60 * 1000;
+    assert.deepEqual((await publishPlan({ run, review, azure: api, attempts, now })).counts, { DELETED: 3 }, `${minutes} more minute(s)`);
+  }
+  assert.equal(azure.callsTo('createThread').length, writes, 'No deleted comment is posted again.');
 });
 
 test('a reply that quotes the summary, marker and all, changes neither the summary\'s thread nor its text in the records', async t => {
@@ -1181,6 +1236,14 @@ test('a placement is never given to another thread: the read-back that finds a c
   f.azure.state.fail.threads = () => (lists++ === 0 ? { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-tfs-processid': 'fixture' }, body: JSON.stringify({ value: [], count: 0 }) } : undefined);
   await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
   assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, Object.hasOwn(row(f.review, 'F-1'), 'sentAt')], ['VERIFIED', 1001, false]);
+  // The record of the earlier creation is not the read-back's to change. Once the other thread is gone and thread
+  // 1000 is listed again, the row of that thread still says where the comment was sent.
+  const sentAt = { head: H2, startLine: 1, endLine: 1 };
+  assert.deepEqual([f.attempts.entries[markerF1].state, f.attempts.entries[markerF1].threadId, f.attempts.entries[markerF1].sentAt], ['CREATED', 1000, sentAt]);
+  const other = f.azure.state.threads.find(thread => thread.id === 1001);
+  f.azure.state.threads.splice(f.azure.state.threads.indexOf(other), 1, { ...other, id: 1000 });
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual([row(f.review, 'F-1').state, row(f.review, 'F-1').threadId, row(f.review, 'F-1').sentAt], ['ALREADY_PRESENT', 1000, sentAt]);
 });
 
 test('the place of a comment is on record before it is sent, and a publication of an unmoved PR reads no file and sends what it always sent', async t => {
@@ -1433,9 +1496,13 @@ test('locations and source windows', () => {
   assert.deepEqual(parseLocation('head:/src/a.ts:12-14'), { side: 'head', path: '/src/a.ts', start: 12, end: 14 });
   assert.deepEqual(parseLocation('/src/a.ts:7'), { side: 'head', path: '/src/a.ts', start: 7, end: 7 });
   assert.deepEqual(parseLocation('head:/src/a.ts'), { side: 'head', path: '/src/a.ts', start: null, end: null });
+  // Several leading slashes are one.
+  assert.deepEqual(parseLocation('head://src/a.ts:3'), { side: 'head', path: '/src/a.ts', start: 3, end: 3 });
   // A BASE location keeps its side, so HEAD source is never shown for BASE line numbers.
   assert.deepEqual(parseLocation('base:/src/old.ts:3'), { side: 'base', path: '/src/old.ts', start: 3, end: 3 });
   for (const nothing of ['somewhere', '', 'head:']) assert.equal(parseLocation(nothing), null, nothing);
+  // A path with one of these characters names no file.
+  for (const character of ['\0', '\r', '\n']) assert.equal(parseLocation(`head:/src/a${character}b.ts:3`), null, JSON.stringify(character));
   // A range stays as it was written, a reversed one too.
   assert.deepEqual(parseLocation('head:/a.ts:3-2'), { side: 'head', path: '/a.ts', start: 3, end: 2 });
   const small = sourceWindow('a\nb\nc\n', { start: 2 });

@@ -383,11 +383,14 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
 
   return {
     root, dirs, runs,
-    /** Saved reviews, oldest first; reviews beyond the limit are evicted. */
+    /**
+     * Saved reviews, oldest first; reviews beyond the limit are evicted. One that cannot be removed holds back none
+     * of the others: a later load finds its record again, or `sweep` its data where the record is gone.
+     */
     async load() {
       const reviews = await listReviews();
       const evicted = reviews.slice(0, Math.max(0, reviews.length - limit));
-      for (const review of evicted) await removeReview(review);
+      for (const review of evicted) await removeReview(review).catch(() => {});
       return reviews.slice(evicted.length);
     },
     async save(review) {
@@ -395,14 +398,16 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       await writeAtomic(join(dirs.reviews, `${review.id}.json`), JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
     },
     /**
-     * Remove the oldest reviews on disk beyond the limit; returns evicted IDs.
-     * `inUse(id)` names reviews a command is working on, which stay.
+     * Remove the oldest reviews on disk beyond the limit; returns the IDs of those it removed with their data.
+     * `inUse(id)` names reviews a command is working on, which stay. So does one that cannot be removed, and the
+     * ones after it go all the same. One whose record went and whose data did not is not among the IDs: `sweep`
+     * removes such data later.
      */
     async enforceLimit(inUse = () => false) {
       const reviews = await listReviews();
       const evicted = [];
       for (const review of reviews.slice(0, Math.max(0, reviews.length - limit))) {
-        if (!inUse(review.id) && await removeReview(review)) evicted.push(review.id);
+        if (!inUse(review.id) && await removeReview(review).catch(() => false)) evicted.push(review.id);
       }
       return evicted;
     },

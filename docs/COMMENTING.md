@@ -626,9 +626,9 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    once, so a push during the publication can still put the comments sent
    after it on lines of the newer commit. Each result
    is saved immediately. A failed item does not stop the others (`FAILED`); a
-   create whose outcome is unknown (timeout, a lost connection, or a stop or
-   restart during the request) is `UNCERTAIN`. Writes are never retried
-   automatically.
+   create whose outcome is unknown (timeout, a lost connection, a success whose
+   JSON answer breaks off or cannot be read, or a stop or restart during the
+   request) is `UNCERTAIN`. Writes are never retried automatically.
 4. List the threads again: created and uncertain items whose marker is present
    become `VERIFIED`; an uncertain item without a marker stays `UNCERTAIN`,
    because Azure DevOps may still finish the request. A created item whose

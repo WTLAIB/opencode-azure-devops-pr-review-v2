@@ -1218,6 +1218,14 @@ test('the report of a --since review has its opening first, marks each earlier f
   }
 });
 
+test('a draft prints a field named origin or shardId that a model wrote in a finding like any other field', () => {
+  const draftOf = extra => renderIncompleteDraft([{ role: 'azpr-review-reviewer', status: 'COMPLETE', sessionID: 's1', model: 'p/a', label: 'pass 1/1 shard 1/1',
+    result: { report: 'r', coverage: { gaps: [] }, findings: [{ ...body('F-1'), id: 'F-1', ...extra }] } }], 'Stopped.', 'en');
+  for (const extra of [{ origin: 'introduced in this PR' }, { shardId: '2' }, { carried: 'yes' }])
+    assert.ok(draftOf(extra).endsWith(`\n\n\`\`\`json\n${JSON.stringify(extra, null, 2)}\n\`\`\``), Object.keys(extra)[0]);
+  assert.doesNotMatch(draftOf({}), /```json/);
+});
+
 test('the report of a --since review says of each earlier finding whether it is fixed, what is left to do first, and whose word that is', () => {
   const at = { ...CARRIED, location: 'head:/src/a.ts:3' }, older = { review: '0000aaaa', commit: 'a'.repeat(40), location: 'head:/src/a.ts:1' }, head = 'e'.repeat(40);
   const gone = (id, extra = {}) => ({ id, review: 'abcd1234', status: 'REPORTED', reason: 'fixed', severity: 'low', location: 'head:/src/old.ts:4-6', summary: `Old defect ${id}`, origin: at, check: { reason: `${id} is corrected.`, evidence: ['head:/src/new.ts:7'] }, ...extra });

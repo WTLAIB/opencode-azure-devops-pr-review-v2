@@ -464,10 +464,12 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
 }
 
 /**
- * A create whose outcome is unknown (timeout, lost connection, or a process
- * that stopped mid-request) can still land on the server later. Its item is
- * not written again until its marker appears or this long has passed; a
- * create that Azure DevOps completed even later would then appear twice.
+ * A create whose outcome is unknown (timeout, lost connection, a success whose
+ * answer broke off or could not be read, or a process that stopped
+ * mid-request) can still land on the server later, or be there while the
+ * thread list does not show it yet. Its item is not written again until its
+ * marker appears or this long has passed; a create that Azure DevOps
+ * completed even later would then appear twice.
  */
 const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 
@@ -525,7 +527,8 @@ function placeComments(run, review, azure, head) {
  *   lock between processes): an attempt is saved before its request and
  *   nothing is sent if that fails; a create that returned a thread ID is never
  *   sent again, and one with an unknown outcome not within UNCERTAIN_SETTLE_MS.
- *   The thread of an item found on the PR is recorded the same way.
+ *   The thread of an item found on the PR is recorded the same way: by the
+ *   list read first, and by the one read back where no creation is on record.
  * - Reads every created marker back from Azure DevOps. A recorded thread whose
  *   comment was deleted on the PR is DELETED: settled, and never sent again.
  * - With `only` (a set of markers), handles just those items; the others stay
@@ -550,13 +553,14 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const record = (item, entry) => ledger.set(item.marker, {
     ...(item.kind === 'summary' ? { kind: 'summary' } : { kind: 'inline', findingId: item.findingId, ...(item.findingIds ? { findingIds: item.findingIds } : {}), path: item.path, startLine: item.startLine }),
     ...entry, at: at() });
-  // Remember the thread of every item found on the PR (also one an uncertain create or an earlier
+  // Remember the thread of an item found on the PR (also one an uncertain create, a refused one or an earlier
   // version left without a record), so a comment deleted there later is not posted again.
-  for (const item of items) {
-    const threadId = present.get(item.marker), earlier = attempts.get(item.marker);
-    if (threadId === undefined || (earlier?.state === 'CREATED' && earlier.threadId === threadId)) continue;
-    await attempts.set(item.marker, { state: 'CREATED', threadId, at: earlier?.at ?? at(), ...(earlier?.review ? { review: earlier.review } : {}) }).catch(() => {});
-  }
+  const remember = async (marker, threadId) => {
+    const earlier = attempts.get(marker);
+    if (threadId === undefined || (earlier?.state === 'CREATED' && earlier.threadId === threadId)) return;
+    await attempts.set(marker, { state: 'CREATED', threadId, at: earlier?.at ?? at(), ...(earlier?.review ? { review: earlier.review } : {}) }).catch(() => {});
+  };
+  for (const item of items) if (present.has(item.marker)) await remember(item.marker, present.get(item.marker));
   // Where an earlier attempt sent an item to other lines (a PR whose source had moved), its attempt record says so:
   // a row of that same thread or attempt keeps it. Nothing is said of a thread that no such record names.
   const placement = value => isCommitSha(value?.head) && Number.isSafeInteger(value.startLine) && Number.isSafeInteger(value.endLine) && value.startLine > 0 && value.endLine >= value.startLine;
@@ -655,6 +659,10 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
         const found = after.get(item.marker);
         if (entry.sentAt && entry.threadId !== found) delete entry.sentAt;
         Object.assign(entry, { state: 'VERIFIED', threadId: found, ...(earlierText ? { earlierText: true } : {}) });
+        // Where no creation is on record (an unknown outcome, a refused create), the thread is remembered now and
+        // not by the next publication's first list: the comment may be deleted before that. A recorded creation is
+        // not the read-back's to change: it says where the comment was sent.
+        if (attempts.get(item.marker)?.state !== 'CREATED') await remember(item.marker, found);
       }
       else if (entry.state === 'POSTED') entry.state = removedAfter.has(entry.threadId) ? 'DELETED' : 'UNVERIFIED';
     }

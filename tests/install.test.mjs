@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { PROMPTS } from '../src/config.mjs';
+import { COMMAND_NAMES, PROMPTS } from '../src/config.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 
 const pkg = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -71,7 +71,7 @@ async function installedAgents(s) {
   const settings = validateSettings(JSON.parse(readFileSync(join(s.root, destination, 'settings.json'), 'utf8')));
   const prompts = Object.fromEntries(names.map(name => [name, readFileSync(join(s.root, destination, 'prompts', name + '.md'), 'utf8')]));
   const agents = buildAgents(settings, prompts);
-  // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
+  // Review and deep, two passes each: per mode the fix check, two reviewers, the duplicate check, the rating and the planner. Quick is off.
   assert.equal(Object.keys(agents).length, 12);
   return agents;
 }
@@ -171,13 +171,16 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   original(s); clean(s);
 });
 
-test('replacement replaces the temporary entry symlink with a generated regular file', async () => {
+test('replacement replaces an earlier package.json and the temporary entry symlink with generated regular files', async () => {
   const s = setup(); ok(install(s, ['--settings', profile(s)]));
   rmSync(installed(s, 'server.js'), { force: true });
   symlinkSync('plugin.js', installed(s, 'server.js'));
+  const metadata = readFileSync(installed(s, 'package.json'), 'utf8');
+  writeFileSync(installed(s, 'package.json'), '{"type":"module","exports":"./plugin.js","private":true}\n');
   const settings = readFileSync(installed(s, 'settings.json'));
   ok(install(s, ['--replace']));
   await loadDirectoryEntry(s);
+  assert.equal(readFileSync(installed(s, 'package.json'), 'utf8'), metadata);
   assert.deepEqual(readFileSync(installed(s, 'settings.json')), settings);
   original(s); clean(s);
 });
@@ -487,6 +490,23 @@ test('replacement adds an empty azure.patFile, keeps the PAT where it is and nev
   assert.deepEqual([again.pat, again.patFile], ['', '/home/team/.config/azpr/pat']);
   original(s); clean(s);
 });
+test('a command of a person under any of AZPR\'s command names stops installation and is preserved', () => {
+  const s = setup(), jsonc = JSON.stringify({ command: { NAME: { template: 'EXISTING_PRIVATE_CONTENT' } } });
+  for (const [rel, content, message] of [['command/NAME.md', 'EXISTING_PRIVATE_CONTENT', /Conflicting command file/],
+    ['commands/NAME.md', 'EXISTING_PRIVATE_CONTENT', /Conflicting command file/], ['opencode.jsonc', jsonc, /Reserved command\/agent keys/]]) {
+    for (const name of COMMAND_NAMES) {
+      const file = join(s.root, rel.replace('NAME', name)), text = content.replace('NAME', name);
+      mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text);
+      const result = install(s);
+      assert.notEqual(result.status, 0, `${rel}: ${name}`);
+      assert.match(result.stderr, message); assert.doesNotMatch(result.stderr, /EXISTING_PRIVATE_CONTENT/);
+      assert.equal(readFileSync(file, 'utf8'), text);
+      assert.ok(!existsSync(installed(s, ''))); original(s); clean(s);
+      rmSync(file);
+    }
+  }
+});
+
 test('reserved JSONC keys stop installation without editing configuration', () => {
   const s = setup(), file = join(s.root, 'opencode.jsonc');
   const content = '// User comment\n{"command":{"pr-review":{"template":"mine"}}}\n'; writeFileSync(file, content);
@@ -544,6 +564,20 @@ test('failed replacement restores the original package and settings exactly', ()
   bad(install(s, ['--replace'], extra));
   assert.deepEqual(files.map(file => readFileSync(installed(s, file), 'utf8')), before);
   original(s); clean(s);
+});
+
+for (const args of [[], ['--replace']]) test(`a package that is only partly in place when its move fails is removed, and the directory is as it was: ${args[0] ?? 'first installation'}`, () => {
+  // Text files only, which tree() compares byte for byte.
+  const s = setup(); minimalSource(s);
+  if (args.length) ok(install(s, ['--settings', profile(s)]));
+  const before = tree(s.root), moved = join(s.temp, 'moved');
+  // As a move to another file system that fails midway: some files are at the target, and the source is still whole.
+  const extra = wrapper(s, '#!/bin/sh\ncase "$1" in --) shift;; esac\ncase "$1" in */new/plugins/azpr-v2) mkdir "$2" && cp "$1/runtime.mjs" "$1/settings.json" "$2/" && ls "$2" > "$MOVED"; exit 71;; esac\nexec /bin/mv "$@"\n');
+  bad(install(s, args, { env: { ...extra.env, MOVED: moved } }));
+  assert.equal(readFileSync(moved, 'utf8'), 'runtime.mjs\nsettings.json\n', 'The new package was partly at the target.');
+  const after = tree(s.root);
+  assert.deepEqual(Object.keys(after), Object.keys(before));
+  assert.deepEqual(Object.keys(before).filter(name => after[name] !== before[name]), [], 'Every file has its bytes and its mode.');
 });
 
 test('failed automatic recovery retains the original package and prints its recovery path', () => {

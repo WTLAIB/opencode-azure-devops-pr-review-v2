@@ -255,10 +255,11 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
 - Reads retry network errors, timeouts, throttling (429, honouring
   `Retry-After` up to 60 seconds) and 5xx responses twice with backoff.
 - Writes are never retried. A write whose outcome is unknown (timeout, a lost
-  connection after sending, or a 5xx from a proxy or gateway that may have
-  forwarded it) is recorded as uncertain and resolved by reading the markers
-  back; publishing again sends it only once 15 minutes have passed without its
-  marker ([publication](COMMENTING.md#publication)).
+  connection after sending, a success whose JSON answer breaks off or cannot be
+  read, or a 5xx from a proxy or gateway that may have forwarded it) is
+  recorded as uncertain and resolved by reading the markers back; publishing
+  again sends it only once 15 minutes have passed without its marker
+  ([publication](COMMENTING.md#publication)).
 - A certificate that is not trusted fails at once: the handshake failed, so
   nothing was sent. An error answer without Azure DevOps' `X-TFS-ProcessId`
   response header (which Azure DevOps puts on every answer) is reported as the

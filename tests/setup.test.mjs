@@ -290,6 +290,42 @@ test('replacement is explicit and preserves deep, proxy, workflow and disabled i
   assert.equal(f.commands.size, 0, 'enabled:false registers nothing.');
 });
 
+test('--replace saves what its other options repair: the file is validated with every option of the command applied', async t => {
+  const f = await fixture(t), environment = environmentOf(f), replace = '--organization changed --model fixture/model --replace';
+  t.after(await f.setup({ environment }));
+  const base = withMissingSettings(minimalSettings(f)).settings;
+  const proxy = { azure: { ...base.azure, proxy: 'not a proxy' } }, language = { outputLanguage: 'not a language' };
+  const deep = { models: { ...base.models, deep: { reviewers: ['not a model'], rater: '' } } };
+  for (const [wrong, option, label, repaired] of [
+    [proxy, '--proxy none', 'Proxy', saved => assert.equal(saved.azure.proxy, '')],
+    [language, '--language ja', 'Output language', saved => assert.equal(saved.outputLanguage, 'ja')],
+    [deep, '--deep-model off', 'Deep models', saved => assert.deepEqual(saved.models.deep.reviewers, [])],
+  ]) {
+    const content = settingsText({ ...base, ...wrong });
+    await writeSettingsFile(f, content);
+    // Without the option that repairs it, the value stands in the way, whatever else is set.
+    assert.match(await f.invoke('pr-setup', `${replace} --report full`), /^\[AZPR\] (?!SETTINGS SAVED)/, option);
+    assert.equal(await readFile(f.path, 'utf8'), content, option);
+    const receipt = await f.invoke('pr-setup', `${replace} ${option}`);
+    assert.ok(receipt.startsWith(`[AZPR] SETTINGS SAVED\nSettings: ${f.path}\nOrganization: changed; PAT file: ${f.pat}\nChanged: ${label}\n`), receipt);
+    const saved = JSON.parse(await readFile(f.path, 'utf8'));
+    assert.equal(saved.azure.organization, 'changed');
+    repaired(saved);
+  }
+  // No option makes up for a file that setup does not change, nor for a second value that is wrong.
+  for (const content of ['{"version":3,', JSON.stringify({ ...base, ...proxy, version: 2 }), JSON.stringify({ ...base, ...proxy, version: 4 }), JSON.stringify({ ...base, azure: [] }),
+    settingsText({ ...base, ...proxy, ...language })]) {
+    await writeSettingsFile(f, content);
+    assert.match(await f.invoke('pr-setup', `${replace} --proxy none`), /^\[AZPR\] (?!SETTINGS SAVED)/, content);
+    assert.equal(await readFile(f.path, 'utf8'), content);
+  }
+  // Settings that cannot be used are refused before --model is looked up in the model catalog and the PAT file is read.
+  await rm(f.path);
+  await rm(f.pat);
+  f.context.model.list = async () => { throw new Error('The catalog was asked.'); };
+  assert.match(await f.invoke('pr-setup', `--organization "my org" --model fixture/model --pat-file "${f.pat}"`), /^\[AZPR\] azure\.organization must be /);
+});
+
 test('invalid JSON and unknown settings are never silently replaced or leaked', async t => {
   const f = await fixture(t);
   await mkdir(join(f.root, 'private config'));
@@ -300,7 +336,7 @@ test('invalid JSON and unknown settings are never silently replaced or leaked', 
     ['{"version":2,"version":2}', /^\[AZPR\] settings\.json must be a JSON object without duplicate keys; repair it manually before setup\.$/],
     [JSON.stringify({ version: 2, unknown: 'PRIVATE_TOKEN' }), { test: message => message === `[AZPR] ${EARLIER_SETTINGS}` }],
     ['{"version":3,"version":3}', /^\[AZPR\] settings\.json must be a JSON object without duplicate keys; repair it manually before setup\.$/],
-    [JSON.stringify({ version: 3, unknown: 'PRIVATE_TOKEN' }), /^Unknown setting settings\.unknown; check for a typo\.$/]]) {
+    [JSON.stringify({ version: 3, unknown: 'PRIVATE_TOKEN' }), /^\[AZPR\] Unknown setting settings\.unknown; check for a typo\.$/]]) {
     await writeFile(f.path, content);
     await assert.rejects(saveSetup(f.context, f.path, { ...f.args, '--replace': true }), error => problem.test(error.message) && !error.message.includes('PRIVATE_TOKEN'), content);
     assert.equal(await readFile(f.path, 'utf8'), content);
@@ -308,6 +344,36 @@ test('invalid JSON and unknown settings are never silently replaced or leaked', 
   t.after(await f.setup());
   assert.match(await f.invoke('pr-review'), /SETUP REQUIRED/);
   assert.equal(f.agents.size, 0);
+});
+
+test('/pr-setup with options names the setting that is wrong in the file, as the dialogs do, and none of its values', async t => {
+  const f = await fixture(t), environment = environmentOf(f), secret = 'PRIVATE_VALUE';
+  t.after(await f.setup({ environment }));
+  const base = withMissingSettings(minimalSettings(f)).settings;
+  for (const [wrong, problem] of [
+    [{ shell: secret }, 'shell must be deny, ask or inherit.'],
+    [{ shel: secret }, 'Unknown setting settings.shel; check for a typo.'],
+    // A long name may be a pasted token: it is not named.
+    [{ [secret.repeat(4)]: 'ask' }, 'Unknown setting in settings (its name is not shown because it does not look like a setting name); check for a typo.'],
+    [{ workflow: { ...base.workflow, shardFiles: secret } }, 'workflow.shardFiles must be an integer from 1 to 1000.'],
+    [{ models: { ...base.models, deep: { reviewers: [secret], rater: '' } } }, 'models.deep.reviewers[0]: select an actual provider/model ID from opencode models, optionally with a variant as provider/model#variant; do not use a display name or placeholder.'],
+    [{ azure: { ...base.azure, pat: secret } }, 'Set either azure.pat or azure.patFile, not both: leave azure.pat empty when the PAT is in a file.'],
+    [{ azure: { ...base.azure, pat: secret, patFile: '' } }, 'azure.pat must be an Azure DevOps personal access token for azure.organization (scopes: Code Read; Pull Request Threads Read & write), or leave it empty and set azure.patFile.'],
+    [{ azure: { ...base.azure, proxy: `http://user:${secret}@proxy.example:8080/path` } }, 'azure.proxy must be empty or a proxy URL such as http://proxy.example.com:8080, optionally with percent-encoded credentials (http://user:password@host:port), without a path, query or fragment.'],
+  ]) {
+    const content = settingsText({ ...base, ...wrong });
+    await writeSettingsFile(f, content);
+    assert.equal(await f.invoke('pr-setup', '--language ja'), `[AZPR] ${problem}`);
+    const answer = await f.rpc.handlers.save({ changes: { language: 'ja' } });
+    assert.deepEqual([answer.ok, answer.problem], [false, problem]);
+    assert.equal(await readFile(f.path, 'utf8'), content, problem);
+  }
+  // A first setup, whose settings are the options' own.
+  await rm(f.path);
+  assert.equal(await f.invoke('pr-setup', `--organization "${secret} org" --model fixture/model --pat-file "${f.pat}"`),
+    '[AZPR] azure.organization must be your Azure DevOps organization name (the <org> in https://dev.azure.com/<org>).');
+  await assert.rejects(lstat(f.path), { code: 'ENOENT' });
+  assert.ok(!JSON.stringify(f.notices).includes(secret));
 });
 
 test('model availability, tool capability and variant errors leave no settings file', async t => {
@@ -526,6 +592,18 @@ test('a settings file switched off while AZPR loads is not rewritten', async t =
   const result = await addMissingSettings(f.path, { pauseMs: 5, prepared: async () => { if (!done) { done = true; await writeFile(f.path, disabled); } } });
   assert.deepEqual(result, { added: [] });
   assert.equal(await readFile(f.path, 'utf8'), disabled, 'The file its user switched off stays as they saved it.');
+});
+
+test('settings that are switched off between setup\'s read and the runtime\'s read load no runtime', async t => {
+  const f = await fixture(t), usable = minimalSettings(f), list = f.context.command.list;
+  await writeSettingsFile(f, JSON.stringify(usable));
+  // Setup asks for the host's commands after its own look at the settings and before the runtime reads them.
+  f.context.command.list = async () => {
+    await writeFile(f.path, JSON.stringify({ ...usable, enabled: false }), { mode: 0o600 });
+    return list();
+  };
+  t.after(await f.setup());
+  assert.deepEqual([[...f.commands.keys()], f.agents.size, f.hooks.length, (await f.context.tool.list()).length], [['pr-setup'], 0, 0, 0]);
 });
 
 test('a load that stopped waiting for another writer accepts the completed file later; a person\'s change still blocks', async t => {

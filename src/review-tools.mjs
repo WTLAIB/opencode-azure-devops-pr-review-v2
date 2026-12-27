@@ -256,24 +256,87 @@ export function diffView({ path, change, base, head, snapshot, context, fromHunk
 /**
  * Name matcher: a glob ("*" within a name, "**" across folders, "?" one
  * character; without "/" it matches the file name) or case-insensitive text.
+ * A glob is no regular expression, which would backtrack: a few wildcards more
+ * could hold the whole process for minutes. A path is read once, and between
+ * two of its characters stands every place of the glob that the characters so
+ * far can have led to, a bit for each: a path costs its length times the
+ * glob's, whatever the two hold. What a character is to the glob is worked out
+ * once for each different character: one look for most of them, and a
+ * comparison with each different character of the glob for the few that are
+ * one of these.
  */
 export function pathMatcher(pattern) {
   if (!/[*?]/.test(pattern)) {
     const needle = pattern.toLowerCase();
     return path => path.toLowerCase().includes(needle);
   }
-  let source = '';
+  // A step is a wildcard or one character, which is compared as a case-insensitive regular expression compares it:
+  // as a class of characters, in which only four of them mean something.
+  const classOf = chars => new RegExp(`[${chars.map(char => char.replace(/[-^\]\\]/g, '\\$&')).join('')}]`, 'i');
+  const steps = [], literals = new Map();
   for (let index = 0; index < pattern.length; index++) {
     const char = pattern[index];
     if (char === '*' && pattern[index + 1] === '*') {
       index++;
-      if (pattern[index + 1] === '/') { index++; source += '(?:.*/)?'; } else source += '.*';
-    } else if (char === '*') source += '[^/]*';
-    else if (char === '?') source += '[^/]';
-    else source += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      if (pattern[index + 1] === '/') { index++; steps.push('**/'); } else steps.push('**');
+    } else {
+      steps.push(char);
+      if (char !== '*' && char !== '?') literals.set(char, classOf([char]));
+    }
   }
-  const regex = new RegExp(pattern.startsWith('/') ? `^${source}$` : `(?:^|/)${source}$`, 'i');
-  return path => regex.test(path);
+  // Place n is "n steps are matched", so the last place is the whole glob. A set of places has 32 of them to a word.
+  const words = (steps.length >> 5) + 1;
+  const placesOf = held => {
+    const set = new Uint32Array(words);
+    steps.forEach((step, place) => { if (held(step)) set[place >> 5] |= 1 << place; });
+    return set;
+  };
+  // "*", "**" and "**/" may stand for nothing: their place leads on to the next. For "**/" that holds only where
+  // its place has just been reached: once it has taken a character, it ends with its "/".
+  const passable = placesOf(step => step === '*' || step === '**' || step === '**/'), always = placesOf(step => step === '*' || step === '**');
+  const at = new Uint32Array(words);
+  // One character on: the places that stay, those that move to the next, and the start of a glob that may begin at
+  // any name of the path (`begins`).
+  const move = ({ stay, advance, begins }) => {
+    let reached = begins, carry = 0;
+    for (let word = 0; word < words; word++) {
+      const kept = at[word] & stay[word], advancing = at[word] & advance[word], fresh = (advancing << 1) | reached;
+      reached = advancing >>> 31;
+      // Adding the passable places to those among them that lead on carries each of these up through the passable
+      // places that follow it, and one place further.
+      const sum = (((fresh & passable[word]) | (kept & always[word])) >>> 0) + passable[word] + carry;
+      carry = sum > 0xffffffff ? 1 : 0;
+      at[word] = kept | fresh | (sum ^ passable[word]);
+    }
+  };
+  const none = new Uint32Array(words);
+  move({ stay: none, advance: none, begins: 1 });
+  const first = at.slice();
+  // "*" and "?" take a character of a name and "**" one of a line, as "[^/]" and "." do. Characters that are the
+  // same to the glob are of one kind and share its moves, and a table holds the kind of every code unit that was
+  // met: once its characters were met, the time for a path depends neither on which they are nor on how many
+  // different ones.
+  const kinds = [null], known = new Map(), kindOf = new Uint16Array(0x10000);
+  const anyLiteral = classOf([...literals.keys()]);
+  const learn = code => {
+    const char = String.fromCharCode(code), inName = char !== '/', inLine = /./.test(char);
+    const taken = anyLiteral.test(char) ? [...literals.keys()].filter(literal => literals.get(literal).test(char)) : [];
+    const name = `${inName} ${inLine} ${taken.join('')}`;
+    if (!known.has(name)) known.set(name, kinds.push({
+      stay: placesOf(step => step === '*' ? inName : (step === '**' || step === '**/') && inLine),
+      advance: placesOf(step => step === '**/' ? !inName : step === '?' ? inName : taken.includes(step)),
+      begins: !inName && !pattern.startsWith('/') ? 1 : 0
+    }) - 1);
+    return kindOf[code] = known.get(name);
+  };
+  return path => {
+    at.set(first);
+    for (let index = 0; index < path.length; index++) {
+      const code = path.charCodeAt(index);
+      move(kinds[kindOf[code] || learn(code)]);
+    }
+    return (at[steps.length >> 5] >>> steps.length & 1) === 1;
+  };
 }
 
 /** The sorted paths of a listing without its folder; `match` sees a path without the slash that marks a folder. */

@@ -9,7 +9,7 @@ publication are separate claims; a passing fixture establishes only the
 first.
 
 Earlier records are not kept on `main`; [validation history](VALIDATION_HISTORY.md)
-links them as they were written: the acceptance of every release from 0.1.0 to 0.6.4, the
+links them as they were written: the acceptance of every release from 0.1.0 to 0.7.0, the
 comparisons of OpenCode releases up to 2.4.5, the live runs and measurements
 of those versions, and the MCP-based revisions before them. A record names
 the version it was made with and is not rewritten; when this page has grown
@@ -185,6 +185,55 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.2 release candidate acceptance (2026-12-28)
+
+Commit `8173f7e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commit after it in the pull request changes documents and a
+comment. The change from `83216f2` is an audit that removes code and tests
+that did no work, eleven fixes of the product, and repairs of tests and host
+fixtures. The rows after the first two were measured between 2026-12-26 and 28
+on the commits they name. Every run but `npm ci` was made in a sandbox without
+network.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,116 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| The same 14 host runs on 2.6.7, on the commits before | Passed on each of the audit's thirteen commits, on each of the ten commits after them that change the product or a fixture, on the merge `daddd4a`, on `98caca4` and on `e0ed65d`: 364 runs. `98caca4` and `e0ed65d` passed them on 2.5.0 as well. |
+| The eleven fixes | Each came with a test that fails without it, and so did `8173f7e`, which corrects one of them. |
+| Deliberately broken copies of the fixes | Of 194 single faults, 191 failed a test. Two no longer exist: a later fix made one validation of two. One fails none, in a line that 0.11.1 has as well: the time a record keeps when a comment found on the PR is remembered. |
+| The audit, by single-line breaks of `src/` on lines it did not change | 18,461 fail a test both in 0.11.1 and with the audit's code, 4 in neither, and none in 0.11.1 alone. Of 414 breaks that the audit's readers had recorded, all still fail a test. |
+| The new matcher of file patterns beside the old one | No difference on 275 million pairs of a pattern and a path in Node.js and on 247 million in the Bun of OpenCode 2.6.7. |
+| Single edits of that matcher, made by a script | Of 375, its tests catch 346. The other 29 change no answer. |
+| The time tests of that matcher | No failure in 150 runs beside twelve processes that copy memory without pause. The old matcher and three earlier forms of the new one fail them in every run on a quiet machine. |
+| Tests that fail now and then | The audit had taken three lines out of a restart test, which then failed by timing; `4dcd323` puts them back. After that, every test file by itself 15 times and `npm test` 30 times, on the audit's tree and on the fixes': no failure. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort read the fixes in two separate
+sessions on `3d5322f`. They named five points. A comment that only the read-back
+found was not recorded, and could be posted again if deleted before the next
+publication; `e0ed65d` corrects it. Two limits, in 0.11.1 too, wait for a later
+version: just after a command its review can be evicted on disk and still be
+listed, and the source installer looks for reserved names line by line, without
+parsing JSONC. Two code comments are corrected. The review of the whole pull
+request found that `e0ed65d` could replace a created comment's record, and with
+it where that was sent after a push; `8173f7e` narrows it. A changelog sentence
+is corrected too. The round on `8173f7e` named nothing that had to be fixed.
+
+### Not verified
+
+- With a real model or on Azure DevOps Services: no review was run and no
+  comment was posted. The broken connections were simulated.
+- The time tests of the matcher on GitHub's machines before the pull request of
+  this release.
+- The speed of the matcher as such. Two of the 29 edits that change no answer
+  make every pattern 2 to 15 times slower, and its tests pass.
+- A write that a proxy or gateway answers with a page of its own, a success
+  that is no JSON at all, is still recorded as `FAILED`. That is known from the
+  code and was not reproduced.
 
 ## 0.11.1 after publication (2026-12-26)
 
@@ -1198,61 +1247,6 @@ change is dated by the first tag whose source has it.
   `env_secrets` and OpenTUI 0.9.18's unchanged parts were read, not run.
 - 17 lines of the seven releases' notes, on the desktop and web applications,
   have no public source.
-
-## 0.7.0 after publication (2026-12-23)
-
-The annotated [`v0.7.0` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.0) points to `bda2dbe`.
-Its tree matches `0d25254`, which passed [PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133283221),
-`npm run check`, 983 tests and all 14 host runs. CI passed on main and the tag.
-The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51133983537) and the local pack both used
-npm 11.21.3. Their integrity values matched the registry and the downloaded
-tarball. All 34 package files matched the tagged source. The provenance
-named the tag, workflow, commit and package digest. The downloaded source
-archive matched `SHA256SUMS` and GitHub's archive of the tag. Fresh and
-replacement installs from that download passed.
-
-Registry integrity was `sha512-mw3UFOV9+1Lo12pNeG0784nu228JxfBGKMruEdBntzwtMlOUwivVFKsRoDXegBnQ0rJXufHgXakMssAtNx2jMg==`.
-
-| OpenCode 2.5.1 with simulated services | Native smoke | Panel | Setup |
-| --- | --- | --- | --- |
-| Candidate SHA, npm version and Git tag, each | Passed | Passed | Passed |
-
-The npm and Git upgrade commands each left one entry at 0.7.0.
-The npm website returned HTTP 403 to the command-line check.
-
-## 0.7.0 release candidate acceptance (2026-12-23)
-
-Tree `7d59354` was tested on Ubuntu 22.04.5 under WSL2 with Node.js
-22.23.3, npm 10.9.9, tmux 3.2a and OpenCode CLI 2.5.1. The change from
-`853fa3c` adds [optional performance counters](DEBUGGING.md#performance-counters).
-
-| Check | Result |
-| --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 982 tests |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services. |
-| 120-file fixture | The review recorded 26 requests, 26 usage rows, 59,025 input tokens and 37 source reads, with debug on and off. The review with debug on matched the debug token totals. The run with cleanup kept just the report session after review. |
-| Repeated reads | A simulated runtime review with four reads recorded two repeats and one cross-pass read. The enabled and disabled cases made the same number of host context reads and prompts. |
-| Command records | The tests checked the automatic preview in its review's record, the separate manual preview, a check with no record, cancellation, missing usage and the absence of private fixture markers. |
-| Local storage | The store tests checked replacement, pruning, stale temporary files, private permissions and symlinks. In a separate local probe 32 Node processes started together, each saving a review and then its automatic step, with four IDs per timestamp. The newest 20 complete pairs remained. |
-| Delayed or refused writes | A blocked write reached the controlled one-second deadline after reviewer sessions had already been removed. The receipt was complete. A refused directory also left the review and cleanup intact. |
-| Deliberately broken copies | Tests rejected removing the deadline, changing it to 1 or 2,000 ms, omitting the abort signal, dropping stream start events, losing the read round boundary and keeping records in reverse age order. |
-| Settings | With debug both on and off, loading complete 0.6.4 settings added just the new default. The 0.6.4 validator rejected the extra key with either value and accepted the file after its removal. |
-| User commands | The counter listing printed the latest record in both scale profiles. The service restart command succeeded on an isolated loopback service. |
-
-These observations do not measure provider latency, actual charges or review
-accuracy. The usage counts come from a simulated provider.
-
-### Independent review of the change
-
-Three independent Claude Fable 5.2 sessions reviewed [#110](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/110)
-at `6b5630f`. None marked a blocker. A local reproduction showed that a
-command could enter a session due for deletion during the metrics write.
-The author required a fix and tests for the deadline, stream events and
-read rounds. Moving the write after cleanup (`4a7fa3a`) and integrating
-upstream changes (`249d977`) each passed a correction review. The full
-review at `f427f3a` found no blocker. `0d25254` updated tests, comments
-and documentation without another review. The tests covered save order
-on cancellation and manual preview. Runtime behaviour did not change.
 
 ## OpenCode 2.5.1 compared with 2.4.5 (2026-12-12)
 
