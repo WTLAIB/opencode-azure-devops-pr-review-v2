@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.11.2 — 2026-12-28
+
+Bug fixes, and code that did no work is gone. No setting, command or flag is new.
+
+- A comment could be posted twice where Azure DevOps had created it but its
+  answer broke off. It is now `UNCERTAIN` instead of `FAILED`, and is not sent
+  again before AZPR has looked for it for 15 minutes.
+- A file or repository archive whose download breaks off is read again.
+- One saved review that could not be removed hid all the others after a start,
+  and kept the other reviews over the limit from being removed.
+- A file search with many wildcards could stop AZPR for seconds or longer.
+- `/pr-setup` with options names the setting that is wrong, and with `--replace`
+  its options can repair one.
+- The source installer refuses to install beside a command of your own named
+  `pr-panel`.
+- The draft of an unfinished review leaves out no field that a model named
+  `origin` or `shardId`, and a review stopped just as OpenCode creates a session
+  leaves no empty session behind.
+
+[Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.2) ·
+[Publication](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.11.2/docs/COMMENTING.md#publication)
+
 ## 0.11.1 — 2026-12-26
 
 After a review made with `--since`, the report links the comments you can

@@ -186,6 +186,43 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.11.2 release candidate acceptance (2026-12-28)
+
+Commit `98caca4` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commits after it in the pull request change the version number
+and documents. The change from `83216f2` is an audit that removes code and
+tests that did no work, ten fixes of the product, and repairs of tests and host
+fixtures. The rows after the first two were measured between 2026-12-26 and 28
+on the commits they name. Every run but `npm ci` was made in a sandbox without
+network.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,115 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
+| The same 14 host runs on 2.6.7, on the commits before | Passed on each of the audit's thirteen commits, on each of the ten commits after them that change the product or a fixture, and on the merge `daddd4a`: 336 runs. |
+| The ten fixes | Each came with a test that fails without it. |
+| Deliberately broken copies of the fixes | Of 186 single faults, 184 failed a test. The other two no longer exist: a later fix made one validation of two. |
+| The audit, by single-line breaks of `src/` on lines it did not change | 18,461 fail a test both in 0.11.1 and with the audit's code, 4 in neither, and none in 0.11.1 alone. Of 414 breaks that the audit's readers had recorded, all still fail a test. |
+| The new matcher of file patterns beside the old one | No difference on 275 million pairs of a pattern and a path in Node.js and on 247 million in the Bun of OpenCode 2.6.7. |
+| Single edits of that matcher, made by a script | Of 375, its tests catch 346. The other 29 change no answer. |
+| The time tests of that matcher | No failure in 150 runs beside twelve processes that copy memory without pause. The old matcher and three earlier forms of the new one fail them in every run on a quiet machine. |
+| Tests that fail now and then | The audit had taken three lines out of a restart test, which then failed by timing; `4dcd323` puts them back. After that, every test file by itself 15 times and `npm test` 30 times, on the audit's tree and on the fixes': no failure. |
+
+### Not verified
+
+- With a real model or on Azure DevOps Services: no review was run and no
+  comment was posted. The broken connections were simulated.
+- The time tests of the matcher on GitHub's machines before the pull request of
+  this release.
+- The speed of the matcher as such. Two of the 29 edits that change no answer
+  make every pattern 2 to 15 times slower, and its tests pass.
+- A write that a proxy or gateway answers with a page of its own, a success
+  that is no JSON at all, is still recorded as `FAILED`. That is known from the
+  code and was not reproduced.
+- No second model reviewed the change.
+
 ## 0.11.1 after publication (2026-12-26)
 
 The annotated [`v0.11.1` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.1)
