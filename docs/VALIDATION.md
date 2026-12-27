@@ -9,7 +9,7 @@ publication are separate claims; a passing fixture establishes only the
 first.
 
 Earlier records are not kept on `main`; [validation history](VALIDATION_HISTORY.md)
-links them as they were written: the acceptance of every release from 0.1.0 to 0.7.0, the
+links them as they were written: the acceptance of every release from 0.1.0 to 0.7.1, the
 comparisons of OpenCode releases up to 2.4.5, the live runs and measurements
 of those versions, and the MCP-based revisions before them. A record names
 the version it was made with and is not rewritten; when this page has grown
@@ -1064,94 +1064,6 @@ refused, at no model session, are left for a later version.
   provider's to say.
 - A new live review: nothing a model is asked changed since the live run of
   0.7.1, but for one sentence in the failure of a session.
-
-## 0.7.1 after publication (2026-12-23)
-
-The annotated [`v0.7.1` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.1) points to `9645dea`,
-whose tree is that of `1e4c6ac`. That commit passed
-[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51174150708), and from its archive
-the installer, `npm run check` and 991 tests. CI passed on main and on the
-tag. The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51175416537)
-published through trusted publishing with npm 11.21.3. The registry's
-integrity is that of the downloaded tarball and of a local pack of the tag,
-its 34 files are the tag's, and the provenance names the tag, the workflow,
-the commit and the package's digest. The release's archive matched
-`SHA256SUMS` and GitHub's archive of the tag, and installed.
-
-Registry integrity: `sha512-TIYLZZtY3WlStddcBiPbH8ZWrprHODf123hpOvUtbetyY8XBgAr0hL0wcXFyGtDJ+mcc6KZ3Y786weGOnQUQdQ==`.
-
-| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
-| --- | --- | --- | --- |
-| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
-
-The registry named the version five minutes after the publish run ended. The
-maintainer's machine then moved from the candidate to npm 0.7.1 without a
-restart: its 34 files are the tag's, its settings unchanged, and `/pr-check`
-was READY with every row `ok`.
-
-## 0.7.1 release candidate acceptance (2026-12-23)
-
-Commit `f797117` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
-npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.1 and 2.5.0; what follows it in the release changes documents alone.
-The change from `9f064a1` moves the tested host to 2.6.7 and
-[corrects what no longer fitted it](#what-071-corrects-for-it).
-
-| Check | Result |
-| --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 991 tests |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
-| An answer with nothing to see, 2.6.7 and 2.5.1 | A first answer of reasoning alone, one with no content, and an empty answer to a correction: COMPLETE in one session each time. OpenCode asked again on 2.6.7, AZPR's correction turn did on 2.5.1. A model that never gave a visible answer left the review INCOMPLETE after two sessions on 2.6.7, and PARTIAL with no file reviewed on 2.5.1. |
-| The variant `persistent`, 2.6.7 and 2.5.1 | Where the settings named it, `/pr-quick` ended before a session or a model request and gave the reason. The same model with `high`, in `/pr-deep`, was COMPLETE. |
-| A free model beside an OpenCode Go plan, 2.6.7 | Asked once, in one session. The receipt said to choose another model. |
-| A used-up limit that names a wait, 2.6.7 and 2.5.1 | A stand-in for Claude Code reported a plan that resets at 07:25:53, and the receipt said about 07:26 with the offset from UTC. An HTTP 429 with `retry-after` gave a time too, also after an answer that the output limit had cut. Without a wait the text was that of 0.7.0. |
-| A session that was already gone, 2.6.7 and 2.5.1 | A reviewer's session was deleted through OpenCode's API while the review ran. No record named it afterwards. |
-| Deliberately broken copies | 61 single faults in the new rules, one at a time: 60 failed a unit test. The other takes a wait given as text, which OpenCode's type does not allow. The cleanup fixture failed with 0.7.0's rule for a session that does not exist. |
-| Installation | `opencode plugin add` and `plugin remove` in eight cases on 2.5.0, 2.5.1 and 2.6.7, and the [upgrade commands](UPGRADING_OPENCODE.md#what-was-run) between 2.5.1 and 2.6.7, as the pages write them. |
-| Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.0. |
-
-### Live, on Azure DevOps Services
-
-- **The upgrade on a real machine.** The maintainer's OpenCode service went
-  from 2.5.1 to 2.6.7 with the [upgrade page's](UPGRADING_OPENCODE.md)
-  commands as written, with `sudo` before `npm`. They backed up its database
-  (171 MB), which then held 80 migrations instead of 75. AZPR 0.7.0 ran on it
-  first: `/pr-check` was READY with every row `ok`.
-- **The candidate.** `1e4c6ac` was installed from GitHub with the two plugin
-  commands and without a restart; its 34 files are those of the commit.
-  `/pr-check` was READY in 3 s with every row `ok`, among them "OpenCode
-  2.6.7, the tested version."
-- **A review, its preview and `--since`.** `/pr-review <URL> --preview` on
-  the test PR of 7 files, with gpt-6-luna twice, was COMPLETE in 72 s, every
-  file reviewed in both passes. The duplicate check merged four of ten
-  findings, and the rating left five medium and one low. The preview followed
-  in 45 s with a summary and five inline comments. `--since` right after it
-  was refused in 3 s without a session: nothing had changed.
-- **Nothing was posted.** The PR's 14 threads were the same before and after,
-  and every request to Azure DevOps was a GET. All 17 model requests were
-  authorized and checked against their turn; none was retried or refused, and
-  no answer needed a correction.
-
-### Independent review of the change
-
-Codex with gpt-6.3-astra at its highest effort reviewed the design before the
-code, and then [#112](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/112).
-The design review confined the rule for the host's own message to the turn it
-stands in. Two separate sessions on `4363820` found two tests that did not
-hold their rule and a time that a shortened text cut off. The full review of
-`891eeac` found four points: upgrade commands without the case of an entry
-with options, that time again after a cut answer, a setup dialog that offered
-a saved `persistent` pass, and a promise about private sessions that went too
-far. The review of the corrections (`24c7c26`) found nothing to fix.
-
-### Not verified
-
-- How a real model behaves after an answer with nothing to see, and with which
-  HTTP status OpenCode refuses a free model beside a Go plan. Both were
-  simulated.
-- Which providers name a wait. A ChatGPT plan's used-up limit seen in an
-  earlier live run named none.
-- `/pr-deep`, `/pr-quick` and publication with real models on OpenCode 2.6.7.
 
 ## OpenCode 2.6.7 compared with 2.5.1 (2026-12-23)
 
