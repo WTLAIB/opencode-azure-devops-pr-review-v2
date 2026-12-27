@@ -9,11 +9,10 @@
  * a merge or a rating that cannot be used is left out, and every other result
  * stays usable.
  */
-import { parsePullRequestUrl } from './azure.mjs';
+import { parsePullRequestUrl, text } from './azure.mjs';
 
 /** An object that is no array; null is none. */
 export const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const text = value => typeof value === 'string' && value.trim().length > 0;
 const asText = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 export const canonicalKey = key => String(key).trim().replace(/[_\s-]/g, '').toLowerCase();
 const canonicalEnum = value => typeof value === 'string' ? value.trim().toUpperCase().replace(/[\s-]+/g, '_') : '';
@@ -28,7 +27,7 @@ export function locationPath(location) {
 }
 
 export function visibleText(response) {
-  return (response?.parts ?? []).filter(p => p.type === 'text' && !p.ignored).map(p => p.text ?? '').join('\n');
+  return (response?.parts ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join('\n');
 }
 
 // Call only after JSON.parse establishes grammar. Repeated keys must never
@@ -178,6 +177,12 @@ export function parseModelJSON(raw, { keys = [] } = {}) {
   return { problem: failure ? `the JSON could not be parsed (${String(failure.message).slice(0, 200)})` : 'no JSON object was found' };
 }
 
+/** A model's answer parsed, and the warnings on it, which begin with a slip in its JSON that was repaired. */
+function readAnswer(answerText, keys) {
+  const parsed = parseModelJSON(answerText, { keys });
+  return { parsed, warnings: new Set(parsed.corrections ? ['A JSON formatting slip (unescaped quotes in inline code) was repaired locally.'] : []) };
+}
+
 /** Map aliased keys (case, underscores, spaces) onto the expected names. */
 function aliasFields(value, names, warnings) {
   if (!isObject(value)) return {};
@@ -240,7 +245,7 @@ function findingProblems(row) {
 export function assignIds(findings, prefix, warnings) {
   const pattern = new RegExp(`^${prefix}-[1-9][0-9]*$`);
   // Whether the parser gave an ID is its own mark: one an answer wrote is no mark.
-  for (const row of findings) if (isObject(row)) delete row.generatedId;
+  for (const row of findings) delete row.generatedId;
   const reserved = new Set(findings.map(row => row.id).filter(id => typeof id === 'string' && pattern.test(id)));
   const used = new Set();
   let next = 1;
@@ -271,8 +276,7 @@ const listIssues = issues => issues.slice(0, MAX_LISTED_ISSUES).map(issue => `- 
  * @param {{prefix: string, assigned?: string[], inventory?: string[], filesComplete?: boolean}} options
  */
 export function evaluateInitial(answerText, { prefix, assigned = [], inventory = [], filesComplete = true }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'findings', 'coverage', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'findings', 'coverage', 'report']);
   if (!parsed.value) {
     const report = String(answerText ?? '').trim();
     return {
@@ -282,7 +286,6 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
         invalid: {}, envelope: { findings: false, coverage: false } },
     };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'coverage', 'additionalFiles', 'findings', 'report'], warnings);
   const issues = [];
   const coverage = aliasFields(source.coverage, ['files', 'gaps'], warnings);
@@ -345,13 +348,11 @@ export function evaluateInitial(answerText, { prefix, assigned = [], inventory =
  * @param {{ids: string[], sessions?: Record<string, string[]>}} options the findings of the checked file
  */
 export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'merged', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'merged', 'report']);
   if (!parsed.value) {
     return { issues: [`Your answer could not be used: ${parsed.problem}.`],
       result: { status: 'COMPLETE', structured: false, merges: [], report: '', warnings: ['The duplicate check gave no usable answer; no finding was merged.'] } };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'merged', 'report'], warnings);
   const assigned = new Set(ids), issues = [], rowsById = new Map(), leftOut = new Set();
   // Only one list of merges decides anything: another value merges nothing, however it could be read as one, and of
@@ -364,14 +365,14 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
     if (!assigned.has(id)) problems.push(both('id') ? 'id is given twice, in two spellings' : `id ${JSON.stringify(id)} is not an assigned finding`);
     if (!assigned.has(into) || into === id) problems.push(both('mergedInto') ? 'mergedInto is given twice, in two spellings' : 'mergedInto must name another assigned finding');
     // A reason is text: false or a list is none, however it would read once turned into text.
-    if (both('reason') || typeof row.reason !== 'string' || !text(row.reason)) problems.push(both('reason') ? 'reason is given twice, in two spellings' : 'give a concrete reason');
+    if (both('reason') || !text(row.reason)) problems.push(both('reason') ? 'reason is given twice, in two spellings' : 'give a concrete reason');
     if (rowsById.has(id)) problems.push(`${id} is merged more than once`);
     if (problems.length) {
       issues.push(`merged[${index}]: ${problems.join('; ')}.`);
       for (const named of assigned.has(id) && assigned.has(into) && into !== id ? [id, into] : ids) leftOut.add(named);
       continue;
     }
-    rowsById.set(id, { id, mergedInto: into, reason: asText(row.reason).trim() });
+    rowsById.set(id, { id, mergedInto: into, reason: row.reason.trim() });
   }
   // A cycle names no finding that stays: its rows are reported and left out.
   const cyclic = new Set();
@@ -419,13 +420,11 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
  * @param {{ids: string[]}} options the findings to rate
  */
 export function evaluateRatings(answerText, { ids }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['status', 'ratings', 'report'] });
+  const { parsed, warnings } = readAnswer(answerText, ['status', 'ratings', 'report']);
   if (!parsed.value) {
     return { issues: [`Your answer could not be used: ${parsed.problem}.`],
       result: { status: 'COMPLETE', structured: false, ratings: [], report: '', warnings: [`The severity rating gave no usable answer; its ${ids.length} finding(s) keep their reviewer's severity.`] } };
   }
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const source = aliasFields(parsed.value, ['status', 'ratings', 'report'], warnings);
   const assigned = new Set(ids), issues = [], byId = new Map();
   if (!Array.isArray(source.ratings)) issues.push('"ratings" must be an array with one entry per assigned finding.');
@@ -460,10 +459,8 @@ export const CHECK_STATES = Object.freeze(['fixed', 'partly', 'open', 'unclear']
  * @param {{ids: string[]}} options the findings to check
  */
 export function evaluateFixChecks(answerText, { ids }) {
-  const warnings = new Set();
-  const parsed = parseModelJSON(answerText, { keys: ['checks'] });
+  const { parsed, warnings } = readAnswer(answerText, ['checks']);
   if (!parsed.value) return { issues: [`Your answer could not be used: ${parsed.problem}.`], result: { structured: false, checks: [], warnings: [] } };
-  if (parsed.corrections) warnings.add('A JSON formatting slip (unescaped quotes in inline code) was repaired locally.');
   const assigned = new Set(ids), issues = [], byId = new Map(), seen = new Set(), twice = new Set();
   // Only one list is read: one written as a string would be parsed without the rule that no key stands twice.
   const lists = new Set(), { checks } = aliasFields(parsed.value, ['checks'], lists), listed = Array.isArray(checks) && !lists.size;
@@ -491,18 +488,15 @@ export function evaluateFixChecks(answerText, { ids }) {
   return { issues, result: { structured: true, checks: ids.flatMap(id => byId.get(id) ?? []), warnings: [...warnings], ...(parsed.corrections ? { corrections: parsed.corrections } : {}) } };
 }
 
-export function fixCheckRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function fixCheckRepairPrompt(issues) {
   return `AZPR runtime: your check of the earlier findings needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (checks) with exactly one entry for every ID in assignment.findingIds; keep the entries that need no correction as they are. Where no line that changed between the two commits holds a correction, the state is open or unclear.`;
 }
 
-export function ratingRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function ratingRepairPrompt(issues) {
   return `AZPR runtime: your severity rating needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (status, ratings, report) with exactly one rating (high, medium or low) for every ID in assignment.findingIds.`;
 }
 
-export function duplicateRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function duplicateRepairPrompt(issues) {
   return `AZPR runtime: your duplicate check needs correction.\n${listIssues(issues)}\n\nReturn the complete JSON object again (status, merged, report). Merge an assigned finding only into another assigned finding that stays, and only when both state the same root cause and need the same correction; two findings of one session stay separate.`;
 }
 
@@ -514,8 +508,7 @@ export const syntaxProblem = issues => issues.some(issue => /could not be parsed
 export const parseRepairPrompt = issues => `AZPR runtime: your previous answer was not valid JSON.\n${listIssues(issues)}\n\n${VERBATIM}`;
 
 /** Repair request for a reviewer: the whole object, with what to do about failed locations. */
-export function reviewRepairPrompt(issues, { parseOnly = false } = {}) {
-  if (parseOnly) return parseRepairPrompt(issues);
+export function reviewRepairPrompt(issues) {
   return `AZPR runtime: your previous answer needs correction before it can be used.\n${listIssues(issues)}\n\nReturn the complete corrected JSON object for the same review (status, coverage, additionalFiles, findings, report). For a location problem, read the file with azpr_read_diff or azpr_read_file and correct the location, locate the finding at readable source that supports it, or move the concern to report. Keep every finding you still stand behind and keep the existing wording of fields that need no correction.`;
 }
 
@@ -530,11 +523,11 @@ export function reviewFollowUpPrompt({ gaps = [], uncovered = [] }) {
 }
 
 /** The flags a review command takes right after the PR URL, and the afterReview mode each sets for that run. */
-export const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
+const REVIEW_FLAGS = Object.freeze({ '--preview': 'preview', '--publish': 'publish', '--no-comment': 'none' });
 /** The flag that sets an afterReview mode. */
 export const reviewFlag = mode => Object.keys(REVIEW_FLAGS).find(flag => REVIEW_FLAGS[flag] === mode);
 /** The option that asks for a review of what changed since an earlier review of the PR. */
-export const SINCE_FLAG = '--since';
+const SINCE_FLAG = '--since';
 const FLAG_NAMES = '--preview, --publish or --no-comment';
 const OPTION_NAMES = `${SINCE_FLAG} and at most one of ${FLAG_NAMES}`;
 // What looks like an option: dashes (also typographic ones) directly followed by a name.
@@ -586,13 +579,13 @@ export function parseReviewRequest(raw, { flags = true } = {}) {
   if (flags && match[1] === SINCE_FLAG) {
     const { taken, rest } = reviewOptions(match[2] ?? '', { since: true });
     if (azureUrl(/^\s*(\S+)/.exec(rest)?.[1] ?? '')) throw new Error(`[AZPR] What follows ${SINCE_FLAG} must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then ${SINCE_FLAG}. To give the URL as context, begin the context with a word, and put ${FLAG_NAMES} before that word: "${SINCE_FLAG} see <URL>" or "${SINCE_FLAG} --no-comment see <URL>". ${SINCE_FLAG} without a URL before it reviews the PR of this conversation's current review.`);
-    return { request: raw, current: true, userContext: rest, ...decided(taken) };
+    return { current: true, userContext: rest, ...decided(taken) };
   }
   if (OPTION.test(match[1])) throw new Error(`[AZPR] Put the PR URL first${flags ? `, then ${OPTION_NAMES}, then your context` : ''}.`);
   const target = parsePullRequestUrl(match[1]);
   if (!flags && OPTION.test(match[2] ?? '')) throw new Error('[AZPR] This command makes no comments and takes no option after the PR URL; start any context with a word.');
   const { taken, rest } = flags ? reviewOptions(match[2] ?? '') : { taken: {}, rest: match[2] ?? '' };
-  return { request: raw, prUrl: match[1], userContext: rest, target, ...decided(taken) };
+  return { prUrl: match[1], userContext: rest, target, ...decided(taken) };
 }
 
 /** A finding ID as the runtime writes it (F-1, Q-1001, V-2); f1 and F1 read as F-1. null otherwise. */

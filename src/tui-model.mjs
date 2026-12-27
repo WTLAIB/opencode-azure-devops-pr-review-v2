@@ -211,7 +211,7 @@ const aboutOf = next => (typeof next.target === 'string' ? next.target.replace(/
  * them: the review, the word for its comments (`state`) and each finding by their form, each level by name. A
  * summary is the review's own text and is only ever shown. Anything that is not as expected makes the whole of
  * it nothing: a person then types the commands, as the receipt says them. That includes an offer without the
- * word, which an earlier version left: its commands could not say what they were picked for.
+ * word: its commands could not say what they were picked for.
  */
 export function nextOf(metadata, review) {
   const next = metadata?.azpr?.next;
@@ -281,7 +281,7 @@ const NOTICE_PAGE = 200;
  *                        `limit` and, after the first page, its `cursor.next` as `cursor`; `{ data, cursor }`; optional
  *   lookup(sessionID)  → load the session itself into the host (nothing it holds)
  *   present(sessionID) → whether the host has the session now
- *   list(cursor)       → a page of the server's sessions, `{ data, cursor }`; optional
+ *   list(cursor)       → a page of the server's sessions, `{ data, cursor }`
  *   changed()          → called whenever what the reader holds has changed
  *   pause(ms)          → a wait between attempts
  *
@@ -450,7 +450,7 @@ export function createReader({ inbox, delivered, lookup, present, list, changed 
    * looked up. At most five pages are read.
    */
   function discover(conversation) {
-    if (disposed || !list || discovered.has(conversation)) return Promise.resolve();
+    if (disposed || discovered.has(conversation)) return Promise.resolve();
     discovered.add(conversation);
     const asked = connection;
     const page = async (cursor, left) => {
@@ -740,7 +740,6 @@ export function buildPanel(source, sessionID, { known = {}, read = {}, titles = 
   // The report first, then the run under way, then in the order the stages run (sessionOrder).
   rows.sort((a, b) => Number(b.report) - Number(a.report) || Number(b.current) - Number(a.current) || sessionOrder(a.label, b.label));
   return {
-    conversation,
     run,
     status,
     progress: status === 'RUNNING' ? progress?.text.replace(/^\[AZPR [a-f0-9]{8}\] PROGRESS — /, '') : undefined,

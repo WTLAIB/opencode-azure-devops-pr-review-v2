@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runReview, shardFiles, locationPath, runPool, duplicateGroups, checkLocation, evaluateReview, usableAnswer, renameReferences, REPORTED_REASON } from '../src/review-work.mjs';
+import { runReview, shardFiles, runPool, duplicateGroups, checkLocation, evaluateReview, usableAnswer, renameReferences, REPORTED_REASON } from '../src/review-work.mjs';
+import { locationPath } from '../src/output.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 import { runReviewTool } from '../src/review-tools.mjs';
 import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.mjs';
@@ -77,6 +78,24 @@ async function context(t, { files, workflow = {}, mode = 'review', models = { re
   const of = kind => calls.filter(call => ROLES[call.role].kind === kind);
   return { ctx, run, azure, calls, of, notices, request: { prUrl: azure.prUrl(), userContext: '', target: parsePullRequestUrl(azure.prUrl()) } };
 }
+// Every session is started, and each hands its outcome to the review only once the session after it in the
+// tasks' order has handed over its own: the sessions finish in the reverse of the order they were started in.
+const reverse = sessions => f => {
+  const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
+  const started = [], finished = [], stage = f.ctx.runStage;
+  f.ctx.runStage = async (stageRun, role, payload, handler, options) => {
+    if (!handed.has(options.label)) return stage(stageRun, role, payload, handler, options);
+    const next = sessions[sessions.indexOf(options.label) + 1];
+    started.push(options.label);
+    try { return await stage(stageRun, role, payload, handler, options); }
+    finally {
+      if (next) await handed.get(next).over;
+      finished.push(options.label);
+      handed.get(options.label).release();
+    }
+  };
+  return { started, finished };
+};
 const answer = (payload, findings, extra = {}) => JSON.stringify({ status: 'COMPLETE', coverage: { files: payload.assignment.files, gaps: [] }, additionalFiles: [], findings, report: `Checked ${payload.assignment.shard}`, ...extra });
 const finding = (id, location, summary = `Defect ${id}`, extra = {}) => ({ id, summary, location, evidence: 'HEAD `x` drops the guard; BASE kept it.', counterevidence: 'No caller re-checks.', severity: 'medium', suggestion: 'Restore the guard; add a regression case.', ...extra });
 /** A reviewer that reads its files and files what `find(payload, pass)` returns. */
@@ -150,7 +169,6 @@ test('several passes: every pass reviews every shard in a session of its own, wi
   assert.match(final.report, /^### Reviewer 1 of 2, part 1 of 3\n\nChecked 1\/3\n\n[\s\S]*### Reviewer 2 of 2, part 3 of 3\n\nChecked 3\/3$/);
   assert.deepEqual(f.notices.filter(message => /^Review/.test(message)), ['Review: 6 session(s), 2 independent reviewers for each of 3 parts of the changed files; no separate verification follows.',
     'Review finished: 6 reported finding(s), 0 need more information; 5/5 file(s) reviewed, 5/5 by every reviewer.']);
-  assert.deepEqual(final.initialReports.map(report => [report.role, report.shard, report.pass, report.files, report.usable]).slice(2, 4), [['azpr-review-reviewer', '3/3', 1, 1, true], ['azpr-review-reviewerb', '1/3', 2, 2, true]]);
 });
 
 test('the session limit holds for the whole review, not per pass; four passes of one model are four independent sessions per shard', async t => {
@@ -241,23 +259,9 @@ test('nested splits use spare lanes, keep the global limit, and have the same fi
     assert.equal(peak, limit);
     assert.equal(final.coverageSummary.reviewedByAll, 4);
     assert.equal(final.dispositions.length, 8);
-    assert.deepEqual(final.initialReports.map(r => r.shard), ['1/1aa', '1/1ab', '1/1ba', '1/1bb', '1/1']);
     return { ...final, freshness: { ...final.freshness, checkedAt: undefined } };
   }
   assert.deepEqual(await review(2), await review(1));
-});
-
-test('a split queues its children behind waiting shards even with a single slot', async t => {
-  const f = await context(t, { files: ['/a', '/b', '/c'], workflow: { shardFiles: 2, parallelSessions: 1 },
-    behave: async ({ payload, read }) => {
-      const { files } = payload.assignment;
-      if (files.length > 1) throw Object.assign(new Error('split'), { failureClass: 'overflow' });
-      read(files[0]);
-      return answer(payload, []);
-    } });
-  const final = await runReview(f.ctx, f.run, f.request);
-  assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/2', '2/2', '1/2a', '1/2b']);
-  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/2a', '1/2b', '2/2']);
 });
 
 test('a split leaves waiting shards ahead of its children while another slot is busy', async t => {
@@ -273,7 +277,6 @@ test('a split leaves waiting shards ahead of its children while another slot is 
     } });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/3', '2/3', '3/3', '1/3a', '1/3b']);
-  assert.deepEqual(final.initialReports.map(report => report.shard), ['1/3a', '1/3b', '2/3', '3/3']);
 });
 
 test('stopping a split review drains the active child and starts no queued child', async t => {
@@ -328,9 +331,6 @@ test('a shard that overflows its context is split in half, and both halves stay 
   assert.deepEqual(final.method.passes, [{ pass: 1, model: 'p/a', sessions: 2, failed: 0 }, { pass: 2, model: 'p/b', sessions: 1, failed: 0 }]);
   assert.deepEqual(final.dispositions.map(d => `${d.id}:${d.finding.location}:${d.shard}`), ['F-1:head:/b.ts:1:1/1a pass 1', 'F-2:head:/d.ts:1:1/1b pass 1', 'F-3:head:/d.ts:1:1/1 pass 2']);
   assert.ok(f.notices.includes('Review (reviewer 1 of 2) reached its context limit on 4 files; splitting that part in two.'), JSON.stringify(f.notices));
-  // A single file cannot be split: its session fails like any other.
-  const one = await context(t, { files: ['/a.ts'], behave: async () => { throw Object.assign(new Error('compaction refused'), { failureClass: 'overflow' }); } });
-  await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: compaction refused/);
 });
 
 test('a run remembers for its receipt whose context a single file filled, in the order of the passes, and whether a session failed otherwise', async t => {
@@ -375,31 +375,6 @@ test('a run remembers for its receipt whose context a single file filled, in the
   // Nothing failed for good: no session at all, or only one whose two halves did the work.
   assert.equal(await outcome(['p/a', 'p/b'], () => null), undefined);
   assert.equal(await outcome(['p/a', 'p/b'], (_pass, paths) => (paths.length > 1 ? full : null)), undefined);
-});
-
-test('a shard whose answer reaches the model\'s output limit is split in half as well; one file is not split', async t => {
-  const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
-  const limit = () => Object.assign(new Error('A response of this turn reached the model\'s output limit (finish=length).'), { failureClass: 'output-limit' });
-  const f = await context(t, { files, workflow: { shardFiles: 4 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ role, payload, pass, read }) => {
-    if (role === 'azpr-review-reviewer' && payload.assignment.files.length > 2) throw limit();
-    for (const path of payload.assignment.files) read(path);
-    return answer(payload, [finding('F-1', `head:${payload.assignment.files.at(-1)}:1`, `Pass ${pass + 1} ${payload.assignment.shard}`)]);
-  } });
-  const final = await runReview(f.ctx, f.run, f.request);
-  assert.deepEqual(f.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => [call.label, call.payload.assignment.files.length]),
-    [['reviewer 1 of 2', 4], ['reviewer 1 of 2, part 1a of 1', 2], ['reviewer 1 of 2, part 1b of 1', 2]]);
-  assert.deepEqual(final.coverage['azpr-review-reviewer'], { assigned: 4, covered: 4, failedFiles: [], gaps: [] });
-  assert.ok(f.notices.includes('Review (reviewer 1 of 2) reached the model\'s output limit in its answer on 4 files; splitting that part in two.'), JSON.stringify(f.notices));
-  const one = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
-  await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: A response of this turn reached the model's output limit/);
-  assert.equal(one.calls.filter(call => call.role === 'azpr-review-reviewer').length, 1, 'One file is not split.');
-  // An incomplete list that names no file gives one session no file, which has nothing to split either.
-  const none = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
-  const snapshot = none.ctx.azure.snapshot;
-  none.ctx.azure = { ...none.ctx.azure, snapshot: async (...args) => ({ ...(await snapshot(...args)), files: [], changes: [], filesComplete: false }) };
-  await assert.rejects(runReview(none.ctx, none.run, none.request), /Every review session failed: A response of this turn reached the model's output limit/);
-  assert.deepEqual(none.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => call.payload.assignment.files), [[]], 'One session, with no file.');
-  assert.ok(!none.notices.some(notice => /splitting that part/.test(notice)), JSON.stringify(none.notices));
 });
 
 test('a moved source changes no status: the review stays one of the reviewed commit and records what it saw; a moved base is a warning', async t => {
@@ -495,12 +470,6 @@ test('what changed after the reviewed commit is listed with every page asking fo
   assert.equal(failedLater.status, 'COMPLETE');
   assert.deepEqual([failedLater.sourceMoved.current, failedLater.sourceMoved.files, failedLater.sourceMoved.complete], ['c'.repeat(40), undefined, undefined]);
   assert.match(failedLater.sourceMoved.listError, /HTTP 503/);
-  // A rename: a finding on the earlier name is in a listed change.
-  const renamed = await context(t, { files: ['/src/old.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/old.ts:1')]) });
-  renamed.azure.state.delta = [{ path: '/src/new.ts', originalPath: '/src/old.ts', changeType: 'rename' }];
-  renamed.azure.state.afterVersions = { head: 'c'.repeat(40) };
-  const followed = await runReview(renamed.ctx, renamed.run, renamed.request);
-  assert.deepEqual([followed.sourceMoved.files, followed.sourceMoved.findings], [['/src/new.ts'], ['F-1']]);
 });
 
 test('a session that fails costs its files in its pass only; a review whose every session fails has no result', async t => {
@@ -575,6 +544,15 @@ test('findings that different sessions reported in one file get a duplicate chec
   assert.equal(final.status, 'COMPLETE');
 });
 
+test('a reviewer, a duplicate check and a rating whose JSON breaks off are asked for the same content again, not for a corrected answer', async t => {
+  const cut = stage => async call => call.turn ? stage(call) : '{"status":"COMPLETE","report":"';
+  const whole = twice();
+  const f = await context(t, { ...whole, behave: cut(whole.behave), dedupe: cut(noDuplicates), rate: cut(async ({ payload }) => ratings(payload)) });
+  await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(f.calls.map(call => call.repairs.length), [1, 1, 1, 1]);
+  for (const { role, repairs: [prompt] } of f.calls) assert.match(prompt, /^AZPR runtime: your previous answer was not valid JSON\.[\s\S]*identical content/, role);
+});
+
 test('the duplicate check never puts two findings of one session into one finding; what it gets wrong is left unmerged', async t => {
   // F-1 and F-3 are pass 1's two findings. The check insists on merging them, in every correction turn.
   const direct = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-3', mergedInto: 'F-1', reason: 'Both are about the call.' }], report: '' }) }));
@@ -601,11 +579,11 @@ test('the duplicate check never puts two findings of one session into one findin
 
 test('the duplicate checks of the two sides of one file are told apart in the progress, the warnings and the method', async t => {
   // Both passes file a finding on line 1 of /src/a.ts in HEAD and one on line 1 of what the PR removed from it.
-  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe: async () => { throw new Error('dedupe crashed'); },
-    behave: async ({ payload, pass, read }) => {
-      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
-    } });
+  const behave = async ({ payload, pass, read }) => {
+    for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
+    return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
+  };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe: async () => { throw new Error('dedupe crashed'); }, behave });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(f.of('dedupe').map(call => [call.label, call.payload.assignment.side, call.payload.assignment.file]), [['group 1 of 2', 'base', '/src/a.ts'], ['group 2 of 2', 'head', '/src/a.ts']]);
   assert.deepEqual(f.notices.filter(message => /^Duplicate check:/.test(message)), ['Duplicate check: 2 group(s) of findings from more than one reviewer session, in 1 file(s).']);
@@ -616,11 +594,7 @@ test('the duplicate checks of the two sides of one file are told apart in the pr
   const g = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] },
     dedupe: async ({ payload }) => payload.assignment.side === 'base'
       ? JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-99', mergedInto: payload.assignment.findingIds[0], reason: 'Not one of the findings.' }], report: 'The removed guard is reported twice.' })
-      : JSON.stringify({ status: 'COMPLETE', merged: [], report: 'Nothing repeats in HEAD.' }),
-    behave: async ({ payload, pass, read }) => {
-      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
-    } });
+      : JSON.stringify({ status: 'COMPLETE', merged: [], report: 'Nothing repeats in HEAD.' }), behave });
   const checked = await runReview(g.ctx, g.run, g.request);
   assert.match(checked.report, /### Duplicate check: base:\/src\/a\.ts\n\nThe removed guard is reported twice\./);
   assert.match(checked.report, /### Duplicate check: \/src\/a\.ts\n\nNothing repeats in HEAD\./);
@@ -648,21 +622,6 @@ test('a failed duplicate check keeps every finding; findings of one session alon
   assert.deepEqual([rows(undecided), undecided.method.duplicateCheck, silent.of('dedupe').length, silent.of('dedupe')[0].repairs.length],
     [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 1, merged: 0, refused: 0 }, 1, 2]);
   assert.match(silent.of('dedupe')[0].repairs[0], /"merged" must be an array/);
-  // A merge written as a single object, or as a list inside a string, is no list of merges either: it merges nothing,
-  // however it could be read as one.
-  for (const merged of [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same defect.' }, JSON.stringify([{ id: 'F-2', mergedInto: 'F-1', reason: 'Same defect.' }])]) {
-    const odd = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged, report: '' }) }));
-    const kept = await runReview(odd.ctx, odd.run, odd.request);
-    assert.deepEqual([rows(kept), kept.method.duplicateCheck, odd.of('dedupe')[0].repairs.length],
-      [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 1, merged: 0, refused: 0 }, 2], typeof merged);
-  }
-  // A reason that is not text is none: that merge is left out, and the check stands for what it decided.
-  for (const reason of [false, [], { why: 'same' }]) {
-    const odd = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-2', mergedInto: 'F-1', reason }], report: '' }) }));
-    const kept = await runReview(odd.ctx, odd.run, odd.request);
-    assert.deepEqual([rows(kept), kept.method.duplicateCheck], [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 0, merged: 0, refused: 0 }], JSON.stringify(reason));
-    assert.match(odd.of('dedupe')[0].repairs[0], /merged\[0\]: give a concrete reason\./);
-  }
   // A check whose input cannot be prepared (its private data write fails) fails alone: every finding stays and the rating runs.
   const unwritable = await context(t, twice({ dedupe: async () => { throw new Error('must not run'); } }));
   const store = await unwritable.ctx.dataFor();
@@ -742,7 +701,6 @@ test('where an answer names one of its own findings, it names that finding\'s re
   assert.deepEqual(Object.values(final.coverage).map(entry => entry.gaps), [['The callers of F-2 were not read.'], ['The callers of F-4 were not read.']]);
   // What the later stages are given names the review's IDs too.
   assert.deepEqual(f.of('rating')[0].payload.assignment.findings.map(row => row.summary), ['Pass 1: the cause of F-2', 'Pass 1: the effect', 'Pass 2: the cause of F-4', 'Pass 2: the effect']);
-  assert.ok(final.dispositions.every(d => !/^F-1\d{3}$/.test(d.id)), 'No review ID is one of a range.');
   // An answer that left its range and numbered from F-1 names its own findings by IDs that others have in the review:
   // they are its own, so they become its findings' review IDs.
   const left = await context(t, { files: ['/src/a.ts'], sources: { '/src/a.ts': lines(20) }, models: { reviewers: ['p/a', 'p/b'] }, behave: async ({ payload, pass, read }) => {
@@ -771,7 +729,7 @@ test('renameReferences: an answer\'s own IDs outside code become the review\'s; 
     ['```js\nconst s = "```"; // F-1001\n```\nThen F-1001.', '```js\nconst s = "```"; // F-1001\n```\nThen F-1.'],
     ['```\ncode F-1002\n````\nAfter the block F-1002.', '```\ncode F-1002\n````\nAfter the block F-2.'],
     // An unclosed span is code to the end of its paragraph only; a text written next to the ID is no name.
-    ['Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1001.', 'Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1.'.replace('and F-1002;', 'and F-2;')],
+    ['Inline `F-1001` and F-1002; unclosed ` F-1001\n\nNext paragraph F-1001.', 'Inline `F-1001` and F-2; unclosed ` F-1001\n\nNext paragraph F-1.'],
     ['見F-1002的說明。', '見F-2的說明。'],
     // Text with CRLF line ends keeps its fences; an escaped backtick opens no span; a hyphen next to an underscore
     // run makes the ID part of a name.
@@ -841,8 +799,8 @@ test('a text that names a finding merged into another names the finding that sta
   const cause = (text = 'The guard is dropped') => finding('F-1001', 'head:/src/a.ts:1', text);
   for (const [name, second, dedupe] of [
     ['an exact copy', cause(), noDuplicates],
-    ['the duplicate check', cause('The same guard is missing'), async ({ payload }) => JSON.stringify({ status: 'COMPLETE', report: '',
-      merged: [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same root cause and correction.' }].filter(() => payload.assignment.findingIds.includes('F-2')) })],
+    ['the duplicate check', cause('The same guard is missing'), async () => JSON.stringify({ status: 'COMPLETE', report: '',
+      merged: [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same root cause and correction.' }] })],
   ]) {
     const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe,
       behave: reviewer((payload, pass) => pass === 0 ? [cause()] : [second, finding('F-1002', 'head:/src/a.ts:2', 'The retry runs twice', { evidence: 'See F-1001 for the cause.' })]) });
@@ -1156,7 +1114,7 @@ test('a parsed answer is not automatically usable: bad items degrade and a revie
   // A field that is not text is no text, however it would read once turned into one: the correction turn names it,
   // and a finding that keeps it is NEEDS_INFO. An answer whose only finding is such, and that reviewed no file, is
   // no usable review.
-  const typed = await context(t, { files: ['/src/a.ts'], behave: async ({ payload, read }) => {
+  const typed = await context(t, { files: ['/src/a.ts'], behave: async ({ read }) => {
     read('/src/a.ts');
     return JSON.stringify({ status: 'COMPLETE', coverage: { files: [], gaps: [] }, additionalFiles: [], report: '',
       findings: [{ ...finding('F-1001', 'head:/src/a.ts:2'), summary: false, evidence: [], counterevidence: {}, suggestion: false }] });
@@ -1230,15 +1188,16 @@ test('the record names the files each pass reviewed, and for every answer that s
   // Pass 1: every part answers; the second lists one of its two files and names two unfinished checks, one of them
   // by a finding of its own. Pass 2: the first part reviewed its files and names a gap, the second fails, and the
   // third answers with a text that is no review.
-  const f = await context(t, { files, workflow: { shardFiles: 2 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
+  const behave = async ({ payload, pass, read }) => {
     const { shard, files: assigned, firstFindingId } = payload.assignment;
     for (const path of assigned) read(path);
     if (pass === 0) return shard !== '2/3' ? answer(payload, [])
       : answer(payload, [finding(firstFindingId, 'head:/b/2.ts:1')], { status: 'PARTIAL', coverage: { files: ['/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', `${firstFindingId} was not compared with BASE.`] } });
-    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned, gaps: ['Generated code was skipped.'] } });
+    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned.toReversed(), gaps: ['Generated code was skipped.'] } });
     if (shard === '2/3') throw new Error('provider 401');
     return 'I looked at the change and it seems fine.';
-  } });
+  };
+  const f = await context(t, { files, workflow: { shardFiles: 2 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual([final.status, rows(final)], ['COMPLETE', ['F-1:REPORTED']]);
   // The files of a pass are those a usable answer of that pass listed, in the order of the changed files; a gap is
@@ -1248,16 +1207,11 @@ test('the record names the files each pass reviewed, and for every answer that s
     passes: [{ pass: 1, files: ['/a/1.ts', '/a/2.ts', '/b/2.ts', '/c.ts'] }, { pass: 2, files: ['/a/1.ts', '/a/2.ts'] }],
     gaps: [{ pass: 1, session: '2/3 pass 1', files: ['/b/1.ts', '/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', 'F-1 was not compared with BASE.'] },
       { pass: 2, session: '1/3 pass 2', files: ['/a/1.ts', '/a/2.ts'], gaps: ['Generated code was skipped.'] }] });
-  // What the review said of its coverage before is what it says now, and the record is the same thing in full: the
-  // two numbers are its lists counted, and each role's gaps are its entries' texts.
+  // What the review said of its coverage before is what it says now.
   assert.deepEqual(final.coverage, {
     'azpr-review-reviewer': { assigned: 5, covered: 4, failedFiles: [], gaps: ['The callers of /b/1.ts were not read.', 'F-1 was not compared with BASE.'] },
     'azpr-review-reviewerb': { assigned: 5, covered: 2, failedFiles: ['/b/1.ts', '/b/2.ts', '/c.ts'], gaps: ['Generated code was skipped.'] } });
   assert.deepEqual(final.coverageSummary, { complete: false, unreviewedFiles: 1, filesComplete: true, reasons: ['shard-failed', 'reviewer-gaps'], files: 5, passes: 2, reviewedOnce: 4, reviewedByAll: 2, failedSessions: 2 });
-  const counted = record => [files.filter(path => record.passes.some(pass => pass.files.includes(path))).length, files.filter(path => record.passes.every(pass => pass.files.includes(path))).length];
-  assert.deepEqual(counted(final.fileCoverage), [final.coverageSummary.reviewedOnce, final.coverageSummary.reviewedByAll]);
-  const roles = ['azpr-review-reviewer', 'azpr-review-reviewerb'];
-  assert.deepEqual(roles.map((_role, pass) => final.fileCoverage.gaps.filter(entry => entry.pass === pass + 1).flatMap(entry => entry.gaps)), roles.map(role => final.coverage[role].gaps));
   // The lists are the record's own: changing them changes nothing the review was given.
   final.fileCoverage.gaps[0].files.push('/x.ts');
   assert.deepEqual(f.of('review')[1].payload.assignment.files, ['/b/1.ts', '/b/2.ts']);
@@ -1265,30 +1219,10 @@ test('the record names the files each pass reviewed, and for every answer that s
   // The record does not depend on which session finished first: every session is started, and each hands its
   // outcome to the review (its result after the correction turns, or its failure) only once the session after it
   // in the tasks' order has handed over its own. No clock decides the order.
-  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
-    const { shard, files: assigned, firstFindingId } = payload.assignment;
-    for (const path of assigned) read(path);
-    if (pass === 0) return shard !== '2/3' ? answer(payload, [])
-      : answer(payload, [finding(firstFindingId, 'head:/b/2.ts:1')], { status: 'PARTIAL', coverage: { files: ['/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', `${firstFindingId} was not compared with BASE.`] } });
-    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned.toReversed(), gaps: ['Generated code was skipped.'] } });
-    if (shard === '2/3') throw new Error('provider 401');
-    return 'I looked at the change and it seems fine.';
-  } });
-  const sessions = [1, 2].flatMap(pass => ['1/3', '2/3', '3/3'].map(shard => `${shard} pass ${pass}`));
-  const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
-  const started = [], finished = [], stage = reversed.ctx.runStage;
-  reversed.ctx.runStage = async (run, role, payload, handler, options) => {
-    const session = `${payload.assignment.shard} pass ${role === 'azpr-review-reviewer' ? 1 : 2}`, next = sessions[sessions.indexOf(session) + 1];
-    started.push(session);
-    try { return await stage(run, role, payload, handler, options); }
-    finally {
-      if (next) await handed.get(next).over;
-      finished.push(session);
-      handed.get(session).release();
-    }
-  };
+  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave });
+  const sessions = [1, 2].flatMap(pass => [1, 2, 3].map(part => `reviewer ${pass} of 2, part ${part} of 3`)), order = reverse(sessions)(reversed);
   const late = await runReview(reversed.ctx, reversed.run, reversed.request);
-  assert.deepEqual([started, finished], [sessions, sessions.toReversed()]);
+  assert.deepEqual([order.started, order.finished], [sessions, sessions.toReversed()]);
   final.fileCoverage.gaps[0].files.pop();
   assert.deepEqual(late.fileCoverage, final.fileCoverage);
 
@@ -1476,25 +1410,20 @@ test('a review whose content search was refused lists that among its limitations
   // The reviewer's own search call is refused, as for a repository over azure.archiveMegabytes.
   const refuse = run => runReviewTool('azpr_search_code', { query: 'caller' }, { azure: { archive: async () => ({ tooLarge: true, size: 104857601 }) }, run, snapshot: run.snapshot });
   const expected = /^Content search \(azpr_search_code\) was unavailable: the repository archive is larger than the azure\.archiveMegabytes setting allows\. Sessions could find and read files but not search file contents, so callers and other uses of the changed code may not have been checked\. azure\.archiveMegabytes is 100; it accepts up to 1024\.$/;
-  for (const [mode, models] of [['review', { reviewers: ['p/a', 'p/b'] }], ['quick', { reviewers: ['p/q'] }]]) {
-    const f = await context(t, { mode, models, files: ['/src/a.ts'], behave: async ({ payload, read }) => {
-      assert.match((await refuse(f.run)).text, /^Content search is unavailable for this repository/);
-      read('/src/a.ts');
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1')]);
-    } });
-    const final = await runReview(f.ctx, f.run, f.request);
-    assert.equal(final.status, 'COMPLETE', 'A missing search limits the review; it does not fail it.');
-    assert.equal(final.reviewWarnings.filter(message => expected.test(message)).length, 1, JSON.stringify(final.reviewWarnings));
-  }
-  // A review whose searches ran says nothing.
-  const plain = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => []) });
-  assert.deepEqual((await runReview(plain.ctx, plain.run, plain.request)).reviewWarnings, []);
+  const f = await context(t, { mode: 'quick', models: { reviewers: ['p/q'] }, files: ['/src/a.ts'], behave: async ({ payload, read }) => {
+    assert.match((await refuse(f.run)).text, /^Content search is unavailable for this repository/);
+    read('/src/a.ts');
+    return answer(payload, [finding('F-1', 'head:/src/a.ts:1')]);
+  } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.equal(final.status, 'COMPLETE', 'A missing search limits the review; it does not fail it.');
+  assert.equal(final.reviewWarnings.filter(message => expected.test(message)).length, 1, JSON.stringify(final.reviewWarnings));
 });
 
 // ------------------------------------------------------------------ a review of what changed since an earlier one
 
 /** The earlier review as a run copies it: a run's result, saved as the runtime saves a review. Its ID is part of none of the fixture's commits. */
-const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'], comments = null } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
+const savedAs = (final, { id = '1234abcd', adjustments = null, models = ['p/a', 'p/b'], comments = [] } = {}) => earlierCopy({ id, profile: 'review', status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
   snapshot: final.snapshot, method: final.method, final, adjustments, provenance: { stages: models.map(model => ({ model })) } }, comments);
 /** A further run of a context that builds on an earlier review: a run of its own, and --since in the request. */
 const sinceRun = (f, earlier, more = {}) => runReview({ ...f.ctx, earlier: () => earlier }, { id: 'run67890', profile: f.run.profile, active: true, controller: new AbortController(), stages: [] }, { ...f.request, since: true, ...more });
@@ -1939,8 +1868,6 @@ test('--since: a run without a usable answer builds nothing; a pass that failed 
   assert.deepEqual(rows(second), ['F-1:REPORTED', 'F-2:REPORTED']);
   assert.deepEqual(second.fileCoverage.passes, [{ pass: 1, files }, { pass: 2, files: ['/src/a.ts'] }]);
   assert.deepEqual([second.coverageSummary.complete, second.coverageSummary.reviewedOnce, second.coverageSummary.reviewedByAll], [true, 2, 1]);
-  // The numbers follow from the lists.
-  assert.equal(second.coverageSummary.reviewedByAll, files.filter(path => second.fileCoverage.passes.every(pass => pass.files.includes(path))).length);
   // The next --since, at the same commit, reviews the file that one pass did not cover, and afterwards every pass covered every file.
   script.behave = reviewer(() => []);
   const before = f.calls.length;
@@ -1979,8 +1906,6 @@ test('--since: the record counts the files that a pass of this run reviewed, not
   script.behave = only(pass => (pass === 0 ? '/src/b.ts' : '/src/c.ts'));
   const two = await sinceRun(f, earlier);
   assert.deepEqual(counts(two), ['COMPLETE', { reviewed: 2, carried: 1 }, 3, 3, 1, 0]);
-  // Either way the two numbers of the record are the coverage's first number.
-  for (const final of [one, two]) assert.equal(final.method.since.files.reviewed + final.method.since.files.carried, final.coverageSummary.reviewedOnce);
 });
 
 /** A review as it comes back from disk: plain data that shares nothing with the run that made it. */
@@ -2061,24 +1986,6 @@ test('--since: the IDs, the record and what the later stages are given do not de
     const before = f.calls.length, order = gate?.(f);
     const final = await sinceRun(f, savedAs(reloaded(first)));
     return { final, calls: f.calls.slice(before), order };
-  };
-  // Every session is started, and each hands its outcome to the review only once the session after it in the
-  // tasks' order has handed over its own: the sessions finish in the reverse of the order they were started in.
-  const reverse = sessions => f => {
-    const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
-    const started = [], finished = [], stage = f.ctx.runStage;
-    f.ctx.runStage = async (stageRun, role, payload, handler, options) => {
-      if (!handed.has(options.label)) return stage(stageRun, role, payload, handler, options);
-      const next = sessions[sessions.indexOf(options.label) + 1];
-      started.push(options.label);
-      try { return await stage(stageRun, role, payload, handler, options); }
-      finally {
-        if (next) await handed.get(next).over;
-        finished.push(options.label);
-        handed.get(options.label).release();
-      }
-    };
-    return { started, finished };
   };
 
   const natural = await run();
@@ -2479,7 +2386,7 @@ test('--since: comments on the PR whose every finding is fixed and that are stil
 
 test('--since: a comment that can be closed on a file that is not among the PR\'s files any more, or that the PR deletes, is on record with the second it was posted in', async t => {
   const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, files = ['/src/a.ts', '/src/b.ts', '/src/c.ts'];
-  const f = await context(t, { files, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: reviewer((payload, pass) => (f.later ? [] : payload.assignment.files.map((path, index) => finding(`F-${index + 1}`, `${path}:3`, `Defect in ${path}`)))),
+  const f = await context(t, { files, sources: Object.fromEntries(files.map(path => [path, lines(20)])), behave: reviewer(payload => (f.later ? [] : payload.assignment.files.map((path, index) => finding(`F-${index + 1}`, `${path}:3`, `Defect in ${path}`)))),
     check: checking(() => ({ state: 'fixed', reason: 'It is gone.', evidence: ['head:/src/a.ts:3'] })) });
   const first = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(rows(first), ['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED']);

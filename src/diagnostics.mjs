@@ -1,11 +1,11 @@
 // Compact performance counters and separate, opt-in debug records.
 // Never keep a transcript of private reasoning or tool traffic.
 import { appendFile, mkdir, mkdtemp, lstat, readdir, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join, resolve, parse, relative, isAbsolute } from 'node:path';
 import { visibleText } from './output.mjs';
 import { usageTotals } from './host.mjs';
+import { stateRoot } from './store.mjs';
 
 /**
  * Value-free observations; counts can overlap and never establish source truth.
@@ -267,10 +267,9 @@ export async function createDiagnostics(settings, context, run, active = new Set
   const log = { directory: '', warnings: [], write: async () => {}, append: async () => {} };
   if (!settings.debug.enabled) return log;
   try {
-    const stateHome = isAbsolute(process.env.XDG_STATE_HOME ?? '') ? process.env.XDG_STATE_HOME : join(homedir(), '.local', 'state');
     const requested = settings.debug.directory;
     if (requested && !isAbsolute(requested) && !context.directory) throw new Error('Project directory unavailable.');
-    const root = requested ? resolve(context.directory ?? '.', requested) : join(stateHome, 'opencode', 'azpr-v2-debug');
+    const root = requested ? resolve(context.directory ?? '.', requested) : `${stateRoot()}-debug`;
     await ensureDirectory(root);
     // Unique directory and exclusive files: never overwrite existing user data.
     const directory = await mkdtemp(join(root, `${run.id}-`));

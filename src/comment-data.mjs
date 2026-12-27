@@ -14,7 +14,7 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value);
 // A text as a file holds it: UTF-8 has no lone surrogate, so one becomes U+FFFD when it is written. Pages are
 // derived from this text, so that they and the object are one value.
-const wellFormed = text => typeof text.isWellFormed === 'function' ? (text.isWellFormed() ? text : text.toWellFormed()) : Buffer.from(text, 'utf8').toString('utf8');
+const wellFormed = text => text.toWellFormed();
 
 /** UTF-16 offsets match JS/Azure positions; never split a surrogate pair. */
 export function textPages(text, size = PAGE_CHARACTERS) {
@@ -31,15 +31,15 @@ export function textPages(text, size = PAGE_CHARACTERS) {
 }
 
 /**
- * The rows of a text's pages file: `{"start","end","text"}` in JSON, one per line, each at most `limit`
+ * The rows of a text's pages file: `{"start","end","text"}` in JSON, one per line, each at most `ROW_CHARACTERS`
  * characters as written. Escaping makes a row longer than its text by an amount that depends on the text, so a
  * row takes as much text as fits. Offsets are UTF-16 positions in the text; a surrogate pair is never split,
  * and a row ends at a line break where one lies in its second half.
  */
-export function pageRows(text, limit = ROW_CHARACTERS) {
+export function pageRows(text) {
   const rows = [];
   for (let start = 0; start < text.length;) {
-    let size = Math.min(text.length - start, limit), end, row;
+    let size = Math.min(text.length - start, ROW_CHARACTERS), end, row;
     for (;;) {
       end = start + size;
       if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
@@ -48,25 +48,13 @@ export function pageRows(text, limit = ROW_CHARACTERS) {
       // to find, and looking through all of it for every row would cost its length times its rows.
       if (end < text.length) for (let at = end - 1; at >= start + size / 2; at--) if (text.charCodeAt(at) === 10) { end = at + 1; break; }
       row = json({ start, end, text: text.slice(start, end) });
-      if (row.length <= limit || size <= 1) break;
-      size = Math.max(1, Math.min(size - 1, Math.floor((end - start) * limit / row.length) - 8));
+      if (row.length <= ROW_CHARACTERS || size <= 1) break;
+      size = Math.max(1, Math.min(size - 1, Math.floor((end - start) * ROW_CHARACTERS / row.length) - 8));
     }
     rows.push(row);
     start = end;
   }
   return rows;
-}
-
-export function itemPages(items, size = PAGE_CHARACTERS, maxItems = Infinity) {
-  const pages = [];
-  let page = [], characters = 0;
-  for (const item of items) {
-    const length = json(item).length;
-    if (page.length && (characters + length > size || page.length >= maxItems)) { pages.push(page); page = []; characters = 0; }
-    page.push(item); characters += length;
-  }
-  if (page.length) pages.push(page);
-  return pages;
 }
 
 /**

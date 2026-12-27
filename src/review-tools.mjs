@@ -9,7 +9,7 @@
  * (`baseKind`): the answers then name that one. Output is bounded and says how
  * to read further.
  */
-import { isCommitSha, normalizePath } from './azure.mjs';
+import { isCommitSha, normalizePath, MARKER_PATTERN } from './azure.mjs';
 import { DIFF_DEFAULTS, diffHunks, renderHunk, splitLines } from './diff.mjs';
 import { repositoryArchive, searchArchive } from './search.mjs';
 
@@ -28,8 +28,6 @@ const LIST_ENTRIES = 1000;
 const FIND_RESULTS = 200;
 const THREAD_BYTES = 40000;
 const COMMENT_EXCERPT = 2000;
-const MARKERS = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
-const HAS_MARKER = /<!-- azpr-comment:[a-f0-9]{32} -->/;
 
 export class ToolInputError extends Error {
   constructor(message) { super(message); this.name = 'ToolInputError'; }
@@ -122,10 +120,10 @@ export function reviewToolDefinitions() {
 
 /** "head", "base" or a full SHA, resolved against the run's snapshot. */
 export function resolveVersion(version, snapshot) {
-  const value = version === undefined || version === null ? 'head' : typeof version === 'string' ? version.trim() : null;
+  const value = version === undefined ? 'head' : typeof version === 'string' ? version.trim() : null;
   const baseLabel = `BASE (${{ target: 'target branch', reported: 'the commit the findings were reported at' }[snapshot.baseKind] ?? 'merge base'})`;
   if (value === null) throw new ToolInputError('version must be a string: "head", "base" or a full commit SHA.');
-  if (value === '' || value.toLowerCase() === 'head') return { sha: snapshot.head, label: 'HEAD (PR source)' };
+  if (value.toLowerCase() === 'head') return { sha: snapshot.head, label: 'HEAD (PR source)' };
   if (value.toLowerCase() === 'base') return { sha: snapshot.base, label: baseLabel };
   if (isCommitSha(value)) {
     const sha = value.toLowerCase();
@@ -136,7 +134,7 @@ export function resolveVersion(version, snapshot) {
 
 function pathArgument(value, fallback) {
   if (value === undefined && fallback !== undefined) return fallback;
-  if (typeof value !== 'string' || !value.trim() || value.length > 1000 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a repository path such as /src/app.ts.');
+  if (typeof value !== 'string' || value.length > 1000 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a repository path such as /src/app.ts.');
   return normalizePath(value.trim());
 }
 const lineArgument = (value, name) => {
@@ -155,15 +153,13 @@ export function renderFile(file, { label, startLine, endLine, startColumn }) {
   const head = `${file.path} at ${label} ${file.version.slice(0, 12)}`;
   if (file.binary) return { text: `${head} is a binary file (${file.size} bytes); its content is not shown.` };
   if (file.tooLarge) return { text: `${head} is larger than AZPR reads (${file.size} bytes); its content is not shown.` };
-  const lines = file.text.replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
+  const lines = splitLines(file.text);
   const total = lines.length;
   if (!total) return { text: `${head} is empty.` };
   if (startLine && startLine > total) return { text: `${head} has ${total} lines; startLine ${startLine} is past the end.` };
   const first = startLine ?? 1, column = startColumn ?? 1;
   if (column > 1 && column > lines[first - 1].length) return { text: `${head}: line ${first} has ${lines[first - 1].length} characters; startColumn ${column} is past its end.` };
   let last = Math.min(endLine ?? first + READ_LINES - 1, total, first + READ_LINES - 1);
-  if (last < first) throw new ToolInputError('endLine must not be smaller than startLine.');
   const rows = [];
   let used = 0, cut;
   for (let number = first; number <= last; number++) {
@@ -208,20 +204,13 @@ function wholeFile(file, { title, mark, version }) {
 }
 
 /**
- * BASE → HEAD hunks of one file, bounded by characters with hunk paging.
- * `base`/`head` are file reads, or null where the file does not exist.
- */
-export function renderDiff(options) {
-  return diffView(options).text;
-}
-
-/**
  * The diff text and the versions ("base", "head") whose source it shows,
  * taken from the rows actually emitted after hunk paging and byte cuts: a
  * row with a blank mark counts for both, "-" for BASE, "+" for HEAD; a
  * folded repeat and a hunk title show no row. None for binary, oversized,
  * missing or identical files or a hunk past the end; one side for an added or
- * deleted file with content.
+ * deleted file with content. `base`/`head` are file reads, or null where the
+ * file does not exist.
  */
 export function diffView({ path, change, base, head, snapshot, context, fromHunk = 1 }) {
   const kind = change ? `${change.changeType.join(', ') || 'changed'}${change.originalPath ? ` from ${change.originalPath}` : ''}`
@@ -287,13 +276,15 @@ export function pathMatcher(pattern) {
   return path => regex.test(path);
 }
 
+/** The sorted paths of a listing without its folder; `match` sees a path without the slash that marks a folder. */
+const listedPaths = (items, folder, match = () => true) => items
+  .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== folder && match(normalizePath(item.path)))
+  .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
+  .sort();
+
 /** Matching paths of a recursive listing, folders marked with a trailing slash. */
 export function renderMatches(items, { pattern, path, label, version }) {
-  const match = pathMatcher(pattern);
-  const found = (Array.isArray(items) ? items : [])
-    .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== path && match(normalizePath(item.path)))
-    .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
-    .sort();
+  const found = listedPaths(items, path, pathMatcher(pattern));
   const head = `${found.length} path(s) under ${path} at ${label} ${version.slice(0, 12)} match ${JSON.stringify(pattern)}`;
   if (!found.length) return `${head}. Check the folder with azpr_list_files or try a broader pattern.`;
   const shown = found.slice(0, fitting(found.slice(0, FIND_RESULTS), READ_BYTES));
@@ -304,7 +295,7 @@ export function renderMatches(items, { pattern, path, label, version }) {
 /** A path filter: a folder (its files and subfolders) or a glob. */
 function scopeFilter(value) {
   if (value === undefined) return () => true;
-  if (typeof value !== 'string' || !value.trim() || value.length > 300 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a folder such as /src or a glob such as "*.py".');
+  if (typeof value !== 'string' || value.length > 300 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a folder such as /src or a glob such as "*.py".');
   if (/[*?]/.test(value)) return pathMatcher(value.trim());
   const folder = normalizePath(value.trim()).replace(/\/+$/, '');
   return folder ? path => path === folder || path.startsWith(folder + '/') : () => true;
@@ -324,10 +315,7 @@ export function renderSearch(result, { query, label, version, archive }) {
 
 /** Folder entries, folders marked with a trailing slash. */
 export function renderListing(items, { path, label, version }) {
-  const entries = (Array.isArray(items) ? items : [])
-    .filter(item => typeof item?.path === 'string' && normalizePath(item.path) !== path)
-    .map(item => `${normalizePath(item.path)}${item.isFolder === true || item.gitObjectType === 'tree' ? '/' : ''}`)
-    .sort();
+  const entries = listedPaths(items, path);
   const shown = entries.slice(0, fitting(entries.slice(0, LIST_ENTRIES), READ_BYTES));
   const more = entries.length > shown.length ? `\n${entries.length - shown.length} more entries are not shown; list a subfolder instead.` : '';
   return { text: `${path} at ${label} ${version.slice(0, 12)} — ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}.\n${shown.join('\n')}${more}` };
@@ -357,7 +345,7 @@ function boundThread(row) {
 /** Live discussion threads in a compact JSON form. */
 export function renderThreads(threads, { path, threadId }) {
   const rows = [];
-  for (const thread of Array.isArray(threads) ? threads : []) {
+  for (const thread of threads) {
     if (thread?.isDeleted === true || (threadId !== undefined && thread?.id !== threadId)) continue;
     const context = thread.threadContext ?? {};
     const file = typeof context.filePath === 'string' ? normalizePath(context.filePath) : null;
@@ -365,7 +353,7 @@ export function renderThreads(threads, { path, threadId }) {
     const comments = (Array.isArray(thread.comments) ? thread.comments : [])
       .filter(comment => comment?.isDeleted !== true && comment?.commentType !== 'system' && typeof comment?.content === 'string' && comment.content.trim())
       .map(comment => {
-        const content = comment.content.replace(MARKERS, '').trim();
+        const content = comment.content.replace(MARKER_PATTERN, '').trim();
         const shortened = threadId === undefined && content.length > COMMENT_EXCERPT;
         return { author: comment.author?.displayName ?? comment.author?.uniqueName ?? null, published: comment.publishedDate ?? null,
           content: shortened ? `${content.slice(0, COMMENT_EXCERPT)} [shortened; read threadId ${thread.id} for the full text]` : content };
@@ -374,7 +362,7 @@ export function renderThreads(threads, { path, threadId }) {
     rows.push({ threadId: thread.id, status: thread.status ?? null,
       ...(file ? { path: file, startLine: context.rightFileStart?.line ?? context.leftFileStart?.line ?? null,
         endLine: context.rightFileEnd?.line ?? context.leftFileEnd?.line ?? null, side: context.rightFileStart ? 'right' : context.leftFileStart ? 'left' : null } : {}),
-      azpr: (Array.isArray(thread.comments) ? thread.comments : []).some(comment => HAS_MARKER.test(comment?.content ?? '')),
+      azpr: (Array.isArray(thread.comments) ? thread.comments : []).some(comment => String(comment?.content ?? '').match(MARKER_PATTERN)),
       comments });
   }
   let shown = rows, note = '';
@@ -419,7 +407,6 @@ function renderedPage(run, key, render) {
   const page = render();
   if (!(page.shown || page.sides?.length) || bytes(page.text) > OUTPUT_BYTES) return page;
   const size = pageBytes(id, page);
-  if (size > RENDER_CACHE_BYTES) return page;
   while (cache.bytes + size > RENDER_CACHE_BYTES) {
     const [oldest, evicted] = pages.entries().next().value;
     pages.delete(oldest);

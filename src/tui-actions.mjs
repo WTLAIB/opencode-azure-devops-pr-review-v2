@@ -167,7 +167,7 @@ function describeChanges(next, adjustments) {
 export function createActions(host) {
   const { dialog, toast, send } = host;
   let running = false, stopped = false;
-  const changed = () => { if (!stopped) toast({ title: 'AZPR', message: CHANGED, variant: 'warning', duration: 8000 }); };
+  const changed = () => toast({ title: 'AZPR', message: CHANGED, variant: 'warning', duration: 8000 });
 
   /**
    * Send one command. One that the server part refuses (another command is running, the review is no longer
@@ -175,13 +175,12 @@ export function createActions(host) {
    * nothing else would tell. The reason is the server's own text, on one line and cut to what a toast holds.
    */
   async function dispatch(sessionID, command, still) {
-    if (stopped) return false;
-    if (!still()) { changed(); return false; }
-    try { await send(sessionID, command); return true; }
+    if (stopped) return;
+    if (!still()) return changed();
+    try { await send(sessionID, command); }
     catch (error) {
       const reason = String(error?.message ?? error ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
       if (!stopped) toast({ title: 'AZPR', message: `/${command.name} was not started${reason ? `: ${reason}` : '.'}`, variant: 'error', duration: 10000 });
-      return false;
     }
   }
 
@@ -191,8 +190,7 @@ export function createActions(host) {
       // Which PR, by its number and repository: the row shows some fifty characters, and a project's name can take them.
       { title: 'No, post nothing', value: 'keep', description: next.target.replace(/^review \S+ \(\S+\) of /, '').replace(/ in [^/]*\//, ' in ') || undefined },
       { title: `Yes, post ${plural(next.posts, 'comment')}`, value: 'post', description: 'As the PAT owner' }] });
-    if (answer !== 'post' || stopped) return;
-    await dispatch(sessionID, publishCommand(next), still);
+    if (answer === 'post') await dispatch(sessionID, publishCommand(next), still);
   }
 
   /**
@@ -216,8 +214,7 @@ export function createActions(host) {
     const answer = await dialog.select({ title: `Reset ${plural(excluded.size + levels.size, 'adjustment')}?`, search: byBeginning, options: [
       { title: 'No, keep them', value: 'keep', description: [...(excluded.size ? [`${excluded.size} left out`] : []), ...(levels.size ? [`${plural(levels.size, 'level')} changed`] : [])].join(', ') },
       { title: 'Yes, reset them', value: 'reset', description: next.plan ? 'Then a preview is planned' : 'Then the preview is planned again' }] });
-    if (answer !== 'reset' || stopped) return;
-    await dispatch(sessionID, resetCommand(next), still);
+    if (answer === 'reset') await dispatch(sessionID, resetCommand(next), still);
   }
 
   /** Stopping is asked once more, with "no" first: the run goes on unless a person says otherwise. */
@@ -225,8 +222,7 @@ export function createActions(host) {
     const answer = await dialog.select({ title: 'Stop this run?', search: byBeginning, options: [
       { title: 'No, let it run', value: 'keep', description: `AZPR ${next.stop}${next.command ? ` (/${next.command})` : ''}` },
       { title: 'Yes, stop it', value: 'stop', description: 'Sent requests may still be billed' }] });
-    if (answer !== 'stop' || stopped) return;
-    await dispatch(sessionID, stopCommand(next), still);
+    if (answer === 'stop') await dispatch(sessionID, stopCommand(next), still);
   }
 
   /**
@@ -300,7 +296,6 @@ export function createActions(host) {
         if (!stopped) toast({ title: 'AZPR', message: 'That could not be done here. Type the command in the conversation instead.', variant: 'error', duration: 8000 });
       } finally { running = false; }
     },
-    get running() { return running; },
     /** The terminal part is being unloaded: an action that is open ends at its next step, and nothing is sent after it. */
     stop() { stopped = true; },
   };

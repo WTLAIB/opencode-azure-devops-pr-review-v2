@@ -86,13 +86,6 @@ export function repositoryArchive(run, azure, snapshot, version) {
 
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * Lines that contain literal text, in path order, bounded per file and in
- * total. Only escaped literals become regular expressions, so a query cannot
- * make the search backtrack.
- * @param {{files: Map<string, string>}} archive
- * @param {{query: string, caseSensitive?: boolean, wholeWord?: boolean, include?: (path: string) => boolean}} options
- */
 /** A long line is shown around its first match, so any part of it can be found. */
 function excerpt(line, pattern) {
   if (line.length <= LINE_CHARACTERS) return line;
@@ -100,6 +93,13 @@ function excerpt(line, pattern) {
   return `${start ? '…' : ''}${line.slice(start, start + LINE_CHARACTERS)}${start + LINE_CHARACTERS < line.length ? '…' : ''}`;
 }
 
+/**
+ * Lines that contain literal text, in path order, bounded per file and in
+ * total. Only escaped literals become regular expressions, so a query cannot
+ * make the search backtrack.
+ * @param {{files: Map<string, string>}} archive
+ * @param {{query: string, caseSensitive?: boolean, wholeWord?: boolean, include?: (path: string) => boolean}} options
+ */
 export function searchArchive(archive, { query, caseSensitive = false, wholeWord = false, include = () => true }) {
   const source = wholeWord ? `(?<![A-Za-z0-9_])${escapeRegExp(query)}(?![A-Za-z0-9_])` : escapeRegExp(query);
   const pattern = new RegExp(source, caseSensitive ? '' : 'i');

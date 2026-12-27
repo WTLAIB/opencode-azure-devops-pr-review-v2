@@ -8,10 +8,10 @@
  * Y is the PR's commit now and O the commit a finding was reported at (its `origin`, since.mjs).
  */
 import { stageName } from './attribution.mjs';
-import { noSuchFile } from './azure.mjs';
+import { noSuchFile, text } from './azure.mjs';
 import { ROLES } from './config.mjs';
 import { changedLines, splitLines } from './diff.mjs';
-import { evaluateFixChecks, fixCheckRepairPrompt, syntaxProblem } from './output.mjs';
+import { evaluateFixChecks, fixCheckRepairPrompt, parseRepairPrompt, syntaxProblem } from './output.mjs';
 import { splitsWork } from './session.mjs';
 import { LOCATION, retiredText } from './since.mjs';
 
@@ -19,7 +19,6 @@ import { LOCATION, retiredText } from './since.mjs';
 const BATCH_FINDINGS = 20, BATCH_CHARACTERS = 60000;
 // What a check is told of a finding: its text and place, never its level, its review or what became of it before.
 const TOLD_FIELDS = Object.freeze(['summary', 'evidence', 'counterevidence', 'suggestion']);
-const text = value => typeof value === 'string' && value.trim().length > 0;
 
 /** A finding's place in the words of its check's tools: `base` is O there, and what stood at the PR's merge base then is named by that commit. */
 function placeThen(location, base) {
@@ -154,7 +153,7 @@ function checkHandler(task, { snapshot, placed, azure, run, locate }) {
         checks.push(check);
       }
       return { result: { status: checks.some(check => check.code) ? 'PARTIAL' : 'COMPLETE', ...result, checks }, issues, usable: checks.some(check => !check.code),
-        repairPrompt: issues.length ? fixCheckRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
+        repairPrompt: !issues.length ? undefined : !result.structured && syntaxProblem(issues) ? parseRepairPrompt(issues) : fixCheckRepairPrompt(issues) };
     },
   };
 }
@@ -165,20 +164,21 @@ export const batchLabel = task => (task.count > 1 || task.part ? `batch ${task.i
  * One session per batch of findings (`task.rows`), for the pool the reviewers run in: `{ task, result }`,
  * `{ task, error }` where it failed, which costs these findings that stage's work and nothing else, or `{ children }`:
  * its findings in two halves, where they filled the session's context or its answer reached the output limit.
- * `prepare(task)` gives the session's input and its handler.
+ * `prepare(task)` gives the session's input and its handler. The last argument is for tasks that hold something else
+ * (the reviewers' files): the task's key, what names its session, and the end of the sentence about a split.
  */
-export function batchRunner({ runStage, progress }, run, prepare) {
+export function batchRunner({ runStage, progress }, run, prepare, { key = 'rows', labelOf = batchLabel, split = 'findings; splitting them in two' } = {}) {
   return async task => {
-    const label = batchLabel(task);
+    const label = labelOf(task), items = task[key];
     try {
       const { payload, handler } = await prepare(task);
       return { task, result: await runStage(run, task.role, payload, handler, { label }) };
     } catch (error) {
       if (!run.active) throw error;
-      if (!splitsWork(error?.failureClass) || task.rows.length < 2) return { task, error };
-      progress(run, `${stageName(ROLES[task.role].label, label)} ${error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit'} on ${task.rows.length} findings; splitting them in two.`);
-      const middle = Math.ceil(task.rows.length / 2);
-      return { children: [task.rows.slice(0, middle), task.rows.slice(middle)].map((rows, half) => ({ ...task, rows, part: `${task.part ?? ''}${half ? 'b' : 'a'}` })) };
+      if (!splitsWork(error?.failureClass) || items.length < 2) return { task, error };
+      progress(run, `${stageName(ROLES[task.role].label, label)} ${error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit'} on ${items.length} ${split}.`);
+      const middle = Math.ceil(items.length / 2);
+      return { children: [items.slice(0, middle), items.slice(middle)].map((half, second) => ({ ...task, [key]: half, part: `${task.part ?? ''}${second ? 'b' : 'a'}` })) };
     }
   };
 }

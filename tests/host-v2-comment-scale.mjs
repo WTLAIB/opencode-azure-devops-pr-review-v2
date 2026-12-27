@@ -1,4 +1,4 @@
-import { privateSessions, withCommandCompletion } from './host-command.mjs';
+import { gitIn, privateSessions, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 /** Opt-in exact-host scale fixture. Fake loopback models and Azure DevOps REST only.
  * node tests/host-v2-comment-scale.mjs /absolute/path/opencode
@@ -20,7 +20,7 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  * The list of 120 changed files is too long for a planning page's input, which
  * names the private data it lies in instead: the first page reads two rows of
  * it with OpenCode's native read tool, and the fixture checks that the host
- * returned each row whole (it cuts a line that is longer than 2,000 characters).
+ * returned each row whole.
  * With --cleanup the same review runs with debug off, as installed by default.
  * A run then deletes its sessions when it ends, which debug prevents: the
  * fixture checks on the host that only the session holding the report is left
@@ -46,16 +46,6 @@ await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-scale-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
-/**
- * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
- * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
- */
-function gitIn(cwd, ...args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
-  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
 // The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
 // private session may read of them is asked of AZPR's permission hook.
 gitIn(dirs.work, 'init', '-q');
@@ -186,9 +176,7 @@ settings.azure = { ...settings.azure, organization: 'fixture', pat: FAKE_PAT };
 await writeFile(join(fixture, 'settings.json'), JSON.stringify(settings));
 const install = spawnSync('/bin/sh', [join(root, 'install.sh'), '--config-dir', dirs.config, '--settings', join(fixture, 'settings.json')], { encoding: 'utf8' });
 assert.equal(install.status, 0, install.stderr);
-// A window of 64,000 tokens: OpenCode (2.3.0 to the tested version) compacts in the turn once the context reaches the
-// window less the larger of 15 % of it and, for a window of at least 32,000 tokens, 16,000 tokens (no buffer is
-// configured here): 48,000.
+// A window of 64,000 tokens, which OpenCode compacts in the turn from 48,000 on (the first pass's first shard above).
 await writeFile(join(dirs.config, 'opencode.json'), JSON.stringify({ update: 'disable', snapshots: false, warming: false, model: 'fixture/second',
   providers: { fixture: { package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: providerURL, apiKey: 'unused' },
     models: Object.fromEntries(['first', 'second'].map(id => [id, { limit: { context: 64000, output: 4000 } }])) } } }));
@@ -206,17 +194,15 @@ try {
   const origin = (await api('/api/session', { title: 'Scale fixture', location: { directory: dirs.work } })).data;
   const notices = async () => (await api(`/api/session/${origin.id}/inbox`)).data.map(item => item.payload?.text ?? '');
   const latest = async () => { receipts.push((await notices()).at(-1)); return receipts.at(-1); };
-  // What a model gets when it reads rows of AZPR's private data with the host's native read tool. OpenCode 2.3.0 through
-  // 2.4.2 return a line of at most 2,000 characters whole and cut a longer one; from 2.4.3 they return a line whole where
-  // it fits a page of 50 KiB. AZPR writes rows that fit the shorter limit, for every host it supports: each row the page
-  // read is whole JSON and no longer than that, and their texts are the value itself, from its start.
+  // What a model gets when it reads rows of AZPR's private data with the host's native read tool: each row the page read
+  // is whole JSON and no longer than AZPR writes one, and their texts are the value itself, from its start.
   const rowsWhole = async () => {
     assert.ok(rowsRead, 'The first planning page read two rows of the changed-file list with the native read tool.');
     const numbered = rowsRead.result.split('\n').filter(line => /^\d+: /.test(line));
     assert.doesNotMatch(rowsRead.result, /line truncated to/, `The host cut a row of AZPR's private data (longest line ${Math.max(...numbered.map(line => line.length))} characters): a model that reads it gets part of the value.`);
     assert.equal(numbered.length, 2, `The read returned rows 1 and 2: ${rowsRead.result.slice(0, 300)}`);
     assert.ok(numbered.every(line => line.replace(/^\d+: /, '').length <= HOST_READ_LINE_CHARACTERS),
-      `A row is longer than the line OpenCode 2.4.2 and earlier return whole (${HOST_READ_LINE_CHARACTERS} characters): ${Math.max(...numbered.map(line => line.replace(/^\d+: /, '').length))}`);
+      `A row is longer than AZPR writes one (${HOST_READ_LINE_CHARACTERS} characters): ${Math.max(...numbered.map(line => line.replace(/^\d+: /, '').length))}`);
     const rows = numbered.map(line => { try { return JSON.parse(line.replace(/^\d+: /, '')); } catch { return null; } });
     assert.ok(rows.every(row => row && Number.isInteger(row.start) && Number.isInteger(row.end) && typeof row.text === 'string'), `A row is not whole JSON: ${numbered.map(line => line.slice(-80)).join(' | ')}`);
     const value = await readFile(rowsRead.reference.file, 'utf8');
@@ -224,8 +210,7 @@ try {
     assert.deepEqual([rows[0].start, rows[1].start, rows[1].end < value.length], [0, rows[0].end, true], 'The two rows follow each other from the start of the value, which goes on after them.');
     assert.equal(rows[0].text + rows[1].text, value.slice(0, rows[1].end), 'The rows hold the value\'s own text, nothing lost.');
     // The length that a row of AZPR's pages is kept under (`ROW_CHARACTERS` is a hundred less): the tested host returns
-    // a line of exactly that many characters whole, and one that is a character longer whole too (OpenCode 2.4.2 and
-    // earlier cut it there, saying so in the line).
+    // a line of exactly that many characters whole, and one that is a character longer whole too.
     const [whole, longer] = rowsRead.limit.split('\n').filter(line => /^\d+: /.test(line)).map(line => line.replace(/^\d+: /, ''));
     assert.equal(whole, 'a'.repeat(HOST_READ_LINE_CHARACTERS), `The host's read no longer returns a line of ${HOST_READ_LINE_CHARACTERS} characters whole (it returned ${whole?.length}): ${rowsRead.limit.slice(0, 200)}`);
     assert.equal(longer, 'b'.repeat(HOST_READ_LINE_CHARACTERS + 1),

@@ -17,6 +17,7 @@ const pr = (extra = {}) => ({ pullRequestId: 123, status: 'active', title: 'T', 
 const iterations = [{ id: 1, sourceRefCommit: { commitId: 'd'.repeat(40) }, commonRefCommit: { commitId: M } },
   { id: 2, sourceRefCommit: { commitId: H }, commonRefCommit: { commitId: M }, targetRefCommit: { commitId: T } }];
 const run = () => ({ id: 'run1', controller: new AbortController() });
+const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
 const client = (azure, options = {}) => createAzureClient({ organization: options.organization ?? 'org', pat: FAKE_PAT, queue: createToolQueue({ concurrency: 2, timeoutMs: options.timeoutMs ?? 2000 }),
   retryDelayMs: 1, fetch: options.fetch ?? azure.fetch, onCall: options.onCall, maxArchiveBytes: options.maxArchiveBytes, transport: options.transport });
 
@@ -63,7 +64,6 @@ test('enum, iteration and binary helpers', () => {
 });
 
 test('markers are found in live comments only', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
   const found = markersInThreads([
     { id: 1, comments: [{ content: `a ${marker('a')}` }] },
     { id: 2, isDeleted: true, comments: [{ content: marker('b') }] },
@@ -73,7 +73,6 @@ test('markers are found in live comments only', () => {
 });
 
 test('a marker is the thread\'s whose opening comment holds it, whatever order the threads are listed in', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
   const threads = [
     // A reply that quotes the comment of thread 8.
     { id: 7, comments: [{ id: 1, parentCommentId: 0, content: `own ${marker('a')}` }, { id: 2, parentCommentId: 1, content: `As in ${marker('b')}` }] },
@@ -99,7 +98,7 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
 });
 
 test('a thread that is still open is one that AZPR opened, whose opening comment is still there with its marker and that nobody closed', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`, opened = (id, sign, more = {}) => ({ id, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: `own ${marker(sign)}` }], ...more });
+  const opened = (id, sign, more = {}) => ({ id, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: `own ${marker(sign)}` }], ...more });
   const open = threads => [...openThreads(threads)].map(([id, markers]) => [id, [...markers]]);
   assert.deepEqual(open([opened(1, 'a'), opened(2, 'b', { status: 'pending' }), opened(3, 'c', { status: 'Active' }), opened(4, 'd', { status: 1 }), opened(5, 'e', { status: 6 })]),
     ['a', 'b', 'c', 'd', 'e'].map((sign, index) => [index + 1, [marker(sign)]]), 'Active and pending, as the service writes them and as numbers.');
@@ -311,7 +310,7 @@ test('client timeouts abort the request, retry reads and mark writes uncertain',
   const r = run();
   const snapshot = await c.snapshot(r, target);
   let aborted = 0;
-  const hang = (_call, _state) => new Promise(() => {});
+  const hang = () => new Promise(() => {});
   azure.state.fail.threads = hang;
   const original = azure.fetch;
   const watching = client(azure, { timeoutMs: 30, fetch: (url, init) => { init.signal.addEventListener('abort', () => aborted++); return original(url, init); } });
@@ -340,7 +339,7 @@ test('file reads: exact text, binary detection, oversized files and a per-run ca
 test('commits: messages reach the snapshot shortened; an unreadable list is a warning, not a failure', async () => {
   const long = 'Use list schema for bare MutableSequence\n\n' + 'detail '.repeat(200);
   const azure = fakeAzure({ commits: [{ commitId: 'c'.repeat(40), comment: long }, { commitId: 'd'.repeat(40), comment: 'Second', commentTruncated: true }, { commitId: 'e'.repeat(40), comment: '  ' }] });
-  const snapshot = await client(azure).snapshot(run(), { ...target, organization: 'org' });
+  const snapshot = await client(azure).snapshot(run(), target);
   assert.equal(snapshot.commits.length, 2, 'Empty messages are left out.');
   assert.equal(snapshot.commits[0].id, 'c'.repeat(12));
   assert.match(snapshot.commits[0].message, /^Use list schema for bare MutableSequence\n\ndetail [\s\S]* \[…\]$/);
@@ -357,8 +356,8 @@ test('commits: messages reach the snapshot shortened; an unreadable list is a wa
 
 test('repository archives download as zip at a commit and stop at the size limit without reading the rest', async () => {
   const azure = fakeAzure({ files: ['/src/a.ts'], sources: { '/src/a.ts': 'export const a = 1;\n' } });
-  const snapshot = azure.snapshot();
-  const archive = await client(azure).archive(run(), { projectId: 'pid', repositoryId: 'rid', ...snapshot }, snapshot.head);
+  const snapshot = { projectId: 'pid', repositoryId: 'rid', head: azure.state.head };
+  const archive = await client(azure).archive(run(), snapshot, snapshot.head);
   assert.ok(archive.bytes.length > 22);
   const [call] = azure.callsTo('items');
   assert.equal(call.query.$format, 'zip');
@@ -367,10 +366,10 @@ test('repository archives download as zip at a commit and stop at the size limit
   let pulled = 0;
   const endless = new ReadableStream({ pull(controller) { pulled++; controller.enqueue(new Uint8Array(8 * 1024 * 1024)); } });
   const huge = await client(azure, { fetch: async () => new Response(endless, { status: 200, headers: { 'content-type': 'application/zip' } }) })
-    .archive(run(), { projectId: 'pid', repositoryId: 'rid', ...snapshot }, snapshot.head);
+    .archive(run(), snapshot, snapshot.head);
   assert.equal(huge.tooLarge, true);
   assert.ok(pulled < 20, 'Reading stops right after the limit.');
-  const capped = await client(azure, { maxArchiveBytes: 22 }).archive(run(), { projectId: 'pid', repositoryId: 'rid', ...snapshot }, snapshot.head);
+  const capped = await client(azure, { maxArchiveBytes: 22 }).archive(run(), snapshot, snapshot.head);
   assert.equal(capped.tooLarge, true, 'The limit comes from azure.archiveMegabytes.');
 });
 
@@ -425,13 +424,13 @@ test('proxy, TLS and connection failures are classified with what to change', as
   const altName = failing(() => { throw bun('ERR_TLS_CERT_ALTNAME_INVALID', 'altname'); });
   await assert.rejects(altName.c.threads(run(), snapshot), error => error.kind === 'tls');
 
-  // Bun's ConnectionRefused: reads retry, writes are known not to have been sent, and the hint names the proxy setting.
-  const refused = failing(() => { throw bun('ConnectionRefused', 'Unable to connect. Is the computer able to access the url?'); });
+  // A refused connection: reads retry, writes are known not to have been sent, and the hint names the proxy setting.
+  const refused = failing(() => { throw bun('ECONNREFUSED', 'Unable to connect. Is the computer able to access the url?'); });
   await assert.rejects(refused.c.threads(run(), snapshot), error => error.kind === 'network' &&
-    error.message === 'Azure DevOps PR threads failed: network error (ConnectionRefused) after 3 attempts. If this network reaches dev.azure.com only through a proxy, set azure.proxy.');
+    error.message === 'Azure DevOps PR threads failed: network error (ECONNREFUSED) after 3 attempts. If this network reaches dev.azure.com only through a proxy, set azure.proxy.');
   assert.equal(refused.calls(), 3);
   await assert.rejects(refused.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === false && /set azure\.proxy\.$/.test(error.message));
-  const viaProxy = failing(() => { throw bun('ConnectionRefused', 'Unable to connect.'); }, proxy);
+  const viaProxy = failing(() => { throw bun('ECONNREFUSED', 'Unable to connect.'); }, proxy);
   await assert.rejects(viaProxy.c.threads(run(), snapshot), error => /after 3 attempts\. Check that the proxy http:\/\/10\.1\.2\.3:80 \(azure\.proxy\) is reachable\.$/.test(error.message));
   const reset = failing(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); });
   await assert.rejects(reset.c.createThread(run(), snapshot, { kind: 'summary', content: 'x' }), error => error.uncertain === true && !/azure\.proxy/.test(error.message),
@@ -525,7 +524,6 @@ test('listed files keep the blob IDs as written, mark a path that two entries gi
   ]);
   // The files a snapshot lists are the same paths, in the same order, without the IDs.
   assert.deepEqual([...changedFiles([{ item: { path: '/src/a.ts', objectId: up, originalObjectId: was }, changeType: 'edit' }]).values()], [{ path: '/src/a.ts', changeType: ['edit'] }]);
-  assert.deepEqual([...listedFiles(null)], []);
 });
 
 test('the paths a change list names: every path field of every entry, folders among them, and which entries name more than one', () => {
@@ -540,7 +538,6 @@ test('the paths a change list names: every path field of every entry, folders am
   ];
   assert.deepEqual(namedPaths(entries), ['/a.ts', '/b.ts', '/old/b.ts', '/c.ts', '/old/c.ts', '/gone.ts', '/dir', '/old-dir', '/same.ts']);
   assert.deepEqual(renamedPaths(entries), [['/b.ts', '/old/b.ts'], ['/c.ts', '/old/c.ts'], ['/dir', '/old-dir']]);
-  assert.deepEqual([namedPaths(undefined), renamedPaths('none')], [[], []]);
 });
 
 test('what a snapshot was built from is kept beside it: in neither the snapshot nor a copy or a saved form of it', () => {

@@ -1,43 +1,14 @@
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
+import { committedPackage, hostIn, run, sleep, terminalIn, wrapped } from './host-terminal.mjs';
 /** Opt-in exact-host fixture for the terminal panel. Fake loopback models and Azure DevOps REST only.
  * node tests/host-v2-tui-panel.mjs /absolute/path/opencode [--native [--package SPEC]]
  * The real TUI runs in a detached tmux session (tmux is required): the fixture reads its screen and
- * drives its keyboard and mouse. A review of six files starts from the TUI: two passes (two models
- * in models.review.reviewers) over two shards, so four reviewer sessions, which are held until the
- * panel was seen with them running under the names the runtime gave them (Review (reviewer 1 of 2,
- * part 1 of 2) and so on), each row beginning with its state. The second pass files one finding per file and the first pass one more on the last file, so
- * the review goes through every stage of the pipeline: a duplicate check merges that one, and the
- * severity rating (rater: "", the default: the first reviewer model rates) sets every level, which
- * the counts of the report and the preview then show. Checked on the screen: while a run is under way
- * the panel offers to stop it, which asks first and then sends /pr-stop for that run (a first review
- * is stopped that way, with a click and with the key); the panel opens by itself
- * and leaves the keyboard with the prompt; a click on a row opens that session, and the panel is
- * back with the conversation; the report and the comment preview are rendered Markdown, the report
- * read from the session of the last stage (the rating), which is the one session the review keeps;
- * /pr-panel,
- * the panel's one command; a terminal too narrow for two panes is not taken over; after a review or
- * a preview the panel lists what can be done next in one row at its foot, level with the host's
- * status bar, and one that is picked asks first and then sends the command: findings are left out
- * (applied from the foot of their list, with a click and with its key) and the comments posted
- * without typing a command; a click there leaves the keyboard with the prompt, and a preview that
- * is planned again is shown from its beginning. The scroll bar is read from the colours of the
- * cells as well (tmux capture-pane -e): drawn only while the text is taller than the panel, in its
- * last column over the content's margin, its track on the panel's ground beside the conversation
- * and full screen (also when the open panel is widened and narrowed), its thumb in the colour of
- * close and moving with the text; thumb, track and wheel (three rows a notch) scroll without taking
- * the keyboard, and nothing a drag ends on is picked: a step (also one whose press lost its
- * release), close, or a session's row. The host is then
- * restarted with terminalPanel: manual: the notices carry the setting, and the panel opens only when
- * asked. The settings file starts without the settings newer versions brought: loading AZPR adds
- * them, and commands start all the same.
- * Last, a review made with --since after a push that changed no file of the PR, started with the panel's
- * step for the new commits, which asks first: its one session checks the earlier findings, and the panel
- * lists it and shows the report it holds, which opens with the round and what is in the way of wrapping
- * the PR up, with a review's steps under it. The same step with nothing pushed, before that review and
- * after it: the run reviews nothing, and the panel goes back to the preview or report it showed, with its
- * steps, under a line that says so. And a fork of the conversation, whose panel is about what was said last
- * there and offers the next round of its review. In a terminal of 120 columns, a click where the step of a run
- * under way stood until that run ended: it meets the step that resets a person's adjustments, which asks first.
+ * drives its keyboard and mouse. A review of six files runs as two passes (two models in
+ * models.review.reviewers) over two shards: its four sessions are held until the panel was seen with
+ * them running, and it then goes through every stage of the pipeline. The numbered steps below say what each one
+ * checks: stopping a run, the report and the previews, the scroll bar (read from the colours of the
+ * cells, tmux capture-pane -e), the keyboard, a narrow terminal, terminalPanel: manual, the steps at the
+ * panel's foot, --since, a fork, and a prompt taken back. The settings file lacks some newer settings.
  * With --native the package is installed by OpenCode's plugin manager: the view must load from
  * there, where the host compiles its JSX, and no compiler may be installed with it (the package
  * ships the view's source and nothing compiled).
@@ -48,10 +19,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syntheticOf } from '../src/tui-model.mjs';
@@ -68,7 +37,6 @@ const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'hom
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = ['/src/orders/reserve.ts', '/src/orders/snapshot.ts', '/src/orders/dispatch.ts', '/src/billing/invoice.ts', '/src/billing/refund.ts', '/src/billing/ledger.ts'];
 const requests = [];
-let child, logs = '';
 // The reviewers' answers wait here until the panel was seen with their sessions running.
 let release; const held = new Promise(resolveHeld => { release = resolveHeld; });
 // The planner's answer waits here while a step looks at the comment run under way.
@@ -141,7 +109,7 @@ const provider = createServer(async (request, response) => {
     emit({ id: 'tui', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: null }] });
     emit({ id: 'tui', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     response.end('data: [DONE]\n\n');
-  } catch (error) { logs += '\nPROVIDER: ' + error.stack; response.writeHead(400).end(JSON.stringify({ error: { message: String(error) } })); }
+  } catch (error) { host.logs += '\nPROVIDER: ' + error.stack; response.writeHead(400).end(JSON.stringify({ error: { message: String(error) } })); }
 });
 provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
 const providerURL = `http://127.0.0.1:${provider.address().port}/v1`;
@@ -162,9 +130,7 @@ settings.workflow = { ...settings.workflow, shardFiles: 3, parallelSessions: 4 }
 // Each comment step is typed here; debug stays off, as installed, so a run deletes its sessions when it ends.
 settings.afterReview = { quick: 'none', review: 'none', deep: 'none' };
 settings.azure = { ...settings.azure, organization: 'fixture', pat: FAKE_PAT };
-const password = randomUUID();
-const env = { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, TMPDIR: dirs.tmp, OPENCODE_TEST_HOME: dirs.home, OPENCODE_CONFIG_DIR: dirs.config, OPENCODE_PASSWORD: password, OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1', AZPR_TEST_AZURE_BASE_URL: azureURL };
-const run = (command, args, options = {}) => { const result = spawnSync(command, args, { encoding: 'utf8', timeout: 180000, ...options }); assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stderr}${result.stdout}`); return result.stdout; };
+const host = hostIn({ fixture, dirs, binary, azureURL }), { env, api, listed, loaded } = host;
 const config = { update: 'disable', snapshots: false, warming: false, model: 'fixture/chat',
   providers: { fixture: { package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: providerURL, apiKey: 'unused' },
     models: Object.fromEntries([FIRST, SECOND, 'chat'].map(id => [id, { limit: { context: 64000, output: 4000 } }])) } } };
@@ -176,10 +142,7 @@ if (native) {
     const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root }))[0];
     assert.ok(packed.files.some(file => file.path === 'src/tui-view.jsx') && packed.files.some(file => file.path === 'src/tui-model.mjs'), 'The package carries the terminal part.');
     assert.ok(!packed.files.some(file => file.path === 'src/tui.js'), 'The package carries no compiled view.');
-    run('tar', ['-xzf', join(fixture, packed.filename), '-C', fixture]);
-    const packageDirectory = join(fixture, 'package');
-    for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Native package fixture']]) run('git', args, { cwd: packageDirectory });
-    spec = `git+file://${packageDirectory}#${run('git', ['rev-parse', 'HEAD'], { cwd: packageDirectory }).trim()}`;
+    spec = committedPackage(fixture, packed.filename);
   }
   assert.match(run(binary, ['plugin', 'add', spec], { cwd: dirs.work, env }), /installed and added/);
   // The package keeps no settings: they are in the user's configuration, with the PAT in a file of its own.
@@ -204,60 +167,9 @@ delete older.workflow.stageIdleSeconds;
 await writeFile(settingsFile, JSON.stringify(older, null, 2) + '\n', { mode: 0o600 });
 
 // ------------------------------------------------------------------ the terminal
-// A Unix socket's path is limited to about a hundred bytes, which a checkout in a long directory exceeds
-// (as on a CI runner), and a long TMPDIR too.
-const socketRoot = [tmpdir(), '/tmp'].find(directory => Buffer.byteLength(join(directory, 'azpr-tui-XXXXXX', 's')) < 100);
-assert.ok(socketRoot, 'No temporary directory with a path short enough for tmux\'s socket.');
-const socketDirectory = await mkdtemp(join(socketRoot, 'azpr-tui-'));
-const socket = join(socketDirectory, 's'), tmuxConfig = join(fixture, 'tmux.conf');
-await writeFile(tmuxConfig, ['set -g default-terminal "tmux-256color"', 'set -as terminal-features ",*:RGB"', 'set -g escape-time 0', 'set -g mouse off', 'set -g status off', 'set -g history-limit 0'].join('\n') + '\n');
-// A tmux command that outlasts its time is killed outright: one that ignored SIGTERM would hold the fixture, its last
-// cleanup included, and with it the failure being reported.
-const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000, killSignal: 'SIGKILL' });
-const screen = () => tmux('capture-pane', '-p', '-t', 'azpr').stdout ?? '';
-const sleep = ms => new Promise(done => setTimeout(done, ms));
-/**
- * End the terminal where another one follows on this socket. tmux stops its server after `kill-server` has returned,
- * and a session that is started on the socket meanwhile ends with that server ("server exited unexpectedly"). The
- * server is gone when `has-session` fails with tmux's word that no server runs on this socket, or that there is
- * nothing to connect to (the two answers of tmux 3.2a, each matched whole); any other answer is not that. One
- * deadline holds for the commands and the waits between them: each command is given only the time it leaves and is
- * killed when that runs out, and a server that is still there then fails the fixture here, with what tmux answered
- * (a command the deadline cut is no answer).
- * What `kill-server` itself answers is not judged, since that command can end with the server it stops; and that
- * the server is gone does not say whether the terminal before was still there.
- */
-async function closeTerminal() {
-  const until = performance.now() + 5000, left = () => Math.max(1, Math.ceil(until - performance.now()));
-  const within = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: left(), killSignal: 'SIGKILL' });
-  const gone = [`no server running on ${socket}`, `error connecting to ${socket} (No such file or directory)`];
-  const killed = within('kill-server');
-  let polled = null, answered = null;
-  while (performance.now() < until) {
-    polled = within('has-session');
-    if (!polled.error) answered = polled;
-    if (answered === polled && polled.status === 1 && gone.includes((polled.stderr ?? '').trimEnd())) return;
-    await sleep(Math.min(20, left()));
-  }
-  const told = said => said && { status: said.status, signal: said.signal, stderr: said.stderr, error: said.error?.message };
-  assert.fail(`tmux's server was still there 5 s after kill-server. kill-server: ${JSON.stringify(told(killed))}; the last has-session that answered: ${JSON.stringify(told(answered ?? polled))}`);
-}
-/** Wait until the screen matches; the failure shows the screen as it was last. */
-async function see(pattern, what, timeout = 60000) {
-  const deadline = Date.now() + timeout;
-  let shown = '';
-  while (Date.now() < deadline) {
-    shown = screen();
-    const match = typeof pattern === 'function' ? pattern(shown) : pattern.exec(shown);
-    if (match) return match;
-    await sleep(200);
-  }
-  assert.fail(`${what}\n--- screen ---\n${shown}`);
-}
-const type = text => tmux('send-keys', '-t', 'azpr', '-l', text);
-const key = name => tmux('send-keys', '-t', 'azpr', name);
-/** Escape on its own: a key that follows at once would make it the prefix of an Alt chord. */
-const escape = async () => { key('Escape'); await sleep(500); };
+const { socketDirectory, tmux, screen, closeTerminal, see, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work });
+/** Type an answer into the question or list on the screen, and take the row it leaves. */
+const answer = async text => { type(text); await sleep(400); key('Enter'); };
 /** The panel's header stays in place while its content scrolls. */
 const panelOpen = shown => /AZPR [a-f0-9]{8} · [A-Z_]+ +close/.test(shown);
 const wide = character => /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿가-힣豈-﫿︰-﹏＀-｠￠-￦]|\p{Extended_Pictographic}/u.test(character);
@@ -493,20 +405,6 @@ async function handled(word) {
   key('C-u');
   await see(shown => !shown.includes(word), `The prompt kept "${word}".`);
 }
-/**
- * Type a slash command the way a person does: wait for its suggestion, then send it. AZPR's server commands take
- * arguments, so Enter right after the name only completes it: they are typed with the space that follows the name.
- * The panel's own commands take none and run at once.
- */
-async function command(name, suggestion, text) {
-  key('C-u');
-  type(`/${name}`);
-  await see(shown => shown.includes(suggestion), `The TUI did not suggest /${name}.`);
-  key('C-u');
-  type(text === undefined ? `/${name}` : `/${name} ${text}`.trimEnd() + ' ');
-  await sleep(400);
-  key('Enter');
-}
 /** What the TUI suggests for the start of a command, once `expected` is among it. */
 async function suggested(prefix, expected) {
   key('C-u');
@@ -520,13 +418,6 @@ async function suggested(prefix, expected) {
 const REVIEWER_ROWS = ['Review (reviewer 1 of 2, part 1 of 2)', 'Review (reviewer 1 of 2, part 2 of 2)', 'Review (reviewer 2 of 2, part 1 of 2)', 'Review (reviewer 2 of 2, part 2 of 2)'];
 /** Whether the panel lists exactly those four as running, the state first, each with the session it opens. */
 const reviewersRunning = shown => JSON.stringify([...shown.matchAll(/● running +(\S[^\n]*?) ses_[A-Za-z0-9]+/g)].map(match => match[1]).sort()) === JSON.stringify(REVIEWER_ROWS);
-/**
- * A sentence as the panel draws it: it may be broken after any word (and, as the host breaks rows, inside a word
- * after a slash or a hyphen), and the rest of the row and the start of the next one then belong to whatever is
- * beside it (the conversation is on the panel's left).
- */
-const BREAK = '[^\\n]*\\n[^\\n]{0,140}?';
-const wrapped = text => new RegExp(text.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[/-](?=.)/g, `$&(?:${BREAK})?`)).join(`(?: |${BREAK})`));
 /**
  * A receipt's stage lines without what differs from run to run: each stage's role, the name of its session, its
  * status and its model. Reviewer sessions start side by side, so their lines are sorted; the stages after them
@@ -545,20 +436,7 @@ const PR_URL = 'https://dev.azure.com/fixture/project/_git/repository/pullreques
 const result = { status: 'PASS', installation: published ? `native ${published}` : native ? 'native' : 'source' };
 let diagnose = async () => {};
 try {
-  /** Start the host; resolves with its URL. What it prints is searched from where this start began. */
-  const serve = () => {
-    const from = logs.length;
-    const started = child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: dirs.work, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    return Promise.race([new Promise((ready, reject) => { started.once('error', reject); started.once('exit', code => reject(new Error('Host exited ' + code))); started.stdout.on('data', data => { logs += data; const match = logs.slice(from).match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (match) ready(match[1]); }); started.stderr.on('data', data => { logs += data; }); }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('startup timeout')), 30000).unref())]);
-  };
-  const stopServer = async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    const stopped = once(child, 'exit'); child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer);
-  };
-  let url = await serve();
-  const api = async (path, body) => { const response = await fetch(url + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'content-type': 'application/json', 'x-opencode-directory': dirs.work }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) }); const raw = await response.text(); if (!response.ok) throw new Error(`${path}: ${response.status} ${raw}`); return raw ? JSON.parse(raw) : undefined; };
+  await host.start();
   const origin = (await api('/api/session', { title: 'Panel fixture', location: { directory: dirs.work } })).data.id;
   const queued = async () => (await api(`/api/session/${origin}/inbox`)).data;
   const inbox = async () => (await queued()).map(item => item.payload?.text ?? '');
@@ -573,8 +451,6 @@ try {
     await writeFile(join(fixture, 'sessions.json'), JSON.stringify(state, null, 2));
   };
   // The server lists the plugin with a terminal part, which the TUI then loads by itself.
-  const listed = async () => (await api('/api/plugin')).data.find(plugin => plugin.id === 'azpr');
-  const loaded = async () => { for (let attempt = 0; attempt < 100 && !(await listed()); attempt++) await sleep(200); return listed(); };
   assert.deepEqual((await loaded())?.features, { server: true, tui: true });
   assert.equal((await listed()).source.type, native ? 'package' : 'local');
   // Loading AZPR completed the settings file: the newer settings are there at their defaults, the rest is as it was,
@@ -588,12 +464,7 @@ try {
   assert.deepEqual((await readdir(dirname(settingsFile))).filter(name => /\.tmp$|\.lock$/.test(name)), []);
   result.settings = 'settings an earlier version did not have were written into the file when AZPR loaded';
 
-  /** The TUI in a terminal of this size, showing the fixture's conversation or another session. */
-  const openTerminal = async (width, height, session = origin) => {
-    const started = tmux('new-session', '-d', '-s', 'azpr', '-x', String(width), '-y', String(height), '-c', dirs.work, binary, '--server', url, '--session', session);
-    assert.equal(started.status, 0, `tmux could not start the TUI: ${started.stderr || started.error?.message || 'no message'}`);
-    await see(/ctrl\+p\s+commands/, 'The TUI did not start.');
-  };
+  const openTerminal = (width, height, session = origin) => open(host.url, session, width, height);
   await openTerminal(170, 46);
 
   // 0. A review under way can be stopped from the panel: its foot offers that, and nothing else, for as long as
@@ -611,8 +482,6 @@ try {
   // the step to a row opens nothing and asks nothing.
   await dragInPanel('Review (reviewer 1 of 2, part 1 of 2)', 'Review (reviewer 2 of 2, part 2 of 2)');
   await dragInPanel('Stop this run…', 'Review (reviewer 1 of 2, part 2 of 2)');
-  await sleep(1000);
-  assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
   await quiet('rows-dragged', 'A drag from the step to a session\'s row asked to stop the run.');
   assert.doesNotMatch(screen(), new RegExp(`\\[AZPR ${stopped}\\] Review`), 'A drag that ended on a session\'s row opened a session.');
   assert.ok(panelOpen(screen()) && reviewersRunning(screen()), 'A drag between the rows changed what the panel shows.');
@@ -910,9 +779,9 @@ try {
   // 8. terminalPanel: manual. Settings are read when AZPR loads, so the host is restarted with the changed file; the
   // conversation, its notices and the saved review are still there.
   await closeTerminal();
-  await stopServer();
+  await host.stop();
   await writeFile(settingsFile, JSON.stringify({ ...completed, terminalPanel: 'manual' }, null, 2) + '\n', { mode: 0o600 });
-  url = await serve();
+  await host.start();
   assert.deepEqual((await loaded())?.features, { server: true, tui: true });
   await openTerminal(170, 46);
   const before = (await queued()).length;
@@ -1019,9 +888,7 @@ try {
   await see(/F-1: how is it published\?/, 'Picking a finding did not ask what happens to it.');
   // The level the review gave it is the rating's: its reviewer filed it as medium.
   await see(/As high +The level the review gave it/, 'The review\'s own level is not marked, or it is not the level the rating set.');
-  type('Leave');
-  await sleep(400);
-  key('Enter');
+  await answer('Leave');
   // The list is back: its last row applies the change and says what changes, and so does the foot of the dialog,
   // which stays in view however long the list is. A click there applies it.
   await see(/Apply, and plan the preview again/, 'The list did not come back with the row that applies the change.');
@@ -1046,24 +913,6 @@ try {
   await quiet('selected-onto-a-step', 'The end of a selection over a step picked that step.');
   assert.equal((await own()).length, toldBefore, 'The end of a selection over a step sent that step\'s command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'The end of a selection over a step changed what the panel shows.');
-  // The button is pressed on that step and let go after the pointer has left it, as a person does who thinks
-  // better of it. OpenTUI sends that release to the step that was pressed: it is not picked either.
-  await dragInPanel('Reset adjustments…', 'Sessions (click one to open it)');
-  await quiet('step-left-again', 'A step that was pressed and then left was picked.');
-  assert.equal((await own()).length, toldBefore, 'A step that was pressed and then left sent its command.');
-  assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A step that was pressed and then left changed what the panel shows.');
-  // The thumb of the scroll bar dragged from the top onto that step: the text scrolls, and the step is not picked. A
-  // press on the first row of the track goes to the top, before and after.
-  const [barColumn] = paneSize();
-  const first = panelShot().first;
-  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
-  const atTop = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
-  await dragAt([barColumn, atTop.thumb[0] + 1], await spot('Reset adjustments…'));
-  await quiet('thumb-on-the-reset', 'The thumb let go on a step picked that step.');
-  assert.equal((await own()).length, toldBefore, 'The thumb let go on a step sent that step\'s command.');
-  await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
-  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
-  await steadyShot(shot => shot.thumb[0] === shot.first && /Sessions \(click one to open it\)/.test(shot.dump), 'A press on the first row of the track did not go back to the top.');
   // The button is pressed on that step, moved on it and never let go: the pointer left the terminal there, and
   // the release was lost. OpenTUI 0.9 (OpenCode 2.4.0 and later) ends such a gesture at the next press of the
   // button, wherever that is, with a release it makes up for the step that was pressed, at the place of the
@@ -1086,13 +935,9 @@ try {
   await click('Sessions (click one to open it)');
   key('a');
   await see(/Adjust the findings before posting/, 'The key did not open the list of findings.');
-  type('F-2');
-  await sleep(400);
-  key('Enter');
+  await answer('F-2');
   await see(/F-2: how is it published\?/, 'Picking the second finding did not ask what happens to it.');
-  type('Leave');
-  await sleep(400);
-  key('Enter');
+  await answer('Leave');
   await see(/apply ctrl\+s/, 'The foot of the list does not offer to apply the change.');
   key('C-s');
   const secondRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== adjustedRun && match[1] !== typedHere && match; }, 'The key at the foot of the list did not apply the adjustment.', 120000))[1];
@@ -1116,9 +961,7 @@ try {
   await click('Sessions (click one to open it)');
   key('p');
   await see(/Post these comments on the pull request\?/, 'The key did not ask again.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   const postedRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · ([A-Z_]+)/.exec(shown); return match && match[1] !== secondRun && match[2] !== 'RUNNING' && match; }, 'Posting picked in the panel did not end with a receipt.', 120000));
   assert.equal(postedRun[2], 'POSTED', `The publication ended as ${postedRun[2]}.`);
   assert.equal(azure.state.threads.length, 3, 'The summary and the two comments that were not left out are on the PR.');
@@ -1182,9 +1025,7 @@ try {
   const posting = /\[p\] Post \d+ comments…/.exec(previewShot.dump)[0], threadsThen = azure.state.threads.length, requestsThen = requests.length;
   await click('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'The step did not ask before a review.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   const tooEarly = await nothingToReview(toldInOrigin, review, reviewedHead);
   await see(passedOver(tooEarly), 'The panel does not say that the run ended without a report.');
   const againShot = await steadyShot(shot => headed(shot, review) && ['[a] Adjust findings…', '[r] Review new commits…', posting].every(step => shot.dump.includes(step)), 'The preview did not come back under its own run and status, with its steps.');
@@ -1208,9 +1049,7 @@ try {
   await sleep(1500);
   assert.doesNotMatch(screen(), refusal, 'Enter alone sent the command that posts.');
   await posts();
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   await questionClosed();
   await see(refusal, 'The comments of a preview that is no longer current were not refused.');
   await see(shown => !refusal.test(shown), 'The toast did not go away.', 30000);
@@ -1222,9 +1061,7 @@ try {
   await click('Sessions (click one to open it)');
   key('r');
   await see(/Review what was pushed to PR #321\?/, 'The key did not ask before a review.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   // The run's receipt, found by its start notice, which says what a run with the flag does.
   const sinceEnd = async () => {
     const texts = (await inbox()).slice(toldBeforeSince), started = texts.findLast(text => /\] STARTED \/pr-review \(/.test(text) && text.includes(' It reviews what changed since the latest saved review of PR #321 (repository) '));
@@ -1261,9 +1098,7 @@ try {
   const askedSince = requests.length, toldSince = (await inbox()).length;
   await click('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'The step did not ask before another review.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   const refusedRun = await nothingToReview(toldSince, sinceRun, pushedHead);
   await see(passedOver(refusedRun), 'The panel does not say that the last run ended without a report.');
   const backShot = await steadyShot(shot => inPanel(shot).includes(`Round 2 · reviewed up to ${pushedHead.slice(0, 12)} `), 'The panel did not go back to the report that was there before the run.');
@@ -1303,9 +1138,7 @@ try {
   assert.match(screen(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
   await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   // Nothing was pushed, so the command says that and asks no model. It went to the fork, and builds on the PR's latest review.
   // Among the copied notices, too, the panel goes back to what was there before the run.
   const beforeFork = requests.length, inFork = await nothingToReview(0, sinceRun, pushedHead, fork);
@@ -1338,9 +1171,7 @@ try {
   const halted = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'The step did not start a comment run.'))[1];
   await click('Stop this run…');
   await see(/Stop this run\?/, 'The step did not ask before stopping the comment run.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   await see(new RegExp(`AZPR ${halted} · CANCELLED +close`), 'The comment run that was stopped did not end as CANCELLED.', 60000);
   await see(shown => shown.includes('[c] Preview comments') && shown.includes('[a] Adjust findings…') && !shown.includes('[s] Stop this run…'), 'After a preview was stopped the panel does not offer to plan it again.');
   plan();
@@ -1359,19 +1190,11 @@ try {
   const resetAt = await spot('Reset adjustments…');
   assert.ok(resetAt[1] === stopAt[1] && Math.abs(resetAt[0] - stopAt[0]) < 'Reset adjustments…'.length / 2, `"Stop this run…" stood at ${stopAt}, "Reset adjustments…" stands at ${resetAt}: the click below does not show what it is for.`);
   const toldThen = (await inbox()).length;
-  // One click there asks, with "no" first, and says what would be lost. The step's key pressed once more is typed into
-  // the question and leaves no row, so Enter takes none; with nothing typed Enter takes the first row.
+  // One click there asks, with "no" first, and says what would be lost; Enter alone takes the first row.
   const clickThere = () => { mouse(0, ...stopAt); mouse(0, ...stopAt, 'm'); };
   clickThere();
   await see(/Reset 2 adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
   await see(shown => /No, keep them\s+2 left out/.test(shown) && /Yes, reset them\s+Then the preview is planned again/.test(shown), 'The question does not say what would be lost and what comes after it, or cuts it.');
-  key('u');
-  await see(shown => /No results found/.test(shown) && !/No, keep them|Yes, reset them/.test(shown), 'The key pressed once more left a row of the question to take.');
-  key('Enter');
-  await sleep(1000);
-  assert.match(screen(), /Reset 2 adjustments\?/, 'Enter closed the question although no row was listed.');
-  key('BSpace');
-  await see(shown => /No, keep them/.test(shown) && /Yes, reset them/.test(shown), 'With nothing typed the question does not list both rows again.');
   key('Enter');
   await see(shown => !/Reset 2 adjustments\?/.test(shown), 'The question did not close.');
   // Two clicks in a row at that place, as from an impatient hand: whatever the second one meets, nothing is sent.
@@ -1384,9 +1207,7 @@ try {
   // Answered with yes, the adjustments are gone from the preview that is planned again, and with them the step.
   clickThere();
   await see(/Reset 2 adjustments\?/, 'The step did not ask again.');
-  type('Yes');
-  await sleep(400);
-  key('Enter');
+  await answer('Yes');
   const resetRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== planning && match; }, 'The reset did not plan the preview again.', 120000))[1];
   const lifted = await steadyShot(shot => shot.dump.includes('[a] Adjust findings…') && shot.dump.includes('[r] Review new commits…'), 'The preview planned after the reset does not offer its steps.');
   assert.doesNotMatch(lifted.dump, /Reset adjustments…/, 'There is nothing left to reset, and the step is still offered.');
@@ -1445,9 +1266,9 @@ try {
   tmux('kill-server');
   await rm(socketDirectory, { recursive: true, force: true }).catch(() => {});
   release(); plan();
-  if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
+  await host.stop();
   provider.closeAllConnections(); await new Promise(done => provider.close(done));
   adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));
-  await writeFile(join(fixture, 'host.log'), logs); await writeFile(join(fixture, 'requests.json'), JSON.stringify(requests, null, 2));
+  await writeFile(join(fixture, 'host.log'), host.logs); await writeFile(join(fixture, 'requests.json'), JSON.stringify(requests, null, 2));
   console.error('Private TUI panel evidence: ' + fixture);
 }

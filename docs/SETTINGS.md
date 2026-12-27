@@ -312,9 +312,8 @@ restart the OpenCode service.
 | `debug.enabled` / `debug.directory` / `debug.keepRuns` | `false` / `""` / `20` run directories kept (`0` keeps all); see [debugging](DEBUGGING.md). |
 
 `steps`, `maxStageCharacters`, `structuredOutput`, `comments`,
-`auxiliaryModels`, `outputRetries`, `verification` and `shellToolPermission`
-are unsupported and rejected. `mcp` is retired: a file that still has it is
-refused, with what to move into `azure`. The model settings of 0.4.x
+`auxiliaryModels`, `outputRetries`, `verification`, `shellToolPermission` and
+`mcp` are unsupported and rejected. The model settings of 0.4.x
 (`models.<mode>.functional`, `risk` and `verifier`, `models.quick.reviewer`,
 `models._help`) and `workflow.shardFindings` are unknown settings in a
 version-3 file, and a version-2 file is refused (see

@@ -34,10 +34,9 @@ export const NATIVE_TOOL_PERMISSIONS = Object.freeze({
   webfetch: 'deny', websearch: 'deny', question: 'deny',
   opencode_session_rename: 'deny', opencode_session_move: 'deny', opencode_models: 'deny',
 });
-export const BLOCKED_NATIVE_TOOLS = Object.freeze(Object.keys(NATIVE_TOOL_PERMISSIONS));
-export const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
+const SHELL_MODES = Object.freeze(['deny', 'ask', 'inherit']);
 // Native tools the private roles may use besides AZPR's own Azure DevOps tools; the severity rating may not.
-export const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
+const READ_TOOLS = Object.freeze(['read', 'glob', 'grep']);
 
 // One pipeline for every mode: reviewer passes, a duplicate check, a severity rating, comment planning; with
 // --since, beside the reviewer passes, a check of what became of the earlier review's findings.
@@ -60,14 +59,13 @@ const stages = {
   rating: { slot: 'rater', prompt: 'rating', format: 'rating', kind: 'rating', order: 3, label: 'Severity rating', tools: 'repository' },
   'comment-plan': { slot: 0, prompt: 'comment-plan', format: 'comment-plan', comment: true, label: 'Comment plan' },
 };
-const STAGES = Object.freeze({ review: stages, deep: stages, quick: stages });
 export const roleFor = (mode, stage) => `azpr-${mode}-${stage}`;
-export const ROLES = Object.freeze(Object.fromEntries(MODES.flatMap(mode => Object.entries(STAGES[mode]).map(([stage, spec]) =>
+export const ROLES = Object.freeze(Object.fromEntries(MODES.flatMap(mode => Object.entries(stages).map(([stage, spec]) =>
   [roleFor(mode, stage), Object.freeze({ ...spec, mode, stage })]))));
 // Roles that no longer exist: those of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified
 // review saved by 0.4.x. Sessions that saved reviews still name stay AZPR's private sessions.
 const RETIRED_ROLES = Object.freeze(['review', 'deep'].flatMap(mode => ['functional', 'risk', 'verifier', 'comment-plan-verified'].map(stage => roleFor(mode, stage))));
-export const PROMPTS = Object.freeze([...new Set(['common', 'comment-policy', ...MODES.flatMap(mode => Object.values(STAGES[mode]).map(spec => spec.prompt))])]);
+export const PROMPTS = Object.freeze([...new Set(['common', 'comment-policy', ...Object.values(stages).map(spec => spec.prompt)])]);
 /** The reviewer roles a mode's settings use, in list order: one per entry of models.<mode>.reviewers. */
 export const reviewerRoles = (settings, mode) => settings.models[mode].reviewers.map((_, slot) => roleFor(mode, REVIEWER_STAGES[slot]));
 export const commentRole = role => ROLES[role]?.comment === true;
@@ -138,11 +136,7 @@ export const SETTING_DEFAULTS = deepFreeze({
   azure: { pat: '', patFile: '', concurrency: 6, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
   workflow: { shardFiles: 25, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 },
 });
-const DEFAULTS = Object.freeze({
-  afterReview: SETTING_DEFAULTS.afterReview,
-  azure: Object.freeze({ organization: '', ...SETTING_DEFAULTS.azure }),
-  workflow: SETTING_DEFAULTS.workflow,
-});
+const AZURE_DEFAULTS = Object.freeze({ organization: '', ...SETTING_DEFAULTS.azure });
 const withDefault = (value, fallback) => value === undefined ? fallback : value;
 
 /**
@@ -181,8 +175,7 @@ function integer(value, at, min, max) {
 /** Whether a value is a model reference as settings take one: provider/model, optionally #variant; no placeholder. */
 export const isModelReference = value => typeof value === 'string' && value.length <= 512 &&
   /^[A-Za-z0-9][A-Za-z0-9._:-]*\/[A-Za-z0-9][A-Za-z0-9._:@/+=-]*(?:#[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(value) && !/REPLACE_|YOUR_PROVIDER|YOUR_MODEL/.test(value);
-function model(value, at, optional = false) {
-  if (optional && value === '') return '';
+function model(value, at) {
   if (!isModelReference(value)) throw new Error(`${at}: select an actual provider/model ID from opencode models, optionally with a variant as provider/model#variant; do not use a display name or placeholder.`);
   return value;
 }
@@ -201,8 +194,6 @@ function raterOf(value, at) {
 }
 /** What a settings file of AZPR 0.4.x gets instead of being used. Nothing here reads such a file, and nothing rewrites it. */
 export const EARLIER_SETTINGS = 'settings.json is from AZPR 0.4.x (settings version 2), which this version does not read or change. Update it with AZPR 0.6.1, whose /pr-setup shows the update and writes it, or move the file away and run /pr-setup to set AZPR up anew.';
-/** What a request to update such a file gets, whatever file is there: the terminal part of AZPR 0.5.0 to 0.6.1 could send one. */
-export const EARLIER_UPDATE = 'This version of AZPR does not update settings of AZPR 0.4.x.';
 /** A forward proxy for Azure DevOps calls. Never echo it: it may carry credentials. */
 function proxyUrl(value) {
   const message = 'azure.proxy must be empty or a proxy URL such as http://proxy.example.com:8080, optionally with percent-encoded credentials (http://user:password@host:port), without a path, query or fragment.';
@@ -229,9 +220,6 @@ export const patProblem = value => typeof value !== 'string' || !/^[\x21-\x7e]{2
 export function validateSettings(raw) {
   // A settings file of AZPR 0.4.x is not read at all, whatever else it holds.
   if (isObject(raw) && raw.version === 2) throw new Error(EARLIER_SETTINGS);
-  if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, 'mcp')) {
-    throw new Error('settings.mcp is no longer used: AZPR calls the Azure DevOps REST API itself. Move concurrency and callTimeoutSeconds to azure, set azure.organization and azure.patFile (or azure.pat), and remove mcp.');
-  }
   keys(raw, ['$schema', 'version', 'enabled', 'models', 'debug', 'outputLanguage', 'returnReport', 'runTimeoutSeconds',
     'shell', 'progressNotices', 'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure', 'workflow'], 'settings');
   if (raw.version !== 3) throw new Error('settings.version must be 3. Use the settings example of this version; older layouts are not supported.');
@@ -250,7 +238,7 @@ export function validateSettings(raw) {
   const returnReport = withDefault(raw.returnReport, SETTING_DEFAULTS.returnReport);
   if (!['receipt', 'full'].includes(returnReport)) throw new Error('returnReport must be receipt or full.');
   const outputLanguage = languageTag(withDefault(raw.outputLanguage, SETTING_DEFAULTS.outputLanguage));
-  const debug = raw.debug === undefined ? { enabled: SETTING_DEFAULTS.debug.enabled, directory: SETTING_DEFAULTS.debug.directory } : raw.debug;
+  const debug = withDefault(raw.debug, SETTING_DEFAULTS.debug);
   keys(debug, ['enabled', 'directory', 'keepRuns'], 'debug');
   if (typeof debug.enabled !== 'boolean' || (debug.directory !== undefined &&
       (typeof debug.directory !== 'string' || /[\0\r\n]/.test(debug.directory) || debug.directory.startsWith('~')))) throw new Error('debug requires enabled (boolean) and an optional directory path; use an absolute path or a project-relative path, not ~.');
@@ -269,9 +257,9 @@ export function validateSettings(raw) {
   const terminalPanel = withDefault(raw.terminalPanel, SETTING_DEFAULTS.terminalPanel);
   if (!TERMINAL_PANEL.includes(terminalPanel)) throw new Error('terminalPanel must be auto or manual.');
   // A mode left out has the default.
-  const afterReview = { ...DEFAULTS.afterReview, ...(raw.afterReview === undefined ? {} : (keys(raw.afterReview, MODES, 'afterReview'), raw.afterReview)) };
+  const afterReview = { ...SETTING_DEFAULTS.afterReview, ...(raw.afterReview === undefined ? {} : (keys(raw.afterReview, MODES, 'afterReview'), raw.afterReview)) };
   for (const mode of MODES) if (!AFTER_REVIEW.includes(afterReview[mode])) throw new Error(`afterReview.${mode} must be none, preview or publish.`);
-  const azure = { ...DEFAULTS.azure, ...(raw.azure === undefined ? {} : (keys(raw.azure, Object.keys(DEFAULTS.azure), 'azure'), raw.azure)) };
+  const azure = { ...AZURE_DEFAULTS, ...(raw.azure === undefined ? {} : (keys(raw.azure, Object.keys(AZURE_DEFAULTS), 'azure'), raw.azure)) };
   // Never echo the PAT in an error.
   if (typeof azure.organization !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/.test(azure.organization)) {
     throw new Error('azure.organization must be your Azure DevOps organization name (the <org> in https://dev.azure.com/<org>).');
@@ -292,7 +280,7 @@ export function validateSettings(raw) {
     throw new Error('azure.caFile must be empty or the absolute path of a PEM file with CA certificates.');
   }
   if (typeof azure.verifyTls !== 'boolean') throw new Error('azure.verifyTls must be boolean.');
-  const workflow = { ...DEFAULTS.workflow, ...(raw.workflow === undefined ? {} : (keys(raw.workflow, Object.keys(DEFAULTS.workflow), 'workflow'), raw.workflow)) };
+  const workflow = { ...SETTING_DEFAULTS.workflow, ...(raw.workflow === undefined ? {} : (keys(raw.workflow, Object.keys(SETTING_DEFAULTS.workflow), 'workflow'), raw.workflow)) };
   integer(workflow.shardFiles, 'workflow.shardFiles', 1, 1000);
   integer(workflow.parallelSessions, 'workflow.parallelSessions', 1, 16);
   integer(workflow.repairAttempts, 'workflow.repairAttempts', 0, 3);
@@ -300,10 +288,10 @@ export function validateSettings(raw) {
   const idle = workflow.stageIdleSeconds;
   if (idle !== 0 && (!Number.isInteger(idle) || idle < 60 || idle > 7200)) throw new Error('workflow.stageIdleSeconds must be 0 (off) or an integer from 60 to 7200.');
   return { models, debug: { enabled: debug.enabled, directory: debug.directory ?? '', keepRuns },
-    enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
+    outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
 }
 
-export function languagePrompt(role, language) {
+function languagePrompt(role, language) {
   // A reviewer writes findings and a report. The duplicate check and the rating write no finding, only a
   // reason per answer and a report; the check of earlier findings also says what is left of one.
   const rates = ROLES[role]?.format === 'rating';
@@ -363,7 +351,6 @@ function severityRules(common) {
 /** Pure compilation: file I/O and OpenCode config mutation stay in the adapter. */
 export function buildAgents(settings, prompts) {
   for (const name of PROMPTS) if (typeof prompts[name] !== 'string' || !prompts[name].trim()) throw new Error(`Missing or empty prompt: ${name}.md`);
-  if (!settings.enabled) return {};
   // A role is built only where its mode is configured and it has a model: one reviewer role per entry of the
   // mode's list, and no rating role where the rating is off.
   const agents = Object.fromEntries(Object.entries(ROLES).filter(([role, spec]) => modeReady(settings, spec.mode) && stageModel(settings, role)).map(([role, spec]) => {
@@ -387,7 +374,7 @@ export function buildAgents(settings, prompts) {
   return agents;
 }
 
-export function permissionRules(role, shell) {
+function permissionRules(role, shell) {
   return Object.entries(nativeToolPermissions(role, shell)).map(([action, effect]) => ({ action, resource: '*', effect }));
 }
 

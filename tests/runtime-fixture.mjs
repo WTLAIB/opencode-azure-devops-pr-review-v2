@@ -1,16 +1,15 @@
 // What the tests of the runtime share (tests/runtime-*.test.mjs): the fixture that stands in for the host, the
 // models and Azure DevOps, and the helpers that read what a run left. Each of those files runs in a process of
 // its own, so nothing here is shared between them at run time.
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, cp, rm, readdir } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { ROLES } from '../src/config.mjs';
-import { inlineMarker, reviewMethod } from '../src/comments.mjs';
+import { inlineMarker } from '../src/comments.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
-import { createReviewStore, processIdentity, processState } from '../src/store.mjs';
+import { createReviewStore } from '../src/store.mjs';
 import { buildPanel } from '../src/tui-model.mjs';
 import { actionRows } from '../src/tui-actions.mjs';
 import { fakeAzure, toolRegistry, FAKE_PAT } from './fake-azure.mjs';
@@ -25,15 +24,31 @@ export const within = (promise, ms = 5000) => {
   let timer;
   return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
 };
+// A directory that goes with its test.
+export const temporary = async (t, prefix = 'azpr-v2-runtime-') => {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+};
+// A place where a hook waits: `pause` says that it is there and goes on after `release`, at the latest when the test ends.
+export const gate = t => {
+  const entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  return { entered, release, pause: async () => { entered.resolve(); await release.promise; } };
+};
+// A hook that holds the first call for which `when` says so once it is armed: `waiting` resolves when that call is
+// there, and it goes on after `release`.
+export const holdOnce = (when = () => true) => {
+  const entered = deferred(), left = deferred();
+  const hold = { armed: false, waiting: entered.promise, release: left.resolve, hook: async (...args) => {
+    if (!hold.armed || !when(...args)) return;
+    hold.armed = false; entered.resolve(); await left.promise;
+  } };
+  return hold;
+};
 // For a test whose host never ends an interrupted session: how long the runtime waits for the interrupt to settle
 // before it goes on with the abort unconfirmed (five seconds outside tests). A shorter wait ends the same way.
 export const UNSETTLED_ABORT_MS = 100;
-// A wait that must end by what it waits for: it answers whether that happened in time, so that running out of
-// time fails an assertion instead of letting a test pass late.
-export const inTime = (promise, ms = 4000) => {
-  let timer;
-  return Promise.race([promise.then(() => true), new Promise(resolve => { timer = setTimeout(() => resolve(false), ms); })]).finally(() => clearTimeout(timer));
-};
 export const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
 // The first line of the receipt of a COMPLETE review whose two passes each reviewed every changed file.
 export const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, (\d+)\/\1 file\(s\) in every pass; verification none\n/;
@@ -44,7 +59,7 @@ export const finding = (id, path, severity = 'high', summary = `Fixture defect $
 // every field. What a fixture reviewer reports therefore names its session (its pass and its shard), so that two
 // passes report two findings on a file; it names no finding ID, since the review gives those afterwards.
 export const defect = (pass = 1, shard = '1/1') => `Fixture defect (pass ${pass}, shard ${shard})`;
-export const defectOf = ({ role, packet }) => defect(ROLES[role].slot + 1, packet.assignment.shard);
+const defectOf = ({ role, packet }) => defect(ROLES[role].slot + 1, packet.assignment.shard);
 export const ownFinding = (input, path, severity = 'high', number = 1) => finding(`F-${number}`, path, severity, defectOf(input));
 
 /**
@@ -77,8 +92,7 @@ export function defaultAnswer({ role, packet }) {
 }
 
 export async function fixture(t, opts = {}) {
-  const directory = opts.directory ?? await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  if (!opts.directory) t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = opts.directory ?? await temporary(t);
   await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   // Two passes of two models for /pr-review and for /pr-deep; /pr-quick stays off unless a test names its model
@@ -276,8 +290,8 @@ export async function fixture(t, opts = {}) {
             // output: the host keeps the step's message unfinished (no error, no end), marks it, and the attempt after it
             // answers under that message's own ID (`carried`), so that no errored message stays. `posted` is a message
             // that someone else posts into the session right after the cut.
-            // `$cuts` lists the cuts; `$retried` alone is that many cuts as above.
-            const cuts = result?.$cuts ?? Array.from({ length: result?.$retried ?? 0 }, () => ({}));
+            // `$cuts` lists the cuts.
+            const cuts = result?.$cuts ?? [];
             let carried = null;
             const idOf = fresh => {
               if (!carried) return fresh;
@@ -394,7 +408,7 @@ export async function fixture(t, opts = {}) {
   const cleanup = await setupAzurePrReview(context, directory, { stateDirectory, azureTimeoutMs: opts.azureTimeoutMs, removeTimeoutMs: opts.removeTimeoutMs, abortTimeoutMs: opts.abortTimeoutMs, stageIdleMs: opts.stageIdleMs, namingMs: opts.namingMs, namingUnloadMs: opts.namingUnloadMs, retryDelayMs: 5, fetch: azure.fetch,
     processIdentity: opts.processIdentity, processState: opts.processState, runRecordHook: opts.runRecordHook, reviewSaveHook: opts.reviewSaveHook });
   t.after(cleanup);
-  return { directory, stateDirectory, settings, agents, commands, sessions, hooks, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
+  return { directory, stateDirectory, settings, agents, commands, sessions, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
     prompts: () => calls.filter(call => call.kind === 'prompt'),
     // Resolves with the first truthy result of `find(notices)`, checked on every new notice.
     waitFor: find => new Promise(resolve => {
@@ -505,7 +519,6 @@ export const oldReviews = async (directory, count) => {
   }
 };
 
-// ------------------------------------------------------------------ /pr-quick, follow-up turns, reviews saved by 0.4.x
 export const quickSettings = s => { s.models.quick.reviewers = ['fixture/quick-reviewer']; };
 export const savedReviews = async f => Promise.all((await readdir(join(f.stateDirectory, 'reviews'))).map(async file =>
   JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', file), 'utf8')).body)));
@@ -513,6 +526,13 @@ export const savedReviews = async f => Promise.all((await readdir(join(f.stateDi
 // A reviewer's answer that is PARTIAL and names unfinished work gets one follow-up turn.
 export const partialAnswer = (packet, findings, gaps = ['Callers of the changed method were not read.']) => ({ status: 'PARTIAL', coverage: { files: packet.assignment.files, gaps }, additionalFiles: [], report: 'Stopped early.', findings });
 export const completeAnswer = (packet, findings) => ({ status: 'COMPLETE', coverage: { files: packet.assignment.files, gaps: [] }, additionalFiles: [], report: 'Finished.', findings });
+// A review without findings.
+export const noFindings = ({ role, packet }) => ROLES[role].format === 'initial' ? { ...completeAnswer(packet, []), report: 'No defects.' } : undefined;
+// A reviewer's answer with one good finding and one without a location, which costs a correction turn.
+export const unplacedAnswer = input => {
+  const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
+  return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+};
 
 export function savedBy04(review, id, kind) {
   // What 0.4.x did not record is left out: the method, and which file each pass reviewed (`fileCoverage`, from 0.5.11).
@@ -581,7 +601,7 @@ export const noCommentStep = async (f, origin = 'ordinary') => {
  * to happen is waited for, with a limit that only a fault reaches; what must not happen is given a pause in
  * which it would have happened.
  */
-export const NAMING_LIMIT = 15000;
+const NAMING_LIMIT = 15000;
 export function renames() {
   let count = 0;
   const waiting = [];
@@ -618,7 +638,7 @@ export const PLACE_SOURCES = [{ key: 'core/mcp-guidance', text: 'MCP SERVER SAYS
   { key: 'core/date', text: "Today's date: Wed Nov 25 2026" }, { key: 'core/environment', text: 'Here is some useful information about the environment you are running in:\n<env>\n</env>' }];
 export const placeSystem = (sources = PLACE_SOURCES) => [{ type: 'text', text: 'ROLE' }, { type: 'text', text: '# Your Model' }, { type: 'text', text: sources.map(source => source.text).join('\n\n'), metadata: { experimental: { instructions: clone(sources) } } }];
 export const LEAN_SYSTEM = ['ROLE', '# Your Model', `${PLACE_SOURCES[2].text}\n\n${PLACE_SOURCES[3].text}`];
-export const instructionLoad = (id = 'msg_load') => ({ id, type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED RULES', description: 'Loaded sub/CLAUDE.md', metadata: { instruction: { paths: ['/work/sub/CLAUDE.md'] } } });
+export const instructionLoad = () => ({ id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED RULES', description: 'Loaded sub/CLAUDE.md', metadata: { instruction: { paths: ['/work/sub/CLAUDE.md'] } } });
 
 // ---------------------------------------------------------------- what a run leaves when its process ends first
 export const runFiles = async f => (await readdir(join(f.stateDirectory, 'runs'))).sort();
@@ -694,9 +714,18 @@ export const methodBefore080 = (() => {
   };
 })();
 
+// A fixture whose host never answers the deletion of the second pass's session, which is `unanswered` once it was asked for.
+export const unansweredDeletion = async t => {
+  const answer = deferred();
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 30,
+    async remove(sessionID) { if (f.sessions.get(sessionID)?.agent === 'azpr-review-reviewerb') { f.unanswered = sessionID; await answer.promise; } } });
+  t.after(() => answer.resolve());
+  return f;
+};
+
 // The comments of a review made with `--since`: what the earlier review posted is not planned again.
 export const SECOND_LINE = { '/src/A.java': 'fixture code\na changed second line\n' };
-export const lineOne = (review, ordinal, path = '/src/A.java') => inlineMarker(review.target, { path, anchor: 'fixture code' }, ordinal);
+export const lineOne = (review, ordinal) => inlineMarker(review.target, { path: '/src/A.java', anchor: 'fixture code' }, ordinal);
 export const byMarker = rows => [...rows].sort((x, y) => x.marker.localeCompare(y.marker));
 export const holding = (f, marker) => f.azure.state.threads.filter(thread => !thread.isDeleted && thread.comments.some(c => c.content?.includes(marker))).map(thread => thread.id);
 export const skippedOnPr = (id, thread) => `- ${id}: AZPR's comment for this finding is on the PR (thread ${thread}, by the publication record); it is not planned again and remains in the summary index.`;
@@ -716,9 +745,6 @@ export const laterReviewers = state => input => {
     findings: reports ? [finding('F-1', files[0], 'high', `Later defect (pass ${pass})`)] : [] };
 };
 
-// What follows a review made with `--since` by itself. Each test names the run whose receipt it reads and checks
-// that receipt whole: what the runtime says before the document it encloses, the document, and what follows it;
-// what the notice offers the terminal panel; and what was written to the PR.
 export const sinceFixture = async (t, { reviewers = laterReviewers, ...options } = {}) => {
   const state = {};
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer: reviewers(state), ...options });
@@ -772,7 +798,7 @@ export const offer = (review, rest) => ({ review, state: 'a word', target: descr
 export const offersNothing = (f, text) => !Object.hasOwn(f.notices.findLast(notice => notice.text === text), 'metadata');
 // The command of the next round, where a notice offers that and nothing else.
 export const offersRound = (f, text) => { const { review, target, again, ...rest } = f.notices.findLast(notice => notice.text === text).metadata?.azpr?.next ?? {}; return target === describedAs(review) && !Object.keys(rest).length ? again : rest; };
-export const panelOf = f => { const panel = buildPanel(panelSource(f), 'ordinary'); return [panel.run, panel.status, panel.next ? actionRows(panel.next).map(row => row.label) : []]; };
+export const panelOf = f => stepsOf(panelAt(f));
 // The section of a review's receipt, or of its report, that lists the comment commands, up to the paragraph every review has.
 export const commentCommands = text => /\n## PR comments\n\n([^]*?)\n\nThese commands need no review ID: /.exec(text)[1];
 // Its list of commands. `examples` are the ones that adjust this review's findings: without one the list has no row for them.

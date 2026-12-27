@@ -8,8 +8,8 @@ import { deserializeReview } from '../src/store.mjs';
 import { createActions } from '../src/tui-actions.mjs';
 import { AZURE_HEADERS, fakeAzure, azureError } from './fake-azure.mjs';
 import {
-  COMPLETE, SINCE_HEAD, commentStep, completeAnswer, describedAs, finding, fixture, leave, nextIn, nextRound, offersNothing, offersRound, panelAt, panelOf,
-  partialAnswer, pathOf, receiptParts, reportSession, reviewId, roundSent, savedReview, stepsOf
+  COMPLETE, SINCE_HEAD, commentStep, completeAnswer, finding, fixture, leave, nextIn, nextRound, offersNothing, offersRound, panelAt, panelOf,
+  partialAnswer, pathOf, receiptParts, reportSession, reviewId, roundSent, savedReview
 } from './runtime-fixture.mjs';
 
 const FILES = ['/src/A.java', '/src/B.java'], LATER = 'f'.repeat(40);
@@ -17,6 +17,7 @@ const text = path => Array.from({ length: 40 }, (_, index) => `line ${index + 1}
 const lineOf = location => Number(/:(\d+)/.exec(location)[1]);
 /** A finding on one line of a file; its level is the one the rating gives it (`level`). */
 const at = (path, line, level, summary = `Defect on line ${line}`) => ({ ...finding(`F-${line}`, path, level, `${summary} (${level})`), location: `head:${path}:${line}` });
+const NO_MERGE_BASE = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
 const ICONS = { high: '🔴', medium: '🟡', low: '🔵' };
 
 /**
@@ -70,7 +71,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     state.second = [at('/src/B.java', 9, 'low')];
 
     // Without --since: the first round.
-    const first = await f.command('pr-review', url), R = reviewId(first), X = azure.state.head;
+    const first = await f.command('pr-review', url), R = reviewId(first);
     assert.match(first, COMPLETE);
     assert.equal(noticeOf(first), 'cannot be wrapped up yet; round 1; commit bbbbbbbbbbbb. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 low (F-3). Fix what is in the way and push, then run /pr-review --since in this conversation. '
       + 'A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.');
@@ -121,7 +122,6 @@ test('the report opens with what is in the way, the receipt and the preview say 
       for (const content of [plan.summary.content, ...plan.comments.map(comment => comment.content)]) assert.doesNotMatch(content, WORDS);
     }
     for (const call of f.prompts()) for (const word of ['listWhole', 'openComments', 'unchangedCode', '"round', 'wrap', '結案', '结案', 'discussionId']) assert.ok(!call.text.includes(word), `${call.role} is not sent ${word}`);
-    assert.equal(X, 'b'.repeat(40));
   }
 });
 
@@ -153,7 +153,7 @@ test('a person\'s adjustments change what is in the way: the preview says so wit
   const receipt = await f.command('pr-review', `${url} --since`), N = reviewId(receipt), report = reportOf(f, receipt);
   assert.match(noticeOf(receipt), /^cannot be wrapped up yet; round 2; commit eeeeeeeeeeee\. In the way: 1 high \(F-1\); 1 medium \(F-2\)\. Not in the way: 1 medium on unchanged code \(F-3\)\. /);
   // Each command replaces what it names and keeps the rest; its receipt encloses the new preview.
-  const note = async (command, options) => receiptParts(await f.command('pr-comment', `${options}`.trim() || N)).note;
+  const note = async options => receiptParts(await f.command('pr-comment', `${options}`.trim() || N)).note;
   for (const [options, said] of [
     ['', 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 medium on unchanged code (F-3).'],
     ['--exclude F-1', 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 1 medium (F-2). Not in the way: 1 medium on unchanged code (F-3); 1 left out by a person (F-1).'],
@@ -162,7 +162,7 @@ test('a person\'s adjustments change what is in the way: the preview says so wit
     ['--severity F-2=low,F-3=high', 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 1 high (F-3). Not in the way: 1 low (F-2); 1 left out by a person (F-1).'],
     ['--exclude F-1,F-3', 'can be wrapped up; round 2; commit eeeeeeeeeeee. In the way: nothing. Not in the way: 1 low (F-2); 2 left out by a person (F-1, F-3).'],
     ['--reset', 'cannot be wrapped up yet; round 2; commit eeeeeeeeeeee. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 medium on unchanged code (F-3).']]) {
-    assert.equal(await note('pr-comment', options), said, options);
+    assert.equal(await note(options), said, options);
     // The saved preview shown again says it as the review is now.
     assert.equal(/\nWrap-up note: ([^\n]+)\n/.exec(await f.command('pr-comment', '--show'))[1], said, options);
     assert.equal(wrapUpLine(wrapUp(deserializeReview(await savedReview(f, N)))), said, 'It is counted from the record alone.');
@@ -261,8 +261,7 @@ test('the panel\'s step runs that round: the command it sends reviews what was p
 test('where --since cannot build on a review no text names it and nothing offers it: the review of the whole PR is what goes on', async t => {
   // Azure DevOps gives no merge base for the PR.
   const { f, state, azure, url } = await rounds(t);
-  const iterations = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
-  azure.state.fail.iterations = () => iterations;
+  azure.state.fail.iterations = () => NO_MERGE_BASE;
   state.first = [at('/src/A.java', 5, 'high')];
   const receipt = await f.command('pr-review', url), why = 'Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch';
   assert.ok(noticeOf(receipt).includes(` Fix what is in the way and push, then run the same command again, for the whole PR: --since cannot build on this review (${why}). A finding `), noticeOf(receipt));
@@ -308,8 +307,7 @@ test('the next round is offered where its command would go on, by the review tha
   assert.deepEqual(await shown(), [true, offered]);
 
   // Another conversation reviewed the PR later, when Azure DevOps gave no merge base for it: `--since` takes that review, and cannot build on it.
-  const iterations = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
-  azure.state.fail.iterations = () => iterations;
+  azure.state.fail.iterations = () => NO_MERGE_BASE;
   const barred = reviewId(await f.command('pr-review', url, 'elsewhere'));
   delete azure.state.fail.iterations;
   assert.deepEqual(await shown(), [false, undefined]);

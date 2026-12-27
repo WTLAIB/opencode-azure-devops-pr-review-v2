@@ -63,10 +63,6 @@ export function recordOf(value) {
   return isRecord(value) ? value : null;
 }
 
-export function hostVersion(context) {
-  return typeof context?.app?.version === 'string' ? context.app.version : 'unknown';
-}
-
 // The parts of a release number (Semantic Versioning 2.0.0): a number without a leading zero, and an identifier of
 // build metadata.
 const NUMBER = '(?:0|[1-9]\\d*)', BUILD = '[0-9A-Za-z-]+';
@@ -93,7 +89,7 @@ export function hostSupport(version) {
 
 export function hostCapabilities(context) {
   const fn = path => typeof path.split('.').reduce((value, key) => value?.[key], context) === 'function';
-  const version = hostVersion(context);
+  const version = typeof context?.app?.version === 'string' ? context.app.version : 'unknown';
   return {
     version,
     support: hostSupport(version),
@@ -168,9 +164,8 @@ const PROGRESS_EVENTS = new Map([
 ]);
 
 /**
- * The event types to subscribe to. OpenCode 2.2.0 and later deliver only
- * these (`event.subscribe({ types })`); earlier releases ignore the option and
- * `sessionProgress` skips the rest.
+ * The event types to subscribe to: OpenCode 2.2.0 and later deliver only
+ * these (`event.subscribe({ types })`).
  */
 export const PROGRESS_EVENT_TYPES = Object.freeze([...PROGRESS_EVENTS.keys()]);
 
@@ -185,7 +180,7 @@ export function sessionProgress(event) {
 }
 
 /**
- * OpenCode runs plugins on Bun (1.4.2 in 2.0.32 and 2.1.2, 1.4.4 from 2.1.4 to the tested version),
+ * OpenCode runs plugins on Bun (1.4.4 from 2.1.4 to the tested version),
  * whose fetch accepts per-request `proxy` and `tls` options. Node's fetch
  * silently ignores both, so a configured proxy would be bypassed; callers
  * refuse instead.
@@ -197,9 +192,9 @@ export const fetchTransportSupported = () => typeof process.versions?.bun === 's
  * OpenCode reports `tokens: { input, output, reasoning, cache: { read, write } }`
  * on each assistant message; `input` excludes cached input, so the prompt of a
  * request is input + cache.read + cache.write. Missing or invalid counts are 0.
- * Through OpenCode 2.4.3 these are the counts the provider billed; from 2.4.4,
- * where the provider reports the size of the request's context, the prompt's
- * three counts are sized to that context (output and reasoning stay as billed).
+ * They are the counts the provider billed; where it reports the size of the
+ * request's context, OpenCode 2.4.4 to the tested version size the prompt's
+ * three counts to that context (output and reasoning stay as billed).
  */
 export function tokenUsage(messages) {
   const count = value => Number.isFinite(value) && value >= 0 ? value : 0;
@@ -220,11 +215,7 @@ export function usageTotals(requests) {
 /**
  * Provider error types that mean a usage or spend limit is used up. Another
  * attempt fails the same way, so AZPR refuses OpenCode's retries of them and
- * starts no new session. OpenCode 2.2.0 added the spend limits, 2.2.3 the
- * ChatGPT and OpenCode Go usage limits and 2.4.0 the limit a ChatGPT
- * workspace's admin sets for a member; before, a ChatGPT limit arrived as a
- * rate limit (the workspace limit as a rate limit or, where its text speaks
- * of a usage limit, as a used-up quota). From 2.5.1 the Claude Code provider
+ * starts no new session. From OpenCode 2.5.1 the Claude Code provider
  * reports a limit of the subscription plan that is used up as a used-up
  * quota (`provider.quota`); through 2.5.0 it arrived as an error of no type
  * of its own. OpenCode sent such a turn again neither then nor now (its
@@ -296,14 +287,14 @@ export function isUntitledSession(session) {
 export const HOST_FACT_SOURCES = Object.freeze(['core/date', 'core/environment']);
 
 /**
- * A request's system parts with the instructions part rebuilt from the sources named in `keep`. OpenCode 2.3.0
+ * A request's system parts with the instructions part rebuilt from the sources named in `HOST_FACT_SOURCES`. OpenCode 2.3.0
  * to the tested version build that part from sources, join their texts with a blank line and keep each source as
  * `{ key, text }` in the part's `metadata.experimental.instructions`, a field the host marks as experimental.
  * Returns `{ system, removed }` (the sources that were left out, in their order), or null where no part has that
  * shape, more than one has it, or its text is not what its sources give: nothing can be told apart then, and
  * the caller leaves the request as it is.
  */
-export function withoutPlaceInstructions(system, keep = HOST_FACT_SOURCES) {
+export function withoutPlaceInstructions(system) {
   // The parts are plain data as the host builds them, and are looked at as such (see `ownFields`): the list, a
   // part, its metadata and what that holds, and each source. The part is made anew from what these hold of
   // their own, so nothing a hook added to one of them in plain sight is lost with it; a part that is no plain
@@ -322,7 +313,7 @@ export function withoutPlaceInstructions(system, keep = HOST_FACT_SOURCES) {
   const text = held => held.fields.get('text');
   if (fields.get('type') !== 'text' || typeof fields.get('text') !== 'string' || !sources.every(held => held.fields && typeof held.fields.get('key') === 'string' && typeof text(held) === 'string') ||
       fields.get('text') !== sources.map(text).join('\n\n')) return null;
-  const kept = sources.filter(held => keep.includes(held.fields.get('key'))), gone = sources.filter(held => !keep.includes(held.fields.get('key'))), removed = gone.map(held => held.source);
+  const kept = sources.filter(held => HOST_FACT_SOURCES.includes(held.fields.get('key'))), gone = sources.filter(held => !HOST_FACT_SOURCES.includes(held.fields.get('key'))), removed = gone.map(held => held.source);
   if (!removed.length) return { system, removed };
   // A source that goes takes with it whatever it holds, so only one that holds nothing but the host's key and
   // text; and where no source is kept the part goes too, so only a part that holds nothing but what the host
@@ -388,9 +379,8 @@ export const CLAUDE_INSTRUCTIONS_OPTION = 'claudeCodeInstructions';
 export function claudeOption(options) {
   // Options are a plain object as the host builds them. In anything else a property that says it can be written
   // need not take a value (an object of a module's exports says so and refuses), so nothing is taken from it.
-  if (!recordFields(options)) return undefined;
-  const property = Reflect.getOwnPropertyDescriptor(options, CLAUDE_INSTRUCTIONS_OPTION);
-  return property && typeof property.value === 'string' ? property.value : undefined;
+  const value = recordFields(options)?.get(CLAUDE_INSTRUCTIONS_OPTION);
+  return typeof value === 'string' ? value : undefined;
 }
 
 /**
@@ -587,10 +577,6 @@ function isLoadAsBuilt(message, load) {
     (!fields.has('metadata') || sameData(fields.get('metadata'), load.metadata)) && oneText(fields.get('content')) === load.text;
 }
 
-// The ID a request's message holds of its own, where it is a text: read from its descriptor, so that a message
-// that would work its ID out when asked is not asked.
-const ownID = message => ownText(message, 'id');
-
 /**
  * A request's messages without what OpenCode wrote into the session by itself: its loads of instruction files
  * and its updates of the instructions. Which messages those are is the session's own word (`stored`, its
@@ -629,7 +615,7 @@ export function withoutHostMessages(requested, stored) {
   // is called and looking at it changes nothing: one that is no plain data is not known to be the host's, and
   // stays like anything else that is not.
   const messages = items.filter(message => {
-    const id = ownID(message);
+    const id = ownText(message, 'id');
     if (id !== undefined && loads.has(id)) {
       if (isLoadAsBuilt(message, loads.get(id))) { found.loads.add(id); return false; }
       changed = true;

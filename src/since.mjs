@@ -10,13 +10,12 @@
  * common commit.
  */
 import { madeSince, namesEarlier, roundOf, sinceRecord } from './attribution.mjs';
-import { listingOf, noSuchFile } from './azure.mjs';
+import { listingOf, noSuchFile, text } from './azure.mjs';
 import { reviewMethod } from './comments.mjs';
 import { raterState, roleFor, stageModel } from './config.mjs';
 import { rangeMapper } from './diff.mjs';
 import { CHECK_STATES, isObject } from './output.mjs';
 
-const text = value => typeof value === 'string' && value.trim().length > 0;
 const short = sha => String(sha).slice(0, 12);
 
 // ------------------------------------------------------------------ fingerprints and lists
@@ -24,7 +23,7 @@ const short = sha => String(sha).slice(0, 12);
 const BLOB = /^[0-9a-f]{40}$/i;
 const CHANGE_TYPES = new Set(['add', 'edit', 'delete', 'rename']);
 const typesOf = file => new Set(Array.isArray(file?.changeType) ? file.changeType : []);
-const sameTypes = (a, b) => a.size === b.size && [...a].every(type => b.has(type));
+const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item));
 
 /**
  * Whether two entries of change lists (`listedFiles` in azure.mjs) say the same of a file, so that its diff is byte
@@ -37,7 +36,7 @@ const sameTypes = (a, b) => a.size === b.size && [...a].every(type => b.has(type
 export function sameFingerprint(a, b) {
   if (!a || !b || a.repeated || b.repeated || !text(a.path) || a.path !== b.path) return false;
   const types = typesOf(a);
-  if (!types.size || !sameTypes(types, typesOf(b)) || [...types].some(type => !CHANGE_TYPES.has(type))) return false;
+  if (!types.size || !sameSet(types, typesOf(b)) || [...types].some(type => !CHANGE_TYPES.has(type))) return false;
   if ((a.originalPath ?? null) !== (b.originalPath ?? null)) return false;
   const sides = { head: !types.has('delete'), base: !types.has('add') };
   if (!sides.head && !sides.base) return false;
@@ -46,22 +45,22 @@ export function sameFingerprint(a, b) {
     : a[side] === undefined && b[side] === undefined);
 }
 
+/** Whether a change list gives a path in two entries: it does not say which of them the file is, so `--since` builds on no such list, and nothing it decides can depend on the order of the two. */
+const listsTwice = files => [...files.values()].some(file => file.repeated);
+
 /**
  * Whether a change list as Azure DevOps lists it now (`listed`, by path) is the list a review saved with its
  * snapshot (`saved`, its `changes`): the same paths, each with its change types and earlier path. The order is not
  * compared: a list read in several pages comes in another order than the same list read at once.
  */
-/** Whether a change list gives a path in two entries: it does not say which of them the file is, so `--since` builds on no such list, and nothing it decides can depend on the order of the two. */
-const listsTwice = files => [...files.values()].some(file => file.repeated);
-
 export function sameList(saved, listed) {
-  if (!Array.isArray(saved) || !(listed instanceof Map) || saved.length !== listed.size) return false;
+  if (saved.length !== listed.size) return false;
   const seen = new Set();
   return saved.every(file => {
     const now = listed.get(file?.path);
     if (!now || seen.has(file.path)) return false;
     seen.add(file.path);
-    return sameTypes(typesOf(file), typesOf(now)) && (file.originalPath ?? null) === (now.originalPath ?? null);
+    return sameSet(typesOf(file), typesOf(now)) && (file.originalPath ?? null) === (now.originalPath ?? null);
   });
 }
 
@@ -141,7 +140,7 @@ export function earlierReview(reviews, { snapshot, profile, settings }) {
 export function earlierCopy(review, comments) {
   const final = review.final ?? {};
   return structuredClone({
-    id: review.id, profile: review.profile, completedAt: review.completedAt, snapshot: review.snapshot, method: review.method,
+    id: review.id, snapshot: review.snapshot, method: review.method,
     final: { dispositions: final.dispositions, coverageSummary: final.coverageSummary ?? null, fileCoverage: final.fileCoverage ?? null },
     adjustments: isObject(review.adjustments) ? review.adjustments : null,
     models: (review.provenance?.stages ?? []).map(stage => stage?.model).filter(text),
@@ -202,7 +201,6 @@ const earlierPaths = (list, path) => {
 };
 /** Every path that is, in a list, the earlier path of an entry of another path. */
 const renamedFrom = list => new Set([...list.values()].flatMap(file => [file.originalPath ?? null, ...(file.also ?? [])]).filter(text));
-const sameSet = (a, b) => a.size === b.size && [...a].every(item => b.has(item));
 const NO_EARLIER_PATH = new Set([null]);
 
 /**
@@ -295,7 +293,7 @@ function knownState(row, origin, { earlier, head }) {
  * @returns {Promise<{rows: object[], retired: object[], placed: Map<string, string>}>} the kept rows in the earlier review's order, what was retired, and by ID where the findings stand at Y whose lines are shown unchanged
  */
 export async function carryFindings({ earlier, head, base, baseThen = null, listX, listY, renames = [], changes, map }) {
-  const changeOf = new Map((changes ?? []).map(change => [change.path, change]));
+  const changeOf = new Map(changes.map(change => [change.path, change]));
   const decided = new Map(), placed = new Map(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
   const rows = earlier.final.dispositions, parts = location => LOCATION.exec(String(location ?? '').trim());
@@ -509,7 +507,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     for (const path of paths) if (gone.has(path) && paths.some(other => other !== path && took(other))) renamed.add(path);
   }
   if (renamed.size) refuse('renamed', `${renamed.size} file${renamed.size === 1 ? '' : 's'} that review ${earlier.id} lists or has a finding on ${renamed.size === 1 ? 'was' : 'were'} renamed since.`);
-  const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;
+  const passes = passFiles(earlier), reviewers = earlier.method.requested.length;
   // A record without the files of each pass passed the check above: every pass reviewed every file.
   const covered = path => (passes ? passes.length === reviewers && passes.every(files => files.has(path)) : true);
   // Any other one left with its change (taken back, or an added file deleted again). That can break a file that did not
@@ -560,9 +558,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   // ledger with its marker, its thread and the findings its item named, once. Also a row of a finding that is not
   // carried: its comment may still be on the PR, and no new comment may take its marker.
   const rowsSeen = new Set();
-  const comments = (Array.isArray(earlier.comments) ? earlier.comments : [])
-    .filter(row => text(row?.marker) && Number.isSafeInteger(row.thread) && Array.isArray(row.findings))
-    .map(row => ({ marker: row.marker, thread: row.thread, findings: row.findings.filter(text) }))
+  const comments = earlier.comments
     .filter(row => { const key = JSON.stringify(row); return rowsSeen.has(key) ? false : Boolean(rowsSeen.add(key)); });
   // Which round of the chain this is, by the earlier review's own record alone: a push makes the next one.
   const { number, atLeast } = roundOf(earlier);
@@ -570,7 +566,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     read: (path, version) => azure.fileBytes(run, snapshot, path, version), stopped: () => run.active === false });
   return {
     review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried, left: left.length,
-    rows, placed, origins, retired: [...retiredBefore, ...retired], retiredNow: retired, lastId, gaps, adjustments,
+    rows, placed, origins, retired: [...retiredBefore, ...retired], lastId, gaps, adjustments,
     models: [...new Set([...earlier.models, ...(Array.isArray(before?.models) ? before.models : [])])],
     comments,
   };

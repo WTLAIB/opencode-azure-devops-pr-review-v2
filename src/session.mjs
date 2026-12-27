@@ -1,10 +1,9 @@
 /** OpenCode V2 session transport. No provider, Azure or HTTP client. */
 import { isDeepStrictEqual } from 'node:util';
-import { FOREIGN_MESSAGE_TYPES, GO_ACTIVE, HOST_CONTINUE_TEXT, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, recordOf, requireMethods } from './host.mjs';
+import { FOREIGN_MESSAGE_TYPES, GO_ACTIVE, HOST_CONTINUE_TEXT, OUTPUT_LIMIT_ERROR, OUTPUT_LIMIT_FINISH, USED_UP_LIMITS, tokenUsage, endsExecution, hostInstructions, isRecord as record, recordOf, requireMethods } from './host.mjs';
 
 const pendingAdmissions = new WeakMap();
 const textValue = value => typeof value === 'string' && value.length > 0;
-const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function sessionApi(context, methods) {
   requireMethods(context, methods.map(method => `session.${method}`), 'the review session transport');
@@ -12,25 +11,24 @@ function sessionApi(context, methods) {
 }
 
 function aborted(signal) {
-  if (signal?.aborted) throw signal.reason ?? new Error('[AZPR] Session operation cancelled.');
+  if (signal?.aborted) throw signal.reason;
 }
 
-// OpenCode's Promise adapter ignored request options, signals included, in its calls of the host's endpoints through
-// 2.4.1; from 2.4.2 on they honour a `signal` in an options object given as their second argument (`{ signal }`).
+// The calls of the host's endpoints in OpenCode's Promise adapter honour a `signal` in an options object given as
+// their second argument (`{ signal }`; 2.4.2 to the tested version).
 // AZPR passes none: it races locally, and keeps pending admissions so that cleanup waits for a delayed prompt.
 function cancellable(operation, signal) {
   aborted(signal);
   const promise = Promise.resolve().then(() => { aborted(signal); return operation(); });
   if (!signal) return promise;
   return new Promise((resolve, reject) => {
-    const onAbort = () => settle(reject, signal.reason ?? new Error('[AZPR] Session operation cancelled.'));
+    const onAbort = () => settle(reject, signal.reason);
     const settle = (finish, value) => {
       signal.removeEventListener('abort', onAbort);
       finish(value);
     };
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(value => settle(resolve, value), error => settle(reject, error));
-    if (signal.aborted) onAbort();
   });
 }
 
@@ -47,19 +45,6 @@ function admission(context, sessionID, operation) {
   };
   promise.then(done, done);
   return promise;
-}
-
-function modelRef(value) {
-  if (record(value) && textValue(value.providerID) && textValue(value.id)) {
-    return { providerID: value.providerID, id: value.id, ...(value.variant === undefined ? {} : { variant: value.variant }) };
-  }
-  if (typeof value === 'string') {
-    const hash = value.indexOf('#'), base = hash < 0 ? value : value.slice(0, hash), slash = base.indexOf('/');
-    if (slash > 0 && slash < base.length - 1 && hash !== value.length - 1) {
-      return { providerID: base.slice(0, slash), id: base.slice(slash + 1), ...(hash < 0 ? {} : { variant: value.slice(hash + 1) }) };
-    }
-  }
-  throw new Error('[AZPR] A V2 provider/model reference is required.');
 }
 
 function sameModel(actual, expected) {
@@ -90,21 +75,19 @@ async function conversationLocation(api, origin, signal) {
  * would know it. `onLate` then receives it, when it is the session this call
  * asked for, so that the caller can delete it.
  */
-export async function createReviewSession(context, { origin, title, role, model, permissions, metadata, signal, onLate }) {
+export async function createReviewSession(context, { origin, title, role, model, metadata, signal, onLate }) {
   const api = sessionApi(context, ['create', 'get']);
   if (!textValue(origin) || !textValue(role) || !textValue(title)) throw new Error('[AZPR] Incomplete review session identity.');
-  const selectedModel = modelRef(model);
   const location = await conversationLocation(api, origin, signal);
   const requested = made => record(made) && textValue(made.id) && made.id !== origin && (made.parentID ?? null) === null &&
-    made.agent === role && sameModel(made.model, selectedModel) &&
+    made.agent === role && sameModel(made.model, model) &&
     (location === undefined || !record(made.location) || made.location.directory === location.directory);
   let creating, made;
   try {
     made = await cancellable(() => (creating = Promise.resolve(api.create({
-      title, agent: role, model: selectedModel,
+      title, agent: role, model,
       ...(location === undefined ? {} : { location }),
       ...(metadata === undefined ? {} : { metadata }),
-      ...(permissions === undefined ? {} : { permissions }),
     }))), signal);
   } catch (error) {
     if (onLate) creating?.then(late => { if (requested(late)) onLate(late); }).catch(() => {});
@@ -114,13 +97,11 @@ export async function createReviewSession(context, { origin, title, role, model,
   return made;
 }
 
-function normalizeAnswer(message, sessionID) {
+function normalizeAnswer(message) {
   return {
     info: {
-      id: message.id, sessionID, role: 'assistant', agent: message.agent,
-      model: message.model, finish: message.finish,
+      id: message.id, model: message.model, finish: message.finish,
       ...(message.error === undefined ? {} : { error: message.error }),
-      time: message.time,
     },
     // Provider reasoning and previous tool turns never become final output.
     parts: message.content.filter(part => part?.type === 'text')
@@ -274,9 +255,8 @@ const compactionIn = turn => {
  * Classify a failed stage for the runtime's retry policy.
  * - overflow: the host attempted compaction in the failed turn (context full) or
  *   the provider rejected size. A refused background summary (OpenCode's
- *   `compaction.background`, on by default from 2.3.1 on; before that
- *   `experimental.background_compaction`) is not evidence: the turn went on, so
- *   its own failure decides.
+ *   `compaction.background`, on by default) is not evidence: the turn went on,
+ *   so its own failure decides.
  * - output-limit: a response of the failed turn reached the model's output limit
  *   (`outputLimit`), and nothing else ended the turn after it (`requestReview`).
  *   The same input is likely to reach it again, so it is not tried again in a
@@ -340,8 +320,6 @@ export const splitsWork = failureClass => failureClass === 'overflow' || failure
 export async function requestReview(context, { sessionID, text, role, model, metadata, signal, retriedFailures, since, settled, onUsage }) {
   const api = sessionApi(context, ['prompt', 'wait', 'context', 'get']);
   if (!textValue(sessionID) || !textValue(text) || !textValue(role)) throw new Error('[AZPR] A session, role and literal prompt are required.');
-  const selectedModel = modelRef(model);
-  aborted(signal);
   const admitted = await cancellable(() => admission(context, sessionID,
     () => api.prompt({ sessionID, text, ...(metadata === undefined ? {} : { metadata }), delivery: 'steer', resume: true })), signal);
   if (!record(admitted) || !textValue(admitted.id) || admitted.sessionID !== sessionID || admitted.type !== 'user' ||
@@ -405,7 +383,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     try { onUsage(tokenUsage(assistants)); } catch { /* Missing usage cannot change the turn. */ }
   }
   const final = assistants.at(-1);
-  const answer = final && Array.isArray(final.content) ? normalizeAnswer(final, sessionID) : undefined;
+  const answer = final && Array.isArray(final.content) ? normalizeAnswer(final) : undefined;
   // A response of the turn that reached the model's output limit is the turn's own outcome: its answer is not whole,
   // whatever came after it, and the same input is likely to reach the limit again. In a turn that did not succeed,
   // the limit says how the turn ended only where its last response is such a one and the turn's marker records no
@@ -429,7 +407,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     const execution = { sessionOutcome: outcome(session.outcome),
       terminalOutcome: terminal?.type === 'idle' ? outcome(terminal.outcome) : cut ? 'interrupted' : 'missing-idle',
       assistantResponses: assistants.length, lastFinish: finish,
-      interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' || final?.error?.type === 'aborted' };
+      interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' };
     if (compaction) execution.compaction = compaction;
     const provider = !execution.interrupted && providerFailure(final, assistants);
     if (provider) execution.provider = provider;
@@ -457,8 +435,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
   if ([...between, ...steps].some(message => FOREIGN_MESSAGE_TYPES.includes(message?.type))) {
     throw changed('[AZPR] The session received another message during this turn; its output cannot be assigned to the authorized request.');
   }
-  if (session.agent !== role || !sameModel(session.model, selectedModel) ||
-      assistants.some(message => message.agent !== role || !sameModel(message.model, selectedModel))) {
+  if (session.agent !== role || !sameModel(session.model, model) ||
+      assistants.some(message => message.agent !== role || !sameModel(message.model, model))) {
     throw responseError('[AZPR] Reviewer agent or model binding changed; no output was accepted.', answer);
   }
   if (!final || turn.at(-2) !== final || !Array.isArray(final.content) || !Number.isFinite(final.time?.completed) ||
@@ -473,9 +451,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
   }
   if (answer.parts.some(part => typeof part.text !== 'string')) throw new Error('[AZPR] Invalid reviewer text content.');
   if (retried.size) answer.retriedSteps = retried.size;
-  // The instruction files the host loaded in this turn, up to its marker.
-  const loads = after.slice(0, after.indexOf(terminal)).filter(message => loaded.has(message)).length;
-  if (loads) answer.instructionLoads = loads;
   // The prompt of this turn, for the caller's next one in this session (`since`).
   answer.prompt = admitted.id;
   // The notices of this session's own commands that this turn looked at, also those that arrived before its
@@ -483,7 +458,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
   answer.notices = messages.slice(from).filter(message => notices.has(message)).map(message => message.id).filter(id => typeof id === 'string');
   // The assistant messages of the turn: what their tool calls read is what this turn's answer was given after.
   answer.assistants = assistants.map(message => message.id).filter(id => typeof id === 'string');
-  aborted(signal);
   return answer;
 }
 
@@ -496,7 +470,6 @@ export async function interruptSession(context, { sessionID, signal }) {
   const result = await cancellable(() => api.interrupt({ sessionID, resume: false }), signal);
   if (!record(result) || typeof result.interrupted !== 'boolean') throw new Error('[AZPR] OpenCode V2 interruption was not acknowledged.');
   await cancellable(() => api.wait({ sessionID }), signal);
-  return { interrupted: result.interrupted, settled: true };
 }
 
 /**
@@ -519,5 +492,4 @@ export async function appendReport(context, { sessionID, text, signal, metadata 
       result.payload?.text !== text || result.delivery !== 'steer') {
     throw new Error('[AZPR] OpenCode V2 did not acknowledge the report.');
   }
-  return { queued: true, id: result.id };
 }

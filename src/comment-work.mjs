@@ -1,12 +1,11 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
 import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf } from './comments.mjs';
-import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
-import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
+import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, PAGE_CHARACTERS } from './comment-data.mjs';
+import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha, text, MARKER_PATTERN } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
-import { parseModelJSON, syntaxProblem } from './output.mjs';
-import { rangeMapper } from './diff.mjs';
+import { parseModelJSON, parseRepairPrompt, syntaxProblem } from './output.mjs';
+import { rangeMapper, splitLines } from './diff.mjs';
 
-const text = value => typeof value === 'string' && value.trim().length > 0;
 // A short finding can still need substantial source inspection. Bound each
 // page's working set; every remaining finding gets its own page.
 export const PLANNING_FINDINGS_PER_PAGE = 4;
@@ -19,7 +18,6 @@ const canonical = value => Array.isArray(value) ? value.map(canonical)
 const evidenceKeys = evidence => [...new Set(evidence.map(item =>
   JSON.stringify([item.tool, canonical(item.input), item.result?.sha256])))].sort();
 
-const MARKER = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
 const INLINE_BUDGET = 40000;
 // The findings of the grouping pass are always inline. Above this size they go without the evidence, and a
 // list that is still larger is not grouped: the pass never gets a reference it would have to read first.
@@ -37,7 +35,6 @@ export function discussionDigest(threads) {
       .filter(comment => comment?.isDeleted !== true && comment?.commentType !== 'system' && typeof comment?.content === 'string' && comment.content.trim());
     if (!comments.length) continue;
     const context = thread.threadContext ?? {};
-    const first = comments[0];
     // The places a thread covers are read only from the comment that opened it, as AZPR posts its
     // comments (never as a reply), and only in the runtime's own form: a reply that quotes such a
     // comment, marker and all, says nothing about the thread it is in. The opener is comment 1 of
@@ -46,24 +43,22 @@ export function discussionDigest(threads) {
     // is the comment without a parent.
     const numbered = thread.comments.some(comment => comment?.id === 1);
     const opening = comments.find(comment => numbered ? comment.id === 1 : !(comment.parentCommentId > 0));
-    const alsoAt = context.filePath && opening?.content.match(MARKER) ? listedPlaces(opening.content) : [];
+    const alsoAt = context.filePath && opening?.content.match(MARKER_PATTERN) ? listedPlaces(opening.content) : [];
     // What a thread is about is said by the comment that opened it, also when a reply comes first in the
     // response: the author, the excerpt and the listed places are that one comment's.
-    const lead = opening ?? first;
+    const lead = opening ?? comments[0];
     live.push({
       threadId: thread.id, status: thread.status ?? null,
       ...(context.filePath ? { path: context.filePath, line: context.rightFileStart?.line ?? context.leftFileStart?.line ?? null } : {}),
       author: lead.author?.displayName ?? lead.author?.uniqueName ?? null,
       comments: comments.length,
-      azpr: comments.some(comment => comment.content.match(MARKER)),
-      excerpt: lead.content.replace(MARKER, '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      azpr: comments.some(comment => comment.content.match(MARKER_PATTERN)),
+      excerpt: lead.content.replace(MARKER_PATTERN, '').replace(/\s+/g, ' ').trim().slice(0, 300),
       ...(alsoAt.length ? { alsoAt } : {}),
     });
   }
   return live;
 }
-
-export { parseLocation };
 
 /**
  * Whether the comments of a review are planned without a model: there are findings to plan, and the runtime skips
@@ -82,7 +77,7 @@ export function plansWithoutModel(review, cover) {
  * in the file is for the caller, which reads it (`prepareComments`).
  */
 export function repeatEligible(findings, files = null) {
-  const changed = files && new Set(files.map(path => path.startsWith('/') ? path : '/' + path));
+  const changed = files && new Set(files);
   return findings.filter(finding => {
     const at = parseLocation(finding.location);
     return ['high', 'medium'].includes(finding.severity) && finding.inline !== false && at?.side === 'head' && Boolean(at.start) && at.end >= at.start &&
@@ -111,9 +106,9 @@ export function severitySets(eligible) {
  * (`boundedGroups`), so a finding without such a partner can be in no group
  * that is used: with several pages nothing is read or asked for it.
  */
-export function pairable(eligible, size = PAGE_CHARACTERS) {
+export function pairable(eligible) {
   const sized = eligible.map(finding => ({ finding, at: parseLocation(finding.location), length: JSON.stringify(finding).length }));
-  const together = (a, b) => a !== b && a.finding.severity === b.finding.severity && a.length + b.length <= size &&
+  const together = (a, b) => a !== b && a.finding.severity === b.finding.severity && a.length + b.length <= PAGE_CHARACTERS &&
     (a.at.path !== b.at.path || a.at.start > b.at.end || b.at.start > a.at.end);
   return sized.filter(a => sized.some(b => together(a, b))).map(({ finding }) => finding);
 }
@@ -123,7 +118,7 @@ export function pairable(eligible, size = PAGE_CHARACTERS) {
  * consecutive parts of two or more findings, each planned as a group of its
  * own, so that no place is dropped; a single finding left over stays alone.
  */
-export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
+export function boundedGroups(groups, findings) {
   const length = new Map(findings.map(finding => [finding.id, JSON.stringify(finding).length]));
   const bounded = [];
   for (const ids of groups) {
@@ -131,7 +126,7 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
     for (const id of ids) {
       const own = length.get(id) ?? 0;
       // A part that the next finding would overfill ends here; one finding alone is no part and is planned by itself.
-      if (part.length && characters + own > size) { if (part.length > 1) bounded.push(part); part = []; characters = 0; }
+      if (part.length && characters + own > PAGE_CHARACTERS) { if (part.length > 1) bounded.push(part); part = []; characters = 0; }
       part.push(id); characters += own;
     }
     if (part.length > 1) bounded.push(part);
@@ -143,8 +138,7 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
  * Planning pages that keep each candidate group on one page (`boundedGroups` has made each fit one).
  * @returns {{pages: object[][], offered: string[][]}}
  */
-export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, maxItems = PLANNING_FINDINGS_PER_PAGE) {
-  if (!candidates.length) return { pages: itemPages(findings, size, maxItems), offered: [] };
+export function candidatePages(findings, candidates) {
   const byId = new Map(findings.map(finding => [finding.id, finding]));
   const groupOf = new Map(candidates.flatMap(ids => ids.map(id => [id, ids])));
   const units = [], placed = new Set();
@@ -158,24 +152,16 @@ export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, max
   let page = [], characters = 0;
   for (const unit of units) {
     const length = unit.reduce((sum, member) => sum + JSON.stringify(member).length, 0);
-    if (page.length && (characters + length > size || page.length + unit.length > maxItems)) { pages.push(page); page = []; characters = 0; }
+    if (page.length && (characters + length > PAGE_CHARACTERS || page.length + unit.length > PLANNING_FINDINGS_PER_PAGE)) { pages.push(page); page = []; characters = 0; }
     page.push(...unit); characters += length;
   }
   if (page.length) pages.push(page);
   return { pages, offered };
 }
 
-/** The lines of a text as `sourceWindow` numbers them: a line break at the end begins no line. */
-const sourceLines = text => {
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  return lines;
-};
-const lineTotal = text => sourceLines(text).length;
-
 /** Numbered source lines: the whole file when small, else a window around the lines. */
 export function sourceWindow(text, { start = null, end = null, context = 25, wholeFileLines = 400 } = {}) {
-  const lines = sourceLines(text);
+  const lines = splitLines(text);
   let first = 1, last = lines.length;
   if (lines.length > wholeFileLines) {
     if (start) { first = Math.max(1, start - context); last = Math.min(lines.length, (end ?? start) + context); }
@@ -296,14 +282,14 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     const paths = [...new Set(eligible.map(finding => parseLocation(finding.location).path))];
     let next = 0;
     const reader = async () => { while (next < paths.length && active()) await source(paths[next++]); };
-    await Promise.all(Array.from({ length: Math.min(paths.length, Number.isSafeInteger(parallel) && parallel > 1 ? parallel : 1) }, reader));
+    await Promise.all(Array.from({ length: Math.min(paths.length, parallel) }, reader));
     // A run that was stopped meanwhile reads no further file and plans nothing.
     if (!active()) throw new Error('Comment planning was stopped.');
     // Lines are counted once for a file, however many findings it holds.
     const lineCounts = new Map();
     for (const path of paths) {
       const head = await source(path);
-      if (head !== null) lineCounts.set(path, lineTotal(head));
+      if (head !== null) lineCounts.set(path, splitLines(head).length);
     }
     // A place the file does not have is none, which may leave another finding without its partner.
     eligible = usable(eligible.filter(finding => (at => at.end <= (lineCounts.get(at.path) ?? 0))(parseLocation(finding.location))));
@@ -324,7 +310,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
           async evaluate(answer) {
             const { result, issues, corrections } = evaluateGrouping(answer, { findings: eligible });
             // A parsed answer is usable: if a correction turn fails, it is finalized as it is.
-            return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: issues.length ? groupingRepairPrompt(issues, { parseOnly: !result && syntaxProblem(issues) }) : undefined };
+            return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: !issues.length ? undefined : !result && syntaxProblem(issues) ? parseRepairPrompt(issues) : groupingRepairPrompt(issues) };
           },
           async finalize(answer) {
             const { result, corrections } = evaluateGrouping(answer, { findings: eligible, final: true });
@@ -419,7 +405,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         async evaluate(answer) {
           const { result, issues, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options });
           // A parsed page is usable: if a correction turn fails, it is finalized as it is, item by item.
-          return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: issues.length ? planRepairPrompt(issues, { parseOnly: !result && syntaxProblem(issues) }) : undefined };
+          return { result: result && { ...result, corrections }, issues, usable: Boolean(result), repairPrompt: !issues.length ? undefined : !result && syntaxProblem(issues) ? parseRepairPrompt(issues) : planRepairPrompt(issues) };
         },
         async finalize(answer) {
           const { result, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options, final: true });
@@ -441,13 +427,13 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       const accounted = new Set([...page.comments.flatMap(item => item.findingIds ?? [item.findingId]), ...page.skipped.map(item => item.findingId)]);
       pending = pending.filter(item => !accounted.has(item.id));
       continuation = page.status === 'CONTINUE' ? page.continuation : undefined;
-      let stopped;
       if (continuation) {
         // Rephrasing a checkpoint or repeating the same reads is not progress, and
         // a page gets PAGE_CONTINUATIONS more sessions at most. Either way the page
         // ends here and keeps its finished work; only what is still open is skipped.
         // Details and reads of other pages are not this page's progress.
         const details = [...new Set(parts.map(part => part.summaryDetails).filter(text))].sort();
+        let stopped;
         const signature = JSON.stringify([pending.map(item => item.id), details, evidenceKeys(evidence())]);
         if (signatures.has(signature)) stopped = 'repeated a checkpoint without progress';
         else if (sessions > PAGE_CONTINUATIONS) stopped = `did not finish the page in ${sessions} sessions`;
@@ -455,13 +441,8 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         if (stopped) {
           continuation = undefined;
           progress?.(`Planning comments, page ${index + 1} of ${count}: the planner ${stopped}; ${pending.length} finding(s) skipped.`);
+          parts.push({ status: 'READY', comments: [], skipped: pending.map(item => ({ findingId: item.id, reason: `The comment planner ${stopped}; it remains in the summary index.` })), summaryDetails: '' });
         }
-      }
-      if (!continuation && pending.length) {
-        // A READY page that left findings unaccounted was already finalized
-        // with skips; anything still pending here is recorded explicitly.
-        const reason = stopped ? `The comment planner ${stopped}` : 'The comment planner did not address this finding';
-        parts.push({ status: 'READY', comments: [], skipped: pending.map(item => ({ findingId: item.id, reason: `${reason}; it remains in the summary index.` })), summaryDetails: '' });
       }
     } while (continuation && !failure);
     return parts;
@@ -477,8 +458,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       catch (error) { if (!failure || index < failure.index) failure = { index, error }; }
     }
   };
-  const lanes = Number.isSafeInteger(parallel) && parallel > 1 ? Math.min(parallel, count) : 1;
-  await Promise.all(Array.from({ length: lanes }, lane));
+  await Promise.all(Array.from({ length: Math.min(parallel, count) }, lane));
   if (failure) throw failure.error;
   return assemblePlan(review, [...known, ...planned.flat()], numbering);
 }
@@ -489,7 +469,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
  * not written again until its marker appears or this long has passed; a
  * create that Azure DevOps completed even later would then appear twice.
  */
-export const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
+const UNCERTAIN_SETTLE_MS = 15 * 60 * 1000;
 
 // Why an inline comment could not be placed on the commit a publication read (`placeComments`), as its row says it.
 const UNPLACED = {
@@ -537,12 +517,9 @@ function placeComments(run, review, azure, head) {
  *   result names such a status (`prStatus`) for the receipt.
  * - Records first, in the plan's order, what needs no request: an item whose marker is on the PR, one an earlier
  *   attempt created, and one whose earlier attempt has an outcome still unknown; and saves that before it reads or
- *   sends anything else. Then sends the others one at a time,
- *   each create awaited before the next: the inline comments in the reverse of the order of the summary index's rows
- *   and the summary last (`sendingOrder`), since the Azure DevOps web UI lists newer threads first. Only the order of
- *   the requests is new: each item is sent, skipped, placed and recorded as before, a halt or a stop leaves what was
- *   recorded first as it is, and what the result lists (the items left unplaced) and the receipts list
- *   (`renderPublication`) follow the plan's order.
+ *   sends anything else. Then sends the others one at a time, each create awaited before the next, in the order of
+ *   `sendingOrder`; what the result lists (the items left unplaced) and the receipts list (`renderPublication`)
+ *   follow the plan's order.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
  * - Coordinates through `attempts` (per PR, shared by every review; not a
  *   lock between processes): an attempt is saved before its request and
@@ -558,7 +535,7 @@ function placeComments(run, review, azure, head) {
  *   earlier version, since nothing posted is ever changed. The result then
  *   counts the other AZPR comments on the PR (`otherComments`).
  */
-export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), settleMs = UNCERTAIN_SETTLE_MS, only, compare = false, automatic = false }) {
+export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), only, compare = false, automatic = false }) {
   const items = publicationItems(review.plan).filter(item => !only || only.has(item.marker));
   const ledger = review.publication ??= new Map();
   const current = await azure.versions(run, review.snapshot);
@@ -600,7 +577,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       // Azure DevOps returned a thread for it; a lagging thread list is no reason to send it again,
       // and a comment someone deleted on the PR stays deleted (read-back reports it).
       record(item, { state: 'POSTED', threadId: earlier.threadId, earlierAttempt: earlier.review ?? true, ...sentBefore(earlier) });
-    } else if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= settleMs)) {
+    } else if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= UNCERTAIN_SETTLE_MS)) {
       record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.`, ...sentBefore(earlier) });
     } else continue;
     settled.add(item.marker);
@@ -699,7 +676,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const succeeded = counted.filter(state => ['VERIFIED', 'ALREADY_PRESENT', 'POSTED', 'DELETED'].includes(state)).length;
   const status = !counted.length && items.length ? 'NOTHING_TO_POST' : succeeded === counted.length ? 'POSTED' : succeeded ? 'PARTIALLY_POSTED' : 'FAILED';
   const uncertain = states.filter(state => state === 'UNCERTAIN').length;
-  const reason = halted || (uncertain ? `${uncertain} item(s) may still be created by an earlier attempt whose outcome is unknown; they are not posted again until their marker appears or ${Math.round(settleMs / 60000)} minutes have passed since that attempt. Run the same command again later.` : undefined);
+  const reason = halted || (uncertain ? `${uncertain} item(s) may still be created by an earlier attempt whose outcome is unknown; they are not posted again until their marker appears or ${Math.round(UNCERTAIN_SETTLE_MS / 60000)} minutes have passed since that attempt. Run the same command again later.` : undefined);
   // The other AZPR comments on the PR, counted by thread: a comment for several places has two markers and
   // a reply may quote another thread's, so a thread is another comment when none of the markers it holds is
   // a marker of this preview. That does not depend on the order of the threads.

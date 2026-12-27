@@ -7,10 +7,10 @@ const lcs = (a, b) => {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) table[i][j] = a[i - 1] === b[j - 1] ? table[i - 1][j - 1] + 1 : Math.max(table[i - 1][j], table[i][j - 1]);
   return table[a.length][b.length];
 };
+const randomFrom = seed => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
 test('line diffs rebuild both sides with the fewest edits', () => {
-  let seed = 7;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(7);
   const lines = () => Array.from({ length: Math.floor(random() * 14) }, () => 'abcde'[Math.floor(random() * 5)]);
   for (let round = 0; round < 2000; round++) {
     const a = lines(), b = lines(), ops = diffLines(a, b);
@@ -34,8 +34,7 @@ test('every changed line is in a hunk or a folded repeat, however long the chang
   const { hunks } = diffHunks(base.join('\n'), [...base.slice(0, 20), ...added, ...base.slice(20)].join('\n'));
   assert.equal(hunks.length, 1, 'One insertion longer than the context is one hunk, not its two ends.');
   assert.deepEqual(hunks[0].lines.filter(row => row.kind === '+').map(row => row.head), Array.from({ length: 14 }, (_, i) => 21 + i));
-  let seed = 11;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(11);
   const lines = count => Array.from({ length: count }, () => ['a', 'b', 'c', 'x = 1', 'x = 2', '    if y:', '}'][Math.floor(random() * 7)]);
   const within = (span, line) => span !== 'none' && line >= Number(span.split('-')[0]) && line <= Number(span.split('-')[1]);
   for (let round = 0; round < 2000; round++) {
@@ -115,8 +114,7 @@ test('the lines that differ between two versions are those the diff shows; past 
   // Of equal lines it is the one the diff shows, also where the one that stands reads the same at that number.
   assert.deepEqual(of(['open', 'pop', 'pop', 'close'], ['open', '', 'pop', '', 'close']), [[3], [2, 4]]);
   // They are the lines the edit script marks, whatever the two versions hold.
-  let seed = 41;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(41);
   for (let round = 0; round < 1000; round++) {
     const [a, b] = [0, 1].map(() => Array.from({ length: Math.floor(random() * 12) }, () => 'abcd'[Math.floor(random() * 4)]));
     const ops = diffLines(a, b);
@@ -136,31 +134,30 @@ test('a large replacement builds its edit script without exceeding the argument 
 });
 
 test('a range is mapped only where every line of it is unchanged, consecutive and the same occurrence of its text', () => {
-  const lines = text => splitLines(text);
-  const before = lines('one\ntwo\nthree\nfour\n');
+  const before = splitLines('one\ntwo\nthree\nfour\n');
   // Unchanged, and moved by lines added above it.
   assert.deepEqual(mapRange(before, before, 2, 3), { start: 2, end: 3 });
-  assert.deepEqual(mapRange(before, lines('new\nnewer\none\ntwo\nthree\nfour\n'), 2, 3), { start: 4, end: 5 });
-  assert.deepEqual(mapRange(before, lines('two\nthree\nfour\n'), 2, 3), { start: 1, end: 2 }, 'Moved up by a deleted line above it.');
-  assert.deepEqual(mapRange(before, lines('one\ntwo\nthree\nfour\nfive\n'), 4, 4), { start: 4, end: 4 }, 'A line added below changes nothing.');
+  assert.deepEqual(mapRange(before, splitLines('new\nnewer\none\ntwo\nthree\nfour\n'), 2, 3), { start: 4, end: 5 });
+  assert.deepEqual(mapRange(before, splitLines('two\nthree\nfour\n'), 2, 3), { start: 1, end: 2 }, 'Moved up by a deleted line above it.');
+  assert.deepEqual(mapRange(before, splitLines('one\ntwo\nthree\nfour\nfive\n'), 4, 4), { start: 4, end: 4 }, 'A line added below changes nothing.');
   // A line of it changed, removed, or a line came in between.
-  assert.deepEqual(mapRange(before, lines('one\nTWO\nthree\nfour\n'), 2, 3), { problem: 'changed' });
-  assert.deepEqual(mapRange(before, lines('one\nthree\nfour\n'), 2, 3), { problem: 'changed' });
-  assert.deepEqual(mapRange(before, lines('one\ntwo\ninserted\nthree\nfour\n'), 2, 3), { problem: 'changed' });
-  assert.deepEqual(mapRange(before, lines('one\ntwo \nthree\nfour\n'), 2, 2), { problem: 'changed' }, 'Whitespace is part of a line.');
+  assert.deepEqual(mapRange(before, splitLines('one\nTWO\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, splitLines('one\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, splitLines('one\ntwo\ninserted\nthree\nfour\n'), 2, 3), { problem: 'changed' });
+  assert.deepEqual(mapRange(before, splitLines('one\ntwo \nthree\nfour\n'), 2, 2), { problem: 'changed' }, 'Whitespace is part of a line.');
   // Line endings and a final newline are no change.
-  assert.deepEqual(mapRange(lines('a\r\nb\r\n'), lines('a\nb'), 2, 2), { start: 2, end: 2 });
+  assert.deepEqual(mapRange(splitLines('a\r\nb\r\n'), splitLines('a\nb'), 2, 2), { start: 2, end: 2 });
   // Not a range of the earlier text.
   for (const [start, end] of [[0, 1], [3, 2], [4, 5], [1.5, 2], [Number.NaN, 1]]) assert.deepEqual(mapRange(before, before, start, end), { problem: 'range' }, `${start}-${end}`);
   assert.deepEqual(mapRange([], [], 1, 1), { problem: 'range' });
   // Repeated text: where its occurrences changed, which copy was quoted cannot be told.
-  const calls = lines('call()\ncall()\nend\n');
-  assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 1, 1), { problem: 'repeated' });
-  assert.deepEqual(mapRange(calls, lines('call()\nend\n'), 2, 2), { problem: 'changed' });
-  assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('call()\na\ncall()\nb\n'), 2, 2), { problem: 'repeated' }, 'A copy added above.');
-  assert.deepEqual(mapRange(lines('a\ncall()\nb\n'), lines('a\ncall()\nb\ncall()\n'), 2, 2), { problem: 'repeated' }, 'A copy added below: the text occurs more often than before.');
-  assert.deepEqual(mapRange(lines('a\ncall()\nb\ncall()\n'), lines('x\na\ncall()\nb\ncall()\n'), 4, 4), { start: 5, end: 5 }, 'The same occurrence, moved.');
-  assert.deepEqual(mapRange(lines('call()\nx\ncall()\ny\n'), lines('x\ncall()\ny\ncall()\n'), 3, 3), { problem: 'repeated' }, 'As many copies as before, but the quoted one would land on another.');
+  const calls = splitLines('call()\ncall()\nend\n');
+  assert.deepEqual(mapRange(calls, splitLines('call()\nend\n'), 1, 1), { problem: 'repeated' });
+  assert.deepEqual(mapRange(calls, splitLines('call()\nend\n'), 2, 2), { problem: 'changed' });
+  assert.deepEqual(mapRange(splitLines('a\ncall()\nb\n'), splitLines('call()\na\ncall()\nb\n'), 2, 2), { problem: 'repeated' }, 'A copy added above.');
+  assert.deepEqual(mapRange(splitLines('a\ncall()\nb\n'), splitLines('a\ncall()\nb\ncall()\n'), 2, 2), { problem: 'repeated' }, 'A copy added below: the text occurs more often than before.');
+  assert.deepEqual(mapRange(splitLines('a\ncall()\nb\ncall()\n'), splitLines('x\na\ncall()\nb\ncall()\n'), 4, 4), { start: 5, end: 5 }, 'The same occurrence, moved.');
+  assert.deepEqual(mapRange(splitLines('call()\nx\ncall()\ny\n'), splitLines('x\ncall()\ny\ncall()\n'), 3, 3), { problem: 'repeated' }, 'As many copies as before, but the quoted one would land on another.');
   // Beyond the diff's limit only the common start and end are known.
   const many = Array.from({ length: 3000 }, (_, index) => `line ${index}`), changed = many.map((line, index) => (index % 2 ? `${line} changed` : line));
   assert.deepEqual(mapRange(many, changed, 1, 1), { start: 1, end: 1 });
@@ -168,7 +165,6 @@ test('a range is mapped only where every line of it is unchanged, consecutive an
   assert.deepEqual(mapRange([...many, 'tail'], [...changed, 'tail'], 3001, 3001), { start: 3001, end: 3001 });
 });
 
-// ------------------------------------------------------------ ranges of a file at one commit, at another
 /** A reader over fixture files (`version path` -> what a byte read answers); `calls` lists what was asked, in order. */
 function reader(files) {
   const calls = [];
@@ -201,8 +197,7 @@ test('a range mapper maps the lines of a file at one commit to the other, readin
 });
 
 test('a range mapper that was asked for other ranges of a file answers of each what a comparison of its own answers', async () => {
-  let seed = 23;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(23);
   const text = () => Array.from({ length: 1 + Math.floor(random() * 12) }, () => `${'abcd'[Math.floor(random() * 4)]}\n`).join('');
   const seen = { start: 0, changed: 0, repeated: 0, range: 0 };
   for (let round = 0; round < 300; round++) {

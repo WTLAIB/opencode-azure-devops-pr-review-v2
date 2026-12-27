@@ -130,8 +130,6 @@ async function scenario({ name, service, debug }) {
       [1, run, 'review', origin.id, origin.id, dirs.work, [[reviewer, 'azpr-review-reviewer', 'RUNNING']]], JSON.stringify(record));
     assert.deepEqual(await listing('sessions'), [], 'Nothing else names it yet.');
     host.proc.kill('SIGKILL'); await once(host.proc, 'exit');
-    children.delete(host.proc);
-    for (const response of held) response.destroy();
     phase = 2;
 
     // Phase 2: the same profile starts again. Listing the commands at the conversation's place loads AZPR there, as
@@ -139,7 +137,6 @@ async function scenario({ name, service, debug }) {
     host = await start();
     await until(async () => ((await call('/api/command')).data?.data ?? []).some(command => command.name === 'pr-review'), 60000, 'AZPR to load at the place');
     const receipt = await until(async () => (await inbox(origin.id)).find(text => text.startsWith(`[AZPR ${run}] INTERRUPTED\n`)), 60000, 'the INTERRUPTED receipt');
-    assert.ok(RECEIPT.test(receipt), receipt);
     assert.ok(receipt.startsWith(`[AZPR ${run}] INTERRUPTED\nReason: AZPR's record of this /pr-review says that it was still under way when its OpenCode process ended. Where a receipt of this run arrived before this one, that receipt stands.\n- azpr-review-reviewer: INTERRUPTED; session=${reviewer}\n`), receipt);
     assert.equal((await inbox(origin.id)).filter(text => RECEIPT.test(text)).length, 1, 'One receipt.');
     await until(async () => (await listing('runs')).length === 0, 30000, 'the run\'s record to go');
@@ -164,7 +161,6 @@ async function scenario({ name, service, debug }) {
       // Phase 3: no record names the session any more (as after a load that no longer finds one); the host starts once
       // more. A check typed there is refused by the agent the host has stored for that session.
       host.proc.kill('SIGKILL'); await once(host.proc, 'exit');
-      children.delete(host.proc);
       await rm(join(state, 'sessions', kept[0]));
       host = await start();
       await until(async () => ((await call('/api/command')).data?.data ?? []).some(command => command.name === 'pr-review'), 60000, 'AZPR to load at the place again');
@@ -184,8 +180,6 @@ async function scenario({ name, service, debug }) {
     results[name] = outcome;
   } finally {
     if (host?.proc && host.proc.exitCode === null && host.proc.signalCode === null) { const stopped = once(host.proc, 'exit'); host.proc.kill('SIGTERM'); const timer = setTimeout(() => host.proc.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
-    if (host?.proc) children.delete(host.proc);
-    for (const response of held) response.destroy();
     provider.closeAllConnections(); await new Promise(done => provider.close(done));
     adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));
   }

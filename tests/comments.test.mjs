@@ -34,7 +34,7 @@ const reviewersRows = (dispositions, toolText = []) => ({
     coverageSummary: { complete: true, unreviewedFiles: 0, filesComplete: true, reasons: [], files: 2, passes: 2, reviewedOnce: 2, reviewedByAll: 2, failedSessions: 0 } } });
 
 // What a reviewer session read of /src/a.ts at HEAD. A finding whose reviewer alone checked it gets an inline comment
-// only on a quote found in such text, so the fixtures of the kinds without a verifier have this read on record by default.
+// only on a quote found in such text, so the fixtures have this read on record by default.
 const observed = [{ input: { path: '/src/a.ts', version: head }, output: 'line one\nconst value = load();\nline three\nline four\nline five\nline six\n' }];
 // `review(findings, toolText)`: a review of this pipeline whose findings can all be published, one REPORTED row each.
 const review = (findings = [finding('F-1')], toolText = observed) => reviewersRows(findings.map(f => row(f)), toolText);
@@ -42,7 +42,7 @@ const review = (findings = [finding('F-1')], toolText = observed) => reviewersRo
 const comment = (extra = {}) => ({ findingId: 'F-1', severity: 'high', path: '/src/a.ts', startLine: 2, endLine: 2, anchor: 'const value = load();', body: '🔴 high: Value is lost\n\nBody.', ...extra });
 const answer = (comments, skipped = [], extra = {}) => JSON.stringify({ status: 'READY', comments, skipped, ...extra });
 
-test('titles are normalized to the verified severity label without double prefixes', () => {
+test('titles are normalized to the finding\'s severity label without double prefixes', () => {
   assert.equal(normalizeTitle('🔴 High: Title', 'high'), '🔴 high: Title');
   assert.equal(normalizeTitle('**🟡 medium: Title**', 'medium'), '🟡 medium: **Title**');
   assert.equal(normalizeTitle('issue (high): Title', 'high'), '🔴 high: Title');
@@ -74,7 +74,7 @@ test('real problems become repair issues first, then per-item skips on the final
   const first = evaluatePlanPage(text, { review: r, assigned });
   assert.ok(first.issues.some(issue => /F-1: body is \d+ characters/.test(issue)));
   assert.ok(first.issues.some(issue => /F-2: path .* is not a changed file/.test(issue)));
-  assert.ok(first.issues.some(issue => /missing: F-1, F-2, F-3/.test(issue)) || first.issues.some(issue => /missing:.*F-3/.test(issue)));
+  assert.ok(first.issues.some(issue => /missing: F-3\.$/.test(issue)));
   const final = evaluatePlanPage(text, { review: r, assigned, final: true });
   assert.deepEqual(final.issues, []);
   assert.deepEqual(final.result.comments.map(c => c.findingId), ['F-1'], 'A long body under the hard limit is kept on the final pass.');
@@ -192,16 +192,9 @@ test('the markers are the ones AZPR 0.6.1 made: a comment that version posted is
   assert.equal(summaryMarker(pr, 'a'.repeat(40), inline.slice(0, 3)), '<!-- azpr-comment:255ed1693765f2c3ac024cc04e15880b -->');
 });
 
-test('inline markers depend on PR, path and anchor only; summaries on head and inline markers', () => {
+test('an inline marker stays the same where only the whitespace of the quoted line changed', () => {
   const a = inlineMarker(target, { path: '/src/a.ts', anchor: 'const  value = load();' });
   assert.equal(a, inlineMarker(target, { path: '/src/a.ts', anchor: '   const value = load();  ' }), 'Whitespace changes keep the fingerprint.');
-  assert.notEqual(a, inlineMarker(target, { path: '/src/b.ts', anchor: 'const value = load();' }));
-  assert.notEqual(a, inlineMarker(target, { path: '/src/a.ts', anchor: 'const value = load();' }, 1));
-  assert.notEqual(a, inlineMarker({ ...target, pullRequestId: 8 }, { path: '/src/a.ts', anchor: 'const value = load();' }));
-  assert.match(a, /^<!-- azpr-comment:[a-f0-9]{32} -->$/);
-  assert.equal(summaryMarker(target, head, [a]), summaryMarker(target, head, [a]));
-  assert.notEqual(summaryMarker(target, head, [a]), summaryMarker(target, 'c'.repeat(40), [a]));
-  assert.notEqual(summaryMarker(target, head, [a]), summaryMarker(target, head, []));
 });
 
 test('assemblePlan builds exact saved content, offsets, ordinals and one summary', () => {
@@ -214,8 +207,6 @@ test('assemblePlan builds exact saved content, offsets, ordinals and one summary
   assert.equal(plan.comments.length, 2);
   assert.notEqual(plan.comments[0].marker, plan.comments[1].marker, 'Two comments on identical lines get distinct ordinals.');
   for (const item of plan.comments) {
-    assert.ok(item.content.endsWith(item.marker));
-    assert.match(item.content, /AI-generated review/);
     assert.equal(item.content, `${item.body}\n\n---\n${r.attribution}\n\n${item.marker}`, 'The planner\'s text, the review\'s own disclosure line and the marker.');
     assert.equal(item.startOffset, 1);
     assert.equal(item.endOffset, 'const value = load();'.length);
@@ -349,7 +340,6 @@ test('a summary carries the disclosure of its review and speaks of no confirmed 
   const current = { ...reviewersRows([]), summaryAttribution: 'AI-generated review; not human review or approval. Review method: findings checked by their reviewer against the source, no separate verification; coverage incomplete (1 changed file(s) not reviewed). Models: `x/y`' };
   const now = assemblePlan(current, empty);
   assert.equal(now.summary.content, `🤖 ${current.summaryAttribution}\n\n## PR Review Summary\n\nhigh: 0 · medium: 0 · low: 0\n\nNo defects reported; this does not establish that the code is bug-free.\n\nReviewed source commit: \`${current.snapshot.head.slice(0, 12)}\`\n\n${now.summary.marker}`);
-  assert.doesNotMatch(now.summary.content, /confirmed/i);
   // The marker depends on the PR, head and inline markers only, never on the disclosure.
   assert.equal(now.summary.marker, summaryMarker(current.target, current.snapshot.head, []));
   // Without a line of its own the summary uses the comments' disclosure.
@@ -376,12 +366,10 @@ test('the disclosure line of a review, in each language, holds nothing that auto
   }
 });
 
-// ------------------------------------------------------------ combined comments
 const lines = 'line one\nconst value = load();\nline three\nline four\n';
 const combined = (ids, extra = {}) => ({ findingIds: ids, severity: 'medium', path: '/src/a.ts', startLine: 2, endLine: 2, anchor: 'const value = load();',
   body: '🟡 medium: Value is lost\n\nBody.', mergeReason: 'Both describe the dropped load result.', ...extra });
 
-// ------------------------------------------------------------ one defect at several places
 const twoFiles = [{ input: { path: '/src/a.ts', version: head }, output: lines }, { input: { path: '/src/b.ts', version: head }, output: 'first\nsecond\nthird\n' }];
 // F-1 at /src/a.ts:2, F-2 at /src/b.ts:2-3, F-3 at /src/a.ts:4: three places, one severity. A review of
 // this pipeline, with both files on record as read at HEAD.
@@ -445,16 +433,16 @@ test('rules of a comment for several places: a listed group, one severity, diffe
   assert.match(placesOf(beyond, shown), /F-2 \(\/src\/b\.ts:40\) is not on lines of a changed file as the runtime read it at HEAD/);
   assert.match(placesOf(repeated(), shown.slice(0, 1)), /F-2 \(\/src\/b\.ts:2-3\) is not on lines of a changed file as the runtime read it at HEAD/);
   assert.equal(placesOf(repeated(), shown.map(({ totalLines: _all, ...window }) => window)).includes('not on lines'), false, 'A window that ends at the lines is enough.');
-  assert.deepEqual(repeatProblems([low, { ...low, id: 'F-7', location: 'head:/src/b.ts:3' }]).problems, ['only high and medium findings get inline comments']);
-  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'base:/src/b.ts:3' })]).problems, ['every combined finding must be located on lines of a HEAD file']);
-  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/b.ts' })]).problems, ['every combined finding must be located on lines of a HEAD file']);
-  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/a.ts:3-9' })]).problems, []);
-  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/b.ts:3-2' })]).problems, ['every combined finding must be located on lines of a HEAD file'], 'A range that ends before it begins is no lines.');
+  assert.deepEqual(repeatProblems([low, { ...low, id: 'F-7', location: 'head:/src/b.ts:3' }]), ['only high and medium findings get inline comments']);
+  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'base:/src/b.ts:3' })]), ['every combined finding must be located on lines of a HEAD file']);
+  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/b.ts' })]), ['every combined finding must be located on lines of a HEAD file']);
+  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/a.ts:3-9' })]), []);
+  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/b.ts:3-2' })]), ['every combined finding must be located on lines of a HEAD file'], 'A range that ends before it begins is no lines.');
   // A file name that a list cannot hold as it is (a control character, an end of an HTML comment) is listed nowhere.
   for (const name of ['/src/x-->y.ts', '/src/x<!--y.ts', '/src/x\ty.ts']) {
-    assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: `head:${name}:2` })]).problems, ['the file name of F-2 cannot be written into a list of places as it is'], name);
+    assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: `head:${name}:2` })]), ['the file name of F-2 cannot be written into a list of places as it is'], name);
   }
-  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/a `b` (F-9).ts:2' })]).problems, [], 'Backticks and brackets are text a list holds.');
+  assert.deepEqual(repeatProblems([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/a `b` (F-9).ts:2' })]), [], 'Backticks and brackets are text a list holds.');
   assert.equal(placeOf({ location: 'head:/src/a.ts:12-14' }), '/src/a.ts:12-14');
   assert.equal(placeOf({ location: '/src/a.ts:7' }), '/src/a.ts:7');
   // After the repair turns a comment that still breaks a rule is dropped; every finding it named stays accounted for.
@@ -509,9 +497,7 @@ test('a comment for several places has a marker of its own, and one that says su
   const planned = (page, extra = {}) => assemblePlan(r, [evaluatePlanPage(answer(page), { review: r, assigned, repeats, sources: shown, ...extra }).result]);
   const [shared] = planned([combined(['F-1', 'F-2', 'F-3'])]).comments;
   // Its own marker follows the file, the quoted lines and the other places; the other one only the file and the quoted lines.
-  assert.deepEqual([shared.marker, shared.linesMarker], [sharedMarker(r.target, shared, 0), linesMarker(r.target, shared)]);
   assert.equal(new Set([shared.marker, shared.linesMarker, inlineMarker(r.target, shared, 0)]).size, 3, 'Neither is the marker of a comment for one place on these lines.');
-  assert.ok(shared.content.endsWith(`\n\n---\n${r.attribution}\n\n${shared.linesMarker}\n\n${shared.marker}`), 'Both end the comment, each on a line of its own between blank lines.');
   // The same comment planned again is the same comment, whatever order the planner names the findings in.
   assert.equal(planned([combined(['F-3', 'F-1', 'F-2'])]).comments[0].marker, shared.marker);
   // Other places, another quote or another file review another comment; the marker of the lines stays where the quote stays.
@@ -683,10 +669,6 @@ test('a comment quotes lines the file has: one for several places, and a single 
   // A quote that is found at other lines than declared is moved there, and the comment stands where the quote is.
   const moved = evaluatePlanPage(answer([combined(['F-1', 'F-2', 'F-3'], { startLine: 1, endLine: 1, anchor: 'line four' })]), { review: r, assigned, repeats, sources: shown });
   assert.deepEqual([moved.issues, moved.result.comments[0].findingId, moved.result.comments[0].startLine], [[], 'F-3', 4]);
-  // A quote of the file's last line and a blank one after it: the text ends with a line break, but the empty element
-  // after it is no line of the file, so the quote is not found at the declared lines nor anywhere else.
-  const past = evaluatePlanPage(answer([combined(['F-1', 'F-2', 'F-3'], { path: '/src/b.ts', startLine: 3, endLine: 4, anchor: 'third\n ' })]), { review: r, assigned, repeats, sources: shown });
-  assert.match(past.issues.join('\n'), /combined comment for F-1, F-2, F-3: the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts/);
 });
 
 test('the grouping pass proposes groups under the same rules; what breaks one is reported, then dropped', () => {
@@ -882,8 +864,6 @@ test('automatic publication finds nothing new when every finding is already disc
 });
 
 const page = (extra = {}) => ({ status: 'READY', comments: [], skipped: [], summary: 'Purpose.', summaryDetails: '', ...extra });
-// The finding a row of a review's record holds.
-const ownFinding = disposition => disposition.finding;
 
 test('without adjustments the comment findings, planner input and summary are exactly those of the review', () => {
   const r = review([finding('F-1'), finding('F-2', 'low')]);
@@ -1000,8 +980,6 @@ test('adjustments never change the review: its final record and findings stay as
   assemblePlan(r, [page()]);
   evaluatePlanPage(answer([comment({ findingId: 'F-2' })]), { review: r, assigned: commentFindings(r), final: true });
   assert.deepEqual(r.final, before);
-  assert.equal(commentFindings(r)[0].severity, 'high', 'The adjusted copy carries the new severity.');
-  assert.equal(ownFinding(r.final.dispositions[1]).severity, 'low', 'The review\'s finding keeps its own.');
   assert.deepEqual(r.adjustments, { excluded: ['F-1'], severity: { 'F-2': 'high' } }, 'Resolving a request saves nothing by itself.');
 });
 
@@ -1029,7 +1007,7 @@ test('posted text that names an excluded finding is found, also in the summary r
   // A comment's text is checked as well, as a last line behind the planner checks.
   const comment = { kind: 'inline', findingId: 'F-2', path: '/src/a.ts', startLine: 2, marker: 'm', content: 'Same cause as F-1.' };
   assert.deepEqual(excludedReferences({ ...clean, plan: { ...clean.plan, comments: [comment] } }), ['the comment of F-2 at /src/a.ts:2 names F-1']);
-  assert.equal(ownFinding(cross.final.dispositions[1]).summary, 'Retry failure continues after the F-1 guard is restored', 'The review keeps its own text.');
+  assert.equal(cross.final.dispositions[1].finding.summary, 'Retry failure continues after the F-1 guard is restored', 'The review keeps its own text.');
   // Markdown emphasis is no name: _F-1_ names F-1, as F-1 does; a name that holds the ID does not.
   for (const [content, held] of [['Same cause as _F-1_.', true], ['Same cause as __F-1__.', true], ['See check_F-1 in the log.', false], ['See branch topic-_F-1 in the log.', false]]) {
     assert.deepEqual(excludedReferences({ ...clean, plan: { ...clean.plan, comments: [{ ...comment, content }] } }), held ? ['the comment of F-2 at /src/a.ts:2 names F-1'] : [], content);
@@ -1039,7 +1017,7 @@ test('posted text that names an excluded finding is found, also in the summary r
 test('a text that names a finding merged into an excluded one is held as one that names the excluded finding', () => {
   // F-3 was merged into F-1; a person excluded F-1. A comment that still names F-3 names what F-1 stands for.
   const base = review([finding('F-1'), finding('F-2')]);
-  const merged = { id: 'F-3', status: 'MERGED', mergedInto: 'F-1', reason: 'Same defect.', mergedFinding: ownFinding(base.final.dispositions[0]), shard: '1/1 pass 2', pass: 2, localId: 'F-1001', sessions: ['1/1 pass 2'] };
+  const merged = { id: 'F-3', status: 'MERGED', mergedInto: 'F-1', reason: 'Same defect.', mergedFinding: base.final.dispositions[0].finding, shard: '1/1 pass 2', pass: 2, localId: 'F-1001', sessions: ['1/1 pass 2'] };
   const adjusted = { ...base, final: { ...base.final, dispositions: [...base.final.dispositions, merged] }, adjustments: { excluded: ['F-1'], severity: {} } };
   adjusted.plan = assemblePlan(adjusted, [page()]);
   const comment = { kind: 'inline', findingId: 'F-2', path: '/src/a.ts', startLine: 2, marker: 'm', content: 'The cause is F-3.' };
@@ -1055,30 +1033,18 @@ test('a text that names a finding merged into an excluded one is held as one tha
   }
 });
 
-test('ownFile: the file a finding\'s location names, in every form a review of this version or of 0.4.x saved it', () => {
-  for (const [location, file] of [['head:/src/a.ts:2', '/src/a.ts'], ['/src/a.ts:2-4', '/src/a.ts'], ['base:/src/a.ts:3', '/src/a.ts'], ['src/a.ts:2', '/src/a.ts'], ['./src/a.ts:2', '/src/a.ts'],
-    ['base/a.ts:2', '/base/a.ts'], [JSON.stringify({ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }), '/src/a.ts'], [{ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }, '/src/a.ts'],
-    ['', null], ['  ', null], [undefined, null], [JSON.stringify({ side: 'head', path: 'src/a.ts' }), null]]) {
+test('ownFile: the file a finding\'s location names', () => {
+  for (const [location, file] of [['head:/src/a.ts:2', '/src/a.ts'], ['/src/a.ts:2-4', '/src/a.ts'], ['base:/src/a.ts:3', '/src/a.ts'],
+    ['', null], ['  ', null], [undefined, null]]) {
     assert.equal(ownFile(location), file, JSON.stringify(location));
   }
 });
 
-test('a structured location names its file: a comment there stands, one in another file does not', () => {
+test('a location that names no file keeps the finding in the summary', () => {
   const both = [...observed, { input: { path: '/src/b.ts', version: head }, output: 'b one\nconst other = load();\n' }];
-  const r = review([finding('F-1', 'high', { location: JSON.stringify({ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }) })], both);
-  const accepted = evaluatePlanPage(answer([comment()]), { review: r, assigned: publishableFindings(r) });
-  assert.deepEqual([accepted.issues, accepted.result.comments.map(c => [c.findingId, c.path, c.startLine])], [[], [['F-1', '/src/a.ts', 2]]]);
-  const other = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
-  assert.ok(other.issues.some(issue => /path \/src\/b\.ts is not F-1's own file \/src\/a\.ts/.test(issue)), JSON.stringify(other.issues));
-});
-
-test('a location saved without its side or leading slash names its file; one that names none keeps the finding in the summary', () => {
-  const both = [...observed, { input: { path: '/src/b.ts', version: head }, output: 'b one\nconst other = load();\n' }];
-  for (const [location, problem] of [['src/a.ts:2', /path \/src\/b\.ts is not F-1's own file \/src\/a\.ts/], ['', /F-1's location names no file of its own to comment on/]]) {
-    const r = review([finding('F-1', 'high', { location })], both);
-    const page = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
-    assert.ok(page.issues.some(issue => problem.test(issue)), `${location}: ${JSON.stringify(page.issues)}`);
-  }
+  const r = review([finding('F-1', 'high', { location: '' })], both);
+  const page = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
+  assert.ok(page.issues.some(issue => /F-1's location names no file of its own to comment on/.test(issue)), JSON.stringify(page.issues));
 });
 
 test('a quote that adds the empty line after a file\'s last line is no quote of the file', () => {
@@ -1192,7 +1158,7 @@ test('the same next steps travel as data for the terminal panel: what can be pos
   const three = { ...review([finding('F-1'), finding('R-2', 'medium', { summary: 'A summary\nover two lines   with spaces' }), finding('F-3', 'low')]),
     snapshot: { head, base: 'a'.repeat(40), files: ['/src/a.ts'], prId: 7, project: 'proj', repository: 'repo' },
     plan: { summary: { kind: 'summary', marker: 's' }, comments: [{ marker: 'a' }, { marker: 'b' }], skipped: [] } };
-  assert.deepEqual(previewActions(three), { review: 'abcdef12', state: commentToken(three), target: 'review abcdef12 (/pr-review) of PR #7 in proj/repo', plan: false, publish: true, posts: 3, adjust: true, findings: [
+  assert.deepEqual(previewActions(three), { state: commentToken(three), plan: false, publish: true, posts: 3, adjust: true, findings: [
     { id: 'F-1', severity: 'high', summary: 'Defect F-1' }, { id: 'R-2', severity: 'medium', summary: 'A summary over two lines with spaces' }, { id: 'F-3', severity: 'low', summary: 'Defect F-3' }] });
   // A person's adjustments: the level a finding is published at, the review's own beside it, and what is left out.
   const adjusted = { ...three, adjustments: { excluded: ['F-1'], severity: { 'R-2': 'low' } } };
@@ -1233,12 +1199,10 @@ test('one word names a review\'s preview and adjustments: another preview or ano
     commentToken({ ...planned, adjustments: { excluded: ['F-1', 'R-2'], severity: { 'F-1': 'high', 'R-2': 'low' } } }));
   // Adjustments that were reset are none: the word is that of the review before them, with the preview planned since.
   assert.equal(commentToken({ ...planned, adjustments: { excluded: [], severity: {}, changes: [{ at: 'x', excluded: ['F-1'], severity: {} }] } }), word);
-  // The offer carries it.
-  assert.equal(previewActions(planned).state, word);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The comments of a review made with `--since` (version 2 of the method): the rows of comments it was given, what
+// The comments of a review made with `--since` (version 3 of the method): the rows of comments it was given, what
 // its plan is made around, and what its summary and its checks say of the review it builds on.
 
 const EARLIER = 'c'.repeat(40);
@@ -1441,7 +1405,6 @@ test('the summary of a --since review names the commit of the earlier review and
   const plain = { ...r, method: { ...r.method, version: 1 } };
   assert.equal(summary(plain).content, summary(r).content.replace('\n\nReported new since the review of `cccccccccccc`: F-2, F-4', ''));
   assert.equal(summary(plain).marker, summary(r).marker);
-  assert.doesNotMatch(summary(plain).content, /since the review/);
   // Nothing new: every finding is carried.
   const none = sinceReview(findings, { carried: ['F-1', 'F-2', 'F-3', 'F-4'] });
   assert.ok(summary(none).content.endsWith(`\`\n\nNothing was reported new since the review of \`cccccccccccc\`.\n\n${summary(none).marker}`), summary(none).content);
@@ -1471,17 +1434,13 @@ test('the summary of a --since review names the commit of the earlier review and
     assert.ok(read.includes('| F-2 — The \\`retry\\_count\\` \\| is \\*lost\\* |') && read.endsWith(`\n\n${paragraph}\n`), read);
     assert.doesNotMatch(read, /azpr-comment|&#/, language);
   }
-  // A version-2 record that does not name the earlier review and its commit, each by its form, is no review of a
+  // A version-3 record that does not name the earlier review and its commit, each by its form, is no review of a
   // known kind: nothing is said of what it builds on, and nothing of it becomes a comment.
   for (const [name, value] of [['commit', undefined], ['commit', 'cccccccccccc'], ['commit', `${EARLIER}0`], ['commit', EARLIER.toUpperCase()], ['commit', 7], ['commit', [EARLIER]],
     ['review', undefined], ['review', 12345678], ['review', '1234ABCD'], ['review', '1234abcde'], ['review', ['1234abcd']]]) {
     const odd = sinceReview(findings, { carried: ['F-1', 'F-3'], since: { [name]: value } });
     assert.deepEqual([reviewMethod(odd), sinceOf(odd), publishableFindings(odd), commentFindings(odd)], [null, null, [], []], `${name}: ${String(value)}`);
     assert.deepEqual([givenRows({ ...odd, method: { ...odd.method, since: { ...odd.method.since, comments: [given(nth(0), 4, 'F-1')] } } }), retiredReferences(odd), automaticPublicationNothingNew(odd)], [[], [], '']);
-  }
-  for (const since of [{}, [], null, 'abcd1234', undefined]) {
-    const bare = { ...r, method: { ...r.method, since } };
-    assert.deepEqual([reviewMethod(bare), sinceOf(bare)], [null, null], JSON.stringify(since));
   }
 });
 

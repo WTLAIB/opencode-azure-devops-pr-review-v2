@@ -422,8 +422,7 @@ never whether a defect is real.
      The record keeps the reviewer's own level beside the final one
      (`reviewerSeverity`; the report shows both where they differ) and says
      that the rating had the source (`method.rating.basis`); a review saved
-     before 0.10.0 has no such field, and its report says that the levels were
-     set from the texts alone. What a rating session read counts for no
+     before 0.10.0 has no such field. What a rating session read counts for no
      finding's source and is not kept for comment planning.
    - Where the level is another than the reviewer's, the finding's row also
      keeps the reason the rating gave for it (`ratingReason`), and the report
@@ -1840,10 +1839,7 @@ option they list would answer with it. The RPC's
 `status` names it as the settings file's problem (`fileProblem`,
 `editable: false`), so the dialogs show the file as one that needs repair,
 and `validate`, `check` and `save` change nothing and answer with it once
-they have read the file. A `save` that carries
-`migrate`, which the terminal part of 0.5.0 to 0.6.1 sent to confirm an
-update, answers `EARLIER_UPDATE` and saves nothing: whatever file is there,
-whatever else the request carries and also while another save is under way.
+they have read the file.
 
 ### A first setup is loaded at once
 

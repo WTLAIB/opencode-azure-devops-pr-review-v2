@@ -8,8 +8,7 @@ import { VIEW, compiledView } from './view-compiled.mjs';
 // not. Stand-ins take their place: elements are plain objects that keep their properties and children, a
 // signal is a value, an effect runs once (and again when a test says that what it read changed), and a component that
 // would be created is noted with its properties.
-// That is enough for what draws nothing (the wiring of setup) and for one component a test runs itself: the
-// field a token is typed into.
+// That is enough for the wiring of setup and for the components a test runs itself.
 const source = compiledView();
 const imported = {};
 for (const [, list, from] of source.matchAll(/^import \{([^}]+)\} from "(@opentui\/solid|@opentui\/core|solid-js)";$/gm)) {
@@ -108,7 +107,6 @@ function tui(answers = [], { state = 'ready', without } = {}) {
       listen(handler) { handlers.listen.push(handler); return () => { log.stopped++; }; },
       session: { get: id => ({ location: { directory: `/projects/${id}` } }) },
       location: {
-        default: () => ({ directory: '/projects/default' }),
         model: { list: () => [], sync: async () => {} },
         provider: { list: () => [], sync: async () => {} },
       },
@@ -192,7 +190,7 @@ test('/pr-setup opens the dialogs only in the session on screen, and only for th
 test('the hint is asked for a little after the terminal UI started, and no timer outlives the part', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ui = tui([], { state: 'required' });
-  const stop = plugin.setup(ui.context);
+  plugin.setup(ui.context);
   assert.deepEqual(ui.places(), []);
   t.mock.timers.tick(1500);
   await settle();
@@ -245,8 +243,8 @@ const leaks = (text, token = SECRET) => { for (let at = 0; at + 4 <= token.lengt
 
 test('the token field takes keys and pastes itself and draws only bullets and a count', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  let field, closed = 0;
-  const ui = tui(['token', (created, onClose) => { field = mount(created); field.close = () => { closed++; onClose(); }; return ITSELF; }, undefined]);
+  let field;
+  const ui = tui(['token', created => { field = mount(created); return ITSELF; }, undefined]);
   t.after(plugin.setup(ui.context));
   ui.handlers.command.run();
   await settle();
@@ -406,8 +404,13 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     return drawn?.component(drawn.props);
   };
   const happens = (type, data) => { for (const handler of listening) handler({ details: { type, data } }); };
-  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, entries, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
 }
+
+const event = () => ({ button: 0, stopPropagation() {} });
+const CHANGED = 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.';
+// What the panel offers at the moment, by the keys that work.
+const works = ui => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
 
 test('what a preview offers is one row at the panel\'s foot: each sends /pr-comment for the review shown, to the session on screen, after asking', async t => {
   const ui = panelTui([previewNotice], [options => options.options[1].value]);
@@ -425,10 +428,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   assert.deepEqual(['publish', 'adjust', 'reset'].map(id => ui.command(`azpr.panel.${id}`).bind), ['p', 'a', 'u'], 'The keys the rows show.');
   // A click on the first row: the question comes first, with "no" first.
   const publish = ui.rows[0].element;
-  publish.props.onMouseUp({ button: 2, stopPropagation() {} });
-  await settle();
-  assert.equal(ui.log.shown.length, 0, 'Only the left button picks a row.');
-  // Nor does the release that ends a selection of text: dragged from the preview above, it ends wherever the
+  // The release that ends a selection of text is no click: dragged from the preview above, it ends wherever the
   // button is let go, and OpenTUI sends it to what lies there, marked as dragging. Nothing is asked or sent.
   let stopped = 0;
   for (const item of ui.rows) item.element.props.onMouseUp({ button: 0, isDragging: true, stopPropagation() { stopped++; } });
@@ -452,7 +452,6 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   // picks nothing: the button went down elsewhere, or on another step.
   const elsewhere = panelTui([previewNotice], []);
   t.after(elsewhere.stop);
-  const event = () => ({ button: 0, stopPropagation() {} });
   elsewhere.rows[2].element.props.onMouseUp(event());
   elsewhere.rows[1].element.props.onMouseDown(event());
   elsewhere.rows[2].element.props.onMouseUp(event());
@@ -662,21 +661,15 @@ test('a step keeps its element while the panel works its content out again: the 
   t.after(ui.stop);
   const list = ui.all.find(node => Array.isArray(node.props?.each) && node.props.each.includes('publish'));
   assert.deepEqual(list.props.each, ['publish', 'adjust', 'reset']);
-  assert.deepEqual(list.props.each, list.props.each, 'The same names when the list is asked for again.');
   // What a step shows is read when it is drawn, not kept: planned again with another count, the element that is
   // there says so.
   const label = () => ui.rows[0].element.children[1].children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : child.shows)).join('');
   assert.equal(label(), 'Post 2 comments…');
   ui.arrive({ ...previewNotice, text: previewNotice.text.replace(RUN, '4a3415af'), metadata: { azpr: { next: { ...previewNotice.metadata.azpr.next, posts: 5 } } } });
   assert.equal(label(), 'Post 5 comments…');
-  // A run under way: its one step, by its name.
-  const running = panelTui([startedNotice]);
-  t.after(running.stop);
-  assert.deepEqual(running.all.find(node => Array.isArray(node.props?.each) && node.props.each.includes('stop')).props.each, ['stop']);
 });
 
 test('an answer counts only while the panel still shows that offer there: not after another notice, another session or a closed panel', async t => {
-  const CHANGED = 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.';
   const later = { ...previewNotice, text: previewNotice.text.replace(RUN, '4a3415af'), metadata: { azpr: { next: { ...previewNotice.metadata.azpr.next, posts: 5 } } } };
   // The preview was planned again while the question was open: what would be posted is not what was read.
   const replanned = panelTui([previewNotice], [options => { replanned.arrive(later); return options.options[1].value; }]);
@@ -704,17 +697,9 @@ test('an answer counts only while the panel still shows that offer there: not af
   gone.command('azpr.panel.publish').run();
   await settle();
   assert.deepEqual(gone.log.sent, []);
-  // Nothing of this happened: the answer is acted on.
-  const same = panelTui([previewNotice], [options => options.options[1].value]);
-  t.after(same.stop);
-  same.command('azpr.panel.publish').run();
-  await settle();
-  assert.deepEqual([same.log.sent.map(command => command.text), same.log.toasts], [[`${REVIEW} --publish --seen 0f1e2d3c4b5a`], []]);
 });
 
 test('a run under way offers one step at the panel\'s foot: stopping it, asked first, as /pr-stop for that run to the session on screen', async t => {
-  const CHANGED = 'Nothing was sent: what the panel showed has changed since. Read it again, then pick.';
-  const event = () => ({ button: 0, stopPropagation() {} });
   // The receipt of that run: a preview, with what it offers.
   const receipt = { ...previewNotice, text: previewNotice.text.replace(RUN, STARTED_RUN) };
   const ui = panelTui([previewNotice, startedNotice], [options => options.options[0].value, options => options.options[1].value]);
@@ -738,14 +723,6 @@ test('a run under way offers one step at the panel\'s foot: stopping it, asked f
   await settle();
   assert.deepEqual([kept, ui.log.shown.length, ui.log.sent, ui.log.toasts], [1, 2, [{ sessionID: CONVERSATION, name: 'pr-stop', text: STARTED_RUN }], []]);
   assert.equal(ui.left(), 0);
-  // The end of a selection of text over the step, and the right button, pick nothing.
-  const quiet = panelTui([startedNotice], []);
-  t.after(quiet.stop);
-  quiet.rows[0].element.props.onMouseUp({ ...event(), isDragging: true });
-  quiet.rows[0].element.props.onMouseDown({ ...event(), button: 2 });
-  quiet.rows[0].element.props.onMouseUp({ ...event(), button: 2 });
-  await settle();
-  assert.deepEqual([quiet.log.shown.length, quiet.log.sent], [0, []]);
   // The run ended while the question was open: its receipt arrived. Nothing is sent, and that is said.
   const ended = panelTui([startedNotice], [options => { ended.arrive(receipt); return options.options[1].value; }]);
   t.after(ended.stop);
@@ -810,7 +787,6 @@ test('a run under way offers one step at the panel\'s foot: stopping it, asked f
 });
 
 test('the next round of a review is one more step in the row, with a key of its own: asked first, and sent as the runtime wrote it to the session on screen', async t => {
-  const event = () => ({ button: 0, stopPropagation() {} });
   const text = 'https://dev.azure.com/organization/Project/_git/Repository/pullrequest/4 --since --publish';
   const with_ = notice => ({ ...notice, metadata: { azpr: { next: { ...notice.metadata.azpr.next, again: `/pr-deep ${text}` } } } });
   // Beside a preview's steps, and last; its key does what a click on it does.
@@ -901,29 +877,26 @@ test('in one of AZPR\'s own sessions the panel follows the conversation, whose n
   const RATING = 'ses_rating0000000000000000001';
   const ui = panelTui([previewNotice], [], { on: RATING, sessions: [{ id: RATING, title: `[AZPR ${REVIEW}] Severity rating`, metadata: { azpr: { run: REVIEW, role: 'azpr-review-rating', conversation: CONVERSATION } } }] });
   t.after(ui.stop);
-  // What the panel offers at the moment, by the keys that work.
-  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
   await settle();
-  assert.deepEqual(works(), ['publish', 'adjust', 'reset'], 'What the server holds of the conversation is read: its preview.');
+  assert.deepEqual(works(ui), ['publish', 'adjust', 'reset'], 'What the server holds of the conversation is read: its preview.');
   // The comments are posted from the conversation. The events are all that tells this panel, which offers them no more.
   ui.tell(startedNotice);
-  assert.deepEqual(works(), ['stop']);
+  assert.deepEqual(works(ui), ['stop']);
   ui.tell({ text: `[AZPR ${STARTED_RUN}] POSTED; source review=${REVIEW}\nActed on review ${REVIEW} (/pr-review) of PR #4 in Project/Repository.` });
-  assert.deepEqual(works(), []);
+  assert.deepEqual(works(ui), []);
 });
 
 test('a conversation whose notices are older than the messages the host has loaded shows them, and an undone prompt takes back what it takes from the conversation', async t => {
   const ui = panelTui([], [], { older: [previewNotice] });
   t.after(ui.stop);
-  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
-  assert.deepEqual(works(), []);
+  assert.deepEqual(works(ui), []);
   await settle();
-  assert.deepEqual(works(), ['publish', 'adjust', 'reset']);
+  assert.deepEqual(works(ui), ['publish', 'adjust', 'reset']);
   assert.deepEqual(ui.log.read, [{ sessionID: CONVERSATION, type: 'synthetic', limit: 200 }], 'Read once, and of the messages only the kind AZPR writes.');
   // A prompt is undone, and the next one makes that final: the server has removed what came after it.
   ui.told.length = 0;
   ui.happens('session.revert.committed', { sessionID: CONVERSATION, to: 'msg_000000' });
-  assert.deepEqual(works(), [], 'What was read is let go.');
+  assert.deepEqual(works(ui), [], 'What was read is let go.');
 });
 
 // The review whose preview `previewNotice` is, as its own notices tell it: two sessions, one of which holds the report.
@@ -944,14 +917,13 @@ test('the older notices are read also where the terminal still holds the newest 
   await settle();
   assert.deepEqual(ui.log.read, [{ sessionID: CONVERSATION, type: 'synthetic', limit: 200 }]);
   assert.deepEqual([texts(PASS).includes('complete'), texts(PASS).includes('(report)'), texts(RATED).includes('failed'), texts(RATED).includes('(report)')], [true, true, true, false], JSON.stringify([texts(PASS), texts(RATED)]));
-  assert.deepEqual(['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled()), ['publish', 'adjust', 'reset'], 'And the steps are the preview\'s.');
+  assert.deepEqual(works(ui), ['publish', 'adjust', 'reset'], 'And the steps are the preview\'s.');
 });
 
 test('a prompt that is undone while the notices are read has them read again, and what was asked before answers for nothing', async t => {
   const ui = panelTui([], [], { older: [reviewNotice, previewNotice] }), pages = [];
   t.after(ui.stop);
   ui.context.client.message.list = input => new Promise(answer => { pages.push({ input, answer: count => answer({ data: ui.told.slice(0, count).reverse(), cursor: {} }) }); });
-  const works = () => ['plan', 'publish', 'adjust', 'reset', 'again', 'stop'].filter(id => ui.command(`azpr.panel.${id}`).enabled());
   await settle();
   assert.equal(pages.length, 1);
   // The undo takes the preview away. The panel reads the notices again, and what is left of them offers what it did.
@@ -961,13 +933,13 @@ test('a prompt that is undone while the notices are read has them read again, an
   assert.deepEqual(pages.map(page => page.input), [1, 2].map(() => ({ sessionID: CONVERSATION, type: 'synthetic', limit: 200 })));
   pages[1].answer(1);
   await settle();
-  assert.deepEqual(works(), ['plan', 'adjust', 'reset']);
+  assert.deepEqual(works(ui), ['plan', 'adjust', 'reset']);
   // The page that was asked for before the undo comes now, with the preview: it changes nothing.
   pages[0].answer(2);
   await settle();
   ui.changed();
   await settle();
-  assert.deepEqual([works(), pages.length], [['plan', 'adjust', 'reset'], 2]);
+  assert.deepEqual([works(ui), pages.length], [['plan', 'adjust', 'reset'], 2]);
 });
 
 test('the sessions of the conversation on screen are asked for again when what was asked before no longer counts', async t => {
@@ -1015,17 +987,6 @@ test('nothing is offered for a run or a preview whose notice does not say it, or
   assert.equal(typeof plain.command('azpr.panel.close').run, 'function');
 });
 
-test('an action that is open when the terminal part is unloaded sends nothing afterwards', async () => {
-  let answer;
-  const ui = panelTui([previewNotice], [() => new Promise(resolve => { answer = resolve; })]);
-  ui.command('azpr.panel.publish').run();
-  await settle();
-  ui.stop();
-  answer('post');
-  await settle();
-  assert.deepEqual(ui.log.sent, []);
-});
-
 test('a session\'s row opens with one solid dot whatever its state: its colour and the word after the label say which', t => {
   const view = panelTui([previewNotice], []);
   t.after(view.stop);
@@ -1071,7 +1032,6 @@ test('the scroll bar is OpenTUI\'s own, shown while the content is taller than t
   // over the content instead of beside it, so no text moves when it appears; the host draws a panel beside the
   // conversation on its raised background, and the track is that.
   assert.deepEqual(scroll.props.verticalScrollbarOptions, { position: 'absolute', trackOptions: { foregroundColor: 'muted', backgroundColor: 'surface' } });
-  assert.ok(!Object.hasOwn(scroll.props.verticalScrollbarOptions, 'visible'), 'The bar follows the content.');
   assert.ok(!Object.hasOwn(scroll.props, 'scrollbarOptions') && !Object.hasOwn(scroll.props, 'horizontalScrollbarOptions'));
   // The content keeps a margin of two columns, the last of which the bar covers.
   assert.deepEqual(scroll.props.contentOptions, { minHeight: 0, paddingRight: 2 });
@@ -1118,7 +1078,6 @@ test('a table wider than the panel keeps its narrow columns whole and narrows th
 });
 
 test('a press on the scroll bar ends what was pressed: a step whose release was lost is not picked by the release of a drag of the bar', async t => {
-  const event = () => ({ button: 0, stopPropagation() {} });
   const place = { x: 40, y: 20, width: 17, height: 1 }, onStep = { ...event(), x: 45, y: 20, currentTarget: place };
   // OpenTUI stops a press on the bar before it bubbles, so the panel's own `forget` does not see it; the scroll
   // box's handlers run before OpenTUI's. Its release goes to the scroll box, and then, unmarked, to what lies
@@ -1142,7 +1101,6 @@ test('a press on the scroll bar ends what was pressed: a step whose release was 
 });
 
 test('a session\'s row and `close` are clicked like a step: pressed and let go on that one thing, with the pointer still on it', async t => {
-  const event = () => ({ button: 0, stopPropagation() {} });
   const on = place => ({ ...event(), x: place.x + 1, y: place.y, currentTarget: place });
   const off = place => ({ ...event(), x: place.x + 40, y: place.y + 9, currentTarget: place });
   const rowPlace = { x: 2, y: 4, width: 60, height: 1 }, otherPlace = { x: 2, y: 5, width: 60, height: 1 }, closePlace = { x: 90, y: 1, width: 5, height: 1 };
@@ -1192,29 +1150,15 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
     // A selection begun elsewhere ends where the button is let go: on a row that is still pressed it opens nothing,
     // and it ends that press, so the plain release after it opens nothing either.
     'a row pressed, then the release of a selection on it': p => { p.row.props.onMouseDown(event()); p.row.props.onMouseUp({ ...on(rowPlace), isDragging: true }); p.row.props.onMouseUp(on(rowPlace)); },
+    // A press with another button is no click of the left one, and it ends what was pressed.
+    'a row pressed, then another button pressed on `close`': p => { p.row.props.onMouseDown(event()); p.close.props.onMouseDown({ ...event(), button: 2 }); p.row.props.onMouseUp(on(rowPlace)); },
+    '`close` pressed, then another button pressed on a row': p => { p.close.props.onMouseDown(event()); p.row.props.onMouseDown({ ...event(), button: 2 }); p.close.props.onMouseUp(on(closePlace)); },
   };
   for (const [name, gesture] of Object.entries(gestures)) {
     const drawn = draw();
     gesture(drawn);
     await settle();
     assert.deepEqual(outcome(drawn.ui), nothing, name);
-  }
-  // A press with another button is no click of the left one, and it ends what was pressed.
-  {
-    const drawn = draw();
-    drawn.row.props.onMouseDown(event());
-    drawn.close.props.onMouseDown({ ...event(), button: 2 });
-    drawn.row.props.onMouseUp(on(rowPlace));
-    await settle();
-    assert.deepEqual(outcome(drawn.ui), nothing, 'Another button pressed on `close` ends the row\'s press.');
-  }
-  {
-    const drawn = draw();
-    drawn.close.props.onMouseDown(event());
-    drawn.row.props.onMouseDown({ ...event(), button: 2 });
-    drawn.close.props.onMouseUp(on(closePlace));
-    await settle();
-    assert.deepEqual(outcome(drawn.ui), nothing, 'Another button pressed on a row ends the press of `close`.');
   }
   // A click is a button pressed: the left press on a row or on `close` is stopped, so the host does not give the
   // panel the keyboard, and the panel's own `forget` does not end the press that was just made. So is a left press

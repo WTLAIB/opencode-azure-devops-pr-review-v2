@@ -8,16 +8,14 @@
  * with entry i. No stage verifies a finding: the runtime never judges whether a
  * defect is real.
  */
-import { ROLES, reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
+import { reviewerRoles, roleFor, stageModel, raterState } from './config.mjs';
 import { searchLimitation, stageName } from './attribution.mjs';
-import { listedWhole, openThreads, threadPlaces } from './azure.mjs';
-import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, locationPath, FINDING_FIELDS } from './output.mjs';
+import { listedWhole, openThreads, text, threadPlaces } from './azure.mjs';
+import { splitLines } from './diff.mjs';
+import { evaluateInitial, evaluateDuplicates, evaluateRatings, duplicateRepairPrompt, ratingRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt, syntaxProblem, parseRepairPrompt, locationPath, FINDING_FIELDS } from './output.mjs';
 import { applyChecks, batchLabel, batchRunner, checkRunner, checkTasks, hasLines, settleChecks } from './fix-check.mjs';
-import { splitsWork } from './session.mjs';
 import { prepareSince, undecided, fixedComments, markUnchangedCode, LOCATION } from './since.mjs';
 
-export { locationPath };
-const text = value => typeof value === 'string' && value.trim().length > 0;
 /**
  * How a reviewer session is named in notices, titles and receipts: which reviewer it is (its pass, when a mode has
  * several) and which part of the changed files it reviews (its shard, when there are several; a split part adds a
@@ -83,30 +81,16 @@ async function prepareSnapshot(ctx, run, request) {
  * gives the review's IDs once every pass has answered.
  */
 function reviewRunner(ctx, run, request, { snapshot, modelSnapshot, handlerFor }) {
-  const { runStage, progress, settings } = ctx;
+  const { settings } = ctx;
   const changes = new Map(snapshot.changes.map(change => [change.path, change]));
-  async function reviewTask(task) {
-    const payload = {
+  return batchRunner(ctx, run, task => ({
+    payload: {
       prUrl: request.prUrl, userContext: request.userContext, outputLanguage: settings.outputLanguage, snapshot: modelSnapshot,
       assignment: { shard: `${task.index + 1}/${task.count}${task.part ?? ''}`, files: task.files, changes: task.files.map(path => changes.get(path)).filter(Boolean),
         firstFindingId: `${LOCAL_PREFIX}-${task.base ?? 1}`, discoverFiles: !snapshot.filesComplete },
-    };
-    try {
-      const result = await runStage(run, task.role, payload, handlerFor(task), { label: sessionLabel(task) });
-      return { task, result };
-    } catch (error) {
-      if (!run.active) throw error;
-      if (splitsWork(error?.failureClass) && task.files.length > 1) {
-        const middle = Math.ceil(task.files.length / 2);
-        const reached = error.failureClass === 'output-limit' ? 'reached the model\'s output limit in its answer' : 'reached its context limit';
-        progress(run, `${stageName(ROLES[task.role].label, sessionLabel(task))} ${reached} on ${task.files.length} files; splitting that part in two.`);
-        const halves = [task.files.slice(0, middle), task.files.slice(middle)].map((files, half) => ({ ...task, files, part: `${task.part ?? ''}${half ? 'b' : 'a'}` }));
-        return { children: halves };
-      }
-      return { task, error };
-    }
-  }
-  return reviewTask;
+    },
+    handler: handlerFor(task),
+  }), { key: 'files', labelOf: sessionLabel, split: 'files; splitting that part in two' });
 }
 
 /**
@@ -215,11 +199,6 @@ async function openComments(ctx, run, snapshot, { comments, retired }) {
 
 // The prefix of finding IDs: an answer numbers its own findings F-1, F-2, …, and the review's IDs use it too.
 const LOCAL_PREFIX = 'F';
-const lineCount = source => {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  return lines.length;
-};
 export const REPORTED_REASON = 'Reported by its reviewer, which checked it against the source it read; it passed the runtime\'s format and source checks. No separate verification ran.';
 
 /**
@@ -236,13 +215,13 @@ export async function checkLocation(finding, { snapshot, azure, run, reads }) {
   if (!match) return { problem: `location ${JSON.stringify(finding.location ?? '')} must be head:/path:line or head:/path:start-end (base: only for content that exists only in BASE).`, repairable: true };
   const side = match[1] ?? 'head', path = match[2], start = match[3] ? Number(match[3]) : null, end = match[4] ? Number(match[4]) : start;
   const version = side === 'base' ? snapshot.base : snapshot.head, label = side.toUpperCase();
-  const change = (snapshot.changes ?? []).find(item => item.path === path);
+  const change = snapshot.changes.find(item => item.path === path);
   let file;
   try { file = await azure.readFile(run, snapshot, path, version); }
   catch (error) {
     if (!run.active) throw error;
     if (error?.kind !== 'not-found') return { problem: `the runtime could not check ${path} at ${label} (${String(error?.message ?? error).slice(0, 200)}).`, repairable: false };
-    const renamed = (snapshot.changes ?? []).find(item => item.originalPath === path)?.path;
+    const renamed = snapshot.changes.find(item => item.originalPath === path)?.path;
     const hint = side === 'head' && change?.changeType?.includes('delete') ? ` It is deleted in this PR: use base:${path}:<line> for the removed content, or locate the finding at the HEAD code it affects.`
       : side === 'head' && renamed ? ` It was renamed to ${renamed} in HEAD.`
         : side === 'base' && change?.originalPath ? ` Its BASE path is ${change.originalPath}.`
@@ -253,7 +232,7 @@ export async function checkLocation(finding, { snapshot, azure, run, reads }) {
     return { problem: `${path} is ${file.binary ? 'a binary file' : 'larger than AZPR reads'} at ${label}, so its lines cannot be read: locate the finding at the readable code or configuration that supports it, or move it to report.`, repairable: true };
   }
   if (!start) return { problem: `location ${finding.location} needs a line or line range.`, repairable: true };
-  const lines = lineCount(file.text);
+  const lines = splitLines(file.text).length;
   if (end < start || end > lines) return { problem: `lines ${start}${end === start ? '' : `-${end}`} are outside ${path} at ${label}, which has ${lines} line(s).`, repairable: true };
   if (!reads?.has(`${version}\n${path}`)) {
     return { problem: `this session did not read ${path} at ${label} with azpr_read_diff or azpr_read_file; read it and confirm the location, or move the concern to report.`, repairable: true };
@@ -261,16 +240,15 @@ export async function checkLocation(finding, { snapshot, azure, run, reads }) {
   return { ok: true, inline: side === 'head' && Boolean(change) && !change.changeType?.includes('delete') };
 }
 
-
 /**
  * A parsed reviewer answer is usable only with a findings array and at least
  * one reviewed file or accepted finding. Uses the answer's own IDs, which key
  * `invalid` and `checks`.
  */
 export function usableAnswer(result, files) {
-  if (!result?.structured || result.envelope?.findings !== true) return false;
-  const reviewed = result.envelope?.coverage ? result.coverage.files.filter(path => files.includes(path)) : [];
-  const accepted = result.findings.filter(finding => !result.invalid?.[finding.id]?.length && result.checks?.[finding.id]?.ok).length;
+  if (!result.structured || result.envelope.findings !== true) return false;
+  const reviewed = result.envelope.coverage ? result.coverage.files.filter(path => files.includes(path)) : [];
+  const accepted = result.findings.filter(finding => !result.invalid[finding.id]?.length && result.checks[finding.id]?.ok).length;
   return reviewed.length > 0 || accepted > 0;
 }
 
@@ -295,7 +273,7 @@ export async function evaluateReview(answer, { task, snapshot, azure, run, reads
   const uncovered = task.files.filter(path => !result.coverage.files.includes(path));
   const unfinished = result.status === 'PARTIAL' && (result.coverage.gaps.length > 0 || uncovered.length > 0);
   return { result: checked, issues: all, usable,
-    repairPrompt: all.length ? reviewRepairPrompt(all, { parseOnly: !result.structured && syntaxProblem(all) }) : undefined,
+    repairPrompt: !all.length ? undefined : !result.structured && syntaxProblem(all) ? parseRepairPrompt(all) : reviewRepairPrompt(all),
     ...(usable && !all.length && unfinished ? { followUp: { prompt: reviewFollowUpPrompt({ gaps: result.coverage.gaps, uncovered }), gaps: result.coverage.gaps, uncovered } } : {}) };
 }
 
@@ -397,7 +375,7 @@ function placeKey(entry) {
 function byPlaceAndSource(a, b) {
   const x = placeKey(a), y = placeKey(b);
   return x.located - y.located || x.side - y.side || (x.path < y.path ? -1 : x.path > y.path ? 1 : 0) || x.start - y.start || x.end - y.end ||
-    a.task.pass - b.task.pass || a.task.index - b.task.index || ((a.task.part ?? '') < (b.task.part ?? '') ? -1 : (a.task.part ?? '') > (b.task.part ?? '') ? 1 : 0) || a.position - b.position;
+    byPass(a, b) || a.position - b.position;
 }
 
 /**
@@ -467,14 +445,14 @@ function filesForRating({ changes, filesComplete }) {
  * finding of a failed session, keeps its reviewer's severity, which the record
  * keeps in any case (`reviewerSeverity`), with the rating's reason where the
  * level changed (`ratingReason`). Returns what the method description
- * says of the rating; `basis` tells it from one that knew the texts alone, as
- * reviews saved before 0.10.0 have.
+ * says of the rating, and with it `basis`, which only the record keeps: a
+ * rating of a review saved before 0.10.0 knew the texts alone and has none.
  */
 async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
   const { progress, settings } = ctx;
   const rater = roleFor(run.profile, 'rating');
   const state = raterState(settings, run.profile);
-  if (state === 'off' || !stageModel(settings, rater)) return { state: 'off', sessions: 0, failed: 0, rated: 0, kept: 0 };
+  if (state === 'off') return { state: 'off', sessions: 0, failed: 0, rated: 0, kept: 0 };
   const rated = dispositions.filter(row => row.status === 'REPORTED');
   const outcome = { state, model: stageModel(settings, rater), basis: 'source', sessions: 0, failed: 0, rated: 0, kept: 0 };
   if (!rated.length) return outcome;
@@ -498,13 +476,12 @@ async function rateSeverities(ctx, run, { snapshot, dispositions, warnings }) {
         evaluate(answer) {
           const { result, issues } = evaluateRatings(answer, { ids });
           // Usable where it rated something: its valid ratings stand if a correction turn fails.
-          return { result, issues, usable: result.structured && result.ratings.length > 0,
-            repairPrompt: issues.length ? ratingRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
+          return { result, issues, usable: result.ratings.length > 0,
+            repairPrompt: !issues.length ? undefined : !result.structured && syntaxProblem(issues) ? parseRepairPrompt(issues) : ratingRepairPrompt(issues) };
         },
       },
     };
   }));
-  if (!run.active) throw new Error(run.reason || 'Review stopped.');
   // The sessions whose outcome counts: the two halves of a batch that was split, not the session that was given up.
   outcome.sessions = outcomes.length;
   for (const { task, result, error } of outcomes.sort(byPass)) {
@@ -590,7 +567,6 @@ export async function runReview(ctx, run, request) {
   }) });
   const checkTask = since && checkRunner(ctx, run, { snapshot, store, placed: since.placed, locate: (finding, reads) => checkLocation(finding, { snapshot, azure, run, reads }) });
   const ended = await runSplittingPool(run, [...checks, ...tasks], settings.workflow.parallelSessions, task => (task.check ? checkTask(task) : reviewTask(task)));
-  if (!run.active) throw new Error(run.reason || 'Review stopped.');
   const outcomes = ended.filter(({ task }) => !task.check).sort(byPass), checked = ended.filter(({ task }) => task.check).sort(byPass);
   // Of the sessions that failed for good, for the receipt: the models whose context a single file filled, which leaves
   // nothing to split, in the passes' order and not in that of the moments the sessions ended; and whether another failed.
@@ -602,7 +578,7 @@ export async function runReview(ctx, run, request) {
   if (unanswered.length) run.checkFailures = [...new Set(unanswered.map(({ error }) => error?.message || 'no usable answer'))];
   if (tasks.length && !outcomes.some(outcome => outcome.result)) throw new Error(`Every review session failed: ${[...new Set(outcomes.map(outcome => outcome.error?.message).filter(Boolean))].slice(0, 3).join(' | ')}`);
 
-  const collected = [], reports = [], answerReports = [], answerGaps = [], initialReports = [], unusableTexts = [], discovered = new Set();
+  const collected = [], reports = [], answerReports = [], answerGaps = [], unusableTexts = [], discovered = new Set();
   // Per pass: the assigned paths a usable answer reported as reviewed. Retries, follow-ups and the parts of a
   // split shard belong to their pass; a path counts once per pass however often it is named.
   const reviewedBy = roles.map(() => new Set());
@@ -623,7 +599,7 @@ export async function runReview(ctx, run, request) {
       continue;
     }
     const isUsable = usableAnswer(result, task.files);
-    const reviewed = result.envelope?.coverage ? [...new Set(result.coverage.files.filter(path => task.files.includes(path)))] : [];
+    const reviewed = result.envelope.coverage ? [...new Set(result.coverage.files.filter(path => task.files.includes(path)))] : [];
     if (!isUsable) {
       failedSessions++; record.failed++;
       entry.failedFiles.push(...task.files);
@@ -642,7 +618,7 @@ export async function runReview(ctx, run, request) {
     // keyed by the answer's own IDs, which stay with the finding (`localId`).
     const session = sessionOf(task);
     result.findings.forEach((finding, position) => {
-      const problems = result.invalid?.[finding.id] ?? [], check = result.checks?.[finding.id];
+      const problems = result.invalid[finding.id] ?? [], check = result.checks[finding.id];
       const verdict = !isUsable ? { status: 'NEEDS_INFO', reason: 'The finding comes from a reviewer answer that was not usable. [Runtime: not eligible for comments.]' }
         : problems.length ? { status: 'NEEDS_INFO', reason: `The finding is ${problems.join('; ')} after the correction turns. [Runtime: not eligible for comments.]` }
           : !check?.ok ? { status: 'NEEDS_INFO', reason: `The location check failed: ${check?.problem ?? 'it was not checked.'} [Runtime: not eligible for comments.]` }
@@ -650,8 +626,6 @@ export async function runReview(ctx, run, request) {
       // An ID the parser had to give a finding (none, a malformed or a repeated one) is no ID the answer's text uses.
       collected.push({ ...verdict, finding: findingOnly(finding), localId: finding.id, suppliedId: finding.generatedId ? undefined : finding.id, task, session, position });
     });
-    initialReports.push({ role: task.role, shard: `${task.index + 1}/${task.count}${task.part ?? ''}`, ...(passes > 1 ? { pass: task.pass + 1 } : {}), files: task.files.length, status: result.status,
-      structured: result.structured, usable: isUsable, report: result.report, gaps: result.coverage.gaps, warnings: result.warnings });
     warnings.push(...result.warnings.map(message => `${stageName('Review', label)}: ${message}`));
   }
 
@@ -723,7 +697,7 @@ export async function runReview(ctx, run, request) {
     carriedTexts.set(key, [...(carriedTexts.get(key) ?? []), row]);
   }
   const namesNoFinding = finding => PROSE_FIELDS.every(key => renameReferences(finding[key], ANY_ID) === finding[key]);
-  if (carriedTexts.size) collected.forEach((entry, index) => {
+  collected.forEach((entry, index) => {
     const same = carriedTexts.get(findingKey(entry.finding)) ?? [], row = fresh[index];
     if (same.length !== 1 || !namesNoFinding(entry.finding)) return;
     const [first] = same;
@@ -751,7 +725,7 @@ export async function runReview(ctx, run, request) {
   // The duplicate check: what different sessions reported on one side of one file is compared by the first
   // reviewer model. It only merges, and never two findings of one session; a failed check keeps every finding.
   // The label stands for the carried findings in the check alone: it is never recorded as a session that ran.
-  const groups = duplicateGroups(carriedIds.size ? compared.map(row => (standsFor.has(row.id) ? { ...row, sessions: standsFor.get(row.id) } : row)) : compared);
+  const groups = duplicateGroups(compared.map(row => (standsFor.has(row.id) ? { ...row, sessions: standsFor.get(row.id) } : row)));
   const duplicateCheck = { groups: groups.length, failed: 0, merged: 0, refused: 0 };
   // The findings of which the check did not settle whether they repeat another: those of a check that failed, and
   // those a merge names that was not applied.
@@ -775,8 +749,8 @@ export async function runReview(ctx, run, request) {
           evaluate(answer) {
             const { result, issues } = evaluateDuplicates(answer, { ids, sessions });
             // Usable where it decided something: its valid merges stand if a correction turn fails.
-            return { result, issues, usable: result.structured && result.decided === true,
-              repairPrompt: issues.length ? duplicateRepairPrompt(issues, { parseOnly: !result.structured && syntaxProblem(issues) }) : undefined };
+            return { result, issues, usable: result.decided === true,
+              repairPrompt: !issues.length ? undefined : !result.structured && syntaxProblem(issues) ? parseRepairPrompt(issues) : duplicateRepairPrompt(issues) };
           },
         }, { label: task.count > 1 ? `group ${task.index + 1} of ${task.count}` : '' });
         return { ...task, result };
@@ -796,7 +770,7 @@ export async function runReview(ctx, run, request) {
       }
       // An answer without usable JSON, or without a list of merges, also after the correction turns, decided
       // nothing: a failed check, whose findings all stay as they are.
-      const decided = result.structured !== false && result.decided === true;
+      const decided = result.decided === true;
       if (!decided) duplicateCheck.failed++;
       duplicateCheck.refused += result.refused ?? 0;
       for (const merge of decided ? keepCarried(result.merges, carriedIds) : []) {
@@ -904,7 +878,7 @@ export async function runReview(ctx, run, request) {
     status, snapshot, freshness, ...(sourceMoved ? { sourceMoved } : {}), listWhole: listedWhole(snapshot), ...(fixedOnPr ? { openComments: fixedOnPr } : {}), dispositions, newFindings: [], findings,
     report: reports.join('\n\n'),
     reviewWarnings: [...new Set(warnings)],
-    coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], initialReports, verification: 'none',
+    coverage, coverageSummary, fileCoverage, discoveredFiles: [...discovered], verification: 'none',
     // How the findings were produced, for every later reader of the record: which models were asked for, what each
     // pass did, and whether the duplicate check and the rating ran.
     // A review that builds on an earlier one says so (version 3, `since`): the earlier review and its commit, which

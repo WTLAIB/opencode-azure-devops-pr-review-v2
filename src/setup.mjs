@@ -12,14 +12,14 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { COMMANDS, MODES, REPOSITORY, SETTING_CHECKS, MAX_REVIEWERS, EARLIER_SETTINGS, EARLIER_UPDATE, isModelReference, modelRef, patProblem, privateAgent, settingsText, strayCommand, strayNotice, strayRefusal, validateSettings, withMissingSettings } from './config.mjs';
-import { parseUniqueJSON } from './output.mjs';
+import { COMMANDS, MODES, REPOSITORY, SETTING_CHECKS, MAX_REVIEWERS, EARLIER_SETTINGS, isModelReference, modelRef, patProblem, privateAgent, settingsText, strayCommand, strayNotice, strayRefusal, validateSettings, withMissingSettings } from './config.mjs';
+import { isObject as object, parseUniqueJSON } from './output.mjs';
 import { appendReport } from './session.mjs';
 import { UNUSABLE_VARIANTS, fetchTransportSupported, listOf, recordOf, requireMethods, unusableVariant } from './host.mjs';
 import { AzureError, createAzureClient, fetchTransport, organizationName, proxyLabel, restBaseUrl } from './azure.mjs';
 import { createToolQueue } from './tool-queue.mjs';
 import { readCaCertificates, readPatFile, setupAzurePrReview } from './runtime.mjs';
-import { SETUP_RPC } from './tui-setup.mjs';
+import { SETUP_RPC, passesText, runs } from './tui-setup.mjs';
 
 const SOURCE_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 // OpenCode's command list shows one line and cuts it: the first 50 characters say what this is for.
@@ -44,7 +44,6 @@ const MAX_SETTINGS_BYTES = 1024 * 1024;
 // ended while it held it: no one will release it, so nothing waits for it.
 const LOCK_LEFT_BEHIND_MS = 30000;
 const lockOf = path => `${path}.setup.lock`;
-const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** AZPR's directory for user files: $XDG_CONFIG_HOME/azpr, otherwise ~/.config/azpr. */
 function userDirectory(environment) {
@@ -136,14 +135,6 @@ const reviewersOf = (raw, mode) => Array.isArray(raw.models?.[mode]?.reviewers) 
 /** `raw` with that list for the mode; the mode's other settings (its rater) stay. */
 const withReviewers = (raw, mode, list) => ({ ...raw, models: { ...(object(raw.models) ? raw.models : {}),
   [mode]: { ...(object(raw.models?.[mode]) ? raw.models[mode] : {}), reviewers: list } } });
-/** A list as runs of one model: [[model, count], …]. */
-const runs = list => list.reduce((all, model) => { if (all.at(-1)?.[0] === model) all.at(-1)[1]++; else all.push([model, 1]); return all; }, []);
-/**
- * A list as text, the form an option and a dialog give it in: entries separated by commas, a model that
- * runs several passes in a row as MODEL*N. A model always carries its count here, also a single one
- * (MODEL*1): a model named alone, without a count, means the mode's usual number of passes.
- */
-const reviewersText = list => runs(list).map(([model, count]) => `${model}*${count}`).join(',');
 /** A list as a row of the settings list shows it, in a few words: each model without its provider, with its count. */
 function reviewersShown(list, empty) {
   if (!list.length) return empty;
@@ -256,15 +247,15 @@ const ROWS = Object.freeze([
     get: raw => text(azureOf(raw).caFile), show: value => value ? shortPath(value) : 'none', current: value => value,
     accept: async (_context, answer) => caFileOf(answer), set: (raw, value) => withAzure(raw, { caFile: value }) },
   { id: 'reviewModel', flag: '--review-model', group: 'Models', label: 'Review models', kind: 'model', mode: 'review', title: 'Model for /pr-review', hint: 'for /pr-review',
-    get: raw => reviewersOf(raw, 'review'), show: list => reviewersShown(list, 'not set'), current: list => reviewersText(modelsOnly(list)),
+    get: raw => reviewersOf(raw, 'review'), show: list => reviewersShown(list, 'not set'), current: list => passesText(modelsOnly(list)),
     accept: (context, answer, _raw, row) => reviewersFrom(context, answer, row), set: (raw, list) => withReviewers(raw, 'review', list) },
   { id: 'quickModel', flag: '--quick-model', group: 'Models', label: 'Quick models', kind: 'model', mode: 'quick', title: 'Model for /pr-quick', hint: 'for /pr-quick', optional: { label: 'Off', description: '/pr-quick stays off' },
-    get: raw => reviewersOf(raw, 'quick'), show: list => reviewersShown(list, 'off'), current: list => reviewersText(modelsOnly(list)),
+    get: raw => reviewersOf(raw, 'quick'), show: list => reviewersShown(list, 'off'), current: list => passesText(modelsOnly(list)),
     accept: (context, answer, _raw, row) => reviewersFrom(context, answer, row), set: (raw, list) => withReviewers(raw, 'quick', list) },
   { id: 'deepModel', flag: '--deep-model', group: 'Models', label: 'Deep models', kind: 'model', mode: 'deep', title: 'Model for /pr-deep', hint: 'for /pr-deep',
     // /pr-deep is the same review with stronger models: another model, the same one reasoning longer, or more passes.
     prompt: 'Stronger than the review model, or a higher variant', variantPrompt: 'A higher variant reasons longer', optional: { label: 'Off', description: '/pr-deep stays off' },
-    get: raw => reviewersOf(raw, 'deep'), show: list => reviewersShown(list, 'off'), current: list => reviewersText(modelsOnly(list)),
+    get: raw => reviewersOf(raw, 'deep'), show: list => reviewersShown(list, 'off'), current: list => passesText(modelsOnly(list)),
     accept: (context, answer, _raw, row) => reviewersFrom(context, answer, row), set: (raw, list) => withReviewers(raw, 'deep', list) },
   { id: 'language', flag: '--language', group: 'Reviews', label: 'Output language', kind: 'choice', title: 'Language of reports and comments',
     choices: LANGUAGES.map(([value, label]) => ({ value, label, description: value })),
@@ -376,12 +367,11 @@ export async function saveSetup(context, path, arguments_, environment = process
   // them when they are read: what this save leaves is said from what it read and wrote, never from a later
   // look, which could be at another writer's work.
   const held = await settingsTextProblem(previous);
-  const heldDigest = held.digest;
-  let next = raw, patFile = text(raw.azure?.patFile), leftDigest = heldDigest;
+  const kept = text(raw.azure?.patFile);
+  let next = raw, patFile = kept, leftDigest = held.digest;
   if (first) {
     const model = arguments_['--model'];
     const organization = organizationName(arguments_['--organization']);
-    const kept = typeof raw.azure?.patFile === 'string' && raw.azure.patFile ? raw.azure.patFile : '';
     patFile = arguments_['--pat-file'] ?? (kept || defaultPatFile(environment));
     if (typeof patFile !== 'string' || !isAbsolute(patFile) || resolve(patFile) === resolve(path)) {
       throw new Error('[AZPR] --pat-file must name an absolute path separate from settings.json.');
@@ -396,7 +386,7 @@ export async function saveSetup(context, path, arguments_, environment = process
     // anew; for a file they named already, the token is the one of the look above, whatever is there by now.
     try {
       const digest = digestOf(await readPatFile(patFile));
-      if (resolve(patFile) !== resolve(text(raw.azure?.patFile) || '/')) leftDigest = digest;
+      if (resolve(patFile) !== resolve(kept || '/')) leftDigest = digest;
     }
     catch (error) {
       if (arguments_['--pat-file'] !== undefined) throw error;
@@ -414,11 +404,9 @@ export async function saveSetup(context, path, arguments_, environment = process
   }
   const { settings } = withMissingSettings(next);
   validateSettings(settings);
-  // Judged on the text this save replaces, not on a second read: whether it is this save that makes the settings usable.
-  const unusable = Boolean(held.problem);
   await writeSettings(path, previous, settings);
-  return { organization: text(settings.azure?.organization), patFile, changed, first, unusable,
-    before: previous === null ? undefined : pairWith(previous, heldDigest), after: pairWith(settingsText(settings), leftDigest) };
+  return { organization: text(settings.azure?.organization), patFile, changed, first, unusable: Boolean(held.problem),
+    before: previous === null ? undefined : pairWith(previous, held.digest), after: pairWith(settingsText(settings), leftDigest) };
 }
 
 const mine = info => typeof process.getuid !== 'function' || info.uid === process.getuid();
@@ -619,8 +607,7 @@ export async function addMissingSettings(path, { waitMs = 3000, pauseMs = 100, p
     } catch { /* The runtime reports a file it cannot use; what was known of it stays. */ }
     if (!missing.length) return { added: [] };
     // Names and error codes only: an OS or parser message may quote the file.
-    const own = typeof error?.message === 'string' && error.message.startsWith('[AZPR] ');
-    return { added: [], missing, problem: own ? error.message.slice(7) : `the file could not be rewritten (${error?.code ?? 'unknown error'}).` };
+    return { added: [], missing, problem: said(error, `the file could not be rewritten (${error?.code ?? 'unknown error'}).`) };
   }
 }
 
@@ -675,11 +662,11 @@ async function settingsTextProblem(text) {
     if (raw.enabled === false) return { disabled: true, problem: '', digest: await tokenDigest(text) };
     settings = validateSettings(raw);
   } catch (error) {
-    return { problem: error instanceof Error && error.message ? error.message.replace(/^\[AZPR\] /, '') : 'the settings could not be loaded.', digest: await tokenDigest(text) };
+    return { problem: error.message.replace(/^\[AZPR\] /, ''), digest: await tokenDigest(text) };
   }
   if (!settings.azure.patFile) return { problem: '', digest: '' };
   try { return { problem: '', digest: digestOf(await readPatFile(settings.azure.patFile)) }; }
-  catch (error) { return { problem: error instanceof Error && error.message ? error.message.replace(/^\[AZPR\] /, '') : 'the settings could not be loaded.', digest: '' }; }
+  catch (error) { return { problem: error.message.replace(/^\[AZPR\] /, ''), digest: '' }; }
 }
 
 /** A token as it may be compared and remembered: a digest, never the token. */
@@ -839,7 +826,6 @@ function createSetupService({ context, path, environment, options, loaded, saved
     for (const [id, answer] of Object.entries(changes)) {
       const rows = id === 'model' ? [rowOf('reviewModel'), rowOf('quickModel')] : [rowOf(id)];
       if (rows.some(row => !row?.set)) throw new Error('[AZPR] Setup does not know one of the settings it was given.');
-      // Every answer is text, as a dialog or an option gives it: anything else is no answer, not an empty one.
       if (typeof answer !== 'string') throw new Error('[AZPR] Setup takes each setting as text.');
       for (const row of rows) {
         const value = await row.accept(context, answer, next, row);
@@ -928,9 +914,6 @@ function createSetupService({ context, path, environment, options, loaded, saved
    * settings are not written: nothing names it.
    */
   async function save(input) {
-    // What the terminal part of 0.5.0 to 0.6.1 sent to confirm the update of settings of 0.4.x: nothing is saved
-    // for it, whatever else the request carries and whatever setup is doing.
-    if (input?.migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
     if (turn.busy) return { ok: false, problem: 'Another setup is being saved.' };
     turn.busy = true;
     try {
@@ -974,7 +957,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
       }
       let { settings } = withMissingSettings(next);
       valid(validateSettings, settings);
-      let written = settingsText(settings), wrote = false, made = '', onDisk = previous;
+      let written = settingsText(settings), wrote = false, made = '';
       if (token !== undefined || written !== previous) {
         await withSetupLock(path, async () => {
           // Once more, under the lock and before anything is written: the file still is what the answers were
@@ -992,7 +975,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
               const differs = !(await readPatFile(settings.azure.patFile).then(kept => kept === token, () => false));
               if (differs) { await writeTokenFile(settings.azure.patFile, token); replaced = true; }
             }
-            if (written !== previous) { await replaceSettings(path, previous, settings, options.settingsPrepared); onDisk = written; }
+            if (written !== previous) await replaceSettings(path, previous, settings, options.settingsPrepared);
             wrote = Boolean(made) || replaced || written !== previous;
           } catch (error) {
             // The file this save made is named by nothing: it is taken away again, and the organization and its
@@ -1009,7 +992,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
       // it was given, or else the one that was there when it read the settings. Never from another look at the
       // files, which could be at what another writer put there since.
       await saved({ made: unusable && wrote, before: typeof previous === 'string' ? pairWith(previous, heldDigest) : undefined,
-        after: pairWith(onDisk, token !== undefined ? digestOf(token) : heldDigest) });
+        after: pairWith(written, token !== undefined ? digestOf(token) : heldDigest) });
       // The token these settings had before is still in its file: a person decides what becomes of it.
       const stays = made && source && resolve(source) !== resolve(made) && await readPatFile(source).then(() => true, () => false);
       return { ok: true, status: await status(),
@@ -1035,7 +1018,7 @@ function createSetupService({ context, path, environment, options, loaded, saved
  * of AZPR's commands that arrives as an ordinary prompt, as the runtime does once it is loaded.
  */
 export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, testOptions = {}) {
-  const { environment = process.env, settingsWaitMs, checkTimeoutMs, releaseWaitMs = RELEASE_WAIT_MS, noticeWaitMs = NOTICE_WAIT_MS, settingsPrepared, ...runtimeOptions } = testOptions;
+  const { environment = process.env, settingsWaitMs, checkTimeoutMs, noticeWaitMs = NOTICE_WAIT_MS, settingsPrepared, ...runtimeOptions } = testOptions;
   const path = await settingsFileFor(context.options ?? {}, sourceDirectory, environment);
   const first = await settingsProblem(path);
   if (first.disabled) return async () => {};
@@ -1091,7 +1074,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
    * settings can be used by now: settings that this process's own setup did not save (another process's, or an
    * edit) are read after a restart, as always.
    */
-  const registerPlaceholders = (taken = new Set()) => context.command.transform(editor => {
+  const registerPlaceholders = taken => context.command.transform(editor => {
     // Adding a command replaces the one that has its name: a name another plugin took meanwhile stays its own.
     for (const name of Object.keys(COMMANDS)) if (!taken.has(name)) editor.add({ name, description: PLACEHOLDER_DESCRIPTION, async execute(event) {
       const now = await settingsProblem(path);
@@ -1108,9 +1091,8 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
    * is the one time they are read. Only `afterSave` calls it. Returns whether the runtime is loaded afterwards.
    */
   function activate() {
-    if (!use.blocked) return Promise.resolve(true);
     if (closed) return Promise.resolve(false);
-    activating ??= inLane(async () => {
+    activating = inLane(async () => {
       try {
         const now = await settingsProblem(path);
         if (now.problem || now.disabled) { use.problem = now.problem || 'AZPR is switched off in its settings (enabled: false).'; return false; }
@@ -1126,7 +1108,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
         placeholders = undefined;
         // The host may list them a moment longer. What is listed under a review command's name and is not one
         // of them is another plugin's command: the runtime will refuse to load beside it.
-        for (const until = Date.now() + releaseWaitMs; ; ) {
+        for (const until = Date.now() + RELEASE_WAIT_MS; ; ) {
           const listed = (listOf(await context.command.list()) ?? []).filter(command => Object.hasOwn(COMMANDS, command?.name));
           if (listed.every(command => command.description !== PLACEHOLDER_DESCRIPTION) || Date.now() >= until) break;
           await new Promise(done => setTimeout(done, 50));
@@ -1221,8 +1203,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
 
   const service = createSetupService({ context, path, environment, options: { ...runtimeOptions, checkTimeoutMs, settingsPrepared }, loaded: () => use, turn,
     saved: async result => { await afterSave(result); } });
-  const registrations = [];
-  const registration = await context.command.transform(editor => {
+  const registrations = [await context.command.transform(editor => {
     editor.add({ name: 'pr-setup', description: SETUP_DESCRIPTION, async execute(event) {
       if (event.prompt.files?.length || event.prompt.agents?.length || event.prompt.skills?.length) throw new Error('[AZPR] Setup accepts literal options only.');
       const session = typeof context.session?.get === 'function' ? recordOf(await context.session.get({ sessionID: event.sessionID })) : null;
@@ -1257,13 +1238,12 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
                 : `To load them, ${RESTART}, then run /pr-check <PR URL>. No model or Azure request was made.${wasBlocked ? '' : ' Existing reviews keep their original settings.'}`);
         }
       } catch (error) {
-        // OS errors may include file contents only through custom providers; report codes, not arbitrary text.
+        // AZPR's own words only: an OS or host message may quote a value or a file.
         text = typeof error.message === 'string' && error.message.startsWith('[AZPR]') ? error.message : '[AZPR] Setup could not save settings. Check the model ID, organization, PAT file and local file permissions; existing settings were preserved.';
       }
       await appendReport(context, { sessionID: event.sessionID, text, ...(metadata ? { metadata } : {}) });
     } });
-  });
-  registrations.push(registration);
+  })];
   try {
     // One of AZPR's commands that a client sent as an ordinary prompt is stopped here while this process has no
     // runtime, whose own hook does it afterwards (`strayCommand`): before a first setup, with settings that

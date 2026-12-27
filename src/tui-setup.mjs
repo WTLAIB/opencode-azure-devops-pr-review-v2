@@ -50,6 +50,13 @@ const baseModel = value => text(value).split('#')[0];
 const variantOf = value => { const variant = text(value).includes('#') ? text(value).slice(text(value).indexOf('#') + 1) : ''; return variant === 'default' ? '' : variant; };
 // One model and variant however it is written: provider/model and provider/model#default are the same.
 const effective = value => text(value).replace(/#default$/, '');
+/** A list as runs of one model: [[model, count], …]. */
+export const runs = list => list.reduce((all, model) => { if (all.at(-1)?.[0] === model) all.at(-1)[1]++; else all.push([model, 1]); return all; }, []);
+/**
+ * A list of models as text, as both parts give and take it: entries separated by commas, passes in a row as MODEL*N.
+ * Also a single one carries its count (MODEL*1): a model named alone means the mode's usual number of passes.
+ */
+export const passesText = list => runs(list).map(([model, count]) => `${model}*${count}`).join(',');
 
 /**
  * @param {object} host
@@ -75,7 +82,6 @@ export function createSetup(host) {
   const secret = live(options => host.secret(options));
   const models = live(() => host.models());
   const toast = options => { if (!stopped) host.toast(options); };
-  const pin = () => host.pin?.();
 
   /**
    * A text answer the server part accepts, or undefined when the person left: `value` is its saved form and
@@ -143,9 +149,6 @@ export function createSetup(host) {
     return variant === undefined ? undefined : variant ? `${picked}#${variant}` : picked;
   }
 
-  // A list of models as the server part takes it as text: MODEL*N for passes in a row, entries separated by commas.
-  const passesText = passes => passes.reduce((runs, model) => { if (runs.at(-1)?.[0] === model) runs.at(-1)[1]++; else runs.push([model, 1]); return runs; }, [])
-    .map(([model, count]) => `${model}*${count}`).join(',');
   const shortModel = model => text(model).slice(text(model).indexOf('/') + 1);
 
   /**
@@ -217,7 +220,7 @@ export function createSetup(host) {
           { title: token === undefined ? 'Keep the saved token without checking it' : 'Save the token without checking it', value: 'unchecked', description: '/pr-check tells later whether it works' }] });
         if (next === undefined) return undefined;
         // Unchecked: the token that was entered is saved as it is, and where none was entered the saved one stays.
-        if (next === 'unchecked') return { token, unchecked: true };
+        if (next === 'unchecked') return { token };
         if (next === 'repair' && !(await repair(result.fix))) return undefined;
       }
     }
@@ -233,8 +236,8 @@ export function createSetup(host) {
     const rows = id => rowOf(status, id);
     const answers = {}, shown = {};
     let problem = '';
-    const ask = async (id, row = rows(id)) => {
-      const answer = await askText({ ...row, description: withProblem(problem, row.description) }, answers[id] ?? row.current ?? '');
+    const ask = async id => {
+      const row = rows(id), answer = await askText({ ...row, description: withProblem(problem, row.description) }, answers[id] ?? row.current ?? '');
       problem = '';
       if (answer === undefined) return false;
       answers[id] = answer.value;
@@ -305,7 +308,7 @@ export function createSetup(host) {
       }
       if (choice === '@file') {
         // The README is long: the server part names the section that describes every setting, with its address.
-        await dialog.alert({ title: 'Settings file', message: `${text(status.settingsFile)}\n\nSettings that are not in this list are changed in this file. Each one is described in ${text(status.settingsReference) || 'the README'}.` });
+        await dialog.alert({ title: 'Settings file', message: `${text(status.settingsFile)}\n\nSettings that are not in this list are changed in this file. Each one is described in ${text(status.settingsReference)}.` });
         continue;
       }
       const row = rows.find(item => item.id === choice);
@@ -321,7 +324,7 @@ export function createSetup(host) {
         if (answer.token === undefined) continue; // The saved token was checked, or left unchecked: nothing to save.
         // Saved for the organization it was checked for: the server part refuses it when the settings name another by now.
         input = { token: answer.token, organization };
-      } else if (row.id === 'organization' && (tokenRow?.bound ?? tokenRow?.saved) === true) {
+      } else if (row.id === 'organization' && tokenRow?.bound === true) {
         const answer = await askText(row);
         if (answer === undefined) continue;
         const previous = text(status.organization);
@@ -357,7 +360,7 @@ export function createSetup(host) {
       if (running || stopped) return;
       running = true;
       // One setup talks to one server part, from its first question to its save.
-      const release = pin();
+      const release = host.pin?.();
       try {
         let status;
         try { status = await call('status', {}); } catch { toast({ title: 'AZPR setup', message: UNAVAILABLE, variant: 'error', duration: 10000 }); return; }

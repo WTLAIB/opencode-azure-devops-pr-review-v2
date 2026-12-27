@@ -50,12 +50,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
  *   fixture lets the command end. Its notice wakes the session, and the
  *   request of the execution OpenCode starts then is refused too: no command
  *   is under way any more.
- * OpenCode 2.4.4 and earlier record the end of a step declined without a
- * message as a shutdown (no idle marker follows it), and a notice that waits
- * then wakes the session at once (see the comparison of OpenCode 2.4.5 with
- * 2.4.2, which docs/VALIDATION_HISTORY.md links). The fixture holds the forms of the
- * tested host that AZPR tells the end of such a turn by: the step's message
- * and the marker after it.
+ * The fixture holds the forms of the tested host that AZPR tells the end of a
+ * declined turn by: the step's message and the marker after it.
  * Synthetic completions test orchestration, not model review quality.
  */
 import assert from 'node:assert/strict';
@@ -272,13 +268,13 @@ try {
   const NO_COMMAND = '[AZPR] No active command-scoped reviewer authorization.';
   // The provider's refusal fails the pass for good: it is not tried again.
   const REFUSED = /^- azpr-review-reviewer: FAILED; session=ses_[A-Za-z0-9]+; model=fixture\/first; failure=permanent; error=\[AZPR\] Model provider request failed \(HTTP 400; 1 tool calls observed\)\. Reviewer execution did not finish successfully \(session=failed; terminal=failed; assistantResponses=2; finish=error\)\.$/m;
-  // The review is INCOMPLETE, and its one pass failed as interrupted and was not tried again.
-  const failedOnce = (run, line) => {
+  // The review is INCOMPLETE, and its one pass failed with that outcome and was not tried again.
+  const failedOnce = (run, line, outcome = 'interrupted') => {
     assert.match(run.receipt, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, run.receipt);
     assert.match(run.receipt, line, run.receipt);
     assert.equal([...run.receipt.matchAll(/^- azpr-review-reviewer/gm)].length, 1, 'The pass was not tried again.');
     const [stage] = run.result.stages;
-    assert.deepEqual([stage.status, stage.failureClass, stage.execution?.terminalOutcome, stage.execution?.interrupted], ['FAILED', 'permanent', 'interrupted', true]);
+    assert.deepEqual([stage.status, stage.failureClass, stage.execution?.terminalOutcome, stage.execution?.interrupted], ['FAILED', 'permanent', outcome, outcome === 'interrupted']);
     return stage;
   };
   const lastIdle = messages => messages.findLast(message => message.type === 'idle');
@@ -346,12 +342,7 @@ try {
   // failed: the provider refused the request after the background command, and the failure's marker ended the turn.
   // OpenCode started the next execution for the notice that waited as the failed one settled, before it released the
   // wait for the session: AZPR's turn check refused its request.
-  const failedRun = outcomes.failed;
-  assert.match(failedRun.receipt, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, failedRun.receipt);
-  assert.match(failedRun.receipt, REFUSED, failedRun.receipt);
-  assert.equal([...failedRun.receipt.matchAll(/^- azpr-review-reviewer/gm)].length, 1, 'The pass was not tried again.');
-  const [failedStage] = failedRun.result.stages;
-  assert.deepEqual([failedStage.status, failedStage.failureClass, failedStage.execution?.terminalOutcome, failedStage.execution?.interrupted], ['FAILED', 'permanent', 'failed', false], JSON.stringify(failedStage.execution));
+  const failedRun = outcomes.failed, failedStage = failedOnce(failedRun, REFUSED, 'failed');
   const failedStep = failedRun.messages[2];
   assert.deepEqual(shapes(failedRun.messages), ['user', 'assistant:tool-calls', `assistant:${failedStep?.error?.type}`, 'idle:failed', 'synthetic', 'idle:failed'],
     'The refused step, the end of its execution, the notice that waited and the end of the execution OpenCode started for it.');

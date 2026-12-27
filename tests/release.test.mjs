@@ -320,8 +320,6 @@ test('what the runtime says of the README names sections that are there', () => 
   assert.match(read('src/runtime.mjs'), /see Upgrading in the README/);
 });
 
-// What AGENTS.md and the rule files of the areas must hold of each other; the answer is what is wrong. `files` are
-// the texts under docs/rules/ by name, `sources` the regular files under src/ (those of src/prompts/ as prompts/NAME).
 const AREA_TABLE = '| Area | Its rules are about | Source files they chiefly concern |';
 const AREA_OPENING = 'Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules\nthat apply everywhere and lists the other areas\' files: read it first.\n\n';
 /**
@@ -340,8 +338,8 @@ function shownLines(text) {
   });
 }
 /**
- * What is wrong between AGENTS.md and the rule files of the areas (`files`, by name), with the source files there
- * are (`sources`) and the files of the repository (`exists`).
+ * What is wrong between AGENTS.md and the rule files of the areas (`files`, their texts by name), with the regular
+ * files under src/ (`sources`; those of src/prompts/ as prompts/NAME) and the files of the repository (`exists`).
  */
 function areaProblems(agents, files, sources, exists) {
   const lines = shownLines(agents), problems = [], listed = [];

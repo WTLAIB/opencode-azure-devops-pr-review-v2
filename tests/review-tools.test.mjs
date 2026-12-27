@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, renderDiff, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
+import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, diffView, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
 import { zipFiles } from './fake-azure.mjs';
 
 const snapshot = { head: 'b'.repeat(40), base: 'a'.repeat(40), baseKind: 'merge-base' };
 const file = (text, extra = {}) => ({ path: '/src/a.ts', version: snapshot.head, text, size: text.length, ...extra });
+/** Reads from a table of "version:path" texts; /src/image.png is binary, and what the table lacks does not exist. */
+const readerOf = (sources, reads = []) => ({ readFile: async (_run, _snapshot, path, version) => {
+  reads.push(`${version.slice(0, 1)}:${path}`);
+  if (path === '/src/image.png') return { path, version, binary: true, size: 40 };
+  const text = sources[`${version}:${path}`];
+  if (text === undefined) throw Object.assign(new Error('missing'), { kind: 'not-found' });
+  return { path, version, text, size: text.length };
+} });
 
 test('definitions are read-only tools with strict JSON schemas', () => {
   const definitions = reviewToolDefinitions();
@@ -84,7 +92,7 @@ test('listings and threads are compact, sorted and exclude deleted or system com
 });
 
 test('tool arguments are validated before any Azure call', async () => {
-  const azure = { readFile: async () => { throw new Error('must not be called'); }, listItems: async () => [], threads: async () => [] };
+  const azure = { readFile: async () => { throw new Error('must not be called'); } };
   const context = { azure, run: {}, snapshot };
   for (const [name, input, message] of [
     ['azpr_read_file', {}, /path must be a repository path/],
@@ -120,13 +128,7 @@ test('diffs show both sides of every change and whole content for added or delet
     [`${snapshot.base}:/src/same.ts`]: 'x\n', [`${snapshot.head}:/src/same.ts`]: 'x\n',
   };
   const reads = [];
-  const azure = { readFile: async (_run, _snapshot, path, version) => {
-    reads.push(`${version.slice(0, 1)}:${path}`);
-    if (path === '/src/image.png') return { path, version, binary: true, size: 40 };
-    const text = sources[`${version}:${path}`];
-    if (text === undefined) throw Object.assign(new Error('missing'), { kind: 'not-found' });
-    return { path, version, text, size: text.length };
-  } };
+  const azure = readerOf(sources, reads);
   const changes = [{ path: '/src/a.ts', changeType: ['edit'] }, { path: '/src/new.ts', changeType: ['add'] }, { path: '/src/old.ts', changeType: ['delete'] },
     { path: '/src/after.ts', changeType: ['rename', 'edit'], originalPath: '/src/before.ts' }, { path: '/src/image.png', changeType: ['edit'] }];
   const context = { azure, run: {}, snapshot: { ...snapshot, changes } };
@@ -355,10 +357,10 @@ test('a single very long source line is read losslessly in parts and bounded in 
   assert.equal(rebuilt.split('\n')[0], line, 'Every character of the line is returned exactly once.');
   assert.match(text, /lines 1-2 of 2 \(line 1 from character \d+\)\./, 'The last part of the line is followed by the next line.');
   assert.match(renderFile(source, { label: 'x', startLine: 2, startColumn: 9 }).text, /line 2 has 4 characters; startColumn 9 is past its end/);
-  const diff = renderDiff({ path: '/min.js', change: { changeType: ['edit'] }, snapshot,
-    base: { path: '/min.js', version: snapshot.base, text: 'short\n' }, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } });
+  const diff = diffView({ path: '/min.js', change: { changeType: ['edit'] }, snapshot,
+    base: { path: '/min.js', version: snapshot.base, text: 'short\n' }, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } }).text;
   assert.ok(Buffer.byteLength(diff) < 48000, `diff is ${Buffer.byteLength(diff)} bytes`);
-  const added = renderDiff({ path: '/min.js', change: { changeType: ['add'] }, snapshot, base: null, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } });
+  const added = diffView({ path: '/min.js', change: { changeType: ['add'] }, snapshot, base: null, head: { path: '/min.js', version: snapshot.head, text: `${line}\n` } }).text;
   assert.ok(Buffer.byteLength(added) < 48000);
   assert.match(added, /continue it with azpr_read_file \(version "head", startLine 1, startColumn \d+\)/);
 });
@@ -378,12 +380,7 @@ test('a tool call counts as a read only for the versions whose source it showed'
     [`${snapshot.base}:/src/long.ts`]: long('old'), [`${snapshot.head}:/src/long.ts`]: long('new'),
     [`${snapshot.base}:/src/repeat.ts`]: repeated('a'), [`${snapshot.head}:/src/repeat.ts`]: repeated('b'),
   };
-  const azure = { readFile: async (_run, _snapshot, path, version) => {
-    if (path === '/src/image.png') return { path, version, binary: true, size: 40 };
-    const text = sources[`${version}:${path}`];
-    if (text === undefined) throw Object.assign(new Error('missing'), { kind: 'not-found' });
-    return { path, version, text, size: text.length };
-  } };
+  const azure = readerOf(sources);
   const changes = [{ path: '/src/a.ts', changeType: ['edit'] }, { path: '/src/new.ts', changeType: ['add'] }, { path: '/src/old.ts', changeType: ['delete'] },
     { path: '/src/empty.ts', changeType: ['add'] }, { path: '/src/after.ts', changeType: ['rename', 'edit'], originalPath: '/src/before.ts' }, { path: '/src/image.png', changeType: ['edit'] },
     ...['/src/del.ts', '/src/ins.ts', '/src/long.ts', '/src/repeat.ts'].map(path => ({ path, changeType: ['edit'] }))];

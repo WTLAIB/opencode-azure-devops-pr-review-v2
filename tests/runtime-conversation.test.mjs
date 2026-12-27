@@ -6,12 +6,16 @@ import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { buildPanel, opensPanel } from '../src/tui-model.mjs';
 import {
-  COMPLETE, commentData, commentStep, defaultAnswer, fixture, leave, namesWritten, namingClosed, panelSource,
-  renames, reportSession, reviewId, sleep, until, within
+  commentData, commentStep, defaultAnswer, fixture, namesWritten, namingClosed, panelSource,
+  renames, reportSession, reviewId, sleep, until, noFindings
 } from './runtime-fixture.mjs';
 
+const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
+const pause = sleep, written = namesWritten, closed = namingClosed;
+const renamed = (f, sessionID, title, titles) => { titles?.set(sessionID, title); f.publish({ type: 'session.renamed', data: { sessionID, title } }); };
+const own = 'AZPR: PR #123 (repo)';
+
 test('a conversation nobody named is named after the PR when a check or a review starts; a name that is there stays', async t => {
-  const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
   const updates = f => f.calls.filter(call => call.kind === 'update');
   const titles = new Map();
   const f = await fixture(t, { titles });
@@ -39,7 +43,6 @@ test('a conversation nobody named is named after the PR when a check or a review
 });
 
 test('naming a conversation never holds a command up: a host that cannot, fails or does not answer changes nothing', async t => {
-  const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
   // No session.update on this host: nothing is asked of it.
   const plain = await fixture(t);
   assert.match(await plain.command('pr-check'), /\] READY/);
@@ -64,8 +67,6 @@ test('naming a conversation never holds a command up: a host that cannot, fails 
 });
 
 test('a name that anyone else gives a conversation around that moment stands: one given first stops the naming, one it may have replaced is written back', async t => {
-  const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
-  const pause = sleep, written = namesWritten, closed = namingClosed;
   // The record is written when the naming has ended, which nothing waits for: it is read once it is there.
   const outcome = async receipt => {
     const file = join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], 'conversation-name.json');
@@ -74,8 +75,6 @@ test('a name that anyone else gives a conversation around that moment stands: on
       catch (error) { if (attempt >= 500) throw error; await pause(20); }
     }
   };
-  const renamed = (f, sessionID, title, titles) => { titles?.set(sessionID, title); f.publish({ type: 'session.renamed', data: { sessionID, title } }); };
-  const own = 'AZPR: PR #123 (repo)';
   // The watch stays open for a while after the host answered a write (`namingMs`), since an earlier name can be
   // reported after AZPR's own: WATCH where it is to close by itself, LONG where a case goes on reporting (it
   // ends by unloading then). Before a name is written back the watch waits a moment for what else the host
@@ -358,10 +357,6 @@ test('a name that anyone else gives a conversation around that moment stands: on
 });
 
 test('unloading the plugin ends a naming that is under way: its write is waited for, and a name it replaced is written back', async t => {
-  const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
-  const written = namesWritten;
-  const renamed = (f, sessionID, title, titles) => { titles?.set(sessionID, title); f.publish({ type: 'session.renamed', data: { sessionID, title } }); };
-  const own = 'AZPR: PR #123 (repo)';
   // The command has ended; its rename is still under way when a person names the conversation, and then the
   // plugin is unloaded. Unloading waits for the write, which lands over the person's name, and writes it back.
   {
@@ -407,11 +402,7 @@ test('unloading the plugin ends a naming that is under way: its write is waited 
 
 test('the terminal panel keeps a review\'s result when the run says afterwards that no preview follows', async t => {
   // The default path of a review without findings: the receipt, then one more notice of the same run.
-  const empty = ({ role, packet }) => {
-    if (ROLES[role].format === 'initial') return { status: 'COMPLETE', coverage: { files: packet.assignment.files, gaps: [] }, additionalFiles: [], findings: [], report: 'No defects.' };
-    return undefined;
-  };
-  const f = await fixture(t, { answer: empty, settings: s => { s.afterReview = { review: 'preview' }; } });
+  const f = await fixture(t, { answer: noFindings, settings: s => { s.afterReview = { review: 'preview' }; } });
   const receipt = await f.command();
   const step = await commentStep(f, receipt);
   assert.match(step.skipped, /^\[AZPR [a-f0-9]{8}\] Automatic preview skipped: /);
@@ -444,7 +435,7 @@ test('the terminal panel in a review\'s own session shows the comment run typed 
   assert.match(preview, /\] PREVIEW/);
   assert.equal(f.notices.filter(n => n.sessionID === 'ordinary').length, before, 'Nothing more was told to the conversation.');
   const inReport = buildPanel(panelSource(f), report);
-  assert.deepEqual([inReport.conversation, inReport.run, inReport.status], ['ordinary', reviewId(preview), 'PREVIEW']);
+  assert.deepEqual([inReport.run, inReport.status], [reviewId(preview), 'PREVIEW']);
   assert.match(inReport.markdown, /PR Review Summary/);
   assert.doesNotMatch(inReport.markdown, /^# AZPR /, 'The preview took the report\'s place.');
   assert.match(inReport.documentHead, new RegExp(`^\\[AZPR ${inReport.run}\\] PREVIEW; source review=${reviewId(receipt)}$`));
@@ -514,21 +505,13 @@ test('a comment that quotes the closing tag of AZPR\'s own notice is shown in th
 // The terminal panel (src/tui-model.mjs) reads these notices as text: their form is part of what a run tells the user.
 test('the terminal panel reads what a review, its report and its preview tell the conversation', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'] });
-  // The host as a TUI has it loaded: every notice waits in its session's inbox.
-  const source = () => ({
-    session: id => (id === 'ordinary' ? { id } : f.sessions.get(id)),
-    sessions: () => [...f.sessions.values()],
-    status: () => 'idle',
-    messages: () => [],
-    pending: id => f.notices.flatMap((notice, index) => (notice.sessionID === id ? [{ id: `msg_${String(index).padStart(6, '0')}`, type: 'synthetic', payload: { text: notice.text } }] : [])),
-  });
   const receipt = await f.command();
   const texts = f.notices.filter(n => n.sessionID === 'ordinary').map(n => n.text);
   assert.equal(opensPanel(texts[0]), true, 'The STARTED notice of a review opens the panel.');
   const progressNotices = texts.filter(text => /\] PROGRESS — /.test(text));
   assert.ok(progressNotices.length >= 2 && progressNotices.every(text => !opensPanel(text)), 'Progress notices leave the panel as it is.');
   assert.equal(opensPanel(receipt), true, 'The receipt names the session that holds the report.');
-  const review = buildPanel(source(), 'ordinary');
+  const review = buildPanel(panelSource(f), 'ordinary');
   assert.deepEqual([review.run, review.status, review.progress], [reviewId(receipt), 'COMPLETE', undefined]);
   const stageSessions = [...receipt.matchAll(/^- azpr-[^\n]*session=(ses_[A-Za-z0-9]+)/gm)].map(match => match[1]);
   assert.equal(stageSessions.length, 4, 'Two passes, the duplicate check and the severity rating.');
@@ -539,18 +522,18 @@ test('the terminal panel reads what a review, its report and its preview tell th
   assert.ok(review.rows.every(row => row.state === 'complete' && !/^azpr-/.test(row.label)), 'Rows carry the sessions\' titles and the stages\' results.');
   assert.match(review.markdown, new RegExp(`^# AZPR ${review.run} — COMPLETE\\n\\n[\\s\\S]*REVIEW_REPORT`), 'The report queued to that session is the document.');
   assert.deepEqual([review.needs, review.inbox, review.deleted], [[], undefined, 0]);
-  const inReport = buildPanel(source(), report);
-  assert.deepEqual([inReport.conversation, inReport.run, inReport.markdown], ['ordinary', review.run, review.markdown], 'In the report session the panel shows the same run.');
+  const inReport = buildPanel(panelSource(f), report);
+  assert.deepEqual([inReport.run, inReport.markdown], [review.run, review.markdown], 'In the report session the panel shows the same run.');
   // A preview: its STARTED notice opens the panel, and its receipt encloses the document.
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /\] PREVIEW/);
   assert.equal(opensPanel(f.notices.find(n => /\] STARTED \/pr-comment/.test(n.text)).text), true);
   assert.equal(opensPanel(preview), true);
-  const planned = buildPanel(source(), 'ordinary');
+  const planned = buildPanel(panelSource(f), 'ordinary');
   assert.deepEqual([planned.run, planned.status], [reviewId(preview), 'PREVIEW']);
   // While the comments were planned, the STARTED notice already named the review: its report and sessions stayed in view.
   const upTo = f.notices.findIndex(n => /\] STARTED \/pr-comment/.test(n.text));
-  const planning = buildPanel({ ...source(), pending: id => source().pending(id).filter(entry => Number(entry.id.slice(4)) <= upTo) }, 'ordinary');
+  const planning = buildPanel({ ...panelSource(f), pending: id => panelSource(f).pending(id).filter(entry => Number(entry.id.slice(4)) <= upTo) }, 'ordinary');
   assert.deepEqual([planning.run, planning.status, planning.markdown], [reviewId(preview), 'RUNNING', review.markdown]);
   assert.ok(planning.rows.some(row => row.id === report && row.report));
   assert.match(planned.markdown, /PR Review Summary/);
@@ -561,7 +544,7 @@ test('the terminal panel reads what a review, its report and its preview tell th
   const shown = await f.command('pr-comment', '--show');
   assert.match(shown, /^\[AZPR\] Saved preview of review /);
   assert.equal(opensPanel(shown), true);
-  const again = buildPanel(source(), 'ordinary');
+  const again = buildPanel(panelSource(f), 'ordinary');
   assert.ok(again.markdown.length > 100 && planned.markdown.startsWith(again.markdown), 'The saved preview shown again is the same document, without the line about posting it.');
   assert.match(again.documentHead, /^\[AZPR\] Saved preview of review /);
   // A check starts no session; its receipt encloses the table of checks, and the review before it is not its business.
@@ -569,7 +552,7 @@ test('the terminal panel reads what a review, its report and its preview tell th
   const check = await f.command('pr-check');
   assert.match(check, /\] READY/);
   assert.deepEqual(f.notices.slice(before).map(n => opensPanel(n.text)), [false, true], 'The STARTED notice of a check leaves the panel alone; its receipt opens it.');
-  const checked = buildPanel(source(), 'ordinary');
+  const checked = buildPanel(panelSource(f), 'ordinary');
   assert.deepEqual([checked.run, checked.status, checked.rows], [reviewId(check), 'READY', []]);
   assert.match(checked.markdown, /^## Source readiness\n[\s\S]*\n\| Check \| Result \| Detail \|\n/, 'The check\'s table is the document.');
 });

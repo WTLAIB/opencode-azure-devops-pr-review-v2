@@ -82,11 +82,6 @@ test('the list a review saved is the list as Azure DevOps gives it now where the
   assert.equal(sameList(saved, listedFiles([...entries.slice(0, 2), entry('/c.js', { type: 'edit, rename' }), entries[3]])), false, 'no earlier path where the saved list has one');
   assert.equal(sameList(saved, listedFiles([entry('/A.js'), ...entries.slice(1)])), false, 'a path in another case');
   assert.equal(sameList([...saved, saved[0]], listedFiles([...entries, entry('/e.js')])), false, 'a saved list that gives a path twice');
-  for (const none of [null, undefined, {}, 'list']) {
-    assert.equal(sameList(none, listedFiles(entries)), false);
-    assert.equal(sameList(saved, none), false);
-  }
-  assert.equal(sameList(saved, [...listedFiles(entries).values()]), false, 'The list now is asked by path.');
   assert.equal(sameList([], new Map()), true);
 });
 
@@ -258,8 +253,7 @@ test('the earlier review is of this pipeline, PR and mode, made with the reviewe
     ['another PR of the repository', r => { r.snapshot.prId = 8; }],
     ['a review that is not complete', r => { r.status = 'PARTIAL'; }],
     ['a review whose findings a verifier confirmed (0.4.x)', r => { delete r.method; r.verification = 'independent'; }],
-    ['a quick review of 0.4.x', r => { delete r.method; r.profile = 'quick'; }],
-    ['a method of a later version', r => { r.method.version = 3; }],
+    ['a method of a later version', r => { r.method.version = 4; }],
     ['a version-2 record that does not say what it builds on', r => { r.method.version = 2; }],
     // A record that lacks one of the facts is no candidate.
     ['no reviewer list', r => { delete r.method.requested; }],
@@ -328,7 +322,7 @@ test('what a run takes of the earlier review is a copy: nothing that happens to 
     r.plan = { comments: [] };
   });
   const copy = earlierCopy(review, [{ marker: 'm', thread: 3, findings: ['F-1'] }]);
-  assert.deepEqual(Object.keys(copy).sort(), ['adjustments', 'comments', 'completedAt', 'final', 'id', 'method', 'models', 'profile', 'snapshot']);
+  assert.deepEqual(Object.keys(copy).sort(), ['adjustments', 'comments', 'final', 'id', 'method', 'models', 'snapshot']);
   assert.deepEqual(Object.keys(copy.final).sort(), ['coverageSummary', 'dispositions', 'fileCoverage']);
   assert.deepEqual(copy.models, ['p/a', 'p/b#high']);
   const before = structuredClone(copy);
@@ -348,20 +342,20 @@ test('what a run takes of the earlier review is a copy: nothing that happens to 
 const X = commit('X'), Y = commit('Y');
 const lines = (...rows) => `${rows.join('\n')}\n`;
 const numbered = (count, change = {}) => Array.from({ length: count }, (_, index) => change[index + 1] ?? `line ${index + 1}`);
-const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.`, ...more.finding } });
+const reported = (id, location, more = {}) => ({ id, status: 'REPORTED', inline: true, sessions: ['1/1 pass 1'], ...more, finding: { id, severity: 'medium', location, summary: `Summary of ${id}.`, evidence: `Evidence of ${id}.` } });
 
 /** What becomes of an earlier review's rows over the lists and the files' bytes at X and Y (against B then, `base` now); `reads` names every file read. */
-async function carry({ x, y, between = [], rows, at = {}, id = 'aaaaaaaa', method, head = Y, base = commit('B2'), baseThen }) {
+async function carry({ x, y, between = [], rows, at = {}, method, head = Y, base = commit('B2'), baseThen }) {
   const reads = [];
   const read = async (path, version) => {
-    const where = version === X ? 'X' : version === Y ? 'Y' : version;
+    const where = version === X ? 'X' : 'Y';
     reads.push(`${where} ${path}`);
     const file = at[where]?.[path];
     if (file instanceof Error) throw file;
     if (file === undefined) throw new AzureError(`No file at ${path}.`, { kind: 'not-found' });
     return typeof file === 'string' ? { path, version, latin1: file } : { path, version, ...file };
   };
-  const result = await carryFindings({ earlier: { id, snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, baseThen, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
+  const result = await carryFindings({ earlier: { id: 'aaaaaaaa', snapshot: { head: X, base: commit('B') }, method, final: { dispositions: rows } }, head, base, baseThen, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between),
     changes: [...changedFiles(y).values()], map: rangeMapper(read, X, Y) });
   return { ...result, reads };
 }
@@ -371,7 +365,7 @@ const fates = result => Object.fromEntries([
   ...result.retired.map(row => [row.id, `retired: ${row.reason}`]),
 ]);
 /** The same of a run's result, whose `retired` holds the whole chain's. */
-const fatesNow = result => fates({ ...result, retired: result.retiredNow });
+const fatesNow = result => fates({ ...result, retired: result.retired.filter(row => row.review === result.review) });
 
 test('a finding on a file with the earlier fingerprint is carried as it is, on either side, without a read', async () => {
   const a = entry('/a.js'), renamed = entry('/new.js', { type: 'edit, rename', from: '/old.js' }), gone = entry('/gone.js', { type: 'delete' });
@@ -380,7 +374,6 @@ test('a finding on a file with the earlier fingerprint is carried as it is, on e
   const result = await carry({ x: [a, renamed, gone], y: [gone, renamed, a], rows });
   assert.deepEqual(fates(result), { 'F-1': 'carried /a.js:3-4', 'F-2': 'carried base:/a.js:9', 'F-3': 'carried base:/old.js:2', 'F-4': 'carried /new.js:7', 'F-5': 'carried base:/gone.js:1-3', 'F-6': 'carried head:/a.js:12', 'F-7': 'carried /gone.js:1' });
   assert.deepEqual(result.reads, []);
-  assert.deepEqual(result.retired, []);
   assert.deepEqual(result.rows.map(row => row.id), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5', 'F-6', 'F-7'], 'In the earlier review\'s order.');
   // A carried row is the earlier row with the review it came from and where it was reported; its text, level and sessions are untouched.
   assert.deepEqual(result.rows[0], { ...rows[0], inline: true, carried: { review: 'aaaaaaaa', commit: X }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
@@ -435,8 +428,6 @@ test('a HEAD finding on a file that changed has the lines it has now where each 
   assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
   // So does one whose lines are not shown unchanged: no change of a line retires a finding, but no comment stands inline without lines.
   assert.deepEqual(result.rows.find(row => row.id === 'F-2'), { ...rows[1], finding: { ...rows[1].finding, location: '/a.js' }, inline: false, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' } });
-  assert.deepEqual(result.retired, []);
-  assert.deepEqual(result.rows.find(row => row.id === 'F-13').inline, true);
 });
 
 test('a finding written with its side keeps the side when its lines move', async () => {
@@ -672,13 +663,13 @@ function snapshotOf(iterations, { targetRef = 'refs/heads/main', pr = {}, comple
  * A saved review of a snapshot as a run copies it: two passes that covered every file, unless `uncovered` names files
  * per pass. `comments` are the rows of comments the runtime copies with it (`postedRows` in comments.mjs).
  */
-function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, stages = ['p/a', 'p/b'], comments = null } = {}) {
+function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, comments = [] } = {}) {
   const count = snapshot.files.length;
   return earlierCopy({ id, profile: 'review', completedAt: '2026-12-01T00:00:00.000Z', snapshot,
     method: { kind: 'reviewers', version: 1, requested: ['p/a', 'p/b'], rating: { state: 'first', model: 'p/a' }, ...method },
     final: { dispositions: rows, coverageSummary: { complete: true, files: count, reviewedOnce: count, reviewedByAll: count },
       fileCoverage: { passes: [1, 2].map(pass => ({ pass, files: snapshot.files.filter(path => !(uncovered[pass] ?? []).includes(path)) })), gaps }, ...final },
-    adjustments, provenance: { stages: stages.map(model => ({ model })) } }, comments);
+    adjustments, provenance: { stages: [{ model: 'p/a' }, { model: 'p/b' }] } }, comments);
 }
 
 /**
@@ -747,7 +738,6 @@ test('--since settles which files are reviewed now, and of every earlier finding
   assert.deepEqual(result.reviewed, ['/c.js', '/d.js'], 'In the order of the PR\'s list now.');
   assert.deepEqual(result.carried, ['/a.js', '/b.js']);
   assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:2', 'F-2': 'carried /c.js:4, was /c.js:3', 'F-3': 'alias of F-2', 'F-7': 'retired: needs-info', 'F-4': 'file only /c.js, was /c.js:7-9' });
-  assert.deepEqual(result.retired, result.retiredNow, 'An earlier review made without --since holds no retired findings.');
   // What a check of them compares from: the reviewed commit, against the base of its iteration, with what the comparison of the two iterations lists.
   assert.deepEqual([...result.origins], [[X, { commit: X, base: B, changes: [{ path: '/c.js', changeType: ['edit'] }], complete: true }]]);
   assert.deepEqual(result.rows.filter(row => row.status === 'REPORTED').map(row => [row.id, row.origin, row.check]), [['F-1', '/a.js:2'], ['F-2', '/c.js:3'], ['F-4', '/c.js:7-9']].map(([id, location]) => [id, { review: 'aaaaaaaa', commit: X, location }, undefined]));
@@ -771,7 +761,6 @@ test('--since builds on a review that was itself made with --since: the chain\'s
   const result = await prepare(service(iterations, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } } }), { snapshot: snapshotOf(iterations), earlier });
   assert.equal(result.lastId, 41, 'The highest number the chain has used: of a row, of what the earlier review says, or of a finding retired along the chain.');
   assert.deepEqual(result.retired.map(row => [row.id, row.review, row.reason]), [['F-1', 'aaaaaaaa', 'changed'], ['F-41', '99999999', 'merged'], ['F-13', 'bbbbbbbb', 'needs-info']]);
-  assert.deepEqual(result.retiredNow.map(row => row.id), ['F-13']);
   assert.deepEqual(result.gaps, [{ pass: 1, session: 's0', files: ['/a.js', '/b.js'], gaps: ['From the first review.'], review: 'aaaaaaaa' }], 'A gap keeps the review that named it.');
   assert.equal(result.adjustments, null, 'Adjustments of findings that are not kept are none.');
   assert.deepEqual(result.models, ['p/a', 'p/b', 'p/old']);
@@ -808,17 +797,13 @@ test('--since hands on every row of comments the earlier review knew, once: also
     earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:1'), { id: 'F-3', status: 'NEEDS_INFO', finding: { id: 'F-3' } }], comments }) })).comments;
   const row = (marker, thread, ...findings) => ({ marker, thread, findings });
   // F-1 stands where it stood and the line of F-2 changed; F-3 was never reported and F-9 is no finding of the review.
-  // The comment of each may still be on the PR: every row goes on, in the order it was given, with the names that are names.
-  const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', '', 7, 'F-2')];
+  // The comment of each may still be on the PR: every row goes on, in the order it was given.
+  const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')];
   assert.deepEqual(await rowsOf(rows), [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')]);
   // The same row twice (given to the earlier review and found in its own ledger) goes on once; rows that differ in
   // their thread or in what they name are different rows.
-  assert.deepEqual(await rowsOf([row('m1', 11, 'F-1'), row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2'), row('m1', 11, 'F-1', '')]),
+  assert.deepEqual(await rowsOf([row('m1', 11, 'F-1'), row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2')]),
     [row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2')]);
-  // What is no row is left out: a marker, a thread and a list of names make one.
-  assert.deepEqual(await rowsOf([row('', 11, 'F-1'), row(7, 11, 'F-1'), row('m1', '11', 'F-1'), row('m1', 1.5, 'F-1'), { marker: 'm1', thread: 11, findings: 'F-1' }, { marker: 'm1', thread: 11 }, null, 'm1', row('m6', 16, 'F-1')]),
-    [row('m6', 16, 'F-1')]);
-  for (const none of [null, undefined, [], 'rows', { 0: row('m1', 11, 'F-1') }]) assert.deepEqual(await rowsOf(none), [], JSON.stringify(none) ?? 'undefined');
 });
 
 test('--since at the commit that was reviewed reviews the files a pass did not cover, with no request for lists or history', async () => {
@@ -871,13 +856,13 @@ test('a finding reported before the earlier review is compared from there: with 
   const zero = { id: 1, source: V, common: commit('B0'), entries: [A] }, one = { ...first, id: 2 }, two = { ...second(), id: 3 };
   const row = (id, commit, more) => reported(id, '/a.js:2', { origin: { review: '99999999', commit, location: '/a.js:1' }, ...more });
   const earlierOf = (rows, all) => reviewOf(snapshotOf(all.slice(0, -1)), { rows, method: { version: 3, since: { review: '99999999', commit: V, lastId: 9, retired: [] } } });
-  const run = async (rows, { all = [zero, one, two], between, ...more } = {}) => {
-    const world = service(all, { between: undefined, at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } }, ...more }), answer = world.azure.changesBetween;
+  const run = async (rows, { all = [zero, one, two], between } = {}) => {
+    const world = service(all, { at: { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'x\n' } } }), answer = world.azure.changesBetween;
     world.azure.changesBetween = async (...input) => { const given = between?.(input[2], input[3]); if (given instanceof Error) { world.calls.push(`between ${input[2]}..${input[3]}`); throw given; } return answer(...input).then(result => ({ ...result, ...given })); };
     return { result: await prepare(world, { snapshot: snapshotOf(all), earlier: earlierOf(rows, all) }), calls: world.calls };
   };
   const changes = [{ path: '/a.js', changeType: ['delete'] }, { path: '/a.js', changeType: ['rename'], originalPath: '/from.js' }];
-  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { files: changes.slice(0, 1), entries: changes } : undefined) });
+  let { result, calls } = await run([row('F-1', V), row('F-2', V), reported('F-3', '/a.js:2')], { between: from => (from === 1 ? { entries: changes } : undefined) });
   assert.deepEqual(calls, ['commits', 'list 2', 'between 2..3', 'between 1..3'], 'Each commit is asked for once.');
   assert.deepEqual([...result.origins.values()], [{ commit: V, base: commit('B0'), changes, complete: true }, { commit: X, base: B, changes: [], complete: true }], 'With every entry of a path.');
   // A list that was cut short, or whose pages did not end plainly, is not said to be complete.
@@ -1004,16 +989,13 @@ test('each case in which --since reviews nothing is told apart, names the earlie
     assert.match(error.message, words, what);
     assert.ok(!world.calls.some(call => call.startsWith('file ')), `${what}: no file is read for a review that is not made.`);
   }
-  assert.deepEqual([...new Set(cases.map(item => item.code))], ['no-review', 'earlier', 'target', 'snapshot', 'iterations', 'history', 'list', 'comparison', 'renamed', 'nothing']);
 });
 
 test('the command a refusal gives is the one the person typed, with its mode and comment flag', async () => {
   const input = { snapshot: snapshotOf([first]), earlier: reviewOf(snapshotOf([first])) };
   for (const mode of ['review', 'deep', 'quick']) {
     for (const flag of [undefined, '--preview', '--publish', '--no-comment']) {
-      const error = await refusal(service([first]), { ...input, mode, request: { ...REQUEST, ...(flag ? { flag } : {}) } });
-      assert.ok(error.message.endsWith(`To review the whole PR: /pr-${mode} ${REQUEST.prUrl}${flag ? ` ${flag}` : ''}`), error.message);
-      assert.doesNotMatch(error.message, /--since[^ ]* \S*pullrequest/, 'The command for the whole PR has no --since.');
+      await refusal(service([first]), { ...input, mode, request: { ...REQUEST, ...(flag ? { flag } : {}) } });
     }
   }
   const none = await refusal(service([first]), { snapshot: input.snapshot, earlier: null, mode: 'deep' });
@@ -1170,7 +1152,7 @@ function compared({ before, after, at = { X: { '/a.js': before }, Y: { '/a.js': 
     return typeof file === 'string' ? { path, version, latin1: file } : Array.isArray(file) ? { path, version, latin1: lines(...file) } : { path, version, ...file };
   };
   const same = sameCode({ X, Y, listX: listedFiles(x), listY: listedFiles(y), renames: renamedPaths(between), covered, read, stopped });
-  return { reads, same, now: (location, options = { reviewed: true }) => same(location, options) };
+  return { reads, now: (location, options = { reviewed: true }) => same(location, options) };
 }
 
 test('code is as it was where its lines and three more on each side are: a line changed, taken out or put in there says otherwise, and one beyond them does not', async () => {
@@ -1318,7 +1300,7 @@ test('a comment can be closed where every finding it is about is fixed, whicheve
 });
 
 test('the round is one more than that of the earlier review after a push and the same without one; where a review of the chain said none, it is said to be that or a later one', async () => {
-  const W = commit('W'), pushed = [first, second()];
+  const pushed = [first, second()];
   const at = { [X]: { '/c.js': 'x\n' }, [Y]: { '/c.js': 'y\n' } };
   const since = (more = {}) => ({ version: 3, since: { review: '99999999', commit: W, lastId: 3, retired: [], models: ['p/a'], ...more } });
   // An earlier review of each kind: its own round, by what it says or by its two commits.

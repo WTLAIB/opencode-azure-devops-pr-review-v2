@@ -16,7 +16,7 @@ const vocabulary = {
       checksSome: 'Each reviewer session that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every reported finding.',
       dedupe: 'A duplicate check merged repeated reports of one defect.', dedupeNone: 'A duplicate check compared what different sessions reported in one file and merged nothing.',
       dedupeFailed: count => `The duplicate check of ${count} file(s) failed, so their findings may repeat each other.`,
-      rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', ratedFromText: 'A rating session without tools set the severities from the finding texts alone.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`, unrated: 'The severities are the reviewers\' own.',
+      rated: 'A rating session with read access to the source set the severities, without being shown the reviewers\' levels.', kept: count => `${count} finding(s) got no usable rating and keep their reviewer's level.`, unrated: 'The severities are the reviewers\' own.',
       end: 'No separate verification ran, and nothing was decided by voting.',
       since: { lead: (review, commit, reviewed, carried) => `This review builds on review ${review} of commit ${commit}. ${reviewed} changed file(s) were reviewed now; ${carried} changed file(s) are carried from that review as it covered them.`,
         none: (review, commit, carried) => `This review builds on review ${review} of commit ${commit}. No file had to be reviewed now, so no reviewer ran: ${carried} changed file(s) are carried from that review as it covered them.`,
@@ -26,7 +26,6 @@ const vocabulary = {
         checks: 'Each reviewer of this run checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
         checksSome: 'Each reviewer session of this run that gave a usable review checked its own findings against the source it read, and the runtime checked the form and source of every finding this run reported.',
         rated: 'A rating session with read access to the source set the severities of the findings this run reported, without being shown the reviewers\' levels; an earlier finding keeps the level it had.',
-        ratedFromText: 'A rating session without tools set the severities of the findings this run reported, from their texts alone; an earlier finding keeps the level it had.',
         unrated: 'The findings this run reported have their reviewers\' own severities; an earlier finding keeps the level it had.', level: 'An earlier finding keeps the level it had.' } },
     lead: 'AI-generated review; not human review or approval. ', quick: 'Review method: quick review, not independently verified', reviewers: 'Review method: findings checked by their reviewer against the source, no separate verification',
     sinceReviewers: 'Review method: findings checked by their reviewer against the source, in this review or in an earlier review of this PR that it builds on; no separate verification',
@@ -41,7 +40,7 @@ const vocabulary = {
       checksSome: '提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查每則回報發現的形式與來源。',
       dedupe: '重複檢查合併了同一個缺陷的重複回報。', dedupeNone: '重複檢查比對了不同工作階段在同一檔案回報的發現，未合併任何發現。',
       dedupeFailed: count => `${count} 個檔案的重複檢查失敗，這些檔案的發現可能彼此重複。`,
-      rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', ratedFromText: '嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`, unrated: '嚴重度由審查者自行評定。',
+      rated: '嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。', kept: count => `${count} 則發現沒有可用的評定，沿用審查者評定的等級。`, unrated: '嚴重度由審查者自行評定。',
       end: '沒有另外的驗證，也不是多數決。',
       since: { lead: (review, commit, reviewed, carried) => `本審查沿用 commit ${commit} 的審查 ${review}。本次審查 ${reviewed} 個變更檔；另有 ${carried} 個變更檔沿用該審查的覆蓋結果。`,
         none: (review, commit, carried) => `本審查沿用 commit ${commit} 的審查 ${review}。本次沒有需要審查的檔案，因此未啟動審查者：${carried} 個變更檔沿用該審查的覆蓋結果。`,
@@ -51,7 +50,6 @@ const vocabulary = {
         checks: '本次的審查者依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
         checksSome: '本次提供可用審查結果的工作階段依其讀取的原始碼自行查證發現，runtime 檢查本次回報的每則發現的形式與來源。',
         rated: '本次回報的發現，嚴重度由獨立的評定工作階段評定；該工作階段可讀取原始碼，但不會看到審查者評定的等級。先前的發現維持原等級。',
-        ratedFromText: '本次回報的發現，嚴重度由一個不具工具的評定工作階段評定，僅依據發現的文字；先前的發現維持原等級。',
         unrated: '本次回報的發現，嚴重度由審查者自行評定；先前的發現維持原等級。', level: '先前的發現維持原等級。' } },
     lead: 'AI 審查，非人工審查或核准。', quick: '審查方式：快速審查，未經獨立驗證', reviewers: '審查方式：發現由審查者依原始碼自行查證，沒有另外的驗證',
     sinceReviewers: '審查方式：發現由審查者依原始碼自行查證（這次審查，或它沿用的同一個 PR 先前的審查），沒有另外的驗證',
@@ -66,7 +64,7 @@ const vocabulary = {
       checksSome: '提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查每则报告发现的形式与来源。',
       dedupe: '重复检查合并了同一个缺陷的重复报告。', dedupeNone: '重复检查比对了不同会话在同一文件报告的发现，未合并任何发现。',
       dedupeFailed: count => `${count} 个文件的重复检查失败，这些文件的发现可能彼此重复。`,
-      rated: '严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。', ratedFromText: '严重度由一个不具工具的评定会话评定，仅依据发现的文字。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`, unrated: '严重度由审查者自行评定。',
+      rated: '严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。', kept: count => `${count} 则发现没有可用的评定，沿用审查者评定的等级。`, unrated: '严重度由审查者自行评定。',
       end: '没有另外的验证，也不是多数决。',
       since: { lead: (review, commit, reviewed, carried) => `本审查沿用 commit ${commit} 的审查 ${review}。本次审查 ${reviewed} 个变更文件；另有 ${carried} 个变更文件沿用该审查的覆盖结果。`,
         none: (review, commit, carried) => `本审查沿用 commit ${commit} 的审查 ${review}。本次没有需要审查的文件，因此未启动审查者：${carried} 个变更文件沿用该审查的覆盖结果。`,
@@ -76,7 +74,6 @@ const vocabulary = {
         checks: '本次的审查者依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
         checksSome: '本次提供可用审查结果的会话依其读取的源码自行查证发现，runtime 检查本次报告的每则发现的形式与来源。',
         rated: '本次报告的发现，严重度由独立的评定会话评定；该会话可读取源码，但不会看到审查者评定的等级。先前的发现维持原等级。',
-        ratedFromText: '本次报告的发现，严重度由一个不具工具的评定会话评定，仅依据发现的文字；先前的发现维持原等级。',
         unrated: '本次报告的发现，严重度由审查者自行评定；先前的发现维持原等级。', level: '先前的发现维持原等级。' } },
     lead: 'AI 审查，非人工审查或批准。', quick: '审查方式：快速审查，未经独立验证', reviewers: '审查方式：发现由审查者依源码自行查证，没有另外的验证',
     sinceReviewers: '审查方式：发现由审查者依源码自行查证（这次审查，或它沿用的同一个 PR 先前的审查），没有另外的验证',
@@ -94,7 +91,8 @@ function words(language) {
 }
 export const pick = (language, en, tw, cn) => words(language) === vocabulary.tw ? tw : words(language) === vocabulary.cn ? cn : en;
 
-const REVIEW_ID = /^[a-f0-9]{8}$/, COMMIT = /^[a-f0-9]{40}$/, FINDING = /^[A-Za-z]+-\d+$/;
+export const COMMIT = /^[a-f0-9]{40}$/;
+const REVIEW_ID = /^[a-f0-9]{8}$/, FINDING = /^[A-Za-z]+-\d+$/;
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 // What a finding of the review that a `--since` review builds on can be in it, in the order a person reads them:
 // what is left to do first.
@@ -214,6 +212,7 @@ export function conversationTitle(target) {
   return `AZPR: PR #${target.pullRequestId} (${String(target.repository).slice(0, 60)})`;
 }
 
+const slot = role => (typeof ROLES[role]?.slot === 'number' ? ROLES[role].slot : 0);
 /**
  * A run's stages in an order of their own, for everything a person sees: the run records a stage when OpenCode
  * has created its session, and sessions that start side by side are created in whichever order the host answers.
@@ -222,7 +221,6 @@ export function conversationTitle(target) {
  * ran one after another, so they keep the order in which they were recorded.
  */
 export function stagesInOrder(stages) {
-  const slot = role => (typeof ROLES[role]?.slot === 'number' ? ROLES[role].slot : 0);
   const parts = label => String(label ?? '').match(/\d+|\D+/g) ?? [];
   const byLabel = (x, y) => {
     const a = parts(x), b = parts(y);
@@ -260,43 +258,38 @@ export function reviewProvenance(run) {
     row.findings += stage.result?.findings?.length ?? 0;
     rows.set(key, row);
   }
-  const position = role => (typeof ROLES[role].slot === 'number' ? ROLES[role].slot : 0);
-  return { mode: run.profile, stages: [...rows.values()].sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || position(a.role) - position(b.role)) };
+  return { mode: run.profile, stages: [...rows.values()].sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || slot(a.role) - slot(b.role)) };
 }
+
+/** Whether a review of this version had a session that gave a usable review; a record without passes is taken as it was. */
+const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
 
 /**
  * How a review of this pipeline produced its findings, in fixed sentences, from the method its record states:
  * what ran, and what of it failed. A sentence says only what the record holds: sessions that failed, a
  * duplicate check that merged, merged nothing or failed, a rating that set every level, some or none.
  */
-/** Whether a review of this version had a session that gave a usable review; a record without passes is taken as it was. */
-export const answered = final => !Array.isArray(final?.method?.passes) || final.method.passes.some(pass => (pass.sessions ?? 0) > (pass.failed ?? 0));
-
 export function methodText(method, language) {
   const m = words(language).method, passes = method?.passes ?? [], check = method?.duplicateCheck ?? {}, rating = method?.rating ?? {};
   const sessions = passes.reduce((sum, pass) => sum + (pass.sessions ?? 0), 0), failed = passes.reduce((sum, pass) => sum + (pass.failed ?? 0), 0);
   const checked = (check.groups ?? 0) - (check.failed ?? 0);
-  // How the rating judged is on record too (`basis`): one of a version before 0.10.0 knew the findings' texts alone.
-  const rated = rating.state && rating.state !== 'off' && rating.rated > 0, ratedAs = rating.basis === 'source' ? 'rated' : 'ratedFromText';
+  const rated = rating.state && rating.state !== 'off' && rating.rated > 0;
   // The passes were asked to review the files: what an answer left out is the coverage's to say. Only the sessions
   // that gave a usable review checked their findings (none, where no session did).
   const ok = answered({ method }), all = ok && !failed;
   // A review that builds on an earlier one says so first, and says of this run only what this run did: how many of
   // the earlier findings were checked, and that its reviewers reviewed the files reviewed now and checked and rated
   // the findings this run reported. Without a reviewer (no file had to be reviewed) it says that.
-  const since = sinceRecord(method);
+  const since = sinceRecord(method), v = since ? m.since : m, opening = [];
   if (since) {
-    const v = m.since, { findings, sessions: asked, failed: lost } = since.check;
+    const { findings, sessions: asked, failed: lost } = since.check;
     const earlier = [...(asked ? [v.checked(findings, asked)] : []), ...(lost ? [v.checkFailed(lost)] : [])];
     if (!sessions) return [v.none(since.review, since.short, since.files.carried), ...earlier, v.level, m.end].join(pick(language, ' ', '', ''));
-    return [v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier,
-      passes.length > 1 ? v.several(passes.length) : v.one, ...(failed ? [m.failed(failed, sessions)] : []), all ? v.checks : v.checksSome,
-      ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
-      rated ? v[ratedAs] : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
+    opening.push(v.lead(since.review, since.short, since.files.reviewed, since.files.carried), ...earlier);
   }
-  return [passes.length > 1 ? m.several(passes.length) : m.one, ...(failed ? [m.failed(failed, sessions)] : []), !ok ? m.unchecked : all ? m.checks : m.checksSome,
+  return [...opening, passes.length > 1 ? v.several(passes.length) : v.one, ...(failed ? [m.failed(failed, sessions)] : []), !ok && !since ? m.unchecked : all ? v.checks : v.checksSome,
     ...(check.merged ? [m.dedupe] : checked > 0 ? [m.dedupeNone] : []), ...(check.failed ? [m.dedupeFailed(check.failed)] : []),
-    rated ? m[ratedAs] : m.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
+    rated ? v.rated : v.unrated, ...(rated && rating.kept ? [m.kept(rating.kept)] : []), m.end].join(pick(language, ' ', '', ''));
 }
 
 export function provenanceReport(provenance, final, language) {
@@ -416,13 +409,15 @@ const reportWords = language => reportVocabulary[pick(language, 'en', 'tw', 'cn'
 
 // How many paths a list of the report names, of the files that changed after the reviewed commit (the findings in them
 // are matched against every listed path) and of those a review left out; the rest is counted.
-export const PATHS_SHOWN = 20;
+const PATHS_SHOWN = 20;
+
+/** Backticks that enclose a text whatever it holds: one more than its longest run of them, and at least `least`. */
+const fenceFor = (text, least = 1) => '`'.repeat((text.match(/`+/g) ?? []).reduce((length, run) => Math.max(length, run.length + 1), least));
 
 /** A path, or another text of one line that is not the program's, as literal text: a code span that holds it whatever it holds, with control characters and line separators shown as "?". */
 export function literalPath(path) {
   const text = String(path).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?');
-  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
-  const fence = '`'.repeat(run + 1), pad = run || /^ | $/.test(text) ? ' ' : '';
+  const fence = fenceFor(text), pad = fence.length > 1 || /^ | $/.test(text) ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
@@ -494,17 +489,15 @@ const ROW_BRACKETS = [[' (', ')'], ['（', '）']];
 /** One row of that list: the place in a code span that holds any text (longer than the longest run of backticks inside it), then the finding ID. */
 function placeRow(place, findingId, [open, close]) {
   const text = String(place).replace(/[\r\n\t]+/g, ' ');
-  const run = Math.max(0, ...(text.match(/`+/g) ?? []).map(match => match.length));
-  const fence = '`'.repeat(run + 1);
-  return `- ${run ? `${fence} ${text} ${fence}` : `\`${text}\``}${open}${String(findingId).replace(/[^A-Za-z0-9_-]/g, '')}${close}`;
+  const fence = fenceFor(text);
+  return `- ${fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``}${open}${String(findingId).replace(/[^A-Za-z0-9_-]/g, '')}${close}`;
 }
 
 /**
  * Whether a place can be written into that list and read back as it is: its
  * text holds no control character, no line separator and neither end of an
  * HTML comment, which the posted text would have to change, and its path no
- * colon (a structured location of 0.4.x may name one), since the reader takes
- * the first colon for the start of the lines.
+ * colon, since the reader takes the first colon for the start of the lines.
  */
 export const listablePlace = place => typeof place === 'string' && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|<!--|-->/.test(place) &&
   (place.match(/:/g) ?? []).length <= 1;
@@ -578,10 +571,10 @@ export function summaryRows(findings) {
   return [...findings].sort((a, b) => ['high', 'medium', 'low'].indexOf(a.severity) - ['high', 'medium', 'low'].indexOf(b.severity));
 }
 
+export const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
 /** A compact index of existing claims, not another model-authored assessment. */
 export function renderReviewSummary(findings, language, introduction = '') {
   const w = reportWords(language);
-  const severityIcons = { high: '🔴', medium: '🟡', low: '🔵' };
   const cell = value => String(value ?? '—').replace(/[\r\n]+/g, ' ').replace(/[&<>|`*_[\]\\]/g, c => `&#${c.charCodeAt(0)};`);
   findings = summaryRows(findings);
   const counts = ['high', 'medium', 'low'].map(level => `${level}: ${findings.filter(f => f.severity === level).length}`).join(' · ');
@@ -596,9 +589,7 @@ function extraOutput(value, known) {
   const entries = Object.entries(value ?? {}).filter(([key, content]) => !known.includes(key) && content !== '' && content !== null && content !== undefined);
   if (!entries.length) return '';
   const text = JSON.stringify(Object.fromEntries(entries), null, 2);
-  let length = 3;
-  for (const match of text.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1);
-  const fence = '`'.repeat(length);
+  const fence = fenceFor(text, 3);
   return `\n\n${fence}json\n${text}\n${fence}`;
 }
 /** What a row of a review made with `--since` says became of its finding (fix-check.mjs), as an object; its state is one of `EARLIER_STATES`, and what is none counts as "cannot tell". */
@@ -606,7 +597,7 @@ const checkOf = row => (row.check !== null && typeof row.check === 'object' ? { 
 /** The review whose word a state is, where it was taken over from an earlier one with nothing pushed since (`knownState` in since.mjs); '' for this review's own. */
 const stateOf = check => (typeof check.review === 'string' && REVIEW_ID.test(check.review) ? check.review : '');
 /** A model's words as one line. */
-const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+export const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
 /**
  * One finding of a report. `row` is given for a finding of the earlier review that a review made with `--since`
@@ -616,8 +607,7 @@ const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ')
  * literal text, and of a partly fixed one what is left. `reason` is why the severity rating set another level than the
  * reviewer gave (`ratingReason` of the finding's row, in any review): the caller's word too, and one line.
  */
-function renderFinding(finding = {}, w, row = null, reason = '') {
-  finding ??= {};
+function renderFinding(finding, w, row = null, reason = '') {
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
   const place = displayLocation(finding.location);
@@ -635,8 +625,7 @@ function renderFinding(finding = {}, w, row = null, reason = '') {
 
 function renderSnapshot(final) {
   const s = final.snapshot;
-  if (!s) return 'Snapshot not established.';
-  const fresh = final.freshness ?? {};
+  const fresh = final.freshness;
   const files = s.files.length > 60 ? `${s.files.slice(0, 60).join(', ')}, … (${s.files.length} total)` : s.files.join(', ');
   return `${s.organization}/${s.project}/${s.repository} · PR #${s.prId} · ${s.title ? `"${s.title}" · ` : ''}${s.status}\n\n` +
     `- head (source): \`${s.head}\`\n- base (target): \`${s.base}\`\n` +
@@ -660,7 +649,6 @@ function renderLeftOut(final, w) {
 }
 
 function renderCoverage(final, w) {
-  if (!final.coverage) return '';
   const rows = Object.entries(final.coverage).map(([role, c]) =>
     `- ${role}: ${c.covered}/${c.assigned} assigned file(s) reported as reviewed${c.failedFiles.length ? `; ${c.failedFiles.length} file(s) in failed shards` : ''}${c.gaps.length ? `; gaps: ${c.gaps.slice(0, 10).join(' | ')}${c.gaps.length > 10 ? ' …' : ''}` : ''}`).join('\n');
   return `\n\n**${w.coverage}**\n\n${rows}`;
@@ -702,7 +690,7 @@ function renderEarlier(final, since, w) {
   return `## ${v.heading}\n\n${judged ? `${v.judged}\n\n` : ''}${shown.map(state => `### ${v.group(v.groups[state], groups[state].length)}\n\n${groups[state].map(item).join('\n')}`).join('\n\n')}\n\n`;
 }
 /** Whether a finding left the findings in this review because it is fixed: the section above lists it. */
-const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
+export const leftFixed = (row, since) => row.review === since.review && row.reason === 'fixed';
 
 /** The counts of a review's earlier findings by their state, for its receipt: all four, or that there are none. */
 const earlierCounts = since => (EARLIER_STATES.some(state => since.findings[state]) ? EARLIER_STATES.map(state => `${since.findings[state]} ${reportVocabulary.en.since.states[state]}`).join(', ') : 'none');
@@ -782,7 +770,7 @@ export function renderFinalReport(final, language, opening = '') {
   const since = sinceRecord(final.method);
   const banner = `${moved}${opening ? `${opening}\n\n` : ''}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n${since ? renderEarlier(final, since, w) : ''}`;
   // The move first: it is on record only, never among the warnings that comment planning is given.
-  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
+  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...final.reviewWarnings].map(message => `- ${message}`).join('\n');
   // Which findings are the earlier review's is the word of their rows, and only in a review made with `--since`.
   const earlierRows = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d]) : []);
   const reasons = new Map(final.dispositions.filter(d => d.status === 'REPORTED').map(d => [d.id, d.ratingReason]));
@@ -792,7 +780,7 @@ export function renderFinalReport(final, language, opening = '') {
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...(carriedIds.length ? [`- **${carriedIds.join(', ')} — REPORTED:** ${w.since.decision(since.review)}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
-  const reference = [...(final.initialObservations ?? []).map(f => renderFinding(f, w)), ...(final.unstructuredInitials ?? [])].join('\n\n');
+  const reference = [...final.initialObservations.map(f => renderFinding(f, w)), ...final.unstructuredInitials].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
   // The report in two parts, around the section of what else a review made with `--since` does not hold: that
   // section lists what the rest of the report names, so it is given the rest as it is shown.
@@ -1054,9 +1042,7 @@ export function renderReceipt(run, report, status, error, settings) {
   body += renderSaveNotices(run.unsaved, { review: run.id, recordError: run.recordError, recordGap: run.recordGap });
   body += run.mode === 'check'
     ? '\nStatus: READY means AZPR can read the PR through the Azure DevOps REST API; it does not review or approve the PR.\n'
-    : run.mode === 'comment'
-      ? ''
-      : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
+    : '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
   if (since && head) body += `This review was made with --since: where no file had to be reviewed it is COMPLETE without a reviewer session, and a carried file counts as review ${since.review} covered it. ` +
     'That an earlier finding is fixed is a model\'s reading of the code: the check ran no code, AZPR confirmed only that lines it names changed, and a finding it could not settle counts as not fixed.\n';
   if (run.userContext) body += '\nSupplementary context applies to this command only.\n';

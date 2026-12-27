@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETUP_RPC, createSetup, isSetupNotice } from '../src/tui-setup.mjs';
-import { EARLIER_SETTINGS, EARLIER_UPDATE } from '../src/config.mjs';
+import { EARLIER_SETTINGS } from '../src/config.mjs';
 
 const TOKEN = 'tui-setup-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const MODELS = [
@@ -81,11 +81,9 @@ function server(start = {}) {
       const scripted = state.checkAnswers?.shift();
       return scripted ?? { ok: true, organization: input.organization };
     },
-    save: async ({ changes, token, organization, migrate }) => {
+    save: async ({ changes, token }) => {
       if (state.saveProblem) return { ok: false, problem: state.saveProblem };
-      // Like the server part: what the terminal part of 0.5.0 to 0.6.1 sent to confirm an update of settings of
-      // 0.4.x saves nothing, and a settings file that cannot be changed is not.
-      if (migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
+      // Like the server part: a settings file that cannot be changed is not.
       if (!state.editable) return { ok: false, problem: status().fileProblem };
       try {
         for (const [id, answer] of Object.entries(changes ?? {})) {
@@ -274,7 +272,7 @@ test('a first setup that the server part cannot load says so and names the resta
 
 // Where the settings already name review models (setup is required again because their token file is gone, say),
 // the first setup's model dialog starts on the first of them and its variant dialog on that model's variant, as the
-// list's dialog does and as 0.4.6 did: the row's current value is the list as text ("fixture/fast*2"), no model.
+// list's dialog does: the row's current value is the list as text ("fixture/fast*2"), no model.
 test('a first setup over settings that already name review models starts its model dialogs on the first of them', async () => {
   // No variant, and a variant: the settings as the server part describes them, with their list as text.
   const plain = host(server({ organization: 'fixture', reviewModel: ['fixture/fast', 'fixture/fast'], quickModel: ['fixture/fast'] }), ['fixture', '', TOKEN, 'fixture/fast', true]);
@@ -394,13 +392,6 @@ test('a mode\'s models start with a model from the host\'s list and its variant,
   assert.equal(higher.shown[2].placeholder, 'A higher variant reasons longer');
   assert.equal(Object.hasOwn(h.shown[2], 'placeholder'), false, 'The variants of a review model are listed as before.');
   assert.deepEqual(higher.calls.at(-1), { method: 'save', input: { changes: { deepModel: 'fixture/strong#high*2' } } });
-  // A server part that names no section (an earlier version's) leaves the README as a whole.
-  const plain = ready();
-  const status = plain.status;
-  plain.status = async () => { const { settingsReference, ...rest } = await status(); return rest; };
-  const earlier = host(plain, ['@file', undefined]);
-  await earlier.setup.open();
-  assert.match(earlier.shown[1].message, /Each one is described in the README\.$/);
 });
 
 test('a mode\'s passes are set in a list after its first model: use them, add one of the same or of another model, take the last away, between one pass and the most there may be', async () => {
@@ -471,8 +462,8 @@ test('a mode\'s passes are set in a list after its first model: use them, add on
   const gone = host(ready(), ['reviewModel', 'fixture/fast', () => { offered = []; return 'other'; }, 'done', undefined], { models: () => offered });
   await gone.setup.open();
   assert.deepEqual([gone.titles().slice(2, 5), saves(gone)], [['select: Model for /pr-review: 2 passes', 'alert: No model available', 'select: Model for /pr-review: 2 passes'], [{ changes: { reviewModel: 'fixture/fast*2' } }]]);
-  // The numbers are the server part's. Where it gives none (an earlier one), or numbers that make no sense, a
-  // model is one pass, or its usual passes, and nothing is offered beyond them.
+  // The numbers are the server part's. Where they make no sense, a model is one pass, or its usual passes, and
+  // nothing is offered beyond them.
   const numbers = async change => {
     const fake = ready(), status = fake.status;
     fake.status = async () => { const answer = await status(); return { ...answer, rows: answer.rows.map(row => row.id === 'reviewModel' ? change(row) : row) }; };
@@ -480,7 +471,6 @@ test('a mode\'s passes are set in a list after its first model: use them, add on
     await h.setup.open();
     return [passes(h)[0].title, passes(h)[0].options.map(option => option.value), h.shown[1].current, saves(h)[0].changes.reviewModel];
   };
-  assert.deepEqual(await numbers(({ entries, usual, most, ...row }) => row), ['Model for /pr-review: 1 pass', ['done'], undefined, 'fixture/fast*1']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 0, most: -1, entries: 'fixture/fast' })), ['Model for /pr-review: 1 pass', ['done'], undefined, 'fixture/fast*1']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 3, most: 2, entries: [] })), ['Model for /pr-review: 3 passes', ['done', 'less'], undefined, 'fixture/fast*3']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 1.5, most: '4' })), ['Model for /pr-review: 1 pass', ['done'], 'fixture/fast', 'fixture/fast*1'], 'Saved passes beyond the most there may be: the usual ones.');
@@ -582,7 +572,7 @@ test('another organization needs a token of its own: both are saved together, or
   assert.deepEqual(unusable.calls.at(-1), { method: 'save', input: { changes: { organization: 'other-org' }, token: TOKEN } });
 });
 
-test('a setup talks to one server part from its first question to its save, also when it fails or is left', async () => {
+test('a setup talks to one server part from its first question to its save, also when it is left', async () => {
   // The place is fixed before the first call and let go after the last one.
   const h = host(server(), ['fixture', '', TOKEN, 'fixture/fast', true]);
   await h.setup.open();
@@ -591,22 +581,10 @@ test('a setup talks to one server part from its first question to its save, also
   const left = host(server(), ['fixture', undefined]);
   await left.setup.open();
   assert.deepEqual(left.pins, ['pin@0', `release@${left.calls.length}`]);
-  const failing = host({ ...server(), validate: async () => { throw new Error('connection lost'); } }, ['fixture']);
-  await failing.setup.open();
-  assert.deepEqual(failing.pins, ['pin@0', 'release@2']);
-  // The hint asks one question outside any setup: nothing is fixed for it, and a second open while one runs fixes nothing either.
+  // The hint asks one question outside any setup: nothing is fixed for it.
   const hinting = host(server(), []);
   await hinting.setup.hint();
   assert.deepEqual(hinting.pins, []);
-  let release;
-  const busy = host(ready(), [() => new Promise(resolve => { release = resolve; })]);
-  const first = busy.setup.open();
-  await new Promise(resolve => setImmediate(resolve));
-  await busy.setup.open();
-  assert.deepEqual(busy.pins, ['pin@0']);
-  release(undefined);
-  await first;
-  assert.deepEqual(busy.pins, ['pin@0', 'release@1']);
 });
 
 test('a setup that is stopped ends at its next step: nothing more is asked, shown or saved', async () => {
@@ -681,6 +659,7 @@ test('a server part that does not answer, or a settings file that cannot be chan
   assert.deepEqual(failing.toasts.at(-1), { title: 'AZPR setup', message: 'AZPR setup stopped: the OpenCode server did not answer as expected. What was saved before stays; run /pr-setup again.', variant: 'error', duration: 10000 },
     'What the error says is the host\'s text and is not shown: it might hold an answer.');
   assert.equal(failing.setup.running, false);
+  assert.deepEqual(failing.pins, ['pin@0', 'release@2']);
 });
 
 // ------------------------------------------------------------------ settings of AZPR 0.4.x
@@ -722,8 +701,6 @@ test('no state "migrate" is known: what a server part of 0.5.0 to 0.6.1 said of 
   const hinted = host(fake, []);
   await hinted.setup.hint();
   assert.deepEqual([hinted.toasts, methods(hinted)], [[], ['status']]);
-  // The stand-in answers a field `migrate` as the server part does: nothing is saved for it.
-  assert.deepEqual(await earlier().save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
 });
 
 test('only one setup is open at a time, and the hint is given once and only when AZPR has no usable settings', async () => {
@@ -735,20 +712,20 @@ test('only one setup is open at a time, and the hint is given once and only when
   assert.equal(h.setup.running, true);
   await h.setup.open();
   assert.deepEqual(methods(h), ['status'], 'The second call did nothing.');
+  assert.deepEqual(h.pins, ['pin@0']);
   release(undefined);
   await first;
   assert.equal(h.setup.running, false);
+  assert.deepEqual(h.pins, ['pin@0', 'release@1']);
 
-  const missing = host(server(), []);
-  await missing.setup.hint();
-  await missing.setup.hint();
-  assert.deepEqual(missing.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  // Settings of AZPR 0.4.x are not usable either: the server part says that setup is required, and the hint is the same, once.
-  const outdated = host(earlier(), []);
-  await outdated.setup.hint();
-  await outdated.setup.hint();
-  assert.deepEqual(outdated.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  assert.deepEqual([methods(outdated), outdated.shown, outdated.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
+  // Settings of AZPR 0.4.x are not usable either: the server part says that setup is required, and the hint is the same.
+  for (const unset of [server(), earlier()]) {
+    const told = host(unset, []);
+    await told.setup.hint();
+    await told.setup.hint();
+    assert.deepEqual(told.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
+    assert.deepEqual([methods(told), told.shown, told.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
+  }
   const set = host(ready(), []);
   await set.setup.hint();
   assert.deepEqual(set.toasts, []);

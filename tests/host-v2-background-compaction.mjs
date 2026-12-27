@@ -2,9 +2,8 @@ import { privateSessions, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 /** Opt-in exact-host fixture for the summary OpenCode writes in the background before a compaction.
  * node tests/host-v2-background-compaction.mjs /absolute/path/opencode
- * OpenCode 2.3.1 and later write such a summary by default (compaction.background;
- * the experimental.background_compaction option of 2.3.0 and earlier is gone), so
- * the fixture leaves the host's compaction settings alone.
+ * OpenCode 2.3.1 and later write such a summary by default (compaction.background),
+ * so the fixture leaves the host's compaction settings alone.
  * A review of two passes over one shard. Each pass's reviewer reports, with
  * its second response, a context past the host's background-summary threshold
  * but below its compaction threshold, so the host asks for a summary in the
@@ -54,7 +53,7 @@ const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'hom
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const files = Array.from({ length: 4 }, (_, i) => `/src/file-${i}.ts`);
 // The third review of the --cleanup run: whether the second pass's last request waits, and what lets it go on.
-let secondWaits = false, released = false, letGo;
+let secondWaits = false, letGo;
 const release = new Promise(done => { letGo = done; });
 const requests = [], receipts = [];
 let child, logs = '';
@@ -85,19 +84,14 @@ const provider = createServer(async (request, response) => {
       if (results < reads && fileTool) {
         call = { name: fileTool, arguments: fileTool === 'azpr_read_diff' ? { path: assigned[results] } : { path: assigned[results], version: 'head' } };
         if (results === 1) usage = large;
-      } else if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '') && !released) {
-        // The third review of the --cleanup run: the second pass's answer waits until the fixture has deleted the first
-        // pass's session.
-        secondWaits = true;
-        await release;
-        usage = large;
-        final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
       } else if (/\bnothing-reviewed\b/.test(payload.userContext ?? '')) {
         // The second review of the --cleanup run: an answer that names no reviewed file is not a usable review.
         usage = large;
         final = { status: 'PARTIAL', coverage: { files: [], gaps: ['The fixture reviewed nothing.'] }, findings: [], report: 'Nothing was reviewed.' };
       } else {
-        // The second pass's reviewer answers after its refused summary.
+        // The second pass's reviewer answers after its refused summary; in the third review of the --cleanup run, once the
+        // fixture has deleted the first pass's session.
+        if (/\bdeleted-meanwhile\b/.test(payload.userContext ?? '')) { secondWaits = true; await release; }
         usage = large;
         final = { status: 'COMPLETE', coverage: { files: assigned, gaps: [] }, findings: [], report: `Shard ${payload.assignment.shard} reviewed.` };
       }
@@ -163,7 +157,6 @@ try {
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, receipt);
   assert.match(receipt, FAILED_PASS, receipt);
   assert.match(receipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, receipt);
-  assert.doesNotMatch(receipt, /context limit|azpr-review-(?:dedupe|rating)/, receipt);
   assert.ok((await notices()).every(text => !/context limit|splitting/.test(text)), 'No notice of the conversation speaks of a context limit or a split.');
   assert.equal(requests.filter(r => r.model === 'first').length, 3, 'No summary request reached the provider.');
   assert.equal(requests.filter(r => r.model === 'second').length, 3, 'The second pass read two diffs and answered: no summary request of its session reached the provider either.');
@@ -215,7 +208,7 @@ try {
     const deleted = await fetch(`${url}/api/session/${gone}`, { method: 'DELETE', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'x-opencode-directory': dirs.work } });
     assert.ok(deleted.ok, `The host deleted the session: ${deleted.status}`);
     assert.equal(await sessions.exists(gone), false);
-    released = true; letGo();
+    letGo();
     const third = await running, after = await kept(third);
     assert.match(third, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, third);
     assert.match(third, FAILED_PASS, third);
@@ -235,7 +228,6 @@ try {
     assert.ok(stage.requestObservations.kinds.compaction >= 1 && stage.requestObservations.rejected >= 1, 'The host asked for a background summary and AZPR refused it.');
     assert.equal(stage.requestObservations.authorizedPrimary, 3, 'The turn went on after the refused summary.');
     assert.deepEqual([stage.status, stage.failureClass, stage.execution?.provider?.status, stage.execution?.compaction], ['FAILED', 'permanent', 401, undefined]);
-    assert.ok(!result.stages.some(other => /\bpart \d+[a-z]+ of \d+$/.test(other.label ?? '')), 'No half of a split part was started.');
     // The second pass's reviewer met the same refusal (before its third request, and again once it had answered,
     // when the host asks anew), went on and answered: a refused summary ends nothing.
     const [completed] = result.stages.filter(other => other.role === 'azpr-review-reviewerb');

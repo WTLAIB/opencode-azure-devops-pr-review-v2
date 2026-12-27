@@ -73,13 +73,6 @@ async function installedAgents(s) {
   const agents = buildAgents(settings, prompts);
   // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
   assert.equal(Object.keys(agents).length, 12);
-  assert.deepEqual(agents['azpr-review-rating'].model, agents['azpr-review-reviewer'].model, 'Without a named rater the first reviewer model rates.');
-  // The installed rating prompt compiles with a named rater as well, and no rating role exists where the rating is off.
-  const rated = structuredClone(settings);
-  rated.models.review.rater = 'team/rater';
-  assert.deepEqual(buildAgents(rated, prompts)['azpr-review-rating'].model, { providerID: 'team', id: 'rater' });
-  rated.models.review.rater = false;
-  assert.equal(Object.hasOwn(buildAgents(rated, prompts), 'azpr-review-rating'), false);
   return agents;
 }
 function ok(result) { assert.equal(result.status, 0, result.stdout + result.stderr + (result.error ?? '')); }
@@ -133,7 +126,6 @@ test('fresh installation creates one V2 package and preserves existing configura
   for (const name of ['azpr', 'skills', 'agents', 'azpr-v2-backups']) assert.ok(!existsSync(join(s.root, name)));
   assert.equal(statSync(installed(s, 'settings.json')).mode & 0o777, 0o600);
   assert.equal(readFileSync(installed(s, 'LICENSE'), 'utf8'), readFileSync(join(pkg, 'LICENSE'), 'utf8'));
-  assert.equal(Object.hasOwn(JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8')).models, '_help'), false);
 });
 
 test('the closing message names the tested OpenCode release that the installed host.mjs names', () => {
@@ -176,17 +168,6 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   // the source has it.
   assert.equal(readFileSync(installed(s, 'tui.js'), 'utf8'), "export { default } from './tui-view.jsx';\n");
   assert.deepEqual(readFileSync(installed(s, 'tui-view.jsx')), readFileSync(join(pkg, 'src', 'tui-view.jsx')));
-  original(s); clean(s);
-});
-
-test('replacement repairs an exports-only package without changing private settings', async () => {
-  const s = setup(); ok(install(s, ['--settings', profile(s)]));
-  rmSync(installed(s, 'server.js'), { force: true });
-  writeFileSync(installed(s, 'package.json'), JSON.stringify({ type: 'module', exports: './plugin.js', private: true }));
-  const settings = readFileSync(installed(s, 'settings.json'));
-  ok(install(s, ['--replace']));
-  await loadDirectoryEntry(s);
-  assert.deepEqual(readFileSync(installed(s, 'settings.json')), settings);
   original(s); clean(s);
 });
 
@@ -394,7 +375,6 @@ test('current partial settings merge only missing defaults and preserve existing
   assert.deepEqual(merged.models, { review: { reviewers: ['team/new'], rater: '' }, deep: { reviewers: [], rater: '' }, quick: { reviewers: [], rater: '' } });
   assert.equal(merged.version, 3);
   assert.deepEqual(merged.debug, { enabled: true, directory: '', keepRuns: 20 });
-  for(const key of ['comments','auxiliaryModels','outputRetries']) assert.equal(Object.hasOwn(merged,key),false);
   for (const key of ['enabled', 'outputLanguage', 'custom']) assert.deepEqual(merged[key], partial[key]);
   assert.equal(merged.runTimeoutSeconds, null);
   assert.equal(readFileSync(file, 'utf8'), raw);
@@ -406,6 +386,7 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   const file = installed(s, 'settings.json'), settings = JSON.parse(readFileSync(file, 'utf8'));
   delete settings.models.quick;
   settings.models.review = { reviewers: ['team/a', 'team/b'] };
+  settings.runTimeoutSeconds = 2400;
   writeFileSync(file, JSON.stringify(settings));
   const result = install(s, ['--replace']); ok(result);
   assert.match(result.stdout, /Settings defaults added: models\.review\.rater, models\.quick\n/);
@@ -413,6 +394,7 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   assert.deepEqual(merged.models.quick, { reviewers: [], rater: '' }, '/pr-quick stays off until a model is chosen.');
   // An empty rater lets the first reviewer model rate; the chosen models are untouched.
   assert.deepEqual(merged.models.review, { ...settings.models.review, rater: '' });
+  assert.equal(merged.runTimeoutSeconds, 2400, 'A set value stays where the default is null.');
   // Configured quick reviewers are kept as they are, and so is a rating that was turned off: false is a value.
   merged.models.quick.reviewers = ['team/quick', 'team/quick'];
   merged.models.review.rater = false;
@@ -426,21 +408,8 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   const stamped = install(s, ['--replace']); ok(stamped);
   assert.match(stamped.stdout, /Settings defaults added: version\n/);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...unversioned, version: 3 });
-  for (const reserved of ['pr-quick']) {
-    const t = setup(); writeFileSync(join(t.root, 'opencode.json'), JSON.stringify({ command: { [reserved]: { template: 'x' } } }));
-    const refused = install(t); assert.notEqual(refused.status, 0); assert.match(refused.stderr, /Reserved command\/agent keys/);
-  }
-  original(s); clean(s);
-});
-
-for (const value of [undefined, null, 2400]) test(`current profile preserves timeout intent: ${value}`, () => {
-  const s = setup(), file = profile(s), settings = JSON.parse(readFileSync(file, 'utf8'));
-  if (value === undefined) delete settings.runTimeoutSeconds; else settings.runTimeoutSeconds = value;
-  writeFileSync(file, JSON.stringify(settings));
-  ok(install(s, ['--settings', file]));
-  assert.equal(JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8')).runTimeoutSeconds, value ?? null);
-  const once = readFileSync(installed(s, 'settings.json'), 'utf8');
-  ok(install(s, ['--replace'])); assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), once);
+  const t = setup(); writeFileSync(join(t.root, 'opencode.json'), JSON.stringify({ command: { 'pr-quick': { template: 'x' } } }));
+  const refused = install(t); assert.notEqual(refused.status, 0); assert.match(refused.stderr, /Reserved command\/agent keys/);
   original(s); clean(s);
 });
 

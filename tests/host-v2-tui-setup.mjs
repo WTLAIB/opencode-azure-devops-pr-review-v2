@@ -1,20 +1,13 @@
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
+import { committedPackage, hostIn, run, sleep, terminalIn, wrapped } from './host-terminal.mjs';
 /** Opt-in exact-host fixture for setup in the terminal UI. Fake loopback models and Azure DevOps REST only.
  * node tests/host-v2-tui-setup.mjs /absolute/path/opencode [--native [--package SPEC]]
  * The real TUI runs in a detached tmux session (tmux is required): the fixture reads its screen and
  * drives its keyboard.
  *
- * A first setup: AZPR starts without usable settings. Checked on the screen and on
- * disk: the TUI says once how to set AZPR up; /pr-setup opens the dialogs; the organization is taken from
- * a PR URL; the proxy question can be skipped; the token is pasted into a field that never shows it, a
- * refused one is asked again with the reason, the next one is typed key by key, and an unreachable Azure
- * DevOps offers the proxy before the same token is checked again; one model is picked from the host's list; the token file and the settings
- * file are written owner-only, the settings with that model twice for /pr-review and once for /pr-quick;
- * and /pr-check then answers READY without a restart. /pr-setup then lists the settings. A model row is a
- * list of passes: its editor asks for one model and then for the passes (a pass is added, of the same
- * model or another one, the last one is taken away, between one pass and four), and saves nothing until
- * the passes are accepted; left with Escape, /pr-deep stays off. The review models and the language are
- * changed, which waits for a restart and says so, and after the restart they are in use. The token is
+ * A first setup: AZPR starts without usable settings, and the dialogs of /pr-setup set it up, with a
+ * refused token and an unreachable Azure DevOps on the way; /pr-check is then READY without a restart.
+ * The settings are changed in the list /pr-setup shows, and are in use after a restart. The token is
  * searched for in everything the fixture's OpenCode wrote.
  * From source the installer leaves a settings file with placeholders; with --native the package is
  * installed by OpenCode's plugin manager and starts without any settings file.
@@ -25,10 +18,8 @@ import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,7 +36,6 @@ const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'hom
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
 const WRONG_TOKEN = 'wrong-token-that-azure-devops-refuses-0123456789';
 const requests = [];
-let child, logs = '';
 // Setup asks no model: whatever reaches the provider is recorded and answered like an ordinary conversation.
 const provider = createServer(async (request, response) => {
   let body = ''; for await (const chunk of request) body += chunk;
@@ -71,9 +61,7 @@ const adoServer = createServer((request, response) => {
 adoServer.listen(0, '127.0.0.1'); await once(adoServer, 'listening');
 const azureURL = `http://127.0.0.1:${adoServer.address().port}`;
 const prUrl = 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/321';
-const password = randomUUID();
-const env = { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: dirs.data, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, TMPDIR: dirs.tmp, OPENCODE_TEST_HOME: dirs.home, OPENCODE_CONFIG_DIR: dirs.config, OPENCODE_PASSWORD: password, OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1', AZPR_TEST_AZURE_BASE_URL: azureURL };
-const run = (command, args, options = {}) => { const result = spawnSync(command, args, { encoding: 'utf8', timeout: 180000, ...options }); assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stderr}${result.stdout}`); return result.stdout; };
+const host = hostIn({ fixture, dirs, binary, azureURL }), { env, api, listed, loaded } = host;
 // Two models that can call tools, under a provider with a name: the model dialog lists them under it.
 const config = { update: 'disable', snapshots: false, warming: false, model: 'fixture/chat',
   providers: { fixture: { name: 'Fixture AI', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: providerURL, apiKey: 'unused' },
@@ -90,10 +78,7 @@ if (native) {
     // As published: npm's own packing, installed through OpenCode's plugin manager from an isolated Git commit.
     const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root }))[0];
     assert.ok(['src/tui-view.jsx', 'src/tui-model.mjs', 'src/tui-setup.mjs'].every(path => packed.files.some(file => file.path === path)), 'The package carries the terminal part.');
-    run('tar', ['-xzf', join(fixture, packed.filename), '-C', fixture]);
-    const packageDirectory = join(fixture, 'package');
-    for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Native package fixture']]) run('git', args, { cwd: packageDirectory });
-    spec = `git+file://${packageDirectory}#${run('git', ['rev-parse', 'HEAD'], { cwd: packageDirectory }).trim()}`;
+    spec = committedPackage(fixture, packed.filename);
   }
   assert.match(run(binary, ['plugin', 'add', spec], { cwd: dirs.work, env }), /installed and added/);
 } else {
@@ -102,80 +87,11 @@ if (native) {
 }
 
 // ------------------------------------------------------------------ the terminal
-// A Unix socket's path is limited to about a hundred bytes, which a checkout in a long directory exceeds
-// (as on a CI runner), and a long TMPDIR too.
-const socketRoot = [tmpdir(), '/tmp'].find(directory => Buffer.byteLength(join(directory, 'azpr-tui-XXXXXX', 's')) < 100);
-assert.ok(socketRoot, 'No temporary directory with a path short enough for tmux\'s socket.');
-const socketDirectory = await mkdtemp(join(socketRoot, 'azpr-tui-'));
-const socket = join(socketDirectory, 's'), tmuxConfig = join(fixture, 'tmux.conf');
-await writeFile(tmuxConfig, ['set -g default-terminal "tmux-256color"', 'set -as terminal-features ",*:RGB"', 'set -g escape-time 0', 'set -g mouse off', 'set -g status off', 'set -g history-limit 0'].join('\n') + '\n');
-// A tmux command that outlasts its time is killed outright: one that ignored SIGTERM would hold the fixture, its last
-// cleanup included, and with it the failure being reported.
-const tmux = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: 15000, killSignal: 'SIGKILL' });
 // Every screen the fixture looked at, to search for the token afterwards.
 const screens = [];
-const screen = () => { const shown = tmux('capture-pane', '-p', '-t', 'azpr').stdout ?? ''; screens.push(shown); return shown; };
-const sleep = ms => new Promise(done => setTimeout(done, ms));
-/**
- * End the terminal where another one follows on this socket. tmux stops its server after `kill-server` has returned,
- * and a session that is started on the socket meanwhile ends with that server ("server exited unexpectedly"). The
- * server is gone when `has-session` fails with tmux's word that no server runs on this socket, or that there is
- * nothing to connect to (the two answers of tmux 3.2a, each matched whole); any other answer is not that. One
- * deadline holds for the commands and the waits between them: each command is given only the time it leaves and is
- * killed when that runs out, and a server that is still there then fails the fixture here, with what tmux answered
- * (a command the deadline cut is no answer).
- * What `kill-server` itself answers is not judged, since that command can end with the server it stops; and that
- * the server is gone does not say whether the terminal before was still there.
- */
-async function closeTerminal() {
-  const until = performance.now() + 5000, left = () => Math.max(1, Math.ceil(until - performance.now()));
-  const within = (...args) => spawnSync('tmux', ['-S', socket, '-f', tmuxConfig, ...args], { encoding: 'utf8', env, timeout: left(), killSignal: 'SIGKILL' });
-  const gone = [`no server running on ${socket}`, `error connecting to ${socket} (No such file or directory)`];
-  const killed = within('kill-server');
-  let polled = null, answered = null;
-  while (performance.now() < until) {
-    polled = within('has-session');
-    if (!polled.error) answered = polled;
-    if (answered === polled && polled.status === 1 && gone.includes((polled.stderr ?? '').trimEnd())) return;
-    await sleep(Math.min(20, left()));
-  }
-  const told = said => said && { status: said.status, signal: said.signal, stderr: said.stderr, error: said.error?.message };
-  assert.fail(`tmux's server was still there 5 s after kill-server. kill-server: ${JSON.stringify(told(killed))}; the last has-session that answered: ${JSON.stringify(told(answered ?? polled))}`);
-}
-/** Wait until the screen matches; the failure shows the screen as it was last. */
-async function see(pattern, what, timeout = 60000) {
-  const deadline = Date.now() + timeout;
-  let shown = '';
-  while (Date.now() < deadline) {
-    shown = screen();
-    const match = typeof pattern === 'function' ? pattern(shown) : pattern.exec(shown);
-    if (match) return match;
-    await sleep(200);
-  }
-  assert.fail(`${what}\n--- screen ---\n${shown}`);
-}
-/**
- * A sentence as a dialog or a toast shows it: it may be broken after any word, and the rest of the row and the
- * start of the next one then belong to whatever is beside the dialog. The host also breaks a row inside a word,
- * after a slash or a hyphen (a toast shows "Type /" and then "pr-setup").
- */
-const BREAK = '[^\\n]*\\n[^\\n]{0,140}?';
-const wrapped = text => new RegExp(text.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[/-](?=.)/g, `$&(?:${BREAK})?`)).join(`(?: |${BREAK})`));
-const type = text => tmux('send-keys', '-t', 'azpr', '-l', '--', text);
-const key = name => tmux('send-keys', '-t', 'azpr', name);
+const { socketDirectory, tmux, screen, closeTerminal, see, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work, onScreen: shown => screens.push(shown) });
 /** Paste as a terminal does, in one piece: what a person does with a token. */
 const paste = text => { tmux('set-buffer', '--', text); tmux('paste-buffer', '-p', '-t', 'azpr'); };
-const escape = async () => { key('Escape'); await sleep(500); };
-/** Type a server command the way a person does: wait for its suggestion, then send it with the space after its name. */
-async function command(name, suggestion, text = '') {
-  key('C-u');
-  type(`/${name}`);
-  await see(shown => shown.includes(suggestion), `The TUI did not suggest /${name}.`);
-  key('C-u');
-  type(`/${name} ${text}`.trimEnd() + ' ');
-  await sleep(400);
-  key('Enter');
-}
 // The row of a model dialog that switches a mode off (the check's report behind the dialogs says "stays off" too).
 const OFF_ROW = /Off +\/pr-(?:review|quick|deep) stays off/;
 /**
@@ -194,23 +110,8 @@ async function pick(typed, row, others, what) {
 
 const result = { status: 'PASS', run: 'first setup', installation: published ? `native ${published}` : native ? 'native' : 'source' };
 try {
-  /** Start the host; resolves with its URL. What it prints is searched from where this start began. */
-  const serve = () => {
-    const from = logs.length;
-    const started = child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: dirs.work, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    return Promise.race([new Promise((ready, reject) => { started.once('error', reject); started.once('exit', code => reject(new Error('Host exited ' + code))); started.stdout.on('data', data => { logs += data; const match = logs.slice(from).match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (match) ready(match[1]); }); started.stderr.on('data', data => { logs += data; }); }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('startup timeout')), 30000).unref())]);
-  };
-  const stopServer = async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    const stopped = once(child, 'exit'); child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer);
-  };
-  let url = await serve();
-  const api = async (path, body) => { const response = await fetch(url + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Basic ${Buffer.from('opencode:' + password).toString('base64')}`, 'content-type': 'application/json', 'x-opencode-directory': dirs.work }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) }); const raw = await response.text(); if (!response.ok) throw new Error(`${path}: ${response.status} ${raw}`); return raw ? JSON.parse(raw) : undefined; };
+  await host.start();
   const origin = (await api('/api/session', { title: 'Setup fixture', location: { directory: dirs.work } })).data.id;
-  const listed = async () => (await api('/api/plugin')).data.find(plugin => plugin.id === 'azpr');
-  const loaded = async () => { for (let attempt = 0; attempt < 100 && !(await listed()); attempt++) await sleep(200); return listed(); };
   assert.deepEqual((await loaded())?.features, { server: true, tui: true });
   const commands = async () => (await api('/api/command')).data.filter(item => item.name.startsWith('pr-')).map(item => `${item.name}: ${item.description}`);
   for (let attempt = 0; attempt < 50 && (await commands()).length < 7; attempt++) await sleep(200);
@@ -228,12 +129,7 @@ try {
     return receipt;
   };
 
-  /** The TUI in a terminal of this size, showing the fixture's conversation. */
-  const openTerminal = async (width, height) => {
-    const started = tmux('new-session', '-d', '-s', 'azpr', '-x', String(width), '-y', String(height), '-c', dirs.work, binary, '--server', url, '--session', origin);
-    assert.equal(started.status, 0, `tmux could not start the TUI: ${started.stderr || started.error?.message || 'no message'}`);
-    await see(/ctrl\+p\s+commands/, 'The TUI did not start.');
-  };
+  const openTerminal = (width, height) => open(host.url, origin, width, height);
 
   const first = await status();
   assert.deepEqual([first.state, first.editable, first.settingsFile], ['required', true, settingsFile]);
@@ -244,7 +140,7 @@ try {
 
   // 1. The TUI says once how to set AZPR up, and /pr-setup opens the first dialog.
   await see(wrapped('AZPR is not set up yet. Type /pr-setup'), 'The TUI did not say that AZPR needs setup.', 30000);
-  await command('pr-setup', 'Set up AZPR: organization, token, model');
+  await command('pr-setup', 'Set up AZPR: organization, token, model', '');
   await see(/Azure DevOps organization/, '/pr-setup did not open the organization dialog.');
   result.hint = 'the TUI said that AZPR is not set up; /pr-setup opened the dialogs';
 
@@ -349,7 +245,7 @@ try {
 
   // 8. /pr-setup again: the settings as a list, over the panel that shows the check. A model row is a list of
   // passes and shows it in a few words: the model without its provider, and how often it reviews.
-  await command('pr-setup', 'Set up AZPR: organization, token, model');
+  await command('pr-setup', 'Set up AZPR: organization, token, model', '');
   await see(/AZPR settings/, '/pr-setup did not list the settings once AZPR was set up.');
   await see(/Organization +fixture/, 'The list does not show the organization.');
   await see(/Access token +saved\b/, 'The list does not show that a token is saved.');
@@ -507,8 +403,8 @@ try {
 
   // 9. After the restart the changes are in use: no hint, and /pr-check is READY again, with the edited passes.
   await closeTerminal();
-  await stopServer();
-  url = await serve();
+  await host.stop();
+  await host.start();
   assert.deepEqual((await loaded())?.features, { server: true, tui: true });
   for (let attempt = 0; attempt < 50 && (await status().catch(() => ({}))).state !== 'ready'; attempt++) await sleep(200);
   assert.equal((await status()).state, 'ready');
@@ -530,7 +426,7 @@ try {
   assert.doesNotMatch(hostLog, /plugin operation failed/, 'The TUI loaded the plugin\'s terminal part without an error.');
   for (const token of [FAKE_PAT, WRONG_TOKEN]) {
     assert.ok(!screens.some(shown => shown.includes(token)), 'A token was on the screen.');
-    assert.ok(!logs.includes(token) && !hostLog.includes(token), 'A token is in a log.');
+    assert.ok(!host.logs.includes(token) && !hostLog.includes(token), 'A token is in a log.');
     const conversation = JSON.stringify([(await api(`/api/session/${origin}/inbox`)).data, (await api(`/api/session/${origin}/context`)).data]);
     assert.ok(!conversation.includes(token), 'A token is in the conversation.');
   }
@@ -549,9 +445,9 @@ try {
   await writeFile(join(fixture, 'screen.txt'), (screens.at(-1) ?? '').replaceAll(FAKE_PAT, '<token>').replaceAll(WRONG_TOKEN, '<token>')).catch(() => {});
   tmux('kill-server');
   await rm(socketDirectory, { recursive: true, force: true }).catch(() => {});
-  if (child && child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill('SIGTERM'); const timer = setTimeout(() => child.kill('SIGKILL'), 5000).unref(); await stopped; clearTimeout(timer); }
+  await host.stop();
   provider.closeAllConnections(); await new Promise(done => provider.close(done));
   adoServer.closeAllConnections(); await new Promise(done => adoServer.close(done));
-  await writeFile(join(fixture, 'host.log'), logs.replaceAll(FAKE_PAT, '<token>').replaceAll(WRONG_TOKEN, '<token>'));
+  await writeFile(join(fixture, 'host.log'), host.logs.replaceAll(FAKE_PAT, '<token>').replaceAll(WRONG_TOKEN, '<token>'));
   console.error('Private TUI setup evidence: ' + fixture);
 }

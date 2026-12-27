@@ -14,7 +14,7 @@ const repo = () => zipFiles([
 
 test('zip archives yield text files under absolute paths; binary files are skipped', () => {
   const archive = readZip(repo());
-  assert.deepEqual([...archive.files.keys()].sort(), ['/docs/notes.md', '/folder/', '/pydantic/_internal/_generate_schema.py', '/tests/types/test_list.py'].filter(path => !path.endsWith('/')));
+  assert.deepEqual([...archive.files.keys()].sort(), ['/docs/notes.md', '/pydantic/_internal/_generate_schema.py', '/tests/types/test_list.py']);
   assert.equal(archive.skipped.binary, 1);
   const small = readZip(repo(), { fileBytes: 60, textBytes: 1e9, files: 100 });
   assert.equal(small.skipped.large, 2, 'Files over the per-file limit are not inflated.');

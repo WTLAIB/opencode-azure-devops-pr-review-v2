@@ -14,7 +14,7 @@ import { rootCertificates } from 'node:tls';
 
 export const API_VERSION = '7.1';
 export const DEFAULT_BASE_URL = 'https://dev.azure.com';
-export const MARKER_PATTERN = /<!-- azpr-comment:([a-f0-9]{32}) -->/g;
+export const MARKER_PATTERN = /<!-- azpr-comment:[a-f0-9]{32} -->/g;
 const READ_RETRIES = 2;
 const MAX_RETRY_AFTER_MS = 60000;
 const CHANGE_PAGE = 2000;           // The maximum $top of iteration changes.
@@ -47,10 +47,16 @@ export class AzureError extends Error {
 }
 
 const sha = value => typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
-const text = value => typeof value === 'string' && value.trim().length > 0;
+export const text = value => typeof value === 'string' && value.trim().length > 0;
 const clean = value => String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+const commitOf = value => (sha(value) ? value.toLowerCase() : null);
 export const normalizePath = path => (path.startsWith('/') ? path : '/' + path);
 export const isCommitSha = sha;
+export const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  const stop = () => { clearTimeout(timer); reject(signal.reason ?? new Error('Cancelled.')); };
+  signal?.addEventListener('abort', stop, { once: true });
+});
 
 /** An organization name as given, or the organization of an HTTPS dev.azure.com/<org>/… or <org>.visualstudio.com URL. */
 export function organizationName(raw) {
@@ -153,7 +159,7 @@ export const prStatus = value => typeof value === 'number' ? PR_STATUS[value] ??
 
 /** The newest iteration; iterations are numbered from 1 per push. */
 export function latestIteration(iterations) {
-  return (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
+  return iterations.filter(item => Number.isInteger(item?.id))
     .reduce((latest, item) => (!latest || item.id > latest.id ? item : latest), null);
 }
 
@@ -169,8 +175,8 @@ export function prVersions(pr, iterations) {
   const targetTip = pr?.lastMergeTargetCommit?.commitId ?? latest?.targetRefCommit?.commitId;
   const base = sha(mergeBase) ? mergeBase : targetTip;
   return {
-    head: sha(head) ? head.toLowerCase() : null,
-    base: sha(base) ? base.toLowerCase() : null,
+    head: commitOf(head),
+    base: commitOf(base),
     baseKind: sha(mergeBase) ? 'merge-base' : 'target',
     iteration: latest?.id ?? null,
     status: prStatus(pr?.status),
@@ -190,7 +196,7 @@ function listedFile(entry) {
 /** The files of an iteration's change list by path (folders left out), each with its change type and earlier path. */
 export function changedFiles(changes) {
   const files = new Map();
-  for (const entry of Array.isArray(changes) ? changes : []) {
+  for (const entry of changes) {
     const file = listedFile(entry);
     if (file && !files.has(file.path)) files.set(file.path, file);
   }
@@ -206,7 +212,7 @@ export function changedFiles(changes) {
  */
 export function listedFiles(changes) {
   const files = new Map();
-  for (const entry of Array.isArray(changes) ? changes : []) {
+  for (const entry of changes) {
     const file = listedFile(entry);
     if (!file) continue;
     if (files.has(file.path)) {
@@ -223,9 +229,9 @@ export function listedFiles(changes) {
 
 const entryPaths = entry => [...new Set([entry?.item?.path, entry?.originalPath, entry?.item?.originalPath].filter(text).map(normalizePath))];
 /** Every path that the entries of a change list name, in any of their path fields (folders among them). */
-export const namedPaths = changes => [...new Set((Array.isArray(changes) ? changes : []).flatMap(entryPaths))];
+export const namedPaths = changes => [...new Set(changes.flatMap(entryPaths))];
 /** For each entry of a change list that names more than one path (a rename): the paths it names. */
-export const renamedPaths = changes => (Array.isArray(changes) ? changes : []).map(entryPaths).filter(paths => paths.length > 1);
+export const renamedPaths = changes => changes.map(entryPaths).filter(paths => paths.length > 1);
 
 /**
  * Whether a page of a change list names no further page: `nextSkip` and `nextTop` both absent, as Azure DevOps
@@ -310,10 +316,9 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
   };
   if (complete === true && plain === true && Number.isInteger(versions.iteration)) WHOLE.add(snapshot);
   if (!listing) return snapshot;
-  const commit = value => (sha(value) ? value.toLowerCase() : null);
   LISTINGS.set(snapshot, { files: listedFiles(changes), plain: plain === true,
-    iterations: (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
-      .map(item => ({ id: item.id, source: commit(item.sourceRefCommit?.commitId), common: commit(item.commonRefCommit?.commitId) })) });
+    iterations: iterations.filter(item => Number.isInteger(item?.id))
+      .map(item => ({ id: item.id, source: commitOf(item.sourceRefCommit?.commitId), common: commitOf(item.commonRefCommit?.commitId) })) });
   return snapshot;
 }
 
@@ -364,8 +369,7 @@ export function threadMarkers(threads) {
   const found = new Map();
   for (const thread of threads) {
     if (thread?.isDeleted === true) continue;
-    const markers = (Array.isArray(thread?.comments) ? thread.comments : []).filter(comment => comment?.isDeleted !== true && typeof comment?.content === 'string')
-      .flatMap(comment => [...comment.content.matchAll(MARKER_PATTERN)].map(match => match[0]));
+    const markers = commentsOf(thread).live.flatMap(comment => [...comment.content.matchAll(MARKER_PATTERN)].map(match => match[0]));
     if (markers.length) found.set(thread.id, new Set(markers));
   }
   return found;
@@ -431,11 +435,7 @@ export function deletedThreads(threads) {
 }
 
 /** Git's heuristic: a NUL byte in the first 8000 bytes means binary content. */
-export function isBinary(bytes) {
-  const length = Math.min(bytes.length, 8000);
-  for (let index = 0; index < length; index++) if (bytes[index] === 0) return true;
-  return false;
-}
+export const isBinary = bytes => bytes.subarray(0, 8000).includes(0);
 
 function retryAfterMs(header) {
   if (!header) return undefined;
@@ -444,11 +444,10 @@ function retryAfterMs(header) {
   return Number.isFinite(ms) && ms > 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : undefined;
 }
 
-// Fetch error codes: Bun 1.4.2 (OpenCode's runtime through 2.1.2) reports e.g. ConnectionRefused where Node and
-// Bun 1.4.4 report ECONNREFUSED.
+// Fetch error codes; FailedToOpenSocket is Bun's own.
 // ERR_PROXY_TUNNEL: the proxy refused the CONNECT tunnel, so nothing reached Azure DevOps.
-const NOT_SENT_CODES = /^(?:ECONNREFUSED|ConnectionRefused|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ERR_PROXY_TUNNEL)$/;
-const UNREACHABLE_CODES = /^(?:ECONNREFUSED|ConnectionRefused|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)$/;
+const NOT_SENT_CODES = /^(?:ECONNREFUSED|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ERR_PROXY_TUNNEL)$/;
+const UNREACHABLE_CODES = /^(?:ECONNREFUSED|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)$/;
 const CERTIFICATE_CODES = /^(?:UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|CERT_[A-Z_]+|ERR_TLS_CERT_ALTNAME_INVALID)$/;
 // Azure DevOps marks every response it serves; a proxy's own answer does not carry this header.
 const fromAzure = headers => typeof headers?.get === 'function' && headers.get('x-tfs-processid') !== null;
@@ -467,10 +466,10 @@ export function proxyLabel(proxy) {
  * (Bun's fetch; see host.mjs). Extra CA certificates join the built-in roots,
  * because `tls.ca` alone replaces them.
  */
-export function fetchTransport({ proxy = '', caCertificates = [], verifyTls = true } = {}, roots = rootCertificates) {
+export function fetchTransport({ proxy = '', caCertificates = [], verifyTls = true } = {}) {
   return {
     ...(proxy ? { proxy } : {}),
-    ...(!verifyTls ? { tls: { rejectUnauthorized: false } } : caCertificates.length ? { tls: { ca: [...roots, ...caCertificates] } } : {}),
+    ...(!verifyTls ? { tls: { rejectUnauthorized: false } } : caCertificates.length ? { tls: { ca: [...rootCertificates, ...caCertificates] } } : {}),
   };
 }
 
@@ -487,11 +486,6 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
   const authorization = 'Basic ' + Buffer.from(':' + pat, 'utf8').toString('base64');
   const root = `${restBaseUrl(baseUrl === DEFAULT_BASE_URL ? undefined : baseUrl)}/${encodeURIComponent(organization)}`;
   const proxyName = transport.proxy ? proxyLabel(transport.proxy) : '';
-  const pause = (ms, signal) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
-    const stop = () => { clearTimeout(timer); reject(signal.reason ?? new Error('Cancelled.')); };
-    signal.addEventListener('abort', stop, { once: true });
-  });
 
   /** An answer from a proxy or gateway instead of Azure DevOps; `forwarded` is false when it refused the tunnel. */
   function intermediaryFailure(status, label, method, forwarded = true) {
@@ -527,7 +521,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     let response;
     try {
       response = await fetchImpl(url, {
-        // Bun's fetch gives up on its own after five to six minutes without data (370 s in Bun 1.4.2 and
+        // Bun's fetch gives up on its own after five to six minutes without data (370 s in Bun
         // 1.4.4); the queue's per-call timeout (azure.callTimeoutSeconds, up to 30 minutes) aborts through
         // `signal` instead. Node's fetch ignores the option.
         method, redirect: 'manual', signal, timeout: false,
@@ -634,7 +628,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
           continue;
         }
         if (attempt > 1) error.message = `${error.message.replace(/\.$/, '')} after ${attempt} attempts.`;
-        if (error.hint && !error.message.endsWith(error.hint)) error.message += ` ${error.hint}`;
+        if (error.hint) error.message += ` ${error.hint}`;
         throw error;
       }
     }
@@ -688,20 +682,22 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     }
   }
 
+  /** One file at a commit, with what `decode` makes of its bytes; a binary or oversized one says so instead. */
+  async function fetchFile(run, snapshot, path, version, decode) {
+    const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${path}`, record: { path, version: version.slice(0, 12) },
+      query: { path, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
+    if (result.tooLarge) return { path, version, tooLarge: true, size: result.size };
+    if (isBinary(result.bytes)) return { path, version, binary: true, size: result.bytes.length };
+    return { path, version, ...decode(result.bytes), size: result.bytes.length };
+  }
+
   /** Exact bytes of one file at a commit, cached per run. */
   async function readFile(run, snapshot, path, version) {
     const normalized = normalizePath(path);
     const key = `${version}\n${normalized}`;
     const cache = run.fileCache ??= { entries: new Map(), characters: 0 };
     if (cache.entries.has(key)) return cache.entries.get(key);
-    const pending = (async () => {
-      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12) },
-        query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
-      if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
-      if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };
-      const content = new TextDecoder('utf-8').decode(result.bytes);
-      return { path: normalized, version, text: content, size: result.bytes.length };
-    })();
+    const pending = fetchFile(run, snapshot, normalized, version, bytes => ({ text: new TextDecoder('utf-8').decode(bytes) }));
     cache.entries.set(key, pending);
     pending.then(file => {
       cache.characters += file.text?.length ?? 0;
@@ -711,8 +707,6 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
   }
 
   return {
-    organization,
-    request,
     /**
      * Whether Azure DevOps accepts the PAT for this organization and lets it read code: one small read that
      * needs no project (at most one pull request of the organization), for setup. It is sent once, since a
@@ -768,8 +762,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
         if (error?.kind === 'not-found' && error.code === 'GitCommitDoesNotExistException') return { missing: true };
         throw error;
       }
-      const commit = value => (sha(value) ? value.toLowerCase() : null);
-      return { base: commit(result?.baseCommit), target: commit(result?.targetCommit) };
+      return { base: commitOf(result?.baseCommit), target: commitOf(result?.targetCommit) };
     },
     /** Fresh status and versions, used for the final recheck and before posting. */
     async versions(run, snapshot) {
@@ -786,12 +779,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
      * a binary or oversized file says so (`binary`, `tooLarge`).
      */
     async fileBytes(run, snapshot, path, version) {
-      const normalized = normalizePath(path);
-      const result = await request(run, { path: `${repo(snapshot)}/items`, accept: 'bytes', label: `file ${normalized}`, record: { path: normalized, version: version.slice(0, 12) },
-        query: { path: normalized, 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: false } });
-      if (result.tooLarge) return { path: normalized, version, tooLarge: true, size: result.size };
-      if (isBinary(result.bytes)) return { path: normalized, version, binary: true, size: result.bytes.length };
-      return { path: normalized, version, latin1: Buffer.from(result.bytes).toString('latin1'), size: result.bytes.length };
+      return fetchFile(run, snapshot, normalizePath(path), version, bytes => ({ latin1: Buffer.from(bytes).toString('latin1') }));
     },
     /** File text at a commit; binary and oversized files are errors here. */
     async fileContent(run, snapshot, path, version) {
