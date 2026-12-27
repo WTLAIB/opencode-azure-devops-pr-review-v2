@@ -1033,30 +1033,18 @@ test('a text that names a finding merged into an excluded one is held as one tha
   }
 });
 
-test('ownFile: the file a finding\'s location names, in every form a review of this version or of 0.4.x saved it', () => {
-  for (const [location, file] of [['head:/src/a.ts:2', '/src/a.ts'], ['/src/a.ts:2-4', '/src/a.ts'], ['base:/src/a.ts:3', '/src/a.ts'], ['src/a.ts:2', '/src/a.ts'], ['./src/a.ts:2', '/src/a.ts'],
-    ['base/a.ts:2', '/base/a.ts'], [JSON.stringify({ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }), '/src/a.ts'], [{ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }, '/src/a.ts'],
-    ['', null], ['  ', null], [undefined, null], [JSON.stringify({ side: 'head', path: 'src/a.ts' }), null]]) {
+test('ownFile: the file a finding\'s location names', () => {
+  for (const [location, file] of [['head:/src/a.ts:2', '/src/a.ts'], ['/src/a.ts:2-4', '/src/a.ts'], ['base:/src/a.ts:3', '/src/a.ts'],
+    ['', null], ['  ', null], [undefined, null]]) {
     assert.equal(ownFile(location), file, JSON.stringify(location));
   }
 });
 
-test('a structured location names its file: a comment there stands, one in another file does not', () => {
+test('a location that names no file keeps the finding in the summary', () => {
   const both = [...observed, { input: { path: '/src/b.ts', version: head }, output: 'b one\nconst other = load();\n' }];
-  const r = review([finding('F-1', 'high', { location: JSON.stringify({ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 2 }) })], both);
-  const accepted = evaluatePlanPage(answer([comment()]), { review: r, assigned: publishableFindings(r) });
-  assert.deepEqual([accepted.issues, accepted.result.comments.map(c => [c.findingId, c.path, c.startLine])], [[], [['F-1', '/src/a.ts', 2]]]);
-  const other = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
-  assert.ok(other.issues.some(issue => /path \/src\/b\.ts is not F-1's own file \/src\/a\.ts/.test(issue)), JSON.stringify(other.issues));
-});
-
-test('a location saved without its side or leading slash names its file; one that names none keeps the finding in the summary', () => {
-  const both = [...observed, { input: { path: '/src/b.ts', version: head }, output: 'b one\nconst other = load();\n' }];
-  for (const [location, problem] of [['src/a.ts:2', /path \/src\/b\.ts is not F-1's own file \/src\/a\.ts/], ['', /F-1's location names no file of its own to comment on/]]) {
-    const r = review([finding('F-1', 'high', { location })], both);
-    const page = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
-    assert.ok(page.issues.some(issue => problem.test(issue)), `${location}: ${JSON.stringify(page.issues)}`);
-  }
+  const r = review([finding('F-1', 'high', { location: '' })], both);
+  const page = evaluatePlanPage(answer([comment({ path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'const other = load();' })]), { review: r, assigned: publishableFindings(r) });
+  assert.ok(page.issues.some(issue => /F-1's location names no file of its own to comment on/.test(issue)), JSON.stringify(page.issues));
 });
 
 test('a quote that adds the empty line after a file\'s last line is no quote of the file', () => {

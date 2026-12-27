@@ -308,7 +308,7 @@ export function createSetup(host) {
       }
       if (choice === '@file') {
         // The README is long: the server part names the section that describes every setting, with its address.
-        await dialog.alert({ title: 'Settings file', message: `${text(status.settingsFile)}\n\nSettings that are not in this list are changed in this file. Each one is described in ${text(status.settingsReference) || 'the README'}.` });
+        await dialog.alert({ title: 'Settings file', message: `${text(status.settingsFile)}\n\nSettings that are not in this list are changed in this file. Each one is described in ${text(status.settingsReference)}.` });
         continue;
       }
       const row = rows.find(item => item.id === choice);

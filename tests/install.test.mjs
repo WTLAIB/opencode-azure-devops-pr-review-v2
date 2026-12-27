@@ -171,17 +171,6 @@ test('local directory entry resolves and loads from a minimal fresh install', as
   original(s); clean(s);
 });
 
-test('replacement repairs an exports-only package without changing private settings', async () => {
-  const s = setup(); ok(install(s, ['--settings', profile(s)]));
-  rmSync(installed(s, 'server.js'), { force: true });
-  writeFileSync(installed(s, 'package.json'), JSON.stringify({ type: 'module', exports: './plugin.js', private: true }));
-  const settings = readFileSync(installed(s, 'settings.json'));
-  ok(install(s, ['--replace']));
-  await loadDirectoryEntry(s);
-  assert.deepEqual(readFileSync(installed(s, 'settings.json')), settings);
-  original(s); clean(s);
-});
-
 test('replacement replaces the temporary entry symlink with a generated regular file', async () => {
   const s = setup(); ok(install(s, ['--settings', profile(s)]));
   rmSync(installed(s, 'server.js'), { force: true });

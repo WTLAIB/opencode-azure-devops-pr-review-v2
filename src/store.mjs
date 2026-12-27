@@ -12,7 +12,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants as fsConstants, readFileSync } from 'node:fs';
 import { chmod, link, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
-import { homedir, hostname, tmpdir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 
 export const REVIEW_LIMIT = 20;
@@ -407,7 +407,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       return evicted;
     },
     remove: removeReview,
-    /** Delete stale unreferenced data and legacy temporary directories. */
+    /** Delete stale unreferenced data. */
     async sweep() {
       // What a review names is referenced whether or not its file is one of AZPR's own (such a review is not loaded,
       // but a failed inventory says nothing of its data); where a review's file or the directory cannot be read at
@@ -433,17 +433,6 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
           await rm(path, { recursive: true, force: true });
           removed.push(path);
         } catch { /* Another process may own or remove it. */ }
-      }
-      // Earlier versions kept comment data under the system temporary directory.
-      for (const name of await readdir(tmpdir()).catch(() => [])) {
-        if (!name.startsWith('azpr-comment-data-')) continue;
-        const path = join(tmpdir(), name);
-        try {
-          const info = await lstat(path);
-          if (!info.isDirectory() || info.uid !== process.getuid?.() || now() - info.mtimeMs < STALE_DATA_MS) continue;
-          await rm(path, { recursive: true, force: true });
-          removed.push(path);
-        } catch { /* Not ours or already gone. */ }
       }
       return removed;
     },

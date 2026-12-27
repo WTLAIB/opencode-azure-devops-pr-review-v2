@@ -392,13 +392,6 @@ test('a mode\'s models start with a model from the host\'s list and its variant,
   assert.equal(higher.shown[2].placeholder, 'A higher variant reasons longer');
   assert.equal(Object.hasOwn(h.shown[2], 'placeholder'), false, 'The variants of a review model are listed as before.');
   assert.deepEqual(higher.calls.at(-1), { method: 'save', input: { changes: { deepModel: 'fixture/strong#high*2' } } });
-  // A server part that names no section (an earlier version's) leaves the README as a whole.
-  const plain = ready();
-  const status = plain.status;
-  plain.status = async () => { const { settingsReference, ...rest } = await status(); return rest; };
-  const earlier = host(plain, ['@file', undefined]);
-  await earlier.setup.open();
-  assert.match(earlier.shown[1].message, /Each one is described in the README\.$/);
 });
 
 test('a mode\'s passes are set in a list after its first model: use them, add one of the same or of another model, take the last away, between one pass and the most there may be', async () => {
@@ -469,8 +462,8 @@ test('a mode\'s passes are set in a list after its first model: use them, add on
   const gone = host(ready(), ['reviewModel', 'fixture/fast', () => { offered = []; return 'other'; }, 'done', undefined], { models: () => offered });
   await gone.setup.open();
   assert.deepEqual([gone.titles().slice(2, 5), saves(gone)], [['select: Model for /pr-review: 2 passes', 'alert: No model available', 'select: Model for /pr-review: 2 passes'], [{ changes: { reviewModel: 'fixture/fast*2' } }]]);
-  // The numbers are the server part's. Where it gives none (an earlier one), or numbers that make no sense, a
-  // model is one pass, or its usual passes, and nothing is offered beyond them.
+  // The numbers are the server part's. Where they make no sense, a model is one pass, or its usual passes, and
+  // nothing is offered beyond them.
   const numbers = async change => {
     const fake = ready(), status = fake.status;
     fake.status = async () => { const answer = await status(); return { ...answer, rows: answer.rows.map(row => row.id === 'reviewModel' ? change(row) : row) }; };
@@ -478,7 +471,6 @@ test('a mode\'s passes are set in a list after its first model: use them, add on
     await h.setup.open();
     return [passes(h)[0].title, passes(h)[0].options.map(option => option.value), h.shown[1].current, saves(h)[0].changes.reviewModel];
   };
-  assert.deepEqual(await numbers(({ entries, usual, most, ...row }) => row), ['Model for /pr-review: 1 pass', ['done'], undefined, 'fixture/fast*1']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 0, most: -1, entries: 'fixture/fast' })), ['Model for /pr-review: 1 pass', ['done'], undefined, 'fixture/fast*1']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 3, most: 2, entries: [] })), ['Model for /pr-review: 3 passes', ['done', 'less'], undefined, 'fixture/fast*3']);
   assert.deepEqual(await numbers(row => ({ ...row, usual: 1.5, most: '4' })), ['Model for /pr-review: 1 pass', ['done'], 'fixture/fast', 'fixture/fast*1'], 'Saved passes beyond the most there may be: the usual ones.');

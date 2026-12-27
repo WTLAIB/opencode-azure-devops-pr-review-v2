@@ -522,7 +522,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     let response;
     try {
       response = await fetchImpl(url, {
-        // Bun's fetch gives up on its own after five to six minutes without data (370 s in Bun 1.4.2 and
+        // Bun's fetch gives up on its own after five to six minutes without data (370 s in Bun
         // 1.4.4); the queue's per-call timeout (azure.callTimeoutSeconds, up to 30 minutes) aborts through
         // `signal` instead. Node's fetch ignores the option.
         method, redirect: 'manual', signal, timeout: false,

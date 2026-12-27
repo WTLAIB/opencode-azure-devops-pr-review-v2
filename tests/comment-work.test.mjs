@@ -1424,8 +1424,8 @@ test('the list of other places is read back only in the form the runtime writes 
   }
   // One that cannot (a control character, an end of an HTML comment, which the posted text would change) is never offered for a list.
   for (const place of ['/src/x-->y.ts:2', '/src/x<!--y.ts:2', '/src/a\tb.ts:2', '/src/a\nb.ts:2', '/src/a\u007fb.ts:2', '/src/a\u0085b.ts:2', '/src/a\u2028b.ts:2', 7, null, undefined]) assert.equal(listablePlace(place), false, String(place));
-  // Nor is a path with a colon (a structured location of 0.4.x may name one): the reader takes the first colon for
-  // the start of the lines, so the place would not read back.
+  // Nor is a path with a colon: the reader takes the first colon for the start of the lines, so the place would not
+  // read back.
   assert.equal(listablePlace('/a:b.ts:2'), false);
 });
 
@@ -1435,26 +1435,9 @@ test('locations and source windows', () => {
   assert.deepEqual(parseLocation('head:/src/a.ts'), { side: 'head', path: '/src/a.ts', start: null, end: null });
   // A BASE location keeps its side, so HEAD source is never shown for BASE line numbers.
   assert.deepEqual(parseLocation('base:/src/old.ts:3'), { side: 'base', path: '/src/old.ts', start: 3, end: 3 });
-  assert.equal(parseLocation('somewhere'), null);
-  // The forms a review of 0.4.x saved are read the same way everywhere: a structured location, a path without its
-  // leading slash or with "./", a file at the root with its line; a side counts only with its colon.
-  for (const [location, at] of [
-    [JSON.stringify({ side: 'head', path: '/src/a.ts', lineStart: 2, lineEnd: 4 }), { side: 'head', path: '/src/a.ts', start: 2, end: 4 }],
-    [{ side: 'base', path: '/src/a.ts', lineStart: 3 }, { side: 'base', path: '/src/a.ts', start: 3, end: 3 }],
-    ['src/a.ts:2', { side: 'head', path: '/src/a.ts', start: 2, end: 2 }], ['./src/a.ts:2', { side: 'head', path: '/src/a.ts', start: 2, end: 2 }],
-    ['Makefile:3', { side: 'head', path: '/Makefile', start: 3, end: 3 }], ['head/a.ts:2', { side: 'head', path: '/head/a.ts', start: 2, end: 2 }],
-    ['base/a.ts:2', { side: 'head', path: '/base/a.ts', start: 2, end: 2 }],
-  ]) assert.deepEqual(parseLocation(location), at, JSON.stringify(location));
-  for (const nothing of ['', 'head:', JSON.stringify({ side: 'head', path: 'src/a.ts' }), JSON.stringify({ side: 'left', path: '/src/a.ts' })]) assert.equal(parseLocation(nothing), null, nothing);
-  // A structured path is a field of its own, so a colon in it is part of the name; a range stays as it was written,
-  // a reversed one as the text form "3-2" does, and an end left out is the start.
-  assert.deepEqual(parseLocation(JSON.stringify({ side: 'head', path: '/a:b.ts', lineStart: 2, lineEnd: 2 })), { side: 'head', path: '/a:b.ts', start: 2, end: 2 });
-  assert.deepEqual([parseLocation(JSON.stringify({ side: 'head', path: '/a.ts', lineStart: 3, lineEnd: 2 })), parseLocation('head:/a.ts:3-2')],
-    [{ side: 'head', path: '/a.ts', start: 3, end: 2 }, { side: 'head', path: '/a.ts', start: 3, end: 2 }]);
-  // An end that is given but is no line number leaves the range unknown (the file stays); one left out is the start.
-  assert.deepEqual([parseLocation({ side: 'head', path: '/a.ts', lineStart: 3, lineEnd: '2' }), parseLocation({ side: 'head', path: '/a.ts', lineStart: 3, lineEnd: null })],
-    [{ side: 'head', path: '/a.ts', start: null, end: null }, { side: 'head', path: '/a.ts', start: 3, end: 3 }]);
-  for (const lineEnd of [-1, 0]) assert.deepEqual(parseLocation({ side: 'head', path: '/a.ts', lineStart: 3, lineEnd }), { side: 'head', path: '/a.ts', start: null, end: null }, String(lineEnd));
+  for (const nothing of ['somewhere', '', 'head:']) assert.equal(parseLocation(nothing), null, nothing);
+  // A range stays as it was written, a reversed one too.
+  assert.deepEqual(parseLocation('head:/a.ts:3-2'), { side: 'head', path: '/a.ts', start: 3, end: 2 });
   const small = sourceWindow('a\nb\nc\n', { start: 2 });
   assert.deepEqual({ ...small, text: small.text.split('\n') }, { firstLine: 1, lastLine: 3, totalLines: 3, text: ['1 | a', '2 | b', '3 | c'] });
   const big = sourceWindow(Array.from({ length: 1000 }, (_, i) => `line ${i + 1}`).join('\n'), { start: 500, end: 502, context: 5 });
@@ -1482,12 +1465,12 @@ test('planning payloads inline source excerpts and the discussion digest; tools 
   assert.equal(payload.reportReference, undefined, 'A one-segment report needs no file reference.');
   assert.equal(typeof payload.findings[0].evidence, 'string', 'Findings are inline.');
   assert.equal(plan.comments.length, 2);
-  // A structured location that 0.4.6 saved gets its excerpt, and its comment stands in its file, like any other.
-  const structured = await setup(t, [{ ...finding('F-1'), location: JSON.stringify({ side: 'head', path: '/src/Main.java', lineStart: 1, lineEnd: 1 }) }]);
-  const legacy = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
-  const legacyPlan = await prepareComments(structured.review, structured.store, legacy.invoke, { discussions: [], fetchSource: async () => `${codeFor('F-1')}\n` });
-  assert.deepEqual(legacy.payloads[0].sourceExcerpts.map(e => [e.path, e.findingIds]), [['/src/Main.java', ['F-1']]]);
-  assert.deepEqual(legacyPlan.comments.map(c => [c.findingId, c.path, c.startLine]), [['F-1', '/src/Main.java', 1]]);
+  // A file of one line gives a window of one line: that is an excerpt, and its comment stands in its file.
+  const single = await setup(t, [{ ...finding('F-1'), location: 'head:/src/Main.java:1' }]);
+  const one = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
+  const onePlan = await prepareComments(single.review, single.store, one.invoke, { discussions: [], fetchSource: async () => `${codeFor('F-1')}\n` });
+  assert.deepEqual(one.payloads[0].sourceExcerpts.map(e => [e.path, e.findingIds]), [['/src/Main.java', ['F-1']]]);
+  assert.deepEqual(onePlan.comments.map(c => [c.findingId, c.path, c.startLine]), [['F-1', '/src/Main.java', 1]]);
   // Without discussions or source the planner is told to read them itself.
   const other = await setup(t, [finding('F-1')]);
   const second = stages(async payload => JSON.stringify({ status: 'READY', comments: [comment(payload.findings[0].id)], skipped: [] }));
@@ -1497,7 +1480,7 @@ test('planning payloads inline source excerpts and the discussion digest; tools 
   // A saved line past the end of a long file gives a window with no line: that is no excerpt, and the evidence
   // index stays.
   const long = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
-  const beyond = await setup(t, [{ ...finding('F-1'), location: JSON.stringify({ side: 'head', path: '/src/Main.java', lineStart: 600, lineEnd: 600 }) }]);
+  const beyond = await setup(t, [{ ...finding('F-1'), location: 'head:/src/Main.java:600' }]);
   const third = stages(async () => JSON.stringify({ status: 'READY', comments: [], skipped: [{ findingId: 'F-1', cause: 'no-inline-location', reason: 'Its line is not in the file.' }] }));
   await prepareComments(beyond.review, beyond.store, third.invoke, { discussions: [], fetchSource: async () => long });
   assert.deepEqual([third.payloads[0].sourceExcerpts ?? [], Boolean(third.payloads[0].evidenceIndex)], [[], true]);

@@ -14,8 +14,8 @@ function aborted(signal) {
   if (signal?.aborted) throw signal.reason;
 }
 
-// OpenCode's Promise adapter ignored request options, signals included, in its calls of the host's endpoints through
-// 2.4.1; from 2.4.2 on they honour a `signal` in an options object given as their second argument (`{ signal }`).
+// The calls of the host's endpoints in OpenCode's Promise adapter honour a `signal` in an options object given as
+// their second argument (`{ signal }`; 2.4.2 to the tested version).
 // AZPR passes none: it races locally, and keeps pending admissions so that cleanup waits for a delayed prompt.
 function cancellable(operation, signal) {
   aborted(signal);
@@ -255,9 +255,8 @@ const compactionIn = turn => {
  * Classify a failed stage for the runtime's retry policy.
  * - overflow: the host attempted compaction in the failed turn (context full) or
  *   the provider rejected size. A refused background summary (OpenCode's
- *   `compaction.background`, on by default from 2.3.1 on; before that
- *   `experimental.background_compaction`) is not evidence: the turn went on, so
- *   its own failure decides.
+ *   `compaction.background`, on by default) is not evidence: the turn went on,
+ *   so its own failure decides.
  * - output-limit: a response of the failed turn reached the model's output limit
  *   (`outputLimit`), and nothing else ended the turn after it (`requestReview`).
  *   The same input is likely to reach it again, so it is not tried again in a

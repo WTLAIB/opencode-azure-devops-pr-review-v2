@@ -164,9 +164,8 @@ const PROGRESS_EVENTS = new Map([
 ]);
 
 /**
- * The event types to subscribe to. OpenCode 2.2.0 and later deliver only
- * these (`event.subscribe({ types })`); earlier releases ignore the option and
- * `sessionProgress` skips the rest.
+ * The event types to subscribe to: OpenCode 2.2.0 and later deliver only
+ * these (`event.subscribe({ types })`).
  */
 export const PROGRESS_EVENT_TYPES = Object.freeze([...PROGRESS_EVENTS.keys()]);
 
@@ -181,7 +180,7 @@ export function sessionProgress(event) {
 }
 
 /**
- * OpenCode runs plugins on Bun (1.4.2 in 2.0.32 and 2.1.2, 1.4.4 from 2.1.4 to the tested version),
+ * OpenCode runs plugins on Bun (1.4.4 from 2.1.4 to the tested version),
  * whose fetch accepts per-request `proxy` and `tls` options. Node's fetch
  * silently ignores both, so a configured proxy would be bypassed; callers
  * refuse instead.
@@ -193,9 +192,9 @@ export const fetchTransportSupported = () => typeof process.versions?.bun === 's
  * OpenCode reports `tokens: { input, output, reasoning, cache: { read, write } }`
  * on each assistant message; `input` excludes cached input, so the prompt of a
  * request is input + cache.read + cache.write. Missing or invalid counts are 0.
- * Through OpenCode 2.4.3 these are the counts the provider billed; from 2.4.4,
- * where the provider reports the size of the request's context, the prompt's
- * three counts are sized to that context (output and reasoning stay as billed).
+ * They are the counts the provider billed; where it reports the size of the
+ * request's context, OpenCode 2.4.4 to the tested version size the prompt's
+ * three counts to that context (output and reasoning stay as billed).
  */
 export function tokenUsage(messages) {
   const count = value => Number.isFinite(value) && value >= 0 ? value : 0;
@@ -216,11 +215,7 @@ export function usageTotals(requests) {
 /**
  * Provider error types that mean a usage or spend limit is used up. Another
  * attempt fails the same way, so AZPR refuses OpenCode's retries of them and
- * starts no new session. OpenCode 2.2.0 added the spend limits, 2.2.3 the
- * ChatGPT and OpenCode Go usage limits and 2.4.0 the limit a ChatGPT
- * workspace's admin sets for a member; before, a ChatGPT limit arrived as a
- * rate limit (the workspace limit as a rate limit or, where its text speaks
- * of a usage limit, as a used-up quota). From 2.5.1 the Claude Code provider
+ * starts no new session. From OpenCode 2.5.1 the Claude Code provider
  * reports a limit of the subscription plan that is used up as a used-up
  * quota (`provider.quota`); through 2.5.0 it arrived as an error of no type
  * of its own. OpenCode sent such a turn again neither then nor now (its

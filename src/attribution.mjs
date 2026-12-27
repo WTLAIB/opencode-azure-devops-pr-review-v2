@@ -501,8 +501,7 @@ function placeRow(place, findingId, [open, close]) {
  * Whether a place can be written into that list and read back as it is: its
  * text holds no control character, no line separator and neither end of an
  * HTML comment, which the posted text would have to change, and its path no
- * colon (a structured location of 0.4.x may name one), since the reader takes
- * the first colon for the start of the lines.
+ * colon, since the reader takes the first colon for the start of the lines.
  */
 export const listablePlace = place => typeof place === 'string' && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|<!--|-->/.test(place) &&
   (place.match(/:/g) ?? []).length <= 1;

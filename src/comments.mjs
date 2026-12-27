@@ -115,32 +115,15 @@ export function publishableFindings(review) {
 }
 
 /**
- * Where a finding's location points, in every form a review of this version or of 0.4.x saved it:
- * "head:/src/a.ts:12-14" -> { side, path, start, end }, also a structured location (JSON, or an object, with
- * side, path, lineStart and lineEnd) and a path without its leading slash or with "./". A location without a side
- * is HEAD, and a side is one only with its colon, so that "base/a.ts" is a path. null where it names no file.
+ * Where a finding's location points: "head:/src/a.ts:12-14" -> { side, path, start, end }. A location without a
+ * side is HEAD. null where it names no file.
  * Every reading of a location goes through here: excerpts, skips, placement and the other places alike.
  */
 export function parseLocation(location) {
-  let value = location;
-  if (typeof value === 'string' && value.trim().startsWith('{')) { try { value = JSON.parse(value); } catch { /* A string location. */ } }
-  if (value && typeof value === 'object') {
-    // Its path is a field of its own, so a colon in it is part of the name; its range is kept as written (a
-    // reversed one as the text form "3-2" is), and an end it leaves out is its start.
-    const side = value.side ?? 'head';
-    if (!['head', 'base'].includes(side) || typeof value.path !== 'string' || !value.path.startsWith('/') || /[\0\r\n]/.test(value.path)) return null;
-    // An end it leaves out is its start; an end it gives that is no line number leaves the range unknown, as a
-    // start that is none does: the file still takes a comment for one finding, and the place no other.
-    const start = positive(value.lineStart) ? value.lineStart : null;
-    const end = value.lineEnd === undefined || value.lineEnd === null ? start : positive(value.lineEnd) ? value.lineEnd : null;
-    return { side, path: value.path, start: start && end ? start : null, end: start && end ? end : null };
-  }
-  const text = String(value ?? '').trim();
+  const text = String(location ?? '').trim();
   const side = /^(head|base):/.exec(text)?.[1], rest = side ? text.slice(side.length + 1) : text;
-  const match = /^([^:]+?)(?::(\d+)(?:-(\d+))?)?\s*$/.exec(rest.replace(/^(?:\.\/)+/, '').replace(/^\/+/, ''));
+  const match = /^\/+([^:/][^:]*?)(?::(\d+)(?:-(\d+))?)?\s*$/.exec(rest);
   if (!match || /[\0\r\n]/.test(match[1])) return null;
-  // A bare word with neither a side, a leading slash or "./", a slash inside nor a line is no location.
-  if (!side && !/^(?:\.\/|\/)/.test(rest) && !match[2] && !match[1].includes('/')) return null;
   const start = match[2] ? Number(match[2]) : null;
   return { side: side ?? 'head', path: `/${match[1]}`, start, end: match[3] ? Number(match[3]) : start };
 }
