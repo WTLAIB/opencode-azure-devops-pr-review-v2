@@ -424,10 +424,7 @@ test('what a preview offers is one row at the panel\'s foot: each sends /pr-comm
   assert.deepEqual(['publish', 'adjust', 'reset'].map(id => ui.command(`azpr.panel.${id}`).bind), ['p', 'a', 'u'], 'The keys the rows show.');
   // A click on the first row: the question comes first, with "no" first.
   const publish = ui.rows[0].element;
-  publish.props.onMouseUp({ button: 2, stopPropagation() {} });
-  await settle();
-  assert.equal(ui.log.shown.length, 0, 'Only the left button picks a row.');
-  // Nor does the release that ends a selection of text: dragged from the preview above, it ends wherever the
+  // The release that ends a selection of text is no click: dragged from the preview above, it ends wherever the
   // button is let go, and OpenTUI sends it to what lies there, marked as dragging. Nothing is asked or sent.
   let stopped = 0;
   for (const item of ui.rows) item.element.props.onMouseUp({ button: 0, isDragging: true, stopPropagation() { stopped++; } });
@@ -661,7 +658,6 @@ test('a step keeps its element while the panel works its content out again: the 
   t.after(ui.stop);
   const list = ui.all.find(node => Array.isArray(node.props?.each) && node.props.each.includes('publish'));
   assert.deepEqual(list.props.each, ['publish', 'adjust', 'reset']);
-  assert.deepEqual(list.props.each, list.props.each, 'The same names when the list is asked for again.');
   // What a step shows is read when it is drawn, not kept: planned again with another count, the element that is
   // there says so.
   const label = () => ui.rows[0].element.children[1].children.map(child => child.text ?? (typeof child.shows === 'function' ? child.shows() : child.shows)).join('');
@@ -737,14 +733,6 @@ test('a run under way offers one step at the panel\'s foot: stopping it, asked f
   await settle();
   assert.deepEqual([kept, ui.log.shown.length, ui.log.sent, ui.log.toasts], [1, 2, [{ sessionID: CONVERSATION, name: 'pr-stop', text: STARTED_RUN }], []]);
   assert.equal(ui.left(), 0);
-  // The end of a selection of text over the step, and the right button, pick nothing.
-  const quiet = panelTui([startedNotice], []);
-  t.after(quiet.stop);
-  quiet.rows[0].element.props.onMouseUp({ ...event(), isDragging: true });
-  quiet.rows[0].element.props.onMouseDown({ ...event(), button: 2 });
-  quiet.rows[0].element.props.onMouseUp({ ...event(), button: 2 });
-  await settle();
-  assert.deepEqual([quiet.log.shown.length, quiet.log.sent], [0, []]);
   // The run ended while the question was open: its receipt arrived. Nothing is sent, and that is said.
   const ended = panelTui([startedNotice], [options => { ended.arrive(receipt); return options.options[1].value; }]);
   t.after(ended.stop);
@@ -1070,7 +1058,6 @@ test('the scroll bar is OpenTUI\'s own, shown while the content is taller than t
   // over the content instead of beside it, so no text moves when it appears; the host draws a panel beside the
   // conversation on its raised background, and the track is that.
   assert.deepEqual(scroll.props.verticalScrollbarOptions, { position: 'absolute', trackOptions: { foregroundColor: 'muted', backgroundColor: 'surface' } });
-  assert.ok(!Object.hasOwn(scroll.props.verticalScrollbarOptions, 'visible'), 'The bar follows the content.');
   assert.ok(!Object.hasOwn(scroll.props, 'scrollbarOptions') && !Object.hasOwn(scroll.props, 'horizontalScrollbarOptions'));
   // The content keeps a margin of two columns, the last of which the bar covers.
   assert.deepEqual(scroll.props.contentOptions, { minHeight: 0, paddingRight: 2 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseModelJSON, parseUniqueJSON, evaluateInitial, assignIds,
   escapeCodeSpanQuotes, parseRepairPrompt, syntaxProblem, evaluateDuplicates, duplicateRepairPrompt, reviewRepairPrompt, reviewFollowUpPrompt,
-  evaluateRatings, ratingRepairPrompt, evaluateFixChecks, fixCheckRepairPrompt, CHECK_STATES,
+  evaluateRatings, ratingRepairPrompt, evaluateFixChecks, fixCheckRepairPrompt,
   parseCommentRequest, normalizeFindingId,
 } from '../src/output.mjs';
 
@@ -283,7 +283,6 @@ test('evaluateFixChecks reads the form of each check: a state of the four, a rea
   const ids = ['F-1', 'F-2', 'F-3', 'F-4'];
   const read = (checks, options = {}) => evaluateFixChecks(JSON.stringify({ checks }), { ids, ...options });
   const row = (id, state, extra = {}) => ({ id, state, reason: `Reason of ${id}.`, ...extra });
-  assert.deepEqual(CHECK_STATES, ['fixed', 'partly', 'open', 'unclear']);
   const clean = read([
     row('F-3', 'OPEN', { location: ' head:/a.js:4 ' }), row('F-1', 'fixed', { evidence: [' head:/a.js:3 ', 'base:/a.js:7-8', ''], location: 'head:/a.js:3', remains: 'Nothing.' }),
     row('F-2', 'partly', { evidence: ['head:/b.js:1'], remains: ' The second path. ', location: 'head:/b.js:9' }), row('F-4', 'unclear', { evidence: ['head:/a.js:1'], remains: 'x' })]);
@@ -378,7 +377,6 @@ test('evaluateRatings only sets levels: a finding without a usable rating keeps 
 
 test('unescaped quotes inside inline code are repaired locally and disclosed', () => {
   const broken = '{"status":"COMPLETE","findings":[],"coverage":{"files":["/a.ts"],"gaps":[]},"report":"HEAD returns `{"stock": s}.copy()` and `x`."}';
-  assert.throws(() => JSON.parse(broken));
   const parsed = parseModelJSON(broken, { keys: ['status'] });
   assert.equal(parsed.value.report, 'HEAD returns `{"stock": s}.copy()` and `x`.');
   assert.deepEqual(parsed.corrections, [{ action: 'escape-quotes-in-code-span', count: 2 }]);

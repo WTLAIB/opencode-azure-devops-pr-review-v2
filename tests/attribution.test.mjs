@@ -254,7 +254,6 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
     initialObservations: [finding('F-1')], coverageSummary: coverage({ complete: false, unreviewedFiles: 1, reasons: ['shard-failed'], reviewedOnce: 0, reviewedByAll: 0, failedSessions: 1 }) });
   const partial = renderFinalReport(unusable, 'en');
   assert.match(partial, /^\*\*PARTIAL: No review session produced a usable result\. These claims are provisional and cannot be used for PR comments\.\*\*\n\n\*\*Coverage:\*\* incomplete \(1 changed file\(s\) not reviewed\) — 0\/1 changed file\(s\) reviewed\n\n## Checks and limitations\n/);
-  assert.doesNotMatch(partial, /findings were checked by their reviewer/i, 'No finding of it was checked by a reviewer whose answer could be used.');
   assert.match(partial, /\n\n## Reported findings\n\nNone reported\.\n\n## Scope and versions\n/);
   assert.match(partial, /\n\n## Review observations \(reference only, not final conclusions\)\n\n### F-1 — Defect F-1 \(high\)\n/);
   assert.doesNotMatch(partial, /## PR Review Summary|need more information/, 'Only a COMPLETE review has a summary and items that wait for information.');
@@ -268,7 +267,6 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   assert.ok(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'en').startsWith(`${movedOpening}\n\n**Each reported finding was checked against the source only by the reviewer that reported it.**\n\n**Coverage:**`));
   const movedUnusable = renderFinalReport({ ...unusable, sourceMoved: move, method: method({ passes: [{ pass: 1, model: 'p/a', sessions: 1, failed: 1 }] }) }, 'en');
   assert.ok(movedUnusable.startsWith(`${movedOpening}\n\n**PARTIAL: No review session produced a usable result. These claims are provisional and cannot be used for PR comments.**\n\n**Coverage:**`), movedUnusable);
-  assert.doesNotMatch(movedUnusable, /findings were checked by their reviewer/i);
   assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-TW'), /^\*\*審查期間 PR 原始碼有新的 commit：本報告描述的是 `bbbbbbbbbbbb`；審查結束時 PR 已更新至 `cccccccccccc`。`bbbbbbbbbbbb` 之後的變更未經審查；發布時僅張貼所引用的行未變更的行內留言。Azure DevOps 列出兩者之間有 2 個路徑變更（見「查證與限制」）；位於其中的已回報發現：F-1。\*\*\n\n/);
   assert.match(renderFinalReport(final('COMPLETE', { sourceMoved: move }), 'zh-CN'), /^\*\*审查期间 PR 源码有新的 commit：本报告描述的是 `bbbbbbbbbbbb`；/);
   // What Azure DevOps listed: a list that is cut says "at least", one that names no file says so, one that could not
@@ -381,7 +379,6 @@ test('a report states status, coverage and method separately and keeps items tha
   // only the session that gave a usable review checked its findings.
   assert.match(provenance, /\n\nOne reviewer session per shard was asked to review the changed files\. 1 of the 2 reviewer sessions failed or gave no usable review; the coverage says what that left unreviewed\. Each reviewer session that gave a usable review checked its own findings /);
   assert.match(provenance, /\| Review \| `p\/q` \| 1 \| 2 \|/);
-  assert.doesNotMatch(provenance, /New verifier findings|Quick review/);
 });
 
 test('the coverage line gives two numbers for several passes: the files reviewed at least once and those every pass reviewed', () => {
@@ -758,8 +755,6 @@ test('a review\'s receipt carries coverage and verification on its first line, i
   assert.match(text, /\/pr-comment 12345678 --publish/);
   // Nothing recommends another mode for verification any more, whatever the findings and the comment step.
   assert.doesNotMatch(text, /Verification hint|quick review|independently verified|verifier/i);
-  assert.doesNotMatch(text, /UNREVIEWED|CONFIRMED|REJECTED/, 'Statuses that only records of 0.4.x have.');
-  assert.doesNotMatch(receipt('quick', missed, 'COMPLETE', { afterReview: { mode: 'publish', source: 'afterReview.quick: publish' } }), /Verification hint/);
   // A check and a comment run are no reviews: their first line is the status alone.
   assert.match(renderReceipt({ ...run(), mode: 'check', profile: 'review' }, 'report', 'READY', '', settings), /^\[AZPR 12345678\] READY\n/);
   assert.match(renderReceipt({ ...run(), mode: 'comment', profile: 'review', reviewSummary: { coverage: missed } }, 'report', 'PREVIEW', '', settings), /^\[AZPR 12345678\] PREVIEW\n/);

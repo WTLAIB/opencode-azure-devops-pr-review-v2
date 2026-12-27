@@ -993,7 +993,6 @@ test('each case in which --since reviews nothing is told apart, names the earlie
     assert.match(error.message, words, what);
     assert.ok(!world.calls.some(call => call.startsWith('file ')), `${what}: no file is read for a review that is not made.`);
   }
-  assert.deepEqual([...new Set(cases.map(item => item.code))], ['no-review', 'earlier', 'target', 'snapshot', 'iterations', 'history', 'list', 'comparison', 'renamed', 'nothing']);
 });
 
 test('the command a refusal gives is the one the person typed, with its mode and comment flag', async () => {

@@ -546,7 +546,6 @@ try {
       quick: { reviewers: ['fixture/fixture'], rater: '' }, deep: { reviewers: [], rater: '' } });
     // The file names every setting from the start, those setup does not ask for at their defaults.
     assert.deepEqual([initial.terminalPanel, initial.afterReview, initial.workflow.shardFiles], ['auto', { quick: 'preview', review: 'preview', deep: 'preview' }, 25]);
-    assert.ok(!Object.hasOwn(initial.workflow, 'shardFindings'), 'The verifier\'s batch size is no setting any more.');
     assert.equal(initial.azure.pat, '');
     assert.equal(initial.azure.patFile, patFile);
     // Without a restart the private roles are registered and the review commands are the real ones.
@@ -1021,9 +1020,9 @@ try {
   await api(`/api/session/${quickPublishOrigin}/command`, { name: 'pr-quick', text: `${prUrl} --publish`, delivery: 'steer' });
   const quickPublishReceipt = await reviewReceipt(quickPublishOrigin, 'pr-quick');
   // The receipt of every mode states that nothing verified the findings separately, in its first line and in what
-  // it says of its status; a quick review has no hint of its own any more. The comments carry the disclosure.
+  // it says of its status. The comments carry the disclosure.
   assert.match(quickPublishReceipt, COMPLETE_ONE_PASS, quickPublishReceipt);
-  assert.ok(quickPublishReceipt.includes(STATUS) && !/Verification hint/.test(quickPublishReceipt), quickPublishReceipt);
+  assert.ok(quickPublishReceipt.includes(STATUS), quickPublishReceipt);
   assert.match(quickPublishReceipt, /\*\*自動發布\*\*（`--publish`）/, quickPublishReceipt);
   const quickPublished = await commentStep(quickPublishOrigin, quickPublishReceipt);
   // Its markers are those of section 3: the summary is present and the deleted comment stays deleted.

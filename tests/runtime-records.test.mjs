@@ -977,7 +977,9 @@ test('a pass deletes no session that a saved review lists as closing: what is st
   const tried = [];
   const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: s => { s.debug.enabled = false; }, remove(sessionID) { tried.push(sessionID); } });
   await eventually(() => tried.includes('ses_due'), 'The pass after the load ran.');
+  await store.retrySessions('abcd0002', ['ses_due_2']);
   assert.match(await g.command('pr-check'), /\] READY\n/);
+  await eventually(() => tried.includes('ses_due_2'), 'The pass after a run ran.');
   await g.cleanup();
   assert.equal(tried.includes('ses_given_back'), false, 'Neither at load nor after a run.');
 });

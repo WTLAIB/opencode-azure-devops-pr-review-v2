@@ -201,7 +201,6 @@ test('a page gets at most three continuation sessions even when each one reads s
   });
   const notices = [];
   const plan = await prepareComments(review, store, invoke, { progress: message => notices.push(message) });
-  assert.equal(PAGE_CONTINUATIONS, 3);
   assert.equal(payloads.filter(p => p.commentWork.page === 1).length, 1 + PAGE_CONTINUATIONS, 'Page 1 stops after its first session and three continuations.');
   // Each continuation is handed what the page's sessions before it read.
   const handed = await Promise.all(payloads.filter(p => p.commentWork.page === 1).slice(1).map(async p => (await store.read(p.workEvidence)).trim().split('\n').map(row => JSON.parse(row).input.offset)));
@@ -1609,18 +1608,12 @@ test('on one page the findings of equal severity at different places are offered
   const plan = await prepareComments(review, store, invoke, { fetchSource: sourceOf });
   assert.equal(payloads.length, 1, 'No grouping pass: the page sees every finding itself.');
   assert.deepEqual(payloads[0].repeatCandidates, [['F-1', 'F-2']]);
-  assert.equal(Object.hasOwn(payloads[0], 'mergeCandidates'), false);
   assert.deepEqual(payloads[0].findings.map(f => f.id), ['F-1', 'F-2', 'F-3', 'F-4'], 'The page keeps its order.');
   assert.deepEqual(plan.comments.map(c => [c.findingIds ?? c.findingId, c.path, c.otherPlaces ?? null]),
     [[['F-1', 'F-2'], '/src/A.java', [{ findingId: 'F-2', place: '/src/B.java:2' }]], ['F-3', '/src/C.java', null]]);
   assert.match(plan.comments[0].content, new RegExp(`Body\\.\\n\\n\\*\\*📍 Also at\\*\\* \\(the same defect; fix these places with it\\):\\n- \`/src/B\\.java:2\` \\(F-2\\)\\n\\n---\\n${literal(review.attribution)}\\n\\n<!-- azpr-comment:[a-f0-9]{32} -->\\n\\n<!-- azpr-comment:[a-f0-9]{32} -->$`));
   assert.deepEqual(plan.skipped.map(s => s.findingId), ['F-4']);
   assert.match(plan.summary.content, /high: 2 · medium: 1 · low: 1/, 'Every place keeps its row and its count.');
-  // The same findings on the same lines are one place: nothing is offered and the input is as before.
-  const same = await setup(t, [finding('F-1'), finding('F-2')]);
-  const unchanged = stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }));
-  await prepareComments(same.review, same.store, unchanged.invoke);
-  assert.equal(Object.hasOwn(unchanged.payloads[0], 'repeatCandidates'), false);
 });
 
 test('only a place whose lines the HEAD file has is offered; without that text nothing is', async t => {

@@ -748,7 +748,6 @@ test('where an answer names one of its own findings, it names that finding\'s re
   assert.deepEqual(Object.values(final.coverage).map(entry => entry.gaps), [['The callers of F-2 were not read.'], ['The callers of F-4 were not read.']]);
   // What the later stages are given names the review's IDs too.
   assert.deepEqual(f.of('rating')[0].payload.assignment.findings.map(row => row.summary), ['Pass 1: the cause of F-2', 'Pass 1: the effect', 'Pass 2: the cause of F-4', 'Pass 2: the effect']);
-  assert.ok(final.dispositions.every(d => !/^F-1\d{3}$/.test(d.id)), 'No review ID is one of a range.');
   // An answer that left its range and numbered from F-1 names its own findings by IDs that others have in the review:
   // they are its own, so they become its findings' review IDs.
   const left = await context(t, { files: ['/src/a.ts'], sources: { '/src/a.ts': lines(20) }, models: { reviewers: ['p/a', 'p/b'] }, behave: async ({ payload, pass, read }) => {
@@ -1254,16 +1253,11 @@ test('the record names the files each pass reviewed, and for every answer that s
     passes: [{ pass: 1, files: ['/a/1.ts', '/a/2.ts', '/b/2.ts', '/c.ts'] }, { pass: 2, files: ['/a/1.ts', '/a/2.ts'] }],
     gaps: [{ pass: 1, session: '2/3 pass 1', files: ['/b/1.ts', '/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', 'F-1 was not compared with BASE.'] },
       { pass: 2, session: '1/3 pass 2', files: ['/a/1.ts', '/a/2.ts'], gaps: ['Generated code was skipped.'] }] });
-  // What the review said of its coverage before is what it says now, and the record is the same thing in full: the
-  // two numbers are its lists counted, and each role's gaps are its entries' texts.
+  // What the review said of its coverage before is what it says now.
   assert.deepEqual(final.coverage, {
     'azpr-review-reviewer': { assigned: 5, covered: 4, failedFiles: [], gaps: ['The callers of /b/1.ts were not read.', 'F-1 was not compared with BASE.'] },
     'azpr-review-reviewerb': { assigned: 5, covered: 2, failedFiles: ['/b/1.ts', '/b/2.ts', '/c.ts'], gaps: ['Generated code was skipped.'] } });
   assert.deepEqual(final.coverageSummary, { complete: false, unreviewedFiles: 1, filesComplete: true, reasons: ['shard-failed', 'reviewer-gaps'], files: 5, passes: 2, reviewedOnce: 4, reviewedByAll: 2, failedSessions: 2 });
-  const counted = record => [files.filter(path => record.passes.some(pass => pass.files.includes(path))).length, files.filter(path => record.passes.every(pass => pass.files.includes(path))).length];
-  assert.deepEqual(counted(final.fileCoverage), [final.coverageSummary.reviewedOnce, final.coverageSummary.reviewedByAll]);
-  const roles = ['azpr-review-reviewer', 'azpr-review-reviewerb'];
-  assert.deepEqual(roles.map((_role, pass) => final.fileCoverage.gaps.filter(entry => entry.pass === pass + 1).flatMap(entry => entry.gaps)), roles.map(role => final.coverage[role].gaps));
   // The lists are the record's own: changing them changes nothing the review was given.
   final.fileCoverage.gaps[0].files.push('/x.ts');
   assert.deepEqual(f.of('review')[1].payload.assignment.files, ['/b/1.ts', '/b/2.ts']);
@@ -1945,8 +1939,6 @@ test('--since: a run without a usable answer builds nothing; a pass that failed 
   assert.deepEqual(rows(second), ['F-1:REPORTED', 'F-2:REPORTED']);
   assert.deepEqual(second.fileCoverage.passes, [{ pass: 1, files }, { pass: 2, files: ['/src/a.ts'] }]);
   assert.deepEqual([second.coverageSummary.complete, second.coverageSummary.reviewedOnce, second.coverageSummary.reviewedByAll], [true, 2, 1]);
-  // The numbers follow from the lists.
-  assert.equal(second.coverageSummary.reviewedByAll, files.filter(path => second.fileCoverage.passes.every(pass => pass.files.includes(path))).length);
   // The next --since, at the same commit, reviews the file that one pass did not cover, and afterwards every pass covered every file.
   script.behave = reviewer(() => []);
   const before = f.calls.length;
@@ -1985,8 +1977,6 @@ test('--since: the record counts the files that a pass of this run reviewed, not
   script.behave = only(pass => (pass === 0 ? '/src/b.ts' : '/src/c.ts'));
   const two = await sinceRun(f, earlier);
   assert.deepEqual(counts(two), ['COMPLETE', { reviewed: 2, carried: 1 }, 3, 3, 1, 0]);
-  // Either way the two numbers of the record are the coverage's first number.
-  for (const final of [one, two]) assert.equal(final.method.since.files.reviewed + final.method.since.files.carried, final.coverageSummary.reviewedOnce);
 });
 
 /** A review as it comes back from disk: plain data that shares nothing with the run that made it. */

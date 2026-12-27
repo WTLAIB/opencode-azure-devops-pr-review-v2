@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETUP_RPC, createSetup, isSetupNotice } from '../src/tui-setup.mjs';
-import { EARLIER_SETTINGS, EARLIER_UPDATE } from '../src/config.mjs';
+import { EARLIER_SETTINGS } from '../src/config.mjs';
 
 const TOKEN = 'tui-setup-token-0123456789abcdefghijklmnopqrstuvwxyz';
 const MODELS = [
@@ -81,11 +81,9 @@ function server(start = {}) {
       const scripted = state.checkAnswers?.shift();
       return scripted ?? { ok: true, organization: input.organization };
     },
-    save: async ({ changes, token, organization, migrate }) => {
+    save: async ({ changes, token, organization }) => {
       if (state.saveProblem) return { ok: false, problem: state.saveProblem };
-      // Like the server part: what the terminal part of 0.5.0 to 0.6.1 sent to confirm an update of settings of
-      // 0.4.x saves nothing, and a settings file that cannot be changed is not.
-      if (migrate !== undefined) return { ok: false, problem: EARLIER_UPDATE };
+      // Like the server part: a settings file that cannot be changed is not.
       if (!state.editable) return { ok: false, problem: status().fileProblem };
       try {
         for (const [id, answer] of Object.entries(changes ?? {})) {
@@ -722,8 +720,6 @@ test('no state "migrate" is known: what a server part of 0.5.0 to 0.6.1 said of 
   const hinted = host(fake, []);
   await hinted.setup.hint();
   assert.deepEqual([hinted.toasts, methods(hinted)], [[], ['status']]);
-  // The stand-in answers a field `migrate` as the server part does: nothing is saved for it.
-  assert.deepEqual(await earlier().save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
 });
 
 test('only one setup is open at a time, and the hint is given once and only when AZPR has no usable settings', async () => {

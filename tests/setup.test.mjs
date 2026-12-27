@@ -1214,7 +1214,6 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
     ['quickModel', 'fixture/absent#persistent', `AZPR cannot use the variant persistent: ${PERSISTENT}`],
   ]) {
     assert.equal(await read(id, answer), problem, `${id}: ${JSON.stringify(answer)}`);
-    assert.doesNotMatch(problem, /fixture|Fixture|REPLACE/, 'What was answered is not quoted.');
   }
   assert.equal(await readFile(f.path, 'utf8'), initial, 'Checking answers writes nothing.');
   // Nor does a save that names a variant no session can run with, from the dialog or by an option, whatever else it brings.
@@ -1238,7 +1237,6 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
   const rows = rowsOf(await status({}));
   assert.deepEqual(['reviewModel', 'quickModel', 'deepModel'].map(id => [rows[id].value, rows[id].current, rows[id].entries, rows[id].usual, rows[id].most]), [
     ['model ×2 + other', `${A}*2,${B}*1`, [A, A, B], 2, MAX_REVIEWERS], ['other', `${B}*1`, [B], 1, MAX_REVIEWERS], ['other + model#high', `${B}*1,${A}#high*1`, [B, `${A}#high`], 2, MAX_REVIEWERS]]);
-  assert.equal(MAX_REVIEWERS, 4);
   // And which variants a dialog leaves out.
   assert.deepEqual(['reviewModel', 'quickModel', 'deepModel', 'language'].map(id => rows[id].unusableVariants), [['persistent'], ['persistent'], ['persistent'], undefined]);
   // That text is an answer that leaves the list as it is: also a single pass where two are usual stays one.

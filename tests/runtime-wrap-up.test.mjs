@@ -70,7 +70,7 @@ test('the report opens with what is in the way, the receipt and the preview say 
     state.second = [at('/src/B.java', 9, 'low')];
 
     // Without --since: the first round.
-    const first = await f.command('pr-review', url), R = reviewId(first), X = azure.state.head;
+    const first = await f.command('pr-review', url), R = reviewId(first);
     assert.match(first, COMPLETE);
     assert.equal(noticeOf(first), 'cannot be wrapped up yet; round 1; commit bbbbbbbbbbbb. In the way: 1 high (F-1); 1 medium (F-2). Not in the way: 1 low (F-3). Fix what is in the way and push, then run /pr-review --since in this conversation. '
       + 'A finding you will not fix can be left out, as long as the comments are not posted: Adjust findings… in the terminal panel, or the comment commands below.');
@@ -121,7 +121,6 @@ test('the report opens with what is in the way, the receipt and the preview say 
       for (const content of [plan.summary.content, ...plan.comments.map(comment => comment.content)]) assert.doesNotMatch(content, WORDS);
     }
     for (const call of f.prompts()) for (const word of ['listWhole', 'openComments', 'unchangedCode', '"round', 'wrap', '結案', '结案', 'discussionId']) assert.ok(!call.text.includes(word), `${call.role} is not sent ${word}`);
-    assert.equal(X, 'b'.repeat(40));
   }
 });
 

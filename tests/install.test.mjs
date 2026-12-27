@@ -133,7 +133,6 @@ test('fresh installation creates one V2 package and preserves existing configura
   for (const name of ['azpr', 'skills', 'agents', 'azpr-v2-backups']) assert.ok(!existsSync(join(s.root, name)));
   assert.equal(statSync(installed(s, 'settings.json')).mode & 0o777, 0o600);
   assert.equal(readFileSync(installed(s, 'LICENSE'), 'utf8'), readFileSync(join(pkg, 'LICENSE'), 'utf8'));
-  assert.equal(Object.hasOwn(JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8')).models, '_help'), false);
 });
 
 test('the closing message names the tested OpenCode release that the installed host.mjs names', () => {
@@ -394,7 +393,6 @@ test('current partial settings merge only missing defaults and preserve existing
   assert.deepEqual(merged.models, { review: { reviewers: ['team/new'], rater: '' }, deep: { reviewers: [], rater: '' }, quick: { reviewers: [], rater: '' } });
   assert.equal(merged.version, 3);
   assert.deepEqual(merged.debug, { enabled: true, directory: '', keepRuns: 20 });
-  for(const key of ['comments','auxiliaryModels','outputRetries']) assert.equal(Object.hasOwn(merged,key),false);
   for (const key of ['enabled', 'outputLanguage', 'custom']) assert.deepEqual(merged[key], partial[key]);
   assert.equal(merged.runTimeoutSeconds, null);
   assert.equal(readFileSync(file, 'utf8'), raw);

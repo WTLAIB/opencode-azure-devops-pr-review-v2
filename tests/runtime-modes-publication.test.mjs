@@ -617,7 +617,6 @@ test('one defect that two shards reported is one finding once the duplicate chec
   const preview = await f.command('pr-comment', '');
   assert.match(preview, /Inline comments prepared: 1\n/);
   assert.match(preview, /high: 1 · medium: 0 · low: 0/);
-  assert.equal(Object.hasOwn(f.sessionsFor('azpr-quick-comment-plan')[0].packet, 'mergeCandidates'), false);
   assert.match(await f.command('pr-comment', '--publish'), /F-1 \(`\/src\/A\.java:1`\): VERIFIED/);
   assert.equal(f.azure.state.threads.length, 2, 'One summary and one inline comment.');
 

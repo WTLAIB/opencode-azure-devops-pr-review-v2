@@ -74,7 +74,7 @@ test('real problems become repair issues first, then per-item skips on the final
   const first = evaluatePlanPage(text, { review: r, assigned });
   assert.ok(first.issues.some(issue => /F-1: body is \d+ characters/.test(issue)));
   assert.ok(first.issues.some(issue => /F-2: path .* is not a changed file/.test(issue)));
-  assert.ok(first.issues.some(issue => /missing: F-1, F-2, F-3/.test(issue)) || first.issues.some(issue => /missing:.*F-3/.test(issue)));
+  assert.ok(first.issues.some(issue => /missing: F-3\.$/.test(issue)));
   const final = evaluatePlanPage(text, { review: r, assigned, final: true });
   assert.deepEqual(final.issues, []);
   assert.deepEqual(final.result.comments.map(c => c.findingId), ['F-1'], 'A long body under the hard limit is kept on the final pass.');

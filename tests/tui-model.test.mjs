@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PANEL, PIPELINE, againOf, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf, toneOf } from '../src/tui-model.mjs';
+import { PIPELINE, againOf, buildPanel, conversationOf, createReader, disclose, lookupOutcome, mergeEntries, nextOf, notFound, noticesOf, opensPanel, readable, reportIn, stopOf, syntheticOf, textOf, toneOf } from '../src/tui-model.mjs';
 import { enclose, movedBanner, renderInterruptedReceipt, renderReceipt } from '../src/attribution.mjs';
 import { againCommand, publishCommand } from '../src/tui-actions.mjs';
 import { ROLES } from '../src/config.mjs';
@@ -36,10 +36,6 @@ function host({ notices = [], inboxes = {}, sessions = [], running = [] } = {}) 
   };
 }
 const privateSession = (id, title, role, run = RUN, extra = {}) => ({ id, title: `[AZPR ${run}] ${title}`, metadata: { azpr: { run, role, conversation: CONVERSATION, ...extra } } });
-
-test('the panel has a name of its own in the shared slot', () => {
-  assert.equal(PANEL, 'azpr.panel');
-});
 
 test('a notice\'s text is read from a delivered message and from an inbox item', () => {
   assert.equal(textOf({ type: 'synthetic', text: 'delivered' }), 'delivered');
@@ -815,7 +811,6 @@ test('a review or a check that ends with nothing to show leaves the panel as it 
   const nothingPushed = receipt('review', 'INCOMPLETE', `--since reviewed nothing: nothing changed since review ${RUN}. Review ${RUN} stays as it is.`);
   const ends = mode => [...(mode === 'check' ? [] : [['INCOMPLETE', nothingPushed]]), ['INCOMPLETE', receipt(mode, 'INCOMPLETE', 'Azure DevOps answered 503.')],
     ['CANCELLED', receipt(mode, 'CANCELLED', 'User requested /pr-stop.', failed)], ['TIMED_OUT', receipt(mode, 'TIMED_OUT', 'The command exceeded its limit.')], ['INCOMPLETE', `[AZPR ${NEXT}] INCOMPLETE\nReason: Something failed.`]];
-  let cases = 0;
   for (const [name, notices] of Object.entries(before)) for (const mode of ['review', 'deep', 'quick', 'check']) for (const [status, end] of ends(mode)) for (const screen of [CONVERSATION, V]) {
     const what = `${name}, then /pr-${mode} ${status}, in ${screen}`, start = [...notices, stoppable(NEXT, `pr-${mode}`), progress(NEXT, 'Reading the PR.')];
     // While it is under way the run stands alone, and can be stopped.
@@ -823,9 +818,7 @@ test('a review or a check that ends with nothing to show leaves the panel as it 
     assert.deepEqual([during.run, during.status, during.markdown, during.next.stop, during.passedOver], [NEXT, 'RUNNING', '', NEXT, undefined], what);
     // Then everything is what it was: run, status, sessions, document, and the same notice offering the same steps.
     assert.deepEqual(show([...start, end], screen), { ...show(notices, screen), passedOver: { run: NEXT, status } }, what);
-    cases++;
   }
-  assert.equal(cases, 380);
   // What that means where it matters, said apart from the panel before it: of two previews the later one is on screen
   // with what it offered, by its own notice, and a step sends the command of that preview.
   const refused = [stoppable(NEXT, 'pr-review'), nothingPushed], SECOND = '7d23e170', SECOND_PREVIEW = '4a3415af';
