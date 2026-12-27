@@ -905,6 +905,39 @@ test('a comment found on the PR without a record of its own is remembered, so it
   assert.equal(azure.callsTo('createThread').length, writes);
 });
 
+test('a comment that only the list read back shows is remembered at once, so its deletion before the next publication is recognized', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  let clock = Date.parse('2026-01-01T00:00:00Z');
+  const now = () => clock;
+  // Every item is on the PR once its create was answered, and no create returns a thread. The first is refused
+  // while the same comment arrives from elsewhere; the answers to the others break off after Azure DevOps created
+  // their threads.
+  let id = 70;
+  azure.state.fail.createThread = call => {
+    azure.state.threads.push({ id: ++id, comments: [{ id: 1, content: call.body.comments[0].content }] });
+    return id === 71 ? azureError(400, 'InvalidArgumentValueException', 'No.') : { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{"id": 7' };
+  };
+  const first = await publishPlan({ run, review, azure: api, attempts, now });
+  assert.deepEqual([first.status, first.counts], ['POSTED', { VERIFIED: 3 }]);
+  // Each marker is recorded with the thread that was read back, whatever its create answered.
+  for (const item of publicationItems(review.plan)) {
+    const thread = azure.state.threads.find(each => each.comments[0].content === item.content);
+    assert.deepEqual([attempts.entries[item.marker]?.state, attempts.entries[item.marker]?.threadId], ['CREATED', thread.id], item.findingId ?? 'summary');
+  }
+  // Someone deletes all three before another publication has listed them.
+  delete azure.state.fail.createThread;
+  azure.state.threads.forEach(deleteOnPr);
+  const writes = azure.callsTo('createThread').length;
+  // One minute later, and once the time in which an unknown outcome is not sent again has passed.
+  for (const minutes of [1, 15]) {
+    clock += minutes * 60 * 1000;
+    assert.deepEqual((await publishPlan({ run, review, azure: api, attempts, now })).counts, { DELETED: 3 }, `${minutes} more minute(s)`);
+  }
+  assert.equal(azure.callsTo('createThread').length, writes, 'No deleted comment is posted again.');
+});
+
 test('a reply that quotes the summary, marker and all, changes neither the summary\'s thread nor its text in the records', async t => {
   const azure = fakeAzure();
   const { review } = await plannedReview(t, azure);
