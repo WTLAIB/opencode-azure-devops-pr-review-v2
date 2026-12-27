@@ -399,13 +399,14 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     },
     /**
      * Remove the oldest reviews on disk beyond the limit; returns evicted IDs.
-     * `inUse(id)` names reviews a command is working on, which stay.
+     * `inUse(id)` names reviews a command is working on, which stay. So does one that cannot be removed, and the
+     * ones after it go all the same.
      */
     async enforceLimit(inUse = () => false) {
       const reviews = await listReviews();
       const evicted = [];
       for (const review of reviews.slice(0, Math.max(0, reviews.length - limit))) {
-        if (!inUse(review.id) && await removeReview(review)) evicted.push(review.id);
+        if (!inUse(review.id) && await removeReview(review).catch(() => false)) evicted.push(review.id);
       }
       return evicted;
     },

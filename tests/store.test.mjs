@@ -148,6 +148,21 @@ test('a review over the limit that cannot be removed takes no other review with 
   assert.deepEqual(await store.sweep(), [data.directory]);
 });
 
+test('a review over the limit that cannot be removed while the process runs keeps no later one from being evicted', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory, limit: 2 });
+  for (const [id, day] of [['aaaaaaaa', 1], ['bbbbbbbb', 2], ['cccccccc', 3], ['dddddddd', 4]]) await store.save(review(id, `2026-01-0${day}T00:00:00Z`));
+  const refused = join(store.dirs.reviews, 'aaaaaaaa.json');
+  const restore = replaced(t, fsPromises, 'rm', original => async (path, ...rest) => {
+    if (path === refused) throw Object.assign(new Error('Fixture removal refused'), { code: 'EACCES' });
+    return original(path, ...rest);
+  });
+  try {
+    assert.deepEqual(await store.enforceLimit(), ['bbbbbbbb']);
+    assert.deepEqual((await readdir(store.dirs.reviews)).sort(), ['aaaaaaaa.json', 'cccccccc.json', 'dddddddd.json']);
+  } finally { restore(); }
+});
+
 test('evicted reviews are reported once for session cleanup', async t => {
   const directory = await root(t);
   const removed = [];
