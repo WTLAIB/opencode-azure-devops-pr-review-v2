@@ -249,7 +249,7 @@ function changeBlocks(rows, foldRepeats) {
  * folded to one line naming the hunk they repeat and the values that differ.
  * @param {string} baseText
  * @param {string} headText
- * @param {{before?: number, after?: number, headerReach?: number, titleReach?: number, foldRepeats?: number}} options
+ * @param {{before?: number, after?: number, foldRepeats?: number}} options
  */
 export function diffHunks(baseText, headText, options = {}) {
   const { before, after, headerReach, titleReach, foldRepeats } = { ...DIFF_DEFAULTS, ...options };
@@ -265,7 +265,7 @@ export function diffHunks(baseText, headText, options = {}) {
     windows.push({ first: block.start, end: block.end });
   }
   const hunks = windows.map(({ first, end }) => {
-    const header = enclosingLine(rows, first, Math.max(headerReach, titleReach));
+    const header = enclosingLine(rows, first, titleReach);
     let start = Math.max(0, first - before);
     if (header >= 0 && first - header <= headerReach) start = Math.min(start, header);
     const stop = Math.min(rows.length - 1, end + after);

@@ -1088,7 +1088,7 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
    * settings can be used by now: settings that this process's own setup did not save (another process's, or an
    * edit) are read after a restart, as always.
    */
-  const registerPlaceholders = (taken = new Set()) => context.command.transform(editor => {
+  const registerPlaceholders = taken => context.command.transform(editor => {
     // Adding a command replaces the one that has its name: a name another plugin took meanwhile stays its own.
     for (const name of Object.keys(COMMANDS)) if (!taken.has(name)) editor.add({ name, description: PLACEHOLDER_DESCRIPTION, async execute(event) {
       const now = await settingsProblem(path);

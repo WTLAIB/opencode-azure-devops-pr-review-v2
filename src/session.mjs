@@ -48,19 +48,6 @@ function admission(context, sessionID, operation) {
   return promise;
 }
 
-function modelRef(value) {
-  if (record(value) && textValue(value.providerID) && textValue(value.id)) {
-    return { providerID: value.providerID, id: value.id, ...(value.variant === undefined ? {} : { variant: value.variant }) };
-  }
-  if (typeof value === 'string') {
-    const hash = value.indexOf('#'), base = hash < 0 ? value : value.slice(0, hash), slash = base.indexOf('/');
-    if (slash > 0 && slash < base.length - 1 && hash !== value.length - 1) {
-      return { providerID: base.slice(0, slash), id: base.slice(slash + 1), ...(hash < 0 ? {} : { variant: value.slice(hash + 1) }) };
-    }
-  }
-  throw new Error('[AZPR] A V2 provider/model reference is required.');
-}
-
 function sameModel(actual, expected) {
   return actual?.providerID === expected.providerID && actual?.id === expected.id &&
     (actual?.variant ?? 'default') === (expected.variant ?? 'default');
@@ -89,21 +76,19 @@ async function conversationLocation(api, origin, signal) {
  * would know it. `onLate` then receives it, when it is the session this call
  * asked for, so that the caller can delete it.
  */
-export async function createReviewSession(context, { origin, title, role, model, permissions, metadata, signal, onLate }) {
+export async function createReviewSession(context, { origin, title, role, model, metadata, signal, onLate }) {
   const api = sessionApi(context, ['create', 'get']);
   if (!textValue(origin) || !textValue(role) || !textValue(title)) throw new Error('[AZPR] Incomplete review session identity.');
-  const selectedModel = modelRef(model);
   const location = await conversationLocation(api, origin, signal);
   const requested = made => record(made) && textValue(made.id) && made.id !== origin && (made.parentID ?? null) === null &&
-    made.agent === role && sameModel(made.model, selectedModel) &&
+    made.agent === role && sameModel(made.model, model) &&
     (location === undefined || !record(made.location) || made.location.directory === location.directory);
   let creating, made;
   try {
     made = await cancellable(() => (creating = Promise.resolve(api.create({
-      title, agent: role, model: selectedModel,
+      title, agent: role, model,
       ...(location === undefined ? {} : { location }),
       ...(metadata === undefined ? {} : { metadata }),
-      ...(permissions === undefined ? {} : { permissions }),
     }))), signal);
   } catch (error) {
     if (onLate) creating?.then(late => { if (requested(late)) onLate(late); }).catch(() => {});
@@ -337,7 +322,6 @@ export const splitsWork = failureClass => failureClass === 'overflow' || failure
 export async function requestReview(context, { sessionID, text, role, model, metadata, signal, retriedFailures, since, settled, onUsage }) {
   const api = sessionApi(context, ['prompt', 'wait', 'context', 'get']);
   if (!textValue(sessionID) || !textValue(text) || !textValue(role)) throw new Error('[AZPR] A session, role and literal prompt are required.');
-  const selectedModel = modelRef(model);
   const admitted = await cancellable(() => admission(context, sessionID,
     () => api.prompt({ sessionID, text, ...(metadata === undefined ? {} : { metadata }), delivery: 'steer', resume: true })), signal);
   if (!record(admitted) || !textValue(admitted.id) || admitted.sessionID !== sessionID || admitted.type !== 'user' ||
@@ -453,8 +437,8 @@ export async function requestReview(context, { sessionID, text, role, model, met
   if ([...between, ...steps].some(message => FOREIGN_MESSAGE_TYPES.includes(message?.type))) {
     throw changed('[AZPR] The session received another message during this turn; its output cannot be assigned to the authorized request.');
   }
-  if (session.agent !== role || !sameModel(session.model, selectedModel) ||
-      assistants.some(message => message.agent !== role || !sameModel(message.model, selectedModel))) {
+  if (session.agent !== role || !sameModel(session.model, model) ||
+      assistants.some(message => message.agent !== role || !sameModel(message.model, model))) {
     throw responseError('[AZPR] Reviewer agent or model binding changed; no output was accepted.', answer);
   }
   if (!final || turn.at(-2) !== final || !Array.isArray(final.content) || !Number.isFinite(final.time?.completed) ||

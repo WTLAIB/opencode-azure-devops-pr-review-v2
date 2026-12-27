@@ -59,14 +59,13 @@ const stages = {
   rating: { slot: 'rater', prompt: 'rating', format: 'rating', kind: 'rating', order: 3, label: 'Severity rating', tools: 'repository' },
   'comment-plan': { slot: 0, prompt: 'comment-plan', format: 'comment-plan', comment: true, label: 'Comment plan' },
 };
-const STAGES = Object.freeze({ review: stages, deep: stages, quick: stages });
 export const roleFor = (mode, stage) => `azpr-${mode}-${stage}`;
-export const ROLES = Object.freeze(Object.fromEntries(MODES.flatMap(mode => Object.entries(STAGES[mode]).map(([stage, spec]) =>
+export const ROLES = Object.freeze(Object.fromEntries(MODES.flatMap(mode => Object.entries(stages).map(([stage, spec]) =>
   [roleFor(mode, stage), Object.freeze({ ...spec, mode, stage })]))));
 // Roles that no longer exist: those of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified
 // review saved by 0.4.x. Sessions that saved reviews still name stay AZPR's private sessions.
 const RETIRED_ROLES = Object.freeze(['review', 'deep'].flatMap(mode => ['functional', 'risk', 'verifier', 'comment-plan-verified'].map(stage => roleFor(mode, stage))));
-export const PROMPTS = Object.freeze([...new Set(['common', 'comment-policy', ...MODES.flatMap(mode => Object.values(STAGES[mode]).map(spec => spec.prompt))])]);
+export const PROMPTS = Object.freeze([...new Set(['common', 'comment-policy', ...Object.values(stages).map(spec => spec.prompt)])]);
 /** The reviewer roles a mode's settings use, in list order: one per entry of models.<mode>.reviewers. */
 export const reviewerRoles = (settings, mode) => settings.models[mode].reviewers.map((_, slot) => roleFor(mode, REVIEWER_STAGES[slot]));
 export const commentRole = role => ROLES[role]?.comment === true;
@@ -176,8 +175,7 @@ function integer(value, at, min, max) {
 /** Whether a value is a model reference as settings take one: provider/model, optionally #variant; no placeholder. */
 export const isModelReference = value => typeof value === 'string' && value.length <= 512 &&
   /^[A-Za-z0-9][A-Za-z0-9._:-]*\/[A-Za-z0-9][A-Za-z0-9._:@/+=-]*(?:#[A-Za-z0-9][A-Za-z0-9._-]*)?$/.test(value) && !/REPLACE_|YOUR_PROVIDER|YOUR_MODEL/.test(value);
-function model(value, at, optional = false) {
-  if (optional && value === '') return '';
+function model(value, at) {
   if (!isModelReference(value)) throw new Error(`${at}: select an actual provider/model ID from opencode models, optionally with a variant as provider/model#variant; do not use a display name or placeholder.`);
   return value;
 }

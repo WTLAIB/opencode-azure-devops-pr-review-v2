@@ -108,9 +108,9 @@ export function severitySets(eligible) {
  * (`boundedGroups`), so a finding without such a partner can be in no group
  * that is used: with several pages nothing is read or asked for it.
  */
-export function pairable(eligible, size = PAGE_CHARACTERS) {
+export function pairable(eligible) {
   const sized = eligible.map(finding => ({ finding, at: parseLocation(finding.location), length: JSON.stringify(finding).length }));
-  const together = (a, b) => a !== b && a.finding.severity === b.finding.severity && a.length + b.length <= size &&
+  const together = (a, b) => a !== b && a.finding.severity === b.finding.severity && a.length + b.length <= PAGE_CHARACTERS &&
     (a.at.path !== b.at.path || a.at.start > b.at.end || b.at.start > a.at.end);
   return sized.filter(a => sized.some(b => together(a, b))).map(({ finding }) => finding);
 }
@@ -120,7 +120,7 @@ export function pairable(eligible, size = PAGE_CHARACTERS) {
  * consecutive parts of two or more findings, each planned as a group of its
  * own, so that no place is dropped; a single finding left over stays alone.
  */
-export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
+export function boundedGroups(groups, findings) {
   const length = new Map(findings.map(finding => [finding.id, JSON.stringify(finding).length]));
   const bounded = [];
   for (const ids of groups) {
@@ -128,7 +128,7 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
     for (const id of ids) {
       const own = length.get(id) ?? 0;
       // A part that the next finding would overfill ends here; one finding alone is no part and is planned by itself.
-      if (part.length && characters + own > size) { if (part.length > 1) bounded.push(part); part = []; characters = 0; }
+      if (part.length && characters + own > PAGE_CHARACTERS) { if (part.length > 1) bounded.push(part); part = []; characters = 0; }
       part.push(id); characters += own;
     }
     if (part.length > 1) bounded.push(part);
@@ -140,7 +140,7 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
  * Planning pages that keep each candidate group on one page (`boundedGroups` has made each fit one).
  * @returns {{pages: object[][], offered: string[][]}}
  */
-export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, maxItems = PLANNING_FINDINGS_PER_PAGE) {
+export function candidatePages(findings, candidates) {
   const byId = new Map(findings.map(finding => [finding.id, finding]));
   const groupOf = new Map(candidates.flatMap(ids => ids.map(id => [id, ids])));
   const units = [], placed = new Set();
@@ -154,7 +154,7 @@ export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, max
   let page = [], characters = 0;
   for (const unit of units) {
     const length = unit.reduce((sum, member) => sum + JSON.stringify(member).length, 0);
-    if (page.length && (characters + length > size || page.length + unit.length > maxItems)) { pages.push(page); page = []; characters = 0; }
+    if (page.length && (characters + length > PAGE_CHARACTERS || page.length + unit.length > PLANNING_FINDINGS_PER_PAGE)) { pages.push(page); page = []; characters = 0; }
     page.push(...unit); characters += length;
   }
   if (page.length) pages.push(page);
@@ -548,7 +548,7 @@ function placeComments(run, review, azure, head) {
  *   earlier version, since nothing posted is ever changed. The result then
  *   counts the other AZPR comments on the PR (`otherComments`).
  */
-export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), settleMs = UNCERTAIN_SETTLE_MS, only, compare = false, automatic = false }) {
+export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), only, compare = false, automatic = false }) {
   const items = publicationItems(review.plan).filter(item => !only || only.has(item.marker));
   const ledger = review.publication ??= new Map();
   const current = await azure.versions(run, review.snapshot);
@@ -590,7 +590,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
       // Azure DevOps returned a thread for it; a lagging thread list is no reason to send it again,
       // and a comment someone deleted on the PR stays deleted (read-back reports it).
       record(item, { state: 'POSTED', threadId: earlier.threadId, earlierAttempt: earlier.review ?? true, ...sentBefore(earlier) });
-    } else if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= settleMs)) {
+    } else if (earlier?.state === 'SENDING' && !(now() - Date.parse(earlier.at) >= UNCERTAIN_SETTLE_MS)) {
       record(item, { state: 'UNCERTAIN', error: `An earlier attempt (${earlier.at}) has an unknown outcome.`, ...sentBefore(earlier) });
     } else continue;
     settled.add(item.marker);
@@ -689,7 +689,7 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   const succeeded = counted.filter(state => ['VERIFIED', 'ALREADY_PRESENT', 'POSTED', 'DELETED'].includes(state)).length;
   const status = !counted.length && items.length ? 'NOTHING_TO_POST' : succeeded === counted.length ? 'POSTED' : succeeded ? 'PARTIALLY_POSTED' : 'FAILED';
   const uncertain = states.filter(state => state === 'UNCERTAIN').length;
-  const reason = halted || (uncertain ? `${uncertain} item(s) may still be created by an earlier attempt whose outcome is unknown; they are not posted again until their marker appears or ${Math.round(settleMs / 60000)} minutes have passed since that attempt. Run the same command again later.` : undefined);
+  const reason = halted || (uncertain ? `${uncertain} item(s) may still be created by an earlier attempt whose outcome is unknown; they are not posted again until their marker appears or ${Math.round(UNCERTAIN_SETTLE_MS / 60000)} minutes have passed since that attempt. Run the same command again later.` : undefined);
   // The other AZPR comments on the PR, counted by thread: a comment for several places has two markers and
   // a reply may quote another thread's, so a thread is another comment when none of the markers it holds is
   // a marker of this preview. That does not depend on the order of the threads.

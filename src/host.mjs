@@ -292,14 +292,14 @@ export function isUntitledSession(session) {
 export const HOST_FACT_SOURCES = Object.freeze(['core/date', 'core/environment']);
 
 /**
- * A request's system parts with the instructions part rebuilt from the sources named in `keep`. OpenCode 2.3.0
+ * A request's system parts with the instructions part rebuilt from the sources named in `HOST_FACT_SOURCES`. OpenCode 2.3.0
  * to the tested version build that part from sources, join their texts with a blank line and keep each source as
  * `{ key, text }` in the part's `metadata.experimental.instructions`, a field the host marks as experimental.
  * Returns `{ system, removed }` (the sources that were left out, in their order), or null where no part has that
  * shape, more than one has it, or its text is not what its sources give: nothing can be told apart then, and
  * the caller leaves the request as it is.
  */
-export function withoutPlaceInstructions(system, keep = HOST_FACT_SOURCES) {
+export function withoutPlaceInstructions(system) {
   // The parts are plain data as the host builds them, and are looked at as such (see `ownFields`): the list, a
   // part, its metadata and what that holds, and each source. The part is made anew from what these hold of
   // their own, so nothing a hook added to one of them in plain sight is lost with it; a part that is no plain
@@ -318,7 +318,7 @@ export function withoutPlaceInstructions(system, keep = HOST_FACT_SOURCES) {
   const text = held => held.fields.get('text');
   if (fields.get('type') !== 'text' || typeof fields.get('text') !== 'string' || !sources.every(held => held.fields && typeof held.fields.get('key') === 'string' && typeof text(held) === 'string') ||
       fields.get('text') !== sources.map(text).join('\n\n')) return null;
-  const kept = sources.filter(held => keep.includes(held.fields.get('key'))), gone = sources.filter(held => !keep.includes(held.fields.get('key'))), removed = gone.map(held => held.source);
+  const kept = sources.filter(held => HOST_FACT_SOURCES.includes(held.fields.get('key'))), gone = sources.filter(held => !HOST_FACT_SOURCES.includes(held.fields.get('key'))), removed = gone.map(held => held.source);
   if (!removed.length) return { system, removed };
   // A source that goes takes with it whatever it holds, so only one that holds nothing but the host's key and
   // text; and where no source is kept the part goes too, so only a part that holds nothing but what the host

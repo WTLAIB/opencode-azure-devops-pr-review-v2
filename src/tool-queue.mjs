@@ -33,7 +33,7 @@ export function createToolQueue({ concurrency = 3, timeoutMs = 120000 } = {}) {
   function acquire(signal) {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
     return new Promise((resolve, reject) => {
-      const entry = { resolve, reject, cleanup: () => {} };
+      const entry = { resolve, cleanup: () => {} };
       if (signal) {
         const onAbort = () => {
           const index = waiting.indexOf(entry);

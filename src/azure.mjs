@@ -463,10 +463,10 @@ export function proxyLabel(proxy) {
  * (Bun's fetch; see host.mjs). Extra CA certificates join the built-in roots,
  * because `tls.ca` alone replaces them.
  */
-export function fetchTransport({ proxy = '', caCertificates = [], verifyTls = true } = {}, roots = rootCertificates) {
+export function fetchTransport({ proxy = '', caCertificates = [], verifyTls = true } = {}) {
   return {
     ...(proxy ? { proxy } : {}),
-    ...(!verifyTls ? { tls: { rejectUnauthorized: false } } : caCertificates.length ? { tls: { ca: [...roots, ...caCertificates] } } : {}),
+    ...(!verifyTls ? { tls: { rejectUnauthorized: false } } : caCertificates.length ? { tls: { ca: [...rootCertificates, ...caCertificates] } } : {}),
   };
 }
 

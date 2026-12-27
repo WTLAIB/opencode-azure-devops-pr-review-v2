@@ -34,13 +34,12 @@ function host(overrides = {}) {
   return { context, calls };
 }
 
-test('V2 creation binds exact agent/model and preserves supplied session permission denials', async () => {
+test('V2 creation binds exact agent/model', async () => {
   const { context, calls } = host();
-  const permissions = [{ action: 'shell', resource: '*', effect: 'deny' }];
-  const made = await createReviewSession(context, { origin: 'ses_origin', title: 'review', role: 'azpr-review-functional', model: 'example/model/path', permissions });
+  const made = await createReviewSession(context, { origin: 'ses_origin', title: 'review', role: 'azpr-review-functional', model });
   assert.equal(made.id, sessionID);
   assert.deepEqual(calls, [{ name: 'get', args: [{ sessionID: 'ses_origin' }] },
-    { name: 'create', args: [{ title: 'review', agent: 'azpr-review-functional', model, permissions }] }]);
+    { name: 'create', args: [{ title: 'review', agent: 'azpr-review-functional', model }] }]);
 });
 
 test('V2 creation makes a session of its own at the conversation\'s location, with the given metadata and no parent', async () => {

@@ -232,8 +232,8 @@ export function createSetup(host) {
     const rows = id => rowOf(status, id);
     const answers = {}, shown = {};
     let problem = '';
-    const ask = async (id, row = rows(id)) => {
-      const answer = await askText({ ...row, description: withProblem(problem, row.description) }, answers[id] ?? row.current ?? '');
+    const ask = async id => {
+      const row = rows(id), answer = await askText({ ...row, description: withProblem(problem, row.description) }, answers[id] ?? row.current ?? '');
       problem = '';
       if (answer === undefined) return false;
       answers[id] = answer.value;

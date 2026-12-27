@@ -11,8 +11,7 @@ import { constants as fsConstants } from 'node:fs';
 import { mkdtemp, open, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { createReviewSession, requestReview, interruptSession, appendReport, classifyFailure, retryEvidence } from './session.mjs';
 import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem, roleShell } from './config.mjs';
@@ -33,7 +32,6 @@ import { createReviewStore, createReviewWrites, savePerformance, stateRoot, proc
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { literalPath, stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
-const DEFAULT_DIR = dirname(fileURLToPath(import.meta.url));
 const text = v => typeof v === 'string' && v.trim().length > 0;
 const clone = v => JSON.parse(JSON.stringify(v));
 const errorText = e => e instanceof Error ? e.message : typeof e?.message === 'string' ? e.message : 'OpenCode SDK operation failed.';
@@ -135,7 +133,7 @@ function completedText(text) {
  * Returns the function that unloads it; its `settingsDrift()` says whether the settings file and the PAT
  * file are still what was loaded (not for settings that are switched off, which load nothing).
  */
-export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, options = {}) {
+export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   const settingsPath = options.settingsPath ?? join(baseDirectory, 'settings.json');
   const runs = new Map();           // run ID -> active run
   const grants = new Map();         // private session ID -> grant

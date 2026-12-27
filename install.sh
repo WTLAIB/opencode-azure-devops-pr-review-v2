@@ -59,27 +59,18 @@ lock=$root/.azpr-v2-install.lock
 mkdir "$lock" 2>/dev/null || die "Installation lock exists: $lock"
 stage=
 success=0
+installed=0
+target=plugins/azpr-v2
 
 cleanup() {
   rc=$?
   recovery_required=0
   trap - EXIT HUP INT TERM
   if [ "$success" -ne 1 ] && [ -n "$stage" ] && [ -d "$stage" ]; then
-    if [ -f "$stage/installed" ]; then
-      while IFS= read -r rel; do
-        [ -n "$rel" ] && rm -rf -- "$root/$rel"
-      done < "$stage/installed"
-    fi
-    if [ -f "$stage/moved" ]; then
-      while IFS= read -r rel; do
-        if [ -e "$stage/previous/$rel" ] || [ -L "$stage/previous/$rel" ]; then
-          mkdir -p "$(dirname -- "$root/$rel")"
-          if ! mv -- "$stage/previous/$rel" "$root/$rel"; then
-            recovery_required=1
-            printf 'Restore manually: %s\n' "$stage/previous/$rel" >&2
-          fi
-        fi
-      done < "$stage/moved"
+    if [ "$installed" -eq 1 ]; then rm -rf -- "$root/$target"; fi
+    if [ -e "$stage/previous/$target" ] && ! mv -- "$stage/previous/$target" "$root/$target"; then
+      recovery_required=1
+      printf 'Restore manually: %s\n' "$stage/previous/$target" >&2
     fi
   fi
   if [ "$recovery_required" -eq 0 ]; then
@@ -120,7 +111,6 @@ for name in $command_names; do
   done
 done
 
-target=plugins/azpr-v2
 if [ -e "$root/$target" ]; then
   [ "$replace" -eq 1 ] || die "Target exists: $root/$target. Use --replace to replace this V2 integration without an installation backup."
   [ -d "$root/$target" ] && [ -f "$root/$target/runtime.mjs" ] &&
@@ -156,15 +146,12 @@ fi
 python3 -I "$src/scripts/merge-settings.py" "$src/config/settings.example.json" "$settings_source" "$stage/new/plugins/azpr-v2/settings.json"
 chmod 600 "$stage/new/plugins/azpr-v2/settings.json"
 
-: > "$stage/moved"
-: > "$stage/installed"
 if [ -e "$root/$target" ]; then
   mkdir -p "$stage/previous/plugins"
-  printf '%s\n' "$target" >> "$stage/moved"
   mv -- "$root/$target" "$stage/previous/$target"
 fi
 mkdir -p "$root/plugins"
-printf '%s\n' "$target" >> "$stage/installed"
+installed=1
 mv -- "$stage/new/$target" "$root/$target"
 success=1
 # Informational output only; an unwritable output must not fail a completed install.

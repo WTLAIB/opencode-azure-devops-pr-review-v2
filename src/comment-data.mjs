@@ -31,15 +31,15 @@ export function textPages(text, size = PAGE_CHARACTERS) {
 }
 
 /**
- * The rows of a text's pages file: `{"start","end","text"}` in JSON, one per line, each at most `limit`
+ * The rows of a text's pages file: `{"start","end","text"}` in JSON, one per line, each at most `ROW_CHARACTERS`
  * characters as written. Escaping makes a row longer than its text by an amount that depends on the text, so a
  * row takes as much text as fits. Offsets are UTF-16 positions in the text; a surrogate pair is never split,
  * and a row ends at a line break where one lies in its second half.
  */
-export function pageRows(text, limit = ROW_CHARACTERS) {
+export function pageRows(text) {
   const rows = [];
   for (let start = 0; start < text.length;) {
-    let size = Math.min(text.length - start, limit), end, row;
+    let size = Math.min(text.length - start, ROW_CHARACTERS), end, row;
     for (;;) {
       end = start + size;
       if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
@@ -48,8 +48,8 @@ export function pageRows(text, limit = ROW_CHARACTERS) {
       // to find, and looking through all of it for every row would cost its length times its rows.
       if (end < text.length) for (let at = end - 1; at >= start + size / 2; at--) if (text.charCodeAt(at) === 10) { end = at + 1; break; }
       row = json({ start, end, text: text.slice(start, end) });
-      if (row.length <= limit || size <= 1) break;
-      size = Math.max(1, Math.min(size - 1, Math.floor((end - start) * limit / row.length) - 8));
+      if (row.length <= ROW_CHARACTERS || size <= 1) break;
+      size = Math.max(1, Math.min(size - 1, Math.floor((end - start) * ROW_CHARACTERS / row.length) - 8));
     }
     rows.push(row);
     start = end;
