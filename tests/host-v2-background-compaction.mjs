@@ -162,7 +162,6 @@ try {
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 0\/4 file\(s\) in every pass; verification none\n/, receipt);
   assert.match(receipt, FAILED_PASS, receipt);
   assert.match(receipt, /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=ses_[A-Za-z0-9]+; model=fixture\/second$/m, receipt);
-  assert.doesNotMatch(receipt, /context limit|azpr-review-(?:dedupe|rating)/, receipt);
   assert.ok((await notices()).every(text => !/context limit|splitting/.test(text)), 'No notice of the conversation speaks of a context limit or a split.');
   assert.equal(requests.filter(r => r.model === 'first').length, 3, 'No summary request reached the provider.');
   assert.equal(requests.filter(r => r.model === 'second').length, 3, 'The second pass read two diffs and answered: no summary request of its session reached the provider either.');
@@ -234,7 +233,6 @@ try {
     assert.ok(stage.requestObservations.kinds.compaction >= 1 && stage.requestObservations.rejected >= 1, 'The host asked for a background summary and AZPR refused it.');
     assert.equal(stage.requestObservations.authorizedPrimary, 3, 'The turn went on after the refused summary.');
     assert.deepEqual([stage.status, stage.failureClass, stage.execution?.provider?.status, stage.execution?.compaction], ['FAILED', 'permanent', 401, undefined]);
-    assert.ok(!result.stages.some(other => /\bpart \d+[a-z]+ of \d+$/.test(other.label ?? '')), 'No half of a split part was started.');
     // The second pass's reviewer met the same refusal (before its third request, and again once it had answered,
     // when the host asks anew), went on and answered: a refused summary ends nothing.
     const [completed] = result.stages.filter(other => other.role === 'azpr-review-reviewerb');

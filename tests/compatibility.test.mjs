@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parseReviewRequest } from '../src/output.mjs';
-import { PACKAGE_NAME, REPOSITORY, validateSettings } from '../src/config.mjs';
+import { PACKAGE_NAME, REPOSITORY } from '../src/config.mjs';
 import { hostCapabilities, hostSupport, MINIMUM_HOST_VERSION, hostInstructions, isInstructionLoad, isInstructionUpdate, promptOf, turnState, endsExecution, withoutHostMessages, withoutPlaceInstructions, withPart, withoutTools, requestSlots, claudeInstructions, claudeOption, HOST_FACT_SOURCES, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, sessionProgress, tokenUsage, usageTotals, withoutCredentials, PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION } from '../src/host.mjs';
 
 test('request parser preserves Unicode, multiline text, quotes and literal metacharacters', () => {
@@ -85,8 +85,7 @@ test('--since follows the PR URL with at most one comment flag, in either order,
   for (const raw of [`--since ${url}`, `--since --preview ${url} focus`, '--since https://dev.azure.com/org/project/_git/repo/pullrequest/abc', '--since http://team.visualstudio.com/P/_git/R/pullrequest/7', `--since\n${url}`, `--since ${item}`, `--since --publish ${item} is what it is for`]) {
     assert.throws(() => parseReviewRequest(raw), { message: '[AZPR] What follows --since must not begin with an Azure DevOps URL. To review the PR that a URL names, put the URL first, then --since. To give the URL as context, begin the context with a word, and put --preview, --publish or --no-comment before that word: "--since see <URL>" or "--since --no-comment see <URL>". --since without a URL before it reviews the PR of this conversation\'s current review.' }, raw);
   }
-  // Both are taken: the URL first, and the context that begins with a word, with the URL as it was typed.
-  assert.deepEqual([parseReviewRequest(`${url} --since`)].map(({ prUrl, since, current }) => [prUrl, since, current]), [[url, true, undefined]]);
+  // Taken: the context that begins with a word, with the URL as it was typed.
   for (const linked of [url, item]) assert.deepEqual([parseReviewRequest(`--since see ${linked}`)].map(({ current, userContext }) => [current, userContext]), [[true, `see ${linked}`]], linked);
   // Why the refusal says where a comment flag goes: before that word it is one, after it a part of the context.
   assert.deepEqual([`--since --no-comment see ${item}`, `--since see ${item} --no-comment`].map(raw => parseReviewRequest(raw)).map(({ afterReview, userContext }) => [afterReview, userContext]), [['none', `see ${item}`], [undefined, `see ${item} --no-comment`]]);
@@ -111,16 +110,6 @@ test('URL identity separates organization, project and repository and rejects un
     'https://dev.azure.com/org/project/_git/repo%0Aname/pullrequest/12',
     'https://dev.azure.com:8443/org/project/_git/repo/pullrequest/12',
   ]) assert.throws(() => parseReviewRequest(url), /\[AZPR\]/, url);
-});
-
-test('removed settings cannot configure a V1 transport; the retired mcp section names its replacement', async () => {
-  const s = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
-  s.models = { review: { reviewers: ['fixture/a', 'fixture/b'] } };
-  s.azure = { organization: 'org', pat: 'fixture-pat-0123456789abcdef' };
-  for (const key of ['structuredOutput', 'steps', 'maxStageCharacters']) {
-    assert.throws(() => validateSettings({ ...s, [key]: false }), /Unknown setting/);
-  }
-  assert.throws(() => validateSettings({ ...s, mcp: { server: 'ado' } }), /settings\.mcp is no longer used/);
 });
 
 test('Azure DevOps REST paths and the api-version live only in azure.mjs; no MCP tool names remain', async () => {

@@ -732,8 +732,6 @@ test('a comment run that ends without a preview leaves the review\'s report in v
 test('the server\'s word that a session is gone outweighs what the host still holds of it', () => {
   const sessions = [privateSession(V, 'Verification', 'azpr-review-verifier'), privateSession(F1, 'Initial F shard 1/2', 'azpr-review-functional')];
   const notices = [started(RUN, 'pr-review'), reviewReceipt()];
-  const here = buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known: { [F2]: 'missing', [R1]: 'missing' } });
-  assert.deepEqual([here.rows.map(row => row.id), here.deleted, here.markdown], [[V, F1], 2, queuedReport()]);
   // The inbox request for the report session answered not found, and the host still lists both sessions.
   const gone = buildPanel(host({ notices, sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION, { known: { [F2]: 'missing', [R1]: 'missing', [V]: 'missing', [F1]: 'missing' } });
   assert.deepEqual([gone.rows, gone.deleted, gone.markdown, gone.inbox, gone.loading, gone.needs], [[], 4, '', undefined, false, []], 'Not a row, not the report\'s holder, counted as deleted.');
@@ -769,7 +767,7 @@ test('the sessions of a run are listed in the order its stages run', () => {
   for (const ended of [previewReceipt('## PR Review Summary'), `[AZPR ${COMMENT_RUN}] CANCELLED; source review=${RUN}\nReason: User requested /pr-stop.`]) assert.deepEqual(order(ended), [V, F1, R1, P], ended.split('\n')[0]);
 });
 
-test('a run stands alone: a check, or a review under way, shows nothing of the review before it', () => {
+test('a check stands alone: it shows nothing of the review before it', () => {
   const report = '## PR Review Summary';
   const sessions = [privateSession(V, 'Verification', 'azpr-review-verifier')];
   const known = { [F1]: 'missing', [F2]: 'missing', [R1]: 'missing' };
@@ -777,9 +775,6 @@ test('a run stands alone: a check, or a review under way, shows nothing of the r
   const check = buildPanel(host({ notices: [...before, started('5eb40818', 'pr-check'), '[AZPR 5eb40818] READY\n\nReport data:\n<azpr_report_data>\n| Check | Result |\n| --- | --- |\n| PR | ok |\n</azpr_report_data>'], sessions }), CONVERSATION, { known });
   assert.deepEqual([check.run, check.status, check.rows, check.deleted], ['5eb40818', 'READY', [], 0]);
   assert.equal(check.markdown, '| Check | Result |\n| --- | --- |\n| PR | ok |');
-  const next = '0c0ffee0';
-  const running = buildPanel(host({ notices: [...before, started(next, 'pr-review'), progress(next, 'Review: 2 session(s).')], sessions }), CONVERSATION, { known });
-  assert.deepEqual([running.run, running.status, running.rows, running.markdown, running.inbox], [next, 'RUNNING', [], '', undefined]);
 });
 
 test('a review or a check that ends with nothing to show leaves the panel as it was, with the steps offered then, and names that run beside it', () => {

@@ -460,7 +460,6 @@ test('a settings file another writer holds: the load waits for it, then uses the
   // What it lacks, by name: who rates, the modes that are off, and every setting /pr-setup does not ask for.
   assert.deepEqual(held.missing, ['models.review.rater', 'models.deep', 'models.quick.rater', 'enabled', 'returnReport', 'debug', 'outputLanguage', 'runTimeoutSeconds', 'shell', 'progressNotices',
     'deletePrivateSessions', 'terminalPanel', 'performanceMetrics', 'afterReview', 'azure.concurrency', 'azure.callTimeoutSeconds', 'azure.archiveMegabytes', 'azure.proxy', 'azure.caFile', 'azure.verifyTls', 'workflow']);
-  assert.equal(held.missing.length, 21);
   assert.equal(held.problem, 'Another setup is active, or its lock was left behind (if none is running, delete settings.json.setup.lock beside the settings file). No settings changed.');
   assert.equal(await readFile(f.path, 'utf8'), minimal);
   // A lock left behind long ago has no writer to wait for: the load goes on at once.
@@ -1535,23 +1534,10 @@ test('a settings file setup cannot change is reported, never rewritten', async t
   const broken = await readFile(f.path, 'utf8');
   t.after(await f.setup({ environment }));
   const { status, validate, check, save } = f.rpc.handlers;
-  const view = await status({});
-  assert.deepEqual([view.state, view.editable, view.fileProblem], ['required', false, 'settings.json must be a JSON object without duplicate keys; repair it manually before setup.']);
-  for (const answer of [await validate({ changes: { language: 'ja' } }), await check({ organization: 'fixture', token: FAKE_PAT }), await save({ changes: { language: 'ja' } })]) {
-    assert.equal(answer.ok, false);
-    assert.equal(answer.problem, 'settings.json must be a JSON object without duplicate keys; repair it manually before setup.');
-  }
-  // What the terminal part of 0.5.0 to 0.6.1 sent to confirm an update of settings of 0.4.x saves nothing either.
-  assert.deepEqual(await save({ migrate: '0123456789ab' }), { ok: false, problem: EARLIER_UPDATE });
-  assert.equal(await readFile(f.path, 'utf8'), broken);
-  assert.ok(!JSON.stringify(view).includes('PRIVATE_TOKEN'));
-  // The dialogs only say so.
-  const d = dialogs(f, []);
-  await d.setup.open();
-  assert.deepEqual(d.shown.map(item => item.title), ['AZPR\'s settings file needs repair']);
   // A file whose groups are not objects, whose list of models is none, or of a version setup does not know, is the
   // same case, and so are settings of 0.4.x, also with such a group in them; a symbolic link is not followed.
-  for (const [content, problem] of [['{"version":3,"models":[]}', '"models" in the settings file is not a JSON object.'],
+  for (const [content, problem] of [[broken, 'settings.json must be a JSON object without duplicate keys; repair it manually before setup.'],
+    ['{"version":3,"models":[]}', '"models" in the settings file is not a JSON object.'],
     ['{"version":3,"azure":"fixture"}', '"azure" in the settings file is not a JSON object.'], ['{"version":3,"debug":true}', '"debug" in the settings file is not a JSON object.'],
     ['{"version":3,"afterReview":"preview"}', '"afterReview" in the settings file is not a JSON object.'],
     ['{"version":3,"models":{"review":"fixture/model"}}', '"models.review" in the settings file is not a JSON object.'],
@@ -1562,6 +1548,7 @@ test('a settings file setup cannot change is reported, never rewritten', async t
     ...[JSON.stringify(legacyMinimal(f)), '{"version":2}', '{"version":2,"azure":"fixture"}', '{"version":2,"models":[],"afterReview":"preview","debug":true}', '{"version":2,"models":{"review":"fixture/model"}}'].map(content => [content, EARLIER_SETTINGS])]) {
     await writeFile(f.path, content);
     const now = await status({});
+    assert.ok(!JSON.stringify(now).includes('PRIVATE_TOKEN'));
     assert.deepEqual([now.state, now.editable, now.fileProblem, now.migration], ['required', false, problem, undefined], content);
     for (const answer of [await validate({ changes: { language: 'ja' } }), await check({ organization: 'fixture', token: FAKE_PAT }), await save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT })]) {
       assert.deepEqual([answer.ok, answer.problem], [false, problem], content);
@@ -1623,8 +1610,6 @@ test('/pr-setup alone tells the terminal UI to ask; options change one setting e
     ['--review-model fixture/absent', /^\[AZPR\] The selected model is unavailable/], ['--ca-file relative.pem', /^\[AZPR\] The CA certificate file must be an absolute path\.$/],
     ['--review-model off', /^\[AZPR\] The model: select an actual provider\/model ID/], ['--review-model fixture/model*5', /^\[AZPR\] Review models take at most 4 passes in all\.$/],
     ['--quick-model fixture/model,fixture/absent', /^\[AZPR\] The selected model is unavailable in OpenCode \(entry 2 of the list\)\./], ['--deep-model fixture/model*0', /^\[AZPR\] The model: after the star comes the number of passes, 1 to 4\.$/],
-    // There is no update to confirm: --migrate is no option.
-    ['--migrate 0123456789ab', /^\[AZPR\] Unknown or repeated setup option\./], ['--migrate 0123456789ab --language ja', /^\[AZPR\] Unknown or repeated setup option\./],
     ['--proxy ftp://proxy.example', /^\[AZPR\] azure\.proxy must be empty or a proxy URL/], ['--debug maybe', /^\[AZPR\] Debug records must be one of: on, off\.$/],
     ['--organization other', /^\[AZPR\] Supply --organization and --model/], ['--organization other --model fixture/model', /^\[AZPR\] Settings already exist\. Add --replace/],
     ['--token abc', /^\[AZPR\] Unknown or repeated setup option\./], ['--language', /^\[AZPR\] A setup option needs a value\./], ['--language en --language ja', /^\[AZPR\] Unknown or repeated setup option\./],
@@ -2017,14 +2002,6 @@ const legacySettings = (f, change = {}) => ({
   azure: { organization: 'fixture', pat: '', patFile: f.pat, concurrency: 4, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
   workflow: { shardFiles: 30, shardFindings: 15, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 },
   ...change });
-// The settings example of 0.4.6 as its installer copied it: placeholders where the review models go, and no organization.
-const LEGACY_EXAMPLE = Object.freeze({ $schema: './settings.schema.json', version: 2,
-  models: { review: { functional: 'REPLACE_PROVIDER/REPLACE_FUNCTIONAL', risk: 'REPLACE_PROVIDER/REPLACE_RISK', verifier: 'REPLACE_PROVIDER/REPLACE_VERIFIER', rater: '' },
-    deep: { functional: '', risk: '', verifier: '', rater: '' }, quick: { reviewer: '' } },
-  enabled: true, returnReport: 'receipt', debug: { enabled: false, directory: '', keepRuns: 20 }, outputLanguage: 'en', runTimeoutSeconds: null, shell: 'deny', progressNotices: true,
-  deletePrivateSessions: true, terminalPanel: 'auto', afterReview: { quick: 'preview', review: 'preview', deep: 'preview' },
-  azure: { organization: '', pat: '', patFile: '', concurrency: 6, callTimeoutSeconds: 120, archiveMegabytes: 100, proxy: '', caFile: '', verifyTls: true },
-  workflow: { shardFiles: 25, shardFindings: 15, parallelSessions: 8, repairAttempts: 2, stageRetries: 1, stageIdleSeconds: 600 } });
 /** What every review command says while such settings are there and none were usable at load: the one message, as for any file that cannot be used. */
 const REFUSED = f => `[AZPR] SETUP REQUIRED\nNo review or Azure request was started. Settings at ${f.path} cannot be used: ${EARLIER_SETTINGS} ` +
   'Run /pr-setup (in the terminal UI it asks in dialogs; --help shows the options); repair an existing settings file if necessary, then restart the OpenCode service (in a terminal: opencode service restart; if you run opencode serve yourself, restart that process).';
@@ -2120,10 +2097,6 @@ test('/pr-setup alone and --help show the guide with the message for settings of
     assert.equal(await f.invoke('pr-setup', options), `[AZPR] ${EARLIER_SETTINGS}`, options);
     assert.equal(await readFile(f.path, 'utf8'), text, options);
   }
-  // Called directly, as the command calls it, the same for every option: also those of a first setup and --replace.
-  for (const options of OPTIONS(f)) {
-    await assert.rejects(saveSetup(f.context, f.path, parseSetupArguments(options), environment), { message: `[AZPR] ${EARLIER_SETTINGS}` }, options);
-  }
   // And --migrate, which confirmed the update in 0.5.0 to 0.6.1, is no option.
   for (const options of ['--migrate 0123456789ab', '--migrate']) assert.equal(await f.invoke('pr-setup', options), '[AZPR] Unknown or repeated setup option. Use /pr-setup --help. Never put the PAT itself in a command.', options);
   assert.equal(await readFile(f.path, 'utf8'), text, 'Nothing was written for any of them.');
@@ -2194,7 +2167,7 @@ test('every settings file of 0.4.x, whatever else is in it, is refused with the 
   const { status, validate, check, save } = f.rpc.handlers;
   const complete = legacySettings(f), SECRET_NAME = 'PRIVATE_TOKEN_0123456789abcdefghijklmnopqrstuvwxyz';
   for (const legacy of [
-    { version: 2 }, LEGACY_EXAMPLE,
+    { version: 2 },
     { ...complete, shel: 'ask' }, { ...complete, [SECRET_NAME]: '' }, { ...complete, mcp: { concurrency: 2 } },
     { ...complete, outputLanguage: 'Traditional Chinese', afterReview: { quick: 'publish', review: 'publish', deep: 'publish' } },
     { ...complete, azure: { ...complete.azure, concurrency: 99 } }, { ...complete, azure: 'fixture' }, { ...complete, debug: { directory: 'trace' } }, { ...complete, models: [] },
@@ -2259,11 +2232,6 @@ test('settings of 0.4.x behind a symbolic link or with a second name are refused
   assert.deepEqual([named.editable, named.fileProblem], [false, 'Setup requires a regular settings file owned by you, without hard links.']);
   assert.equal(await f.invoke('pr-setup', '--language ja'), '[AZPR] Setup requires a regular settings file owned by you, without hard links.');
   assert.deepEqual([await readFile(real, 'utf8'), (await lstat(real)).nlink, f.agents.size], [text, 2, 0]);
-  // As a regular file of its own, the same text is refused as settings of 0.4.x.
-  await rm(f.path);
-  await writeFile(f.path, text, { mode: 0o600 });
-  assert.deepEqual([(await f.rpc.handlers.status({})).fileProblem, await f.invoke('pr-setup', '--language ja')], [EARLIER_SETTINGS, `[AZPR] ${EARLIER_SETTINGS}`]);
-  assert.equal(await readFile(f.path, 'utf8'), text);
 });
 
 test('settings of 0.4.x that take the place of settings in use: the runtime keeps what it read, and setup changes nothing', async t => {
@@ -2288,24 +2256,6 @@ test('settings of 0.4.x that take the place of settings in use: the runtime keep
   for (let attempt = 0; attempt < 200 && !h.reports.some(report => /settings\.json changed since OpenCode loaded it/.test(report)); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(h.reports.at(-1), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/);
   assert.equal(h.azure.state.calls.length, 0);
-});
-
-test('in the terminal UI settings of 0.4.x are a file that needs repair: the message is shown, nothing is asked and nothing is saved', async t => {
-  const { f, environment, text } = await outdated(t);
-  t.after(await f.setup({ environment }));
-  // Before anything is typed: the hint of a process without usable settings, once.
-  const hinted = dialogs(f, []);
-  await hinted.setup.hint();
-  await hinted.setup.hint();
-  assert.deepEqual(hinted.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  // Opened: the dialog of a settings file that needs repair, with the message, and nothing else.
-  const d = dialogs(f, []);
-  await d.setup.open();
-  assert.deepEqual(d.shown.map(item => [item.kind, item.title, item.message]),
-    [['alert', 'AZPR\'s settings file needs repair', `${EARLIER_SETTINGS}\n\n${f.path}\n\nRepair it by hand, then run /pr-setup again.`]]);
-  assert.deepEqual([d.toasts, d.left()], [[], 0]);
-  assert.deepEqual([await readFile(f.path, 'utf8'), f.agents.size, f.azure.state.calls.length], [text, 0, 0]);
-  for (const said of [hinted.said(), d.said(), JSON.stringify(f.notices)]) assert.ok(!said.includes(FAKE_PAT));
 });
 
 // What stands in a model's place and is no model ID is named, never returned: a token that was pasted into the

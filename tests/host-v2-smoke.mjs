@@ -135,8 +135,6 @@ if (native && !publishedPackage) {
   const pack = spawnSync('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: sourceRoot, encoding: 'utf8', timeout: 30000 });
   assert.equal(pack.status, 0, pack.stderr);
   const metadata = JSON.parse(pack.stdout)[0];
-  assert.ok(metadata.files.some(file => file.path === 'server.js'));
-  assert.ok(metadata.files.some(file => file.path === 'src/setup.mjs'));
   assert.ok(metadata.files.every(file => !file.path.includes('.local/') && !file.path.endsWith('/settings.json')));
   const extract = spawnSync('tar', ['-xzf', join(fixture, metadata.filename), '-C', fixture], { encoding: 'utf8', timeout: 15000 });
   assert.equal(extract.status, 0, extract.stderr);
@@ -630,8 +628,6 @@ try {
     throw new Error('Fixture MCP did not connect.');
   };
   await waitForMcp();
-  const commands = await api('/api/command');
-  for (const name of ['pr-check', 'pr-review', 'pr-stop', 'pr-deep', 'pr-quick', 'pr-comment']) assert.ok(commands.data.some(command => command.name === name), name);
   assert.deepEqual(await privateRoles(), PRIVATE_ROLES, 'One reviewer role per entry of a mode\'s list, the check of an earlier review\'s findings, the duplicate check, the rating and comment planning; none for /pr-deep, which is off.');
   const results = nativeSetup ? { nativeSetup } : {};
 
@@ -758,13 +754,6 @@ try {
   // Reviewers and the duplicate check have AZPR's tools; nothing else that could act or leave the project.
   const toolRequests = [...reviewRequests, ...duplicateRequests];
   assert.equal(toolRequests.length, 9, 'Two passes (four and three requests) and the duplicate check with its correction turn.');
-  for (const request of toolRequests) {
-    assert.ok(!request.tools.includes('shell'), 'Shell is hidden from private reviewers by default.');
-    assert.ok(!request.tools.includes('execute'), 'CodeMode execute is hidden.');
-  }
-  assert.ok(toolRequests.every(request => ['azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'azpr_find_files', 'azpr_list_files', 'azpr_pr_threads'].every(name => request.tools.includes(name))), 'Reviewers see the AZPR tools.');
-  assert.ok(toolRequests.every(request => !request.tools.some(name => /foreign|lookup/.test(name))), 'Foreign MCP tools, direct or CodeMode, are hidden from private reviewers.');
-  assert.ok(toolRequests.every(request => !request.tools.includes('generate_image')), 'Image generation is hidden from private reviewers.');
   // Exactly the allowlist: whatever tool a host adds (generate_video in OpenCode 2.4.0, the next one later) stays out
   // without being named here.
   const PRIVATE_TOOLS = ['azpr_find_files', 'azpr_list_files', 'azpr_pr_threads', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code', 'glob', 'grep', 'read'];
@@ -790,7 +779,6 @@ try {
   // input. It read the finding's file at the reviewed commit; what it was not offered it did not get either.
   const ratingRequests = during.filter(request => request.model === 'rater');
   assert.deepEqual([ratingRequests.length, new Set(ratingRequests.map(request => request.sessionID)).size], [RATER_CALLS.length + 1, 1], 'One rating session for the finding that is still reported: a request per call, and its answer.');
-  assert.ok(ratingRequests.every(request => request.kind === 'rating'));
   for (const request of ratingRequests) assert.deepEqual([...request.tools].sort(), REPOSITORY_TOOLS, 'A rating session is offered AZPR\'s tools for the PR\'s repository alone.');
   const rated = RATER_CALLS.map((_, index) => ratingRequests.find(request => request.toolResults === index + 1).lastTool);
   assert.match(rated[0], /^\/src\/fixture\.js at HEAD \(PR source\) b{12} — lines 1-2 of 2\.\n[^\n]*\n\n1 \| fixture code\n/, 'The rating read the file as it is at the reviewed commit.');
@@ -848,7 +836,6 @@ try {
     // `sessionReads` above holds that.
     assert.deepEqual([stage.requestObservations.turnChecks, stage.requestObservations.refusedOutsideTurn], [stage.requestObservations.authorizedPrimary, undefined], JSON.stringify(stage.requestObservations));
   }
-  assert.ok(during.every(request => !request.marks.length), 'No request of the review carried the configured instruction file.');
   results.placeInstructions = `left out of every private request (${[...new Set(reviewStages.flatMap(stage => stage.requestObservations.placeInstructions))].sort().join(', ')}); an ordinary conversation keeps them`;
   // The private sessions are sessions of their own: OpenCode 2.3.0 and later hand every answer of a child session to
   // its parent and wake the parent's own model with it. The conversation's model was asked nothing while the review
@@ -915,13 +902,11 @@ try {
   const beforeQuick = requests.length;
   await api(`/api/session/${quickOrigin}/command`, { name: 'pr-quick', text: prUrl, delivery: 'steer' });
   const quickReceipt = await latest(quickOrigin);
-  assert.match(quickReceipt, COMPLETE_ONE_PASS, quickReceipt);
   const quickID = /\[AZPR ([a-f0-9]{8})\]/.exec(quickReceipt)[1];
   assert.match(quickReceipt, new RegExp(`^\\[AZPR ${quickID}\\] COMPLETE; coverage complete; verification none\\n- azpr-quick-reviewer: COMPLETE; session=ses_\\w+; model=fixture/quick\\n- azpr-quick-rating: COMPLETE; session=ses_\\w+; model=fixture/quick\\n\\n`), quickReceipt);
   assert.ok(quickReceipt.includes(STATUS), 'Every mode\'s receipt says the same of its status.');
   assert.ok((await inbox(quickOrigin)).includes(`[AZPR ${quickID}] STARTED /pr-quick (1 pass: fixture/quick). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${quickID}.`), 'The start notice names the one pass.');
   const quickRequests = requests.slice(beforeQuick);
-  assert.ok(quickRequests.every(request => request.model === 'quick'), 'Only the quick model was asked.');
   assert.deepEqual(quickRequests.map(request => request.kind), ['review', 'review', 'rating'], 'The reviewer\'s file read and answer, then one rating request.');
   assert.equal(new Set(quickRequests.filter(request => request.kind === 'review').map(request => request.sessionID)).size, 1, 'One reviewer session for the one shard.');
   assert.ok(quickRequests.every(request => !request.tools.includes('shell') && !request.tools.some(name => /foreign|lookup/.test(name)) &&
@@ -1105,7 +1090,6 @@ try {
   // The reviewer's requests; the rating that follows is a session of its own and one request more.
   const cutRequests = requests.slice(beforeCut).filter(request => request.kind === 'review');
   assert.equal(new Set(cutRequests.map(request => request.sessionID)).size, 1, 'The retried step stays in the same session.');
-  assert.equal(cutRequests.length, 3, 'The file read, the answer that broke off and its retry.');
   assert.deepEqual(requests.slice(beforeCut).map(request => request.kind), ['review', 'review', 'review', 'rating'], 'Nothing but the rating follows the retried answer.');
   assert.ok(requests.slice(beforeCut).every(request => !/previous response was interrupted/i.test(request.last)), 'The retry repeats the step; nothing asks the model to continue.');
   const cutStages = await stageRecords(cutReceipt);

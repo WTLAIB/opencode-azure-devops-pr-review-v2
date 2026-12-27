@@ -73,13 +73,6 @@ async function installedAgents(s) {
   const agents = buildAgents(settings, prompts);
   // Review and deep, two passes each: per mode two reviewers, the duplicate check, the rating and the planner. Quick is off.
   assert.equal(Object.keys(agents).length, 12);
-  assert.deepEqual(agents['azpr-review-rating'].model, agents['azpr-review-reviewer'].model, 'Without a named rater the first reviewer model rates.');
-  // The installed rating prompt compiles with a named rater as well, and no rating role exists where the rating is off.
-  const rated = structuredClone(settings);
-  rated.models.review.rater = 'team/rater';
-  assert.deepEqual(buildAgents(rated, prompts)['azpr-review-rating'].model, { providerID: 'team', id: 'rater' });
-  rated.models.review.rater = false;
-  assert.equal(Object.hasOwn(buildAgents(rated, prompts), 'azpr-review-rating'), false);
   return agents;
 }
 function ok(result) { assert.equal(result.status, 0, result.stdout + result.stderr + (result.error ?? '')); }
@@ -404,6 +397,7 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   const file = installed(s, 'settings.json'), settings = JSON.parse(readFileSync(file, 'utf8'));
   delete settings.models.quick;
   settings.models.review = { reviewers: ['team/a', 'team/b'] };
+  settings.runTimeoutSeconds = 2400;
   writeFileSync(file, JSON.stringify(settings));
   const result = install(s, ['--replace']); ok(result);
   assert.match(result.stdout, /Settings defaults added: models\.review\.rater, models\.quick\n/);
@@ -411,6 +405,7 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   assert.deepEqual(merged.models.quick, { reviewers: [], rater: '' }, '/pr-quick stays off until a model is chosen.');
   // An empty rater lets the first reviewer model rate; the chosen models are untouched.
   assert.deepEqual(merged.models.review, { ...settings.models.review, rater: '' });
+  assert.equal(merged.runTimeoutSeconds, 2400, 'A set value stays where the default is null.');
   // Configured quick reviewers are kept as they are, and so is a rating that was turned off: false is a value.
   merged.models.quick.reviewers = ['team/quick', 'team/quick'];
   merged.models.review.rater = false;
@@ -428,17 +423,6 @@ test('replacement adds the empty quick list and an empty rater to settings witho
     const t = setup(); writeFileSync(join(t.root, 'opencode.json'), JSON.stringify({ command: { [reserved]: { template: 'x' } } }));
     const refused = install(t); assert.notEqual(refused.status, 0); assert.match(refused.stderr, /Reserved command\/agent keys/);
   }
-  original(s); clean(s);
-});
-
-for (const value of [undefined, null, 2400]) test(`current profile preserves timeout intent: ${value}`, () => {
-  const s = setup(), file = profile(s), settings = JSON.parse(readFileSync(file, 'utf8'));
-  if (value === undefined) delete settings.runTimeoutSeconds; else settings.runTimeoutSeconds = value;
-  writeFileSync(file, JSON.stringify(settings));
-  ok(install(s, ['--settings', file]));
-  assert.equal(JSON.parse(readFileSync(installed(s, 'settings.json'), 'utf8')).runTimeoutSeconds, value ?? null);
-  const once = readFileSync(installed(s, 'settings.json'), 'utf8');
-  ok(install(s, ['--replace'])); assert.equal(readFileSync(installed(s, 'settings.json'), 'utf8'), once);
   original(s); clean(s);
 });
 

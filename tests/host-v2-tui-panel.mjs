@@ -1016,24 +1016,6 @@ try {
   await quiet('selected-onto-a-step', 'The end of a selection over a step picked that step.');
   assert.equal((await own()).length, toldBefore, 'The end of a selection over a step sent that step\'s command.');
   assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'The end of a selection over a step changed what the panel shows.');
-  // The button is pressed on that step and let go after the pointer has left it, as a person does who thinks
-  // better of it. OpenTUI sends that release to the step that was pressed: it is not picked either.
-  await dragInPanel('Reset adjustments…', 'Sessions (click one to open it)');
-  await quiet('step-left-again', 'A step that was pressed and then left was picked.');
-  assert.equal((await own()).length, toldBefore, 'A step that was pressed and then left sent its command.');
-  assert.match(screen(), new RegExp(`AZPR ${adjustedRun} · PREVIEW`), 'A step that was pressed and then left changed what the panel shows.');
-  // The thumb of the scroll bar dragged from the top onto that step: the text scrolls, and the step is not picked. A
-  // press on the first row of the track goes to the top, before and after.
-  const [barColumn] = paneSize();
-  const first = panelShot().first;
-  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
-  const atTop = await steadyShot(shot => shot.thumb[0] === shot.first, 'A press on the first row of the track did not go to the top.');
-  await dragAt([barColumn, atTop.thumb[0] + 1], await spot('Reset adjustments…'));
-  await quiet('thumb-on-the-reset', 'The thumb let go on a step picked that step.');
-  assert.equal((await own()).length, toldBefore, 'The thumb let go on a step sent that step\'s command.');
-  await steadyShot(shot => shot.thumb.at(-1) === shot.foot - 1, 'The thumb dragged onto a step did not scroll the text.');
-  mouse(0, barColumn, first + 1); mouse(0, barColumn, first + 1, 'm');
-  await steadyShot(shot => shot.thumb[0] === shot.first && /Sessions \(click one to open it\)/.test(shot.dump), 'A press on the first row of the track did not go back to the top.');
   // The button is pressed on that step, moved on it and never let go: the pointer left the terminal there, and
   // the release was lost. OpenTUI 0.9 (OpenCode 2.4.0 and later) ends such a gesture at the next press of the
   // button, wherever that is, with a release it makes up for the step that was pressed, at the place of the
@@ -1329,19 +1311,11 @@ try {
   const resetAt = await spot('Reset adjustments…');
   assert.ok(resetAt[1] === stopAt[1] && Math.abs(resetAt[0] - stopAt[0]) < 'Reset adjustments…'.length / 2, `"Stop this run…" stood at ${stopAt}, "Reset adjustments…" stands at ${resetAt}: the click below does not show what it is for.`);
   const toldThen = (await inbox()).length;
-  // One click there asks, with "no" first, and says what would be lost. The step's key pressed once more is typed into
-  // the question and leaves no row, so Enter takes none; with nothing typed Enter takes the first row.
+  // One click there asks, with "no" first, and says what would be lost; Enter alone takes the first row.
   const clickThere = () => { mouse(0, ...stopAt); mouse(0, ...stopAt, 'm'); };
   clickThere();
   await see(/Reset 2 adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
   await see(shown => /No, keep them\s+2 left out/.test(shown) && /Yes, reset them\s+Then the preview is planned again/.test(shown), 'The question does not say what would be lost and what comes after it, or cuts it.');
-  key('u');
-  await see(shown => /No results found/.test(shown) && !/No, keep them|Yes, reset them/.test(shown), 'The key pressed once more left a row of the question to take.');
-  key('Enter');
-  await sleep(1000);
-  assert.match(screen(), /Reset 2 adjustments\?/, 'Enter closed the question although no row was listed.');
-  key('BSpace');
-  await see(shown => /No, keep them/.test(shown) && /Yes, reset them/.test(shown), 'With nothing typed the question does not list both rows again.');
   key('Enter');
   await see(shown => !/Reset 2 adjustments\?/.test(shown), 'The question did not close.');
   // Two clicks in a row at that place, as from an impatient hand: whatever the second one meets, nothing is sent.

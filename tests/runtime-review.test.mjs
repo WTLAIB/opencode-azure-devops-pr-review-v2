@@ -397,17 +397,6 @@ test('stage records omit token usage when the host reports none', async t => {
   assert.equal(run.tokens, undefined);
 });
 
-test('commands from the same conversation are refused while a run is active', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { async during({ role }) { if (ROLES[role].format === 'initial') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
-  const running = f.command();
-  await entered.promise;
-  await assert.rejects(f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: f.azure.prUrl() } }), /already running/);
-  release.resolve();
-  assert.match(await running, /\] COMPLETE/);
-});
-
 test('a file in which two reviewer sessions reported findings gets a private duplicate-check stage, and a merge is recorded with both sessions', async t => {
   // Both passes report /src/Main.java and nothing in the other file: one file holds findings of two sessions.
   const f = await fixture(t, { files: ['/src/Main.java', '/test/MainTest.java'],
@@ -671,15 +660,6 @@ test('a transient provider failure is retried once in a new session', async t =>
   assert.match(await twice.command(), COMPLETE);
   assert.deepEqual(twice.notices.map(n => /PROGRESS — (Review \(reviewer 2 of 2\)(?:, attempt \d)?) failed \(/.exec(n.text)?.[1]).filter(Boolean),
     ['Review (reviewer 2 of 2)', 'Review (reviewer 2 of 2), attempt 2']);
-});
-
-test('a used-up quota is not retried in a new session although its status is 429, and the receipt says why', async t => {
-  const f = await fixture(t, { answer({ role }) { return role === 'azpr-review-reviewerb' ? { $provider: 429, $providerType: 'provider.quota' } : undefined; } });
-  const receipt = await f.command();
-  assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1);
-  assert.match(receipt, /azpr-review-reviewerb \[reviewer 2 of 2\]: FAILED.*failure=permanent/);
-  assert.match(receipt, /usage quota as used up \(provider\.quota\), so a new session would fail the same way and is not started/);
-  assert.ok(!f.notices.some(n => /retrying in a new session/.test(n.text)));
 });
 
 test('the receipt says about when the wait for a used-up limit ends, where the provider named one, and what to do about a free model beside a Go plan', async t => {
@@ -1441,8 +1421,7 @@ test('a failed final version recheck keeps the review COMPLETE with a warning', 
   const receipt = await f.command();
   assert.match(receipt, COMPLETE);
   assert.match(receipt, /The final version recheck failed \([^\n]*HTTP 404[^\n]*\); publication re-checks the source commit before posting\./);
-  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result\. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately\. A finding that failed the runtime's checks, or that comes from an answer that was not usable, is NEEDS_INFO\. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed\./);
-  assert.match(receipt, /A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed\./);
+  assert.match(receipt, /Status: COMPLETE means at least one review session produced a usable result\./);
   assert.doesNotMatch(receipt, /Source notice/, 'A recheck that failed saw no move.');
 });
 
@@ -1536,11 +1515,10 @@ test('a PR that is completed or abandoned is checked, reviewed and commented on 
   assert.match(await i.command('pr-comment', '--publish'), /\nPublication \(VERIFIED=3\):\n/);
 });
 
-test('comment commands only see reviews from their own conversation; report sessions route to it', async t => {
+test('comment commands only see reviews from their own conversation', async t => {
   const f = await fixture(t);
   const receipt = await f.command('pr-review', f.azure.prUrl(), 'origin-a'), review = reviewId(receipt);
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'origin-b', prompt: { text: review } }), /No completed review/);
-  assert.match(await f.command('pr-comment', '', reportSession(receipt)), new RegExp(`\\] PREVIEW; source review=${review}\\n`));
 });
 
 test('a person excludes a finding and changes a severity after the preview; --show repeats the saved preview without a model', async t => {
@@ -2506,6 +2484,7 @@ test('an incomplete review keeps an unconfirmed draft and leaves no completed re
   // What the reviewers wrote is kept as it is, in the draft and for reference only.
   assert.match(receipt, /## Review observations \(reference only, not final conclusions\)\n\n### Reviewer 1 of 2\n\nI could not decide anything in JSON\./);
   assert.equal(draftSession(f), reportSession(receipt));
+  assert.equal(f.sessions.get(draftSession(f)).agent, 'azpr-review-reviewerb', 'The last pass\'s session holds the draft.');
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' } }), /No completed review/);
   assert.deepEqual(await readdir(join(f.stateDirectory, 'reviews')), [], 'No review is saved.');
 

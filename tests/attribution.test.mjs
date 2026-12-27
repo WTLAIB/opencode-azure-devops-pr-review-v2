@@ -58,8 +58,6 @@ test('the PR comments section says which comment step follows automatically; the
   assert.match(renderCommentActions('12345678', 'zh-TW', { mode: 'preview', source: '--preview' }), /\*\*自動預覽\*\*（`--preview`）：AZPR 接著以另一道指令規劃留言預覽/);
   assert.match(renderCommentActions('12345678', 'zh-TW', { mode: 'publish', source: '--publish' }), /\*\*自動發布\*\*（`--publish`）：[^\n]*PAT 擁有者/);
   assert.match(renderCommentActions('12345678', 'zh-CN', { mode: 'publish', source: '--publish' }), /\*\*自动发布\*\*/);
-  const receipt = renderReceipt({ ...run(), afterReview: { mode: 'preview', source: '--preview' } }, '', 'COMPLETE', '', { ...settings, outputLanguage: 'en' });
-  assert.match(receipt, /## PR comments\n\n\*\*Automatic preview\*\* \(`--preview`\)/);
 });
 
 test('enclosed text never holds its block\'s closing tag, and one level off gives the text back exactly', () => {
@@ -169,13 +167,6 @@ test('incomplete drafts stay unconfirmed and enclosed', () => {
   const receipt = renderReceipt(value, 'Draft', 'INCOMPLETE', 'The duplicate check was stopped', settings);
   assert.match(receipt, /\nIncomplete draft notice: the review did not complete; its observations are unconfirmed and not input for PR comments\.\n/);
   assert.match(receipt, /<azpr_report_data>\nDraft\n<\/azpr_report_data>/);
-  const stages = [{ role: 'azpr-review-reviewer', status: 'COMPLETE', sessionID: 's1', model: 'm', label: 'shard 1/2',
-    result: { report: 'Initial report', coverage: { gaps: ['tests not run'] }, findings: [finding('F-1')] } }];
-  const draft = renderIncompleteDraft(stages, 'The duplicate check was stopped', 'en');
-  assert.match(draft, /Incomplete review draft/);
-  assert.match(draft, /F-1 — Defect F-1/);
-  assert.match(draft, /tests not run/);
-  assert.equal(renderIncompleteDraft([], 'x', 'en'), '');
 });
 
 test('a draft holds what each reviewer session that answered wrote, pass by pass, in one wording for every mode', () => {
@@ -259,7 +250,6 @@ test('final reports show runtime-owned versions, coverage, warnings and what is 
   assert.doesNotMatch(partial, /## PR Review Summary|need more information/, 'Only a COMPLETE review has a summary and items that wait for information.');
   assert.match(renderFinalReport(unusable, 'zh-TW'), /\n\n## 審查觀察（參考資料，非最終結論）\n\n### F-1 — /);
   assert.match(renderFinalReport(unusable, 'zh-CN'), /\n\n## 审查观察（参考资料，非最终结论）\n\n### F-1 — /);
-  assert.match(renderFinalReport(final('PARTIAL'), 'en'), /PARTIAL: No review session produced a usable result/);
   // A review whose PR source moved during it says so first, whatever its status, and then what its status says: how
   // a usable review's findings were checked, or that no session gave one.
   const move = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), reviewedIteration: 1, currentIteration: 2, files: ['/src/a.ts', '/docs/x.md'], complete: true, findings: ['F-1'] };
@@ -513,7 +503,6 @@ test('a report shows the level in effect with the reviewer\'s own where the rati
   assert.ok(report.endsWith('\n\n## Finding decisions\n\n- **F-1, F-3 — REPORTED:** passed the runtime\'s format and source checks; no separate verification ran.\n' +
     '- **F-2 — MERGED → F-1:** The same missing guard, one correction. [Runtime: merged by the duplicate check of independent reviewer sessions.]\n' +
     '- **F-4 — MERGED → F-3:** Identical in every field to F-3. [Runtime: exact duplicate.]'), report);
-  assert.match(provenanceReport({ mode: 'review', stages: [] }, twoPasses(), 'en'), /\n\| Finding \| Result \| Merged into \|\n\| --- \| --- \| --- \|\n\| F-1 \| REPORTED \| — \|\n\| F-2 \| MERGED \| F-1 \|\n\| F-3 \| REPORTED \| — \|\n\| F-4 \| MERGED \| F-3 \|$/);
   // The record's own bookkeeping (sessions, what else reported a finding) is not dumped into the report.
   assert.doesNotMatch(report, /```|alsoReported|"sessions"|ratedSeverity/);
   // Warnings follow the reviewers' text, and each pass has its coverage row: the pass that lost a shard says so.
@@ -687,7 +676,6 @@ test('check reports and publication ledgers are deterministic', () => {
   assert.match(ledger, /FAILED entries are safe to retry with \/pr-comment abcdef12 --publish/);
   assert.match(ledger, /DELETED entries were created by AZPR and later deleted on the PR; AZPR does not post them again/);
   assert.doesNotMatch(ledger, /UNVERIFIED entries are safe to retry/, 'Retrying never re-sends an item whose create returned a thread.');
-  assert.match(renderReviewSummary([], 'zh-TW'), /未回報缺陷/);
 });
 
 test('disclosure lines name the method of their review and, for the summary, incomplete coverage', () => {

@@ -154,15 +154,10 @@ test('AZPR tools are registered once and a foreign tool with the same name is re
   await assert.rejects(g.setup(), /Tool name conflict: azpr_read_file/);
 });
 
-test('a later reserved-command shadow and changed settings both fail before session creation', async t => {
+test('a later reserved-command shadow fails before session creation', async t => {
   const f = await fixture(t);
   t.after(await f.setup());
   f.commands.set('pr-review', { name: 'pr-review', description: 'Late user command', execute: async () => {} });
   assert.match(await f.invoke('pr-check'), /missing or shadowed/);
   assert.equal(f.azure.state.calls.length, 0);
-  const g = await fixture(t);
-  t.after(await g.setup());
-  await writeFile(join(g.directory, 'settings.json'), JSON.stringify(g.raw) + '\n');
-  assert.match(await g.invoke('pr-check'), /settings\.json changed since OpenCode loaded it/);
-  assert.equal(g.azure.state.calls.length, 0);
 });

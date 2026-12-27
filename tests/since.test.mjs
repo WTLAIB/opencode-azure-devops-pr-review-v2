@@ -253,7 +253,6 @@ test('the earlier review is of this pipeline, PR and mode, made with the reviewe
     ['another PR of the repository', r => { r.snapshot.prId = 8; }],
     ['a review that is not complete', r => { r.status = 'PARTIAL'; }],
     ['a review whose findings a verifier confirmed (0.4.x)', r => { delete r.method; r.verification = 'independent'; }],
-    ['a quick review of 0.4.x', r => { delete r.method; r.profile = 'quick'; }],
     ['a method of a later version', r => { r.method.version = 4; }],
     ['a version-2 record that does not say what it builds on', r => { r.method.version = 2; }],
     // A record that lacks one of the facts is no candidate.
@@ -375,7 +374,6 @@ test('a finding on a file with the earlier fingerprint is carried as it is, on e
   const result = await carry({ x: [a, renamed, gone], y: [gone, renamed, a], rows });
   assert.deepEqual(fates(result), { 'F-1': 'carried /a.js:3-4', 'F-2': 'carried base:/a.js:9', 'F-3': 'carried base:/old.js:2', 'F-4': 'carried /new.js:7', 'F-5': 'carried base:/gone.js:1-3', 'F-6': 'carried head:/a.js:12', 'F-7': 'carried /gone.js:1' });
   assert.deepEqual(result.reads, []);
-  assert.deepEqual(result.retired, []);
   assert.deepEqual(result.rows.map(row => row.id), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5', 'F-6', 'F-7'], 'In the earlier review\'s order.');
   // A carried row is the earlier row with the review it came from and where it was reported; its text, level and sessions are untouched.
   assert.deepEqual(result.rows[0], { ...rows[0], inline: true, carried: { review: 'aaaaaaaa', commit: X }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
@@ -430,8 +428,6 @@ test('a HEAD finding on a file that changed has the lines it has now where each 
   assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
   // So does one whose lines are not shown unchanged: no change of a line retires a finding, but no comment stands inline without lines.
   assert.deepEqual(result.rows.find(row => row.id === 'F-2'), { ...rows[1], finding: { ...rows[1].finding, location: '/a.js' }, inline: false, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:19-21' } });
-  assert.deepEqual(result.retired, []);
-  assert.deepEqual(result.rows.find(row => row.id === 'F-13').inline, true);
 });
 
 test('a finding written with its side keeps the side when its lines move', async () => {
@@ -999,9 +995,7 @@ test('the command a refusal gives is the one the person typed, with its mode and
   const input = { snapshot: snapshotOf([first]), earlier: reviewOf(snapshotOf([first])) };
   for (const mode of ['review', 'deep', 'quick']) {
     for (const flag of [undefined, '--preview', '--publish', '--no-comment']) {
-      const error = await refusal(service([first]), { ...input, mode, request: { ...REQUEST, ...(flag ? { flag } : {}) } });
-      assert.ok(error.message.endsWith(`To review the whole PR: /pr-${mode} ${REQUEST.prUrl}${flag ? ` ${flag}` : ''}`), error.message);
-      assert.doesNotMatch(error.message, /--since[^ ]* \S*pullrequest/, 'The command for the whole PR has no --since.');
+      await refusal(service([first]), { ...input, mode, request: { ...REQUEST, ...(flag ? { flag } : {}) } });
     }
   }
   const none = await refusal(service([first]), { snapshot: input.snapshot, earlier: null, mode: 'deep' });

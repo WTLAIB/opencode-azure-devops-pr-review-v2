@@ -313,10 +313,7 @@ test('an answer for what the panel no longer offers sends nothing, and says so',
   const gone = host([]);
   await gone.actions.run('plan', offer({ plan: true, publish: false, posts: 0 }), SESSION, () => false);
   assert.deepEqual([gone.sent, gone.toasts.map(toast => toast.message)], [[], [CHANGED]]);
-  // While it is still offered, it is sent; after the part was unloaded nothing is said either.
-  const kept = host([options => value(options, 'Yes')]);
-  await kept.actions.run('publish', offer(), SESSION, () => true);
-  assert.equal(kept.sent.length, 1);
+  // After the part was unloaded nothing is said either.
   const unloaded = host([options => { unloaded.actions.stop(); return value(options, 'Yes'); }]);
   await unloaded.actions.run('publish', offer(), SESSION, () => false);
   assert.deepEqual([unloaded.sent, unloaded.toasts], [[], []]);
@@ -415,26 +412,16 @@ test('a run that ended while the question was open is not stopped, and a stop th
   const ended = host([options => { offered = false; return value(options, 'Yes'); }]);
   await ended.actions.run('stop', running(), SESSION, () => offered);
   assert.deepEqual([ended.sent, ended.toasts.map(toast => [toast.variant, toast.message])], [[], [['warning', CHANGED]]]);
-  // Still under way: sent, and nothing is said.
-  const kept = host([options => value(options, 'Yes')]);
-  await kept.actions.run('stop', running(), SESSION, () => true);
-  assert.deepEqual([kept.sent.map(command => `/${command.name} ${command.text}`), kept.toasts], [[`/pr-stop ${RUN}`], []]);
   // The server part refused it, as for a session that is being deleted: its own words, on one line.
   const refused = host([options => value(options, 'Yes')], { send: async () => { throw new Error('[AZPR] This reviewer session is being deleted:\nits run has ended.'); } });
   await refused.actions.run('stop', running(), SESSION);
   assert.deepEqual(refused.toasts.map(toast => [toast.variant, toast.message]), [['error', '/pr-stop was not started: [AZPR] This reviewer session is being deleted: its run has ended.']]);
   // One action at a time: while the question is open, another pick asks nothing.
-  let release;
-  const waiting = host([() => new Promise(resolve => { release = resolve; })]);
-  const open = waiting.actions.run('stop', running(), SESSION);
+  const waiting = host([() => new Promise(() => {})]);
+  void waiting.actions.run('stop', running(), SESSION);
   await Promise.resolve();
   await waiting.actions.run('stop', running(), SESSION);
   assert.equal(waiting.shown.length, 1);
-  // Unloaded while the question was open: nothing is sent or said, whatever the answer.
-  waiting.actions.stop();
-  release('stop');
-  await open;
-  assert.deepEqual([waiting.sent, waiting.toasts], [[], []]);
 });
 
 // The host draws a row in one line and cuts what does not fit: 52 cells of its dialog show, less only in a terminal

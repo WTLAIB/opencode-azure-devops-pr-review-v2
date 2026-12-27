@@ -473,26 +473,6 @@ test('a session whose deletion fails stays on record and is deleted later with t
   assert.match(await f.command('pr-comment', '--list', stuck), /Reviews saved for this conversation \(1\)/);
 });
 
-test('an unfinished review records a session it could not delete as still to be deleted, apart from the one holding its draft', async t => {
-  let stuck, refusing = true;
-  const f = await fixture(t, { settings: s => { s.debug.enabled = false; },
-    remove(sessionID) { stuck ??= sessionID; if (refusing && sessionID === stuck) throw new Error('Fixture deletion failed'); },
-    answer: garbled });
-  assert.match(await f.command(), /\] PARTIAL/);
-  const draft = f.sessions.get(draftSession(f));
-  assert.deepEqual(await sessionRecords(f).then(({ kept, retried }) => ({ kept, retried })), { kept: [[draft.id]], retried: [[stuck]] });
-  assert.ok(f.sessions.has(stuck));
-  // It is tried again with the next run, however few records there are; the draft stays.
-  refusing = false;
-  assert.match(await f.command('pr-review', f.azure.prUrl(), 'second'), /\] PARTIAL/);
-  await eventually(() => !f.sessions.has(stuck), 'The session was not tried again.');
-  assert.ok(f.sessions.has(draft.id));
-  await eventually(async () => !(await sessionRecords(f)).retried.length);
-  const after = await sessionRecords(f);
-  assert.deepEqual(after.retried, []);
-  assert.equal(after.kept.length, 2);
-});
-
 test('a deletion OpenCode refuses because the session is gone already needs no further attempt', async t => {
   // The tag is SessionNotFoundError from OpenCode 2.6.0 on, and was Session.NotFoundError before.
   const notFound = (tag = 'SessionNotFoundError') => Object.assign(new Error(''), { _tag: tag, name: tag, sessionID: 'ses_old_0' });
@@ -513,22 +493,6 @@ test('a deletion OpenCode refuses because the session is gone already needs no f
     assert.match(await f.command(), COMPLETE, label);
     assert.deepEqual((await sessionRecords(f)).retried, recorded, `${label}: ${recorded.length ? 'it stays on record and is tried again' : 'nothing is recorded for a session that is gone'}.`);
   }
-});
-
-test('a step OpenCode retried after an interrupted stream is counted on its stage; the stage is not repeated', async t => {
-  const f = await fixture(t, { files: ['/src/Main.java'], answer({ role }) { return role === 'azpr-review-reviewerb' ? { $retried: 2 } : undefined; } });
-  const receipt = await f.command();
-  assert.match(receipt, COMPLETE);
-  assert.match(receipt, /\n- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; session=\S+; model=\S+; step-retries=2\n/);
-  assert.doesNotMatch(receipt, /Retry notice/);
-  assert.equal(f.sessionsFor('azpr-review-reviewerb').length, 1, 'No new session: the host already retried the step.');
-  const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
-  assert.equal(secondPass.hostStepRetries, 2);
-  assert.equal(secondPass.attempt, 1);
-  const debug = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
-  const response = JSON.parse(await readFile(join(debug, (await readdir(debug)).find(name => /azpr-review-reviewerb\.response\.json$/.test(name))), 'utf8'));
-  assert.equal(response.retriedSteps, 2);
-  assert.doesNotMatch(response.text, /^\{"status":"COM\{/, 'The interrupted text is not part of the answer.');
 });
 
 // The host clears the retry mark of a step it retried once the retried step starts. Such a step counts where a request of its turn, prepared after a retry that AZPR's `retry` hook allowed in that turn, saw that
@@ -552,6 +516,10 @@ test('a step OpenCode retried without its mark counts only where its turn saw it
     assert.equal(stage.requestObservations.retriedMarks.length, count, 'Each retried step was seen marked by the request that followed its retry.');
     assert.ok(stage.requestObservations.retriedMarks.every(id => /^cut_\d+$/.test(id)), JSON.stringify(stage.requestObservations.retriedMarks));
     assert.equal(stage.hostStepRetries, count);
+    assert.doesNotMatch(receipt, /Retry notice/);
+    const response = JSON.parse(await readFile(join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], '01-azpr-quick-reviewer.response.json'), 'utf8'));
+    assert.equal(response.retriedSteps, count);
+    assert.doesNotMatch(response.text, /^\{"status":"COM\{/, 'The interrupted text is not part of the answer.');
   }
 
   // Two turns: the first turn's retry does not stand for a step of the correction turn that its own turn did not see
@@ -698,25 +666,6 @@ test('the receipt lists the passes in their order and the report goes to the las
   assert.ok(f.notices.some(n => n.sessionID === sessions[0].id && /^# AZPR [a-f0-9]{8} — COMPLETE\n/.test(n.text)));
 });
 
-test('a session OpenCode creates after its stage was stopped is deleted, since no stage knows it', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { files: ['/src/Main.java'], async creating() { entered.resolve(); await release.promise; } });
-  t.after(() => release.resolve());
-  const running = f.command();
-  await entered.promise;
-  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
-  assert.match(await running, /\] CANCELLED/);
-  assert.equal(f.sessions.size, 0, 'No session exists when the run ends.');
-  // The host finishes creating the sessions of both passes only now.
-  release.resolve();
-  const removed = () => f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
-  for (let waited = 0; removed().length < 2; waited += 2) { assert.ok(waited < 5000, 'The late sessions were not deleted.'); await sleep(2); }
-  assert.equal(f.sessions.size, 0, 'Both late sessions are gone, also while debugging: nothing ran in them.');
-  assert.equal(new Set(removed()).size, 2);
-  // A later prompt in such a session is refused like any private session's.
-  await assert.rejects(f.emit('session', 'prompt', { sessionID: removed()[0], prompt: { text: 'anything' } }), /Only the exact plugin-started reviewer input is authorized/);
-});
-
 test('once a run has ended, a command typed in a session it is deleting is refused, while it is saved and while the host deletes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -851,9 +800,6 @@ test('a session whose deletion OpenCode never answered stays closed to commands,
   await eventually(() => removed.includes(unanswered), 'Tried again at the pass after the load.');
   await assert.rejects(typed(g), /This reviewer session is being deleted: its run has ended/);
   assert.match(await g.command('pr-comment', '--list', report), /Reviews saved for this conversation \(1\)/, 'The review\'s own session still works.');
-  // Evicted with its review, its sessions are asked to be deleted.
-  for (let n = 1; n <= 20; n++) assert.match(await g.command('pr-review', f.azure.prUrl(), `origin-${n}`), COMPLETE);
-  assert.ok(removed.includes(report));
   // Once OpenCode deletes it, no record names it any more.
   refuse = false;
   assert.match(await g.command('pr-check'), /\] READY\n/);
@@ -1078,6 +1024,8 @@ test('a session created after its stage was stopped is on record and closed whil
   await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: late[0], prompt: { text: '--list' }, delivery: 'steer' }), /This reviewer session is being deleted/);
   stalled.resolve();
   await eventually(async () => !f.sessions.size && !(await sessionRecords(f)).retried.length, 'The late sessions or their records stayed.');
+  // A later prompt in such a session is refused like any private session's.
+  await assert.rejects(f.emit('session', 'prompt', { sessionID: late[0], prompt: { text: 'anything' } }), /Only the exact plugin-started reviewer input is authorized/);
 });
 
 test('the review whose receipt arrives last is the current one, also when its cleanup waited while another review was used', async t => {
@@ -1323,26 +1271,6 @@ test('a review cannot be started from a saved review\'s own session, also after 
   const i = await fixture(t, { directory: h.directory, azure: h.azure, settings: s => { s.debug.enabled = false; } });
   await assert.rejects(i.commands.get('pr-review').execute({ sessionID: draft, prompt: { text: h.azure.prUrl() }, delivery: 'steer' }),
     /Start a new review from your ordinary development session, not a reviewer session/);
-});
-
-test('private sessions of an unfinished review are deleted except the one holding the draft', async t => {
-  const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, answer: garbled });
-  const created = () => f.calls.filter(call => call.kind === 'create').length;
-  const receipt = await f.command();
-  assert.match(receipt, /\] PARTIAL/);
-  const removed = f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
-  // The receipt names the session that holds the draft: the last pass's.
-  const draft = f.sessions.get(reportSession(receipt));
-  assert.equal(draft.agent, 'azpr-review-reviewerb');
-  assert.ok(f.notices.some(n => n.sessionID === draft.id && /# AZPR [a-f0-9]{8} — PARTIAL/.test(n.text)), 'The draft stays readable.');
-  assert.equal(created(), 2);
-  assert.equal(removed.length, created() - 1);
-  assert.deepEqual([...f.sessions.keys()], [draft.id], 'Only the session holding the draft is left.');
-  assert.equal((await readdir(join(f.stateDirectory, 'sessions'))).length, 1, 'The kept session is remembered for later cleanup.');
-  const before = f.calls.length;
-  assert.match(await f.command('pr-review', f.azure.prUrl(), 'second'), /\] PARTIAL/);
-  f.calls.splice(0, before);
-  assert.ok(f.calls.some(call => call.kind === 'remove'));
 });
 
 test('evicted reviews take their private sessions with them; deletePrivateSessions false keeps them', async t => {

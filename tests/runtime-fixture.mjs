@@ -276,8 +276,8 @@ export async function fixture(t, opts = {}) {
             // output: the host keeps the step's message unfinished (no error, no end), marks it, and the attempt after it
             // answers under that message's own ID (`carried`), so that no errored message stays. `posted` is a message
             // that someone else posts into the session right after the cut.
-            // `$cuts` lists the cuts; `$retried` alone is that many cuts as above.
-            const cuts = result?.$cuts ?? Array.from({ length: result?.$retried ?? 0 }, () => ({}));
+            // `$cuts` lists the cuts.
+            const cuts = result?.$cuts ?? [];
             let carried = null;
             const idOf = fresh => {
               if (!carried) return fresh;

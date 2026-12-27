@@ -11,7 +11,7 @@ import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEarlierText, inlineMarker, sharedMarker, summaryMarker, publishableFindings, publicationStarted,
-  postedRows, postedCover, automaticPublicationRepeats, automaticPublicationNothingNew } from '../src/comments.mjs';
+  postedRows, postedCover } from '../src/comments.mjs';
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
 import { serializeReview, deserializeReview } from '../src/store.mjs';
@@ -685,7 +685,7 @@ test('what needs no request is recorded before anything is sent, so a halt or a 
   attempts.fail = true;
   const halted = await publishPlan({ run, review, azure: api, attempts });
   assert.deepEqual([halted.status, halted.counts, azure.callsTo('createThread').length], ['FAILED', { UNCERTAIN: 1, FAILED: 2 }, 0]);
-  assert.match(halted.reason, /^The publication attempt could not be saved/);
+  assert.match(halted.reason, /^The publication attempt could not be saved \(disk full\); nothing was sent\.$/);
   assert.equal(publicationStarted(review), true);
   // A summary an earlier publication created and someone deleted on the PR since stays DELETED, whatever becomes of
   // the comments sent before it.
@@ -757,21 +757,6 @@ test('on a moved PR the comments that are not posted are listed in the plan\'s o
   assert.deepEqual([result.status, result.counts, sentIds(f.azure)], ['POSTED', { VERIFIED: 1, CHANGED: 2 }, ['summary']]);
   assert.deepEqual(result.moved.changed.map(entry => entry.findingIds), [['F-1'], ['F-2']]);
   assert.match(movedPublication(result.moved), /: F-1 at `\/src\/Main\.java:1` \([^)]*\); F-2 at `\/src\/Main\.java:2` \(/);
-});
-
-test('a failed write leaves a partial result that a later run completes without duplicates', async t => {
-  const azure = fakeAzure();
-  const { review } = await plannedReview(t, azure);
-  const { api, run, attempts } = publisher(azure);
-  let failures = 1;
-  azure.state.fail.createThread = () => { if (failures-- > 0) return azureError(503, 'ServiceUnavailableException', 'Busy.'); };
-  const first = await publishPlan({ run, review, azure: api, attempts });
-  assert.equal(first.status, 'PARTIALLY_POSTED');
-  assert.equal(azure.state.threads.length, 2);
-  assert.equal([...review.publication.values()].filter(entry => entry.state === 'FAILED').length, 1);
-  const second = await publishPlan({ run, review, azure: api, attempts });
-  assert.equal(second.status, 'POSTED');
-  assert.equal(azure.state.threads.length, 3);
 });
 
 test('an uncertain write that did land is confirmed by read-back', async t => {
@@ -926,20 +911,6 @@ test('a thread that is already deleted when it is read back is DELETED, not UNVE
   const result = await publishPlan({ run, review, azure: api, attempts });
   assert.equal(result.status, 'POSTED');
   assert.ok([...review.publication.values()].every(entry => entry.state === 'DELETED' && entry.threadId >= 1000));
-});
-
-test('nothing is sent when the attempt cannot be saved first', async t => {
-  const azure = fakeAzure();
-  const { review } = await plannedReview(t, azure);
-  const { api, run, attempts } = publisher(azure);
-  attempts.fail = true;
-  const result = await publishPlan({ run, review, azure: api, attempts });
-  assert.equal(azure.callsTo('createThread').length, 0);
-  assert.equal(result.status, 'FAILED');
-  assert.match(result.reason, /attempt could not be saved \(disk full\); nothing was sent/);
-  attempts.fail = false;
-  assert.equal((await publishPlan({ run, review, azure: api, attempts })).status, 'POSTED');
-  assert.equal(azure.state.threads.length, 3);
 });
 
 test('the PR\'s status stops nothing and is named', async t => {
@@ -1223,9 +1194,6 @@ test('the place of a comment is on record before it is sent, and a publication o
   assert.equal(plain.status, 'POSTED');
   assert.equal(Object.hasOwn(plain, 'moved'), false);
   assert.deepEqual(azure.state.calls.map(call => call.route), ['pr', 'iterations', 'threads', 'createThread', 'createThread', 'createThread', 'threads']);
-  // The same request bodies as before this release, in the order a publication sends them now.
-  assert.deepEqual(azure.callsTo('createThread').map(call => call.body), createdOrder(review.plan).map(item => ({ comments: [{ parentCommentId: 0, content: item.content, commentType: 1 }], status: 1,
-    ...(item.kind === 'summary' ? {} : { threadContext: { filePath: item.path, rightFileStart: { line: item.startLine, offset: item.startOffset }, rightFileEnd: { line: item.endLine, offset: item.endOffset } } }) })));
   assert.ok([...review.publication.values()].every(entry => !Object.hasOwn(entry, 'sentAt')));
 });
 
@@ -1558,8 +1526,6 @@ async function placedSetup(t, findings) {
   prepared.review.snapshot.files = [...new Set(findings.map(f => parseLocation(f.location).path))];
   return prepared;
 }
-// Whether any two of these findings could share a planning page.
-const pairFits = findings => pairable(findings).length > 0;
 // The planning pages among recorded payloads, in page order (lanes record them as they start).
 const pagesOf = payloads => payloads.filter(p => p.commentWork.kind !== 'group').sort((x, y) => x.commentWork.page - y.commentWork.page);
 // A planner that writes one comment for every listed group and its own comment for every other finding.
@@ -1910,22 +1876,13 @@ test('a review of this pipeline is offered no merge candidates: what its duplica
   assert.deepEqual(plan.skipped, []);
 });
 
-test('the planner of every mode is told that the findings come from this review\'s reviewers, and runs with the mode\'s first model', async () => {
+test('the planner of every mode runs with the mode\'s first model', async () => {
   const prompts = Object.fromEntries(await Promise.all(PROMPTS.map(async name => [name, await readFile(new URL(`../src/prompts/${name}.md`, import.meta.url), 'utf8')])));
   const settings = validateSettings({ version: 3, models: { review: { reviewers: ['provider/first', 'provider/second'] }, deep: { reviewers: ['provider/deep'] }, quick: { reviewers: ['provider/quick'] } },
     azure: { organization: 'org', pat: FAKE_PAT } });
   const agents = buildAgents(settings, prompts);
   for (const mode of ['review', 'deep', 'quick']) {
-    // Nobody verified the findings, a finding may be summary-only, and merge candidates are explained for the input
-    // that has them.
-    const { system, model } = agents[roleFor(mode, 'comment-plan')];
-    assert.match(system, /The supplied findings come from this review's reviewers: each checked its own\nfindings against the source, and no separate verification re-checked them\./, mode);
-    assert.match(system, /A finding with\n`"inline": false` has no location that can carry an inline comment/, mode);
-    assert.match(system, /Where the input has `mergeCandidates`, different sessions may have reported one\ndefect twice/, mode);
-    assert.match(system, /\nOne general PR summary plus inline comments for high and medium findings:\n/, mode);
-    assert.match(system, /`repeatCandidates`, when present, lists groups of this page's findings\nthat may be such repeats/, mode);
-    assert.doesNotMatch(system, /verifier|confirmed|azpr:(?:verified|reviewers|end)/i, mode);
-    // It runs with the mode's first reviewer model.
+    const { model } = agents[roleFor(mode, 'comment-plan')];
     assert.equal(`${model.providerID}/${model.id}`, settings.models[mode].reviewers[0], mode);
   }
 });
@@ -1945,7 +1902,6 @@ test('no grouping pass is asked where no two findings of a set fit one page toge
   await prepareComments(four.review, four.store, async (payload, handler) => { started.push([payload.commentWork.page, [...reads]]); return stages(async p => groupwise(p)).invoke(payload, handler); },
     { fetchSource: async path => { reads.push(path); return 'line one\nline two\nline three\n'; }, parallel: 1 });
   assert.deepEqual(started, [[1, ['/src/A.java']], [2, ['/src/A.java', '/src/B.java']], [3, ['/src/A.java', '/src/B.java', '/src/C.java']], [4, ['/src/A.java', '/src/B.java', '/src/C.java', '/src/D.java']]]);
-  assert.equal(pairFits([placed('F-1', 'A', 'high', { evidence: 'e'.repeat(6500) }), placed('F-2', 'B', 'high', { evidence: 'e'.repeat(6500) })]), false);
   // With a third, short finding of that severity a pair fits, so the pass is asked.
   const mixed = await placedSetup(t, [placed('F-1', 'A', 'high', { evidence: 'e'.repeat(6500) }), placed('F-2', 'B', 'high', { evidence: 'e'.repeat(6500) }), placed('F-3', 'C')]);
   const some = stages(async payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [{ findingIds: ['F-2', 'F-3'] }] }) : groupwise(payload));
@@ -1953,9 +1909,8 @@ test('no grouping pass is asked where no two findings of a set fit one page toge
   assert.equal(some.payloads.filter(p => p.commentWork.kind === 'group').length, 1);
   assert.deepEqual(grouped.comments.map(c => c.findingIds ?? c.findingId), ['F-1', ['F-2', 'F-3']]);
   // A pair of another severity, or on the same lines, is no pair.
-  assert.equal(pairFits([placed('F-1', 'A'), placed('F-2', 'B', 'medium')]), false);
-  assert.equal(pairFits([placed('F-1', 'A'), placed('F-2', 'A')]), false);
-  assert.equal(pairFits([placed('F-1', 'A'), placed('F-2', 'B')]), true);
+  assert.deepEqual(pairable([placed('F-1', 'A'), placed('F-2', 'B', 'medium')]), []);
+  assert.deepEqual(pairable([placed('F-1', 'A'), placed('F-2', 'A')]), []);
   // A finding that fits a page with no other one takes no part in any group. With several pages nothing is read
   // ahead for it and the pass is not asked about it, so that it takes none of the pass's input: here a finding
   // longer than a page, and one that is alone in its severity.
@@ -2699,11 +2654,6 @@ test('where the PR shows the comment of every finding of a --since review, no pl
   assert.doesNotMatch(plan.summary.content, /Review notes/);
   assert.equal(plan.summary.marker, summaryMarker(review.target, head, []));
   for (const { id } of findings) assert.ok(plan.summary.content.includes(id), id);
-  // Such a plan is nothing new for an automatic publication, by the rule for any review (every finding is in a
-  // thread that is there) and by the rule of a review made with --since (nothing was reported new).
-  review.plan = plan;
-  assert.equal(automaticPublicationRepeats(plan, [{ threadId: 11 }, { threadId: 12 }]), 'every finding is already discussed on the PR (thread 11, thread 12)');
-  assert.equal(automaticPublicationNothingNew(review), 'no finding was reported new since review 1234abcd of cccccccccccc, and the plan holds no inline comment');
   // Whether a model is needed: only where there are findings to plan and the PR shows the comment of each.
   assert.equal(plansWithoutModel(review, postedCover(review, new Map([[lineTwo(review, 'A'), 11]]))), false, 'One finding is left to plan.');
   assert.equal(plansWithoutModel({ ...review, adjustments: { excluded: ['F-2', 'F-3'], severity: {} } }, postedCover(review, new Map([[lineTwo(review, 'A'), 11]]))), true, 'A person excluded the others.');

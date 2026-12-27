@@ -55,7 +55,6 @@ test('/pr-comment arguments keep their meaning; the review ID is optional everyw
     assert.throws(() => parseCommentRequest(text), /--seen takes the one word the terminal panel adds to its commands, and goes with neither --show nor --list; a typed command needs none\./, text);
   }
   assert.throws(() => parseCommentRequest(`--seen ${word} --seen ${word}`), /Usage: \/pr-comment/);
-  assert.equal(normalizeFindingId('q1001'), 'Q-1001');
   assert.equal(normalizeFindingId(' v-2 '), 'V-2');
   assert.equal(normalizeFindingId('F--1'), null);
   assert.equal(normalizeFindingId('none'), null);
@@ -166,14 +165,16 @@ test('evaluateDuplicates only merges within the checked file and never loses a f
   assert.deepEqual([evaluateDuplicates('{"status":"COMPLETE","merged":[],"report":""}', { ids }).result.decided, clean.result.decided], [true, true]);
   const silent = evaluateDuplicates('{"status":"COMPLETE"}', { ids });
   assert.deepEqual([silent.result.decided, silent.result.structured, silent.issues], [false, true, ['"merged" must be an array (use [] when none of the findings are duplicates).']]);
-  // Nothing but a list merges: a single merge object, or a list inside a string, decides nothing and merges nothing.
-  for (const merged of [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same.' }, JSON.stringify([{ id: 'F-2', mergedInto: 'F-1', reason: 'Same.' }])]) {
+  // Nothing but a list merges: a single merge object, a list inside a string or a word decides nothing, merges nothing and is asked for again.
+  for (const merged of [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same.' }, JSON.stringify([{ id: 'F-2', mergedInto: 'F-1', reason: 'Same.' }]), 'none']) {
     const odd = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged, report: '' }), { ids });
-    assert.deepEqual([odd.result.decided, odd.result.merges], [false, []], typeof merged);
+    assert.deepEqual([odd.result.decided, odd.result.merges, odd.issues], [false, [], silent.issues], JSON.stringify(merged));
   }
   // A reason is text.
-  const unreasoned = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-2', mergedInto: 'F-1', reason: false }], report: '' }), { ids });
-  assert.deepEqual([unreasoned.result.merges, unreasoned.issues[0]], [[], 'merged[0]: give a concrete reason.']);
+  for (const reason of [false, [], { why: 'same' }]) {
+    const unreasoned = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-2', mergedInto: 'F-1', reason }], report: '' }), { ids });
+    assert.deepEqual([unreasoned.result.merges, unreasoned.issues[0]], [[], 'merged[0]: give a concrete reason.'], JSON.stringify(reason));
+  }
   // A chain ends at the finding that stays; invalid rows are reported and left out.
   const chained = evaluateDuplicates(JSON.stringify({ status: 'COMPLETE', merged: [
     { id: 'F-3', mergedInto: 'F-2', reason: 'a' }, { id: 'F-2', mergedInto: 'F-1', reason: 'b' },
@@ -202,7 +203,6 @@ test('evaluateDuplicates only merges within the checked file and never loses a f
   assert.deepEqual(prose.result.merges, []);
   assert.match(prose.issues[0], /could not be used/);
   assert.deepEqual(prose.result.warnings, ['The duplicate check gave no usable answer; no finding was merged.']);
-  assert.ok(evaluateDuplicates('{"status":"COMPLETE","merged":"none","report":""}', { ids }).issues.some(issue => /"merged" must be an array/.test(issue)));
 });
 
 test('evaluateDuplicates never puts two findings of one reviewer session into one finding, directly or through a third', () => {
@@ -394,8 +394,7 @@ test('repair prompts: syntax errors ask for the same content; other problems ask
   const broken = evaluateInitial('{"status":"COMPLETE","findings":[{"id":"F-1" "summary": "x"}]}', { prefix: 'F', assigned: ['/src/a.ts'] });
   assert.equal(broken.result.structured, false);
   assert.ok(syntaxProblem(broken.issues));
-  assert.match(parseRepairPrompt(broken.issues), /identical content: do not shorten/);
-  assert.match(parseRepairPrompt(['x could not be parsed']), /not valid JSON[\s\S]*identical content/);
+  assert.match(parseRepairPrompt(broken.issues), /not valid JSON[\s\S]*identical content: do not shorten/);
   assert.match(reviewRepairPrompt(['coverage missing']), /^AZPR runtime: your previous answer needs correction before it can be used\.\n- coverage missing\n\nReturn the complete corrected JSON object/);
   assert.match(reviewRepairPrompt(['F-1: x']), /read the file with azpr_read_diff or azpr_read_file and correct the location/);
   assert.match(reviewRepairPrompt(['F-1: x']), /keep the existing wording of fields that need no correction\.$/);

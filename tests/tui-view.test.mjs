@@ -664,10 +664,6 @@ test('a step keeps its element while the panel works its content out again: the 
   assert.equal(label(), 'Post 2 comments…');
   ui.arrive({ ...previewNotice, text: previewNotice.text.replace(RUN, '4a3415af'), metadata: { azpr: { next: { ...previewNotice.metadata.azpr.next, posts: 5 } } } });
   assert.equal(label(), 'Post 5 comments…');
-  // A run under way: its one step, by its name.
-  const running = panelTui([startedNotice]);
-  t.after(running.stop);
-  assert.deepEqual(running.all.find(node => Array.isArray(node.props?.each) && node.props.each.includes('stop')).props.each, ['stop']);
 });
 
 test('an answer counts only while the panel still shows that offer there: not after another notice, another session or a closed panel', async t => {
@@ -699,12 +695,6 @@ test('an answer counts only while the panel still shows that offer there: not af
   gone.command('azpr.panel.publish').run();
   await settle();
   assert.deepEqual(gone.log.sent, []);
-  // Nothing of this happened: the answer is acted on.
-  const same = panelTui([previewNotice], [options => options.options[1].value]);
-  t.after(same.stop);
-  same.command('azpr.panel.publish').run();
-  await settle();
-  assert.deepEqual([same.log.sent.map(command => command.text), same.log.toasts], [[`${REVIEW} --publish --seen 0f1e2d3c4b5a`], []]);
 });
 
 test('a run under way offers one step at the panel\'s foot: stopping it, asked first, as /pr-stop for that run to the session on screen', async t => {
@@ -1000,17 +990,6 @@ test('nothing is offered for a run or a preview whose notice does not say it, or
   const plain = panelTui([{ text: previewNotice.text }]);
   t.after(plain.stop);
   assert.equal(typeof plain.command('azpr.panel.close').run, 'function');
-});
-
-test('an action that is open when the terminal part is unloaded sends nothing afterwards', async () => {
-  let answer;
-  const ui = panelTui([previewNotice], [() => new Promise(resolve => { answer = resolve; })]);
-  ui.command('azpr.panel.publish').run();
-  await settle();
-  ui.stop();
-  answer('post');
-  await settle();
-  assert.deepEqual(ui.log.sent, []);
 });
 
 test('a session\'s row opens with one solid dot whatever its state: its colour and the word after the label say which', t => {

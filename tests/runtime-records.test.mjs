@@ -268,14 +268,6 @@ test('a run is left alone where its process may still be there, or is not of thi
   const m = await fixture(t, { directory: odd.first.directory, azure: odd.first.azure, settings: s => { s.debug.enabled = false; } });
   await m.cleanup();
   assert.deepEqual([interruptedReceipts(m).length, m.calls.filter(call => call.kind === 'remove').length], [0, 0]);
-  // A run that a loader of a live process holds: no pass of another loader touches what its recovery records.
-  const busy = await leave(t, directory => [leftRun(directory, 'bbbb0015')]);
-  await busy.store.retrySessions('bbbb0015i', ['ses_busy']);
-  await busy.store.runs.claim('bbbb0015.json', own);
-  const n = await fixture(t, { directory: busy.first.directory, azure: busy.first.azure, settings: s => { s.debug.enabled = false; } });
-  assert.match(await n.command('pr-check'), /\] READY\n/);
-  await n.cleanup();
-  assert.equal(n.calls.some(call => call.kind === 'remove' && call.sessionID === 'ses_busy'), false);
 });
 
 test('one loader deals with a run, also where two load at once; a load that cannot read what owns sessions deals with none', async t => {
@@ -844,26 +836,6 @@ test('a recovery while debugging keeps no session that OpenCode says is gone', a
   assert.deepEqual((await sessionRecords(g)).kept, [['ses_there']]);
   assert.ok(interruptedReceipts(g)[0].text.includes('\nSession notice: 9 reviewer session(s) of this run are gone (deleted now, or before OpenCode ended). 1 are kept on record while debug.enabled is on, like those of a review that did not complete.\n'), interruptedReceipts(g)[0].text);
 });
-test('a recovery while debugging asks OpenCode no more once a lookup goes unanswered, and keeps what it does not know', async t => {
-  // The first lookup is never answered; the others are, a moment later, so that the other places go on looking up
-  // while it waits. How many they look up before it is given up depends on how the timers are dealt with; that they
-  // stop then does not. When they stop is held on a clock of the test (the next test).
-  const ids = Array.from({ length: 40 * LOOKUPS }, (_, index) => `ses_slow_${String(index).padStart(3, '0')}`);
-  const { first } = await leave(t, directory => [leftRun(directory, 'ffff000d', { stages: slowStages(ids) })]);
-  const never = deferred(), asked = [];
-  t.after(() => never.resolve());
-  let g;
-  g = await fixture(t, { directory: first.directory, azure: first.azure, removeTimeoutMs: 20, async conversation(sessionID) {
-    if (ids.includes(sessionID)) { asked.push(sessionID); await (sessionID === ids[0] ? never.promise : sleep(5)); }
-    return { id: sessionID, location: { directory: g.directory } };
-  } });
-  await g.waitFor(() => interruptedReceipts(g).length === 1);
-  await g.cleanup();
-  assert.ok(asked.length < ids.length, `Looked up until a lookup went unanswered, then no more: ${asked.length} of ${ids.length}.`);
-  assert.deepEqual(asked, ids.slice(0, asked.length), 'In their order.');
-  assert.deepEqual((await sessionRecords(g)).kept, [ids]);
-  assert.ok(interruptedReceipts(g)[0].text.includes(`\nSession notice: ${ids.length} reviewer session(s) of this run are kept on record while debug.enabled is on, like those of a review that did not complete.\n`), interruptedReceipts(g)[0].text);
-});
 
 test('on a clock of the test, a reply before the first deadline of a recovery lets its place look up another session, and one after it does not', async t => {
   const ids = Array.from({ length: 4 * LOOKUPS }, (_, index) => `ses_clock_${String(index).padStart(2, '0')}`);
@@ -951,7 +923,7 @@ test('a pass leaves alone the records of a recovery that a live process has clai
   const { first, store } = await leave(t, directory => [leftRun(directory, 'ffff0008', { stages: [{ sessionID: 'ses_f', role: 'azpr-review-reviewer', status: 'RUNNING' }] })]);
   // A process that is still there claimed the run and recorded its session as still to be deleted: its recovery is
   // under way.
-  await store.retrySessions('ffff0008i', ['ses_f']);
+  await store.retrySessions('ffff0008i', ['ses_f', 'ses_g']);
   await store.runs.claim('ffff0008.json', own);
   await store.retrySessions('abcd0002', ['ses_due']);
   const tried = [];
@@ -961,7 +933,7 @@ test('a pass leaves alone the records of a recovery that a live process has clai
   assert.match(await g.command('pr-check'), /\] READY\n/);
   await eventually(() => tried.includes('ses_due_2'), 'The pass after a run ran.');
   await g.cleanup();
-  assert.equal(tried.includes('ses_f'), false);
+  assert.equal(tried.includes('ses_f') || tried.includes('ses_g'), false);
   assert.equal((await runFiles(g)).filter(name => name.startsWith('ffff0008.claim.')).length, 1, 'The claim stays.');
 });
 

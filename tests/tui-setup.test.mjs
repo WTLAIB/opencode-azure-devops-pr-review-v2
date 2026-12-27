@@ -580,7 +580,7 @@ test('another organization needs a token of its own: both are saved together, or
   assert.deepEqual(unusable.calls.at(-1), { method: 'save', input: { changes: { organization: 'other-org' }, token: TOKEN } });
 });
 
-test('a setup talks to one server part from its first question to its save, also when it fails or is left', async () => {
+test('a setup talks to one server part from its first question to its save, also when it is left', async () => {
   // The place is fixed before the first call and let go after the last one.
   const h = host(server(), ['fixture', '', TOKEN, 'fixture/fast', true]);
   await h.setup.open();
@@ -589,22 +589,10 @@ test('a setup talks to one server part from its first question to its save, also
   const left = host(server(), ['fixture', undefined]);
   await left.setup.open();
   assert.deepEqual(left.pins, ['pin@0', `release@${left.calls.length}`]);
-  const failing = host({ ...server(), validate: async () => { throw new Error('connection lost'); } }, ['fixture']);
-  await failing.setup.open();
-  assert.deepEqual(failing.pins, ['pin@0', 'release@2']);
-  // The hint asks one question outside any setup: nothing is fixed for it, and a second open while one runs fixes nothing either.
+  // The hint asks one question outside any setup: nothing is fixed for it.
   const hinting = host(server(), []);
   await hinting.setup.hint();
   assert.deepEqual(hinting.pins, []);
-  let release;
-  const busy = host(ready(), [() => new Promise(resolve => { release = resolve; })]);
-  const first = busy.setup.open();
-  await new Promise(resolve => setImmediate(resolve));
-  await busy.setup.open();
-  assert.deepEqual(busy.pins, ['pin@0']);
-  release(undefined);
-  await first;
-  assert.deepEqual(busy.pins, ['pin@0', 'release@1']);
 });
 
 test('a setup that is stopped ends at its next step: nothing more is asked, shown or saved', async () => {
@@ -679,6 +667,7 @@ test('a server part that does not answer, or a settings file that cannot be chan
   assert.deepEqual(failing.toasts.at(-1), { title: 'AZPR setup', message: 'AZPR setup stopped: the OpenCode server did not answer as expected. What was saved before stays; run /pr-setup again.', variant: 'error', duration: 10000 },
     'What the error says is the host\'s text and is not shown: it might hold an answer.');
   assert.equal(failing.setup.running, false);
+  assert.deepEqual(failing.pins, ['pin@0', 'release@2']);
 });
 
 // ------------------------------------------------------------------ settings of AZPR 0.4.x
@@ -731,20 +720,20 @@ test('only one setup is open at a time, and the hint is given once and only when
   assert.equal(h.setup.running, true);
   await h.setup.open();
   assert.deepEqual(methods(h), ['status'], 'The second call did nothing.');
+  assert.deepEqual(h.pins, ['pin@0']);
   release(undefined);
   await first;
   assert.equal(h.setup.running, false);
+  assert.deepEqual(h.pins, ['pin@0', 'release@1']);
 
-  const missing = host(server(), []);
-  await missing.setup.hint();
-  await missing.setup.hint();
-  assert.deepEqual(missing.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  // Settings of AZPR 0.4.x are not usable either: the server part says that setup is required, and the hint is the same, once.
-  const outdated = host(earlier(), []);
-  await outdated.setup.hint();
-  await outdated.setup.hint();
-  assert.deepEqual(outdated.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
-  assert.deepEqual([methods(outdated), outdated.shown, outdated.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
+  // Settings of AZPR 0.4.x are not usable either: the server part says that setup is required, and the hint is the same.
+  for (const unset of [server(), earlier()]) {
+    const told = host(unset, []);
+    await told.setup.hint();
+    await told.setup.hint();
+    assert.deepEqual(told.toasts, [{ message: 'AZPR is not set up yet. Type /pr-setup to set it up.', variant: 'info', duration: 8000 }]);
+    assert.deepEqual([methods(told), told.shown, told.pins], [['status'], [], []], 'The hint asks once, opens nothing and saves nothing.');
+  }
   const set = host(ready(), []);
   await set.setup.hint();
   assert.deepEqual(set.toasts, []);

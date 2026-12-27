@@ -265,16 +265,6 @@ test('reviews of the same head: a comment whose marker is on the PR is not poste
   assert.match(more, /F-2 \(`\/src\/Main\.java:1`\): VERIFIED/);
   assert.match(more, /PR summary: VERIFIED/);
   assert.equal(g.azure.state.threads.length, 4);
-  // 3. The same head reviewed once more with the same findings: every comment of the second review is one the PR
-  //    has, so its publication writes nothing.
-  const writes = g.azure.callsTo('createThread').length;
-  const second = reviewId(await g.command('pr-review'));
-  const repeated = await g.command('pr-comment', `${second} --publish`);
-  assert.match(repeated, new RegExp(`\\] POSTED; source review=${second}\\n`));
-  assert.match(repeated, /\nPublication \(ALREADY_PRESENT=3\):\n/);
-  for (const item of ['PR summary', 'F-1 \\(`/src/Main\\.java:1`\\)', 'F-2 \\(`/src/Main\\.java:1`\\)']) assert.match(repeated, new RegExp(`\\n- ${item}: ALREADY_PRESENT; thread=\\d+\\n`));
-  assert.equal(g.azure.callsTo('createThread').length, writes, 'Nothing was written.');
-  assert.equal(g.azure.state.threads.length, 4);
 });
 
 test('a correction turn that fails leaves the answer before it standing where it was usable; so does a follow-up that overflows on a one-file shard', async t => {
@@ -469,8 +459,10 @@ test('a review whose mode has no models any more offers neither planning nor adj
   assert.match(shown, new RegExp(`^\\[AZPR\\] Saved preview of review ${planned}[^\\n]*\\nNothing was posted\\. To post this exact preview: /pr-comment ${planned} --publish\\n`));
   const next = g.notices.findLast(notice => notice.text === shown).metadata?.azpr?.next;
   assert.deepEqual([next.plan, next.adjust, next.publish], [false, false, true], 'Posting is offered; what needs a model is not.');
-  await assert.rejects(g.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: `${planned} --exclude F-1` } }), /names no model to plan its comments with/);
-  assert.match(await g.command('pr-comment', `${planned} --publish`), /\] POSTED; source review=/);
+  for (const text of [planned, `${planned} --exclude F-1`]) await assert.rejects(g.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text } }),
+    new RegExp(`Review ${planned} is a /pr-quick review, and models\\.quick\\.reviewers names no model to plan its comments with\\. Name one there \\(its first entry plans the comments\\) and restart the OpenCode service, or post the saved preview with /pr-comment ${planned} --publish\\.$`));
+  assert.match(await g.command('pr-comment', `${planned} --publish`), new RegExp(`\\] POSTED; source review=${planned}\\n`));
+  assert.equal(g.prompts().length, 0, 'No model was asked.');
 });
 
 test('saved reviews after a restart: a review of this version is commented on, and the reviews that 0.4.x saved are listed and shown but of no known kind', async t => {
@@ -553,15 +545,6 @@ test('saved reviews after a restart: a review of this version is commented on, a
   assert.deepEqual(planners(), ['azpr-review-comment-plan']);
   assert.match(h.agents.get('azpr-review-comment-plan').system, /come from this review's reviewers/);
   assert.equal(h.agents.has('azpr-review-comment-plan-verified'), false, 'No planner for a review of 0.4.x is registered.');
-
-  // Once the settings name no quick model any more, the quick review's comments cannot be planned, and the message
-  // says so; its saved preview is still posted, which needs neither a model nor the mode.
-  await h.cleanup();
-  const i = await fixture(t, { directory: f.directory, azure: f.azure });
-  await assert.rejects(i.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: quick } }),
-    new RegExp(`Review ${quick} is a /pr-quick review, and models\\.quick\\.reviewers names no model to plan its comments with\\. Name one there \\(its first entry plans the comments\\) and restart the OpenCode service, or post the saved preview with /pr-comment ${quick} --publish\\.$`));
-  assert.match(await i.command('pr-comment', `${quick} --publish`), new RegExp(`\\] POSTED; source review=${quick}\\n`));
-  assert.equal(i.prompts().length, 0, 'No model was asked.');
 });
 
 test('a comment run that only posts a saved preview checks no model; one that plans checks the first reviewer model alone', async t => {

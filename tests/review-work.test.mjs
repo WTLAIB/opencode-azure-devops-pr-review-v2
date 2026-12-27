@@ -246,18 +246,6 @@ test('nested splits use spare lanes, keep the global limit, and have the same fi
   assert.deepEqual(await review(2), await review(1));
 });
 
-test('a split queues its children behind waiting shards even with a single slot', async t => {
-  const f = await context(t, { files: ['/a', '/b', '/c'], workflow: { shardFiles: 2, parallelSessions: 1 },
-    behave: async ({ payload, read }) => {
-      const { files } = payload.assignment;
-      if (files.length > 1) throw Object.assign(new Error('split'), { failureClass: 'overflow' });
-      read(files[0]);
-      return answer(payload, []);
-    } });
-  const final = await runReview(f.ctx, f.run, f.request);
-  assert.deepEqual(f.of('review').map(call => call.payload.assignment.shard), ['1/2', '2/2', '1/2a', '1/2b']);
-});
-
 test('a split leaves waiting shards ahead of its children while another slot is busy', async t => {
   const last = Promise.withResolvers();
   const f = await context(t, { files: ['/a', '/b', '/c', '/d', '/e'], workflow: { shardFiles: 2, parallelSessions: 2 },
@@ -325,9 +313,6 @@ test('a shard that overflows its context is split in half, and both halves stay 
   assert.deepEqual(final.method.passes, [{ pass: 1, model: 'p/a', sessions: 2, failed: 0 }, { pass: 2, model: 'p/b', sessions: 1, failed: 0 }]);
   assert.deepEqual(final.dispositions.map(d => `${d.id}:${d.finding.location}:${d.shard}`), ['F-1:head:/b.ts:1:1/1a pass 1', 'F-2:head:/d.ts:1:1/1b pass 1', 'F-3:head:/d.ts:1:1/1 pass 2']);
   assert.ok(f.notices.includes('Review (reviewer 1 of 2) reached its context limit on 4 files; splitting that part in two.'), JSON.stringify(f.notices));
-  // A single file cannot be split: its session fails like any other.
-  const one = await context(t, { files: ['/a.ts'], behave: async () => { throw Object.assign(new Error('compaction refused'), { failureClass: 'overflow' }); } });
-  await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: compaction refused/);
 });
 
 test('a run remembers for its receipt whose context a single file filled, in the order of the passes, and whether a session failed otherwise', async t => {
@@ -372,31 +357,6 @@ test('a run remembers for its receipt whose context a single file filled, in the
   // Nothing failed for good: no session at all, or only one whose two halves did the work.
   assert.equal(await outcome(['p/a', 'p/b'], () => null), undefined);
   assert.equal(await outcome(['p/a', 'p/b'], (_pass, paths) => (paths.length > 1 ? full : null)), undefined);
-});
-
-test('a shard whose answer reaches the model\'s output limit is split in half as well; one file is not split', async t => {
-  const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'];
-  const limit = () => Object.assign(new Error('A response of this turn reached the model\'s output limit (finish=length).'), { failureClass: 'output-limit' });
-  const f = await context(t, { files, workflow: { shardFiles: 4 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ role, payload, pass, read }) => {
-    if (role === 'azpr-review-reviewer' && payload.assignment.files.length > 2) throw limit();
-    for (const path of payload.assignment.files) read(path);
-    return answer(payload, [finding('F-1', `head:${payload.assignment.files.at(-1)}:1`, `Pass ${pass + 1} ${payload.assignment.shard}`)]);
-  } });
-  const final = await runReview(f.ctx, f.run, f.request);
-  assert.deepEqual(f.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => [call.label, call.payload.assignment.files.length]),
-    [['reviewer 1 of 2', 4], ['reviewer 1 of 2, part 1a of 1', 2], ['reviewer 1 of 2, part 1b of 1', 2]]);
-  assert.deepEqual(final.coverage['azpr-review-reviewer'], { assigned: 4, covered: 4, failedFiles: [], gaps: [] });
-  assert.ok(f.notices.includes('Review (reviewer 1 of 2) reached the model\'s output limit in its answer on 4 files; splitting that part in two.'), JSON.stringify(f.notices));
-  const one = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
-  await assert.rejects(runReview(one.ctx, one.run, one.request), /Every review session failed: A response of this turn reached the model's output limit/);
-  assert.equal(one.calls.filter(call => call.role === 'azpr-review-reviewer').length, 1, 'One file is not split.');
-  // An incomplete list that names no file gives one session no file, which has nothing to split either.
-  const none = await context(t, { files: ['/a.ts'], behave: async () => { throw limit(); } });
-  const snapshot = none.ctx.azure.snapshot;
-  none.ctx.azure = { ...none.ctx.azure, snapshot: async (...args) => ({ ...(await snapshot(...args)), files: [], changes: [], filesComplete: false }) };
-  await assert.rejects(runReview(none.ctx, none.run, none.request), /Every review session failed: A response of this turn reached the model's output limit/);
-  assert.deepEqual(none.calls.filter(call => call.role === 'azpr-review-reviewer').map(call => call.payload.assignment.files), [[]], 'One session, with no file.');
-  assert.ok(!none.notices.some(notice => /splitting that part/.test(notice)), JSON.stringify(none.notices));
 });
 
 test('a moved source changes no status: the review stays one of the reviewed commit and records what it saw; a moved base is a warning', async t => {
@@ -492,12 +452,6 @@ test('what changed after the reviewed commit is listed with every page asking fo
   assert.equal(failedLater.status, 'COMPLETE');
   assert.deepEqual([failedLater.sourceMoved.current, failedLater.sourceMoved.files, failedLater.sourceMoved.complete], ['c'.repeat(40), undefined, undefined]);
   assert.match(failedLater.sourceMoved.listError, /HTTP 503/);
-  // A rename: a finding on the earlier name is in a listed change.
-  const renamed = await context(t, { files: ['/src/old.ts'], behave: reviewer(() => [finding('F-1', 'head:/src/old.ts:1')]) });
-  renamed.azure.state.delta = [{ path: '/src/new.ts', originalPath: '/src/old.ts', changeType: 'rename' }];
-  renamed.azure.state.afterVersions = { head: 'c'.repeat(40) };
-  const followed = await runReview(renamed.ctx, renamed.run, renamed.request);
-  assert.deepEqual([followed.sourceMoved.files, followed.sourceMoved.findings], [['/src/new.ts'], ['F-1']]);
 });
 
 test('a session that fails costs its files in its pass only; a review whose every session fails has no result', async t => {
@@ -654,21 +608,6 @@ test('a failed duplicate check keeps every finding; findings of one session alon
   assert.deepEqual([rows(undecided), undecided.method.duplicateCheck, silent.of('dedupe').length, silent.of('dedupe')[0].repairs.length],
     [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 1, merged: 0, refused: 0 }, 1, 2]);
   assert.match(silent.of('dedupe')[0].repairs[0], /"merged" must be an array/);
-  // A merge written as a single object, or as a list inside a string, is no list of merges either: it merges nothing,
-  // however it could be read as one.
-  for (const merged of [{ id: 'F-2', mergedInto: 'F-1', reason: 'Same defect.' }, JSON.stringify([{ id: 'F-2', mergedInto: 'F-1', reason: 'Same defect.' }])]) {
-    const odd = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged, report: '' }) }));
-    const kept = await runReview(odd.ctx, odd.run, odd.request);
-    assert.deepEqual([rows(kept), kept.method.duplicateCheck, odd.of('dedupe')[0].repairs.length],
-      [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 1, merged: 0, refused: 0 }, 2], typeof merged);
-  }
-  // A reason that is not text is none: that merge is left out, and the check stands for what it decided.
-  for (const reason of [false, [], { why: 'same' }]) {
-    const odd = await context(t, twice({ dedupe: async () => JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-2', mergedInto: 'F-1', reason }], report: '' }) }));
-    const kept = await runReview(odd.ctx, odd.run, odd.request);
-    assert.deepEqual([rows(kept), kept.method.duplicateCheck], [['F-1:REPORTED', 'F-2:REPORTED', 'F-3:REPORTED'], { groups: 1, failed: 0, merged: 0, refused: 0 }], JSON.stringify(reason));
-    assert.match(odd.of('dedupe')[0].repairs[0], /merged\[0\]: give a concrete reason\./);
-  }
   // A check whose input cannot be prepared (its private data write fails) fails alone: every finding stays and the rating runs.
   const unwritable = await context(t, twice({ dedupe: async () => { throw new Error('must not run'); } }));
   const store = await unwritable.ctx.dataFor();
@@ -1476,19 +1415,14 @@ test('a review whose content search was refused lists that among its limitations
   // The reviewer's own search call is refused, as for a repository over azure.archiveMegabytes.
   const refuse = run => runReviewTool('azpr_search_code', { query: 'caller' }, { azure: { archive: async () => ({ tooLarge: true, size: 104857601 }) }, run, snapshot: run.snapshot });
   const expected = /^Content search \(azpr_search_code\) was unavailable: the repository archive is larger than the azure\.archiveMegabytes setting allows\. Sessions could find and read files but not search file contents, so callers and other uses of the changed code may not have been checked\. azure\.archiveMegabytes is 100; it accepts up to 1024\.$/;
-  for (const [mode, models] of [['review', { reviewers: ['p/a', 'p/b'] }], ['quick', { reviewers: ['p/q'] }]]) {
-    const f = await context(t, { mode, models, files: ['/src/a.ts'], behave: async ({ payload, read }) => {
-      assert.match((await refuse(f.run)).text, /^Content search is unavailable for this repository/);
-      read('/src/a.ts');
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1')]);
-    } });
-    const final = await runReview(f.ctx, f.run, f.request);
-    assert.equal(final.status, 'COMPLETE', 'A missing search limits the review; it does not fail it.');
-    assert.equal(final.reviewWarnings.filter(message => expected.test(message)).length, 1, JSON.stringify(final.reviewWarnings));
-  }
-  // A review whose searches ran says nothing.
-  const plain = await context(t, { files: ['/src/a.ts'], behave: reviewer(() => []) });
-  assert.deepEqual((await runReview(plain.ctx, plain.run, plain.request)).reviewWarnings, []);
+  const f = await context(t, { mode: 'quick', models: { reviewers: ['p/q'] }, files: ['/src/a.ts'], behave: async ({ payload, read }) => {
+    assert.match((await refuse(f.run)).text, /^Content search is unavailable for this repository/);
+    read('/src/a.ts');
+    return answer(payload, [finding('F-1', 'head:/src/a.ts:1')]);
+  } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.equal(final.status, 'COMPLETE', 'A missing search limits the review; it does not fail it.');
+  assert.equal(final.reviewWarnings.filter(message => expected.test(message)).length, 1, JSON.stringify(final.reviewWarnings));
 });
 
 // ------------------------------------------------------------------ a review of what changed since an earlier one

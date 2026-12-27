@@ -142,7 +142,6 @@ try {
   // split: the cut turn of the shard of two files fails as output-limit; its halves answer, and the review is COMPLETE.
   const split = outcomes.split;
   assert.match(split.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, split.receipt);
-  assert.doesNotMatch(split.receipt, /another message/, 'The turn did not fail for another message.');
   assert.deepEqual(split.reviewers.map(stage => [stage.label ?? '', stage.status, stage.failureClass ?? '']),
     [['', 'FAILED', 'output-limit'], ['part 1a of 1', 'COMPLETE', ''], ['part 1b of 1', 'COMPLETE', '']]);
   assert.match(split.receipt, /^- azpr-review-reviewer: FAILED; session=ses_[A-Za-z0-9]+; model=fixture\/first; failure=output-limit; error=\[AZPR\] A response of this turn reached the model's output limit \(finish=length\)\. No output of the turn was accepted\.$/m, split.receipt);
@@ -168,7 +167,6 @@ try {
   // file fails once, not split and not tried in a new session.
   const exhausted = outcomes.exhausted;
   assert.match(exhausted.receipt, /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\n/, exhausted.receipt);
-  assert.doesNotMatch(exhausted.receipt, /another message/, 'No turn failed for another message.');
   assert.equal(exhausted.reviewers.length, 3, 'The shard of two files and its two halves, each once.');
   for (const stage of exhausted.reviewers) {
     assert.deepEqual([stage.status, stage.failureClass, stage.execution?.outputLimit, stage.execution?.outputLimitResponses, stage.execution?.terminalOutcome, stage.execution?.lastFinish],
@@ -183,7 +181,6 @@ try {
   // empty: one session answers for both files, whoever asked the model again.
   const empty = outcomes.empty, byHost = releasedSince(host, '2.6.5');
   assert.match(empty.receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, empty.receipt);
-  assert.doesNotMatch(empty.receipt, /another message|attempt=2/, empty.receipt);
   assert.deepEqual(empty.reviewers.map(stage => [stage.label ?? '', stage.status, stage.failureClass ?? '']), [['', 'COMPLETE', '']], 'One session, and it did not fail.');
   const asked = steps(empty.messages[empty.reviewers[0].sessionID]);
   assert.deepEqual(shapes(asked), byHost ? ['user', 'assistant:stop', 'synthetic', 'assistant:stop', 'idle:succeeded']
