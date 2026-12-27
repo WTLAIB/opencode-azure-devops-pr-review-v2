@@ -1009,6 +1009,19 @@ test('a session created after its stage was stopped is on record and closed whil
   await assert.rejects(f.emit('session', 'prompt', { sessionID: late[0], prompt: { text: 'anything' } }), /Only the exact plugin-started reviewer input is authorized/);
 });
 
+test('a run stopped in any microtask after the host created a session leaves no session behind', async t => {
+  for (let after = 0; after <= 12; after++) {
+    let stopping;
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
+      created() {
+        stopping ??= (async () => { for (let turn = 0; turn < after; turn++) await null; return f.command('pr-stop', ''); })();
+      } });
+    assert.match(await f.command(), /\] CANCELLED/);
+    assert.match(await stopping, /cancellation requested/);
+    await eventually(async () => !f.sessions.size && !(await sessionRecords(f)).retried.length, `Stopped ${after} microtask(s) after the first session was created, a session or its record stayed.`);
+  }
+});
+
 test('the review whose receipt arrives last is the current one, also when its cleanup waited while another review was used', async t => {
   const current = async instance => /- review ([a-f0-9]{8}) [^\n]*; current\n/.exec(await instance.command('pr-comment', '--list'))?.[1];
   // 1. A comment run: OpenCode is slow to delete its planner session, and a person looks at another review meanwhile.

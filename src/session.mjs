@@ -71,9 +71,10 @@ async function conversationLocation(api, origin, signal) {
  * OpenCode 2.3.0 and later hand every answer of a child session to its parent
  * and wake the parent's own model with it. `metadata` marks the session as
  * AZPR's for tools that list sessions. A cancellation can overtake the host:
- * the session may still be created after this call gave up, and nothing else
- * would know it. `onLate` then receives it, when it is the session this call
- * asked for, so that the caller can delete it.
+ * the session may still be created after this call gave up, or be answered
+ * while it gives up, and nothing else would know it. `onLate` then receives
+ * it, when it is the session this call asked for, so that the caller can
+ * delete it.
  */
 export async function createReviewSession(context, { origin, title, role, model, metadata, signal, onLate }) {
   const api = sessionApi(context, ['create', 'get']);
@@ -89,6 +90,9 @@ export async function createReviewSession(context, { origin, title, role, model,
       ...(location === undefined ? {} : { location }),
       ...(metadata === undefined ? {} : { metadata }),
     }))), signal);
+    // The signal can come between the host's answer and this point. The caller gives up by it and would not take
+    // the session, so the session goes to `onLate` like one that was created later.
+    aborted(signal);
   } catch (error) {
     if (onLate) creating?.then(late => { if (requested(late)) onLate(late); }).catch(() => {});
     throw error;
