@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile, rm, readdir } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
 import cryptoModule from 'node:crypto';
 import { join } from 'node:path';
 import { COMMAND_NAMES } from '../src/config.mjs';
@@ -10,8 +9,9 @@ import { TESTED_HOST_VERSION } from '../src/host.mjs';
 import { fakeAzure } from './fake-azure.mjs';
 import {
   COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, defect, finding, fixture, holding, instructionLoad,
-  leave, ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, until
+  leave, ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, until, unplacedAnswer
 } from './runtime-fixture.mjs';
+import { replaced } from './replaced.mjs';
 
 test('a private role gets AZPR\'s instructions and the host\'s date and environment; what the host collects for the conversation\'s place stays out, and its own load of instruction files ends no turn', async t => {
   const load = instructionLoad();
@@ -185,7 +185,6 @@ test('a place of a request that cannot be written, or a list in it that cannot b
 
 test('a response with nothing to see that OpenCode follows up by itself costs no new session and no correction turn; three in a row fail the session, which is tried once more', async t => {
   const reviewer = answers => ({ role, session }) => role === 'azpr-review-reviewer' ? answers(session) : undefined;
-  const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 1\/1 file\(s\) in every pass; verification none\n/;
   // The model is asked again in the same execution, with the host's own words in the request, and answers.
   for (const empties of [[[]], [[{ type: 'text', text: ' \n' }], [{ type: 'reasoning', text: 'PRIVATE_REASONING' }]]]) {
     const f = await fixture(t, { files: ['/src/Main.java'], answer: reviewer(() => ({ $empty: empties })) });
@@ -221,7 +220,6 @@ test('a response with nothing to see that OpenCode follows up by itself costs no
 test('what the host wrote of instructions is taken out of a request where it is as the host builds it; what another hook changed goes out as it is and is counted; a message that only looks like a load is someone else\'s', async t => {
   const load = instructionLoad(), update = { id: 'msg_update', type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED RULES', metadata: { notice: 'instructions' } };
   const FOREIGN = /azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=transient; error=\[AZPR\] The session received another message during this turn/;
-  const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 1\/1 file\(s\) in every pass; verification none\n/;
   // In the first session only: where a stage runs again, its new session gets no such message.
   const once = run => { let first; return input => { if (input.role !== 'azpr-review-reviewer') return; first ??= input.session.id; if (input.session.id === first) return run(input); }; };
   const read = { path: 'sub/note.txt' };
@@ -303,6 +301,8 @@ test('what the host wrote of instructions is taken out of a request where it is 
   assert.equal(kept, true);
 });
 
+const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
+
 test('a private session gets a model request and a tool only while a turn of it is open', async t => {
   const refused = [];
   let reads;
@@ -313,7 +313,6 @@ test('a private session gets a model request and a tool only while a turn of it 
     // ended wakes it: a request, a tool call through the host, and a call of AZPR's tool itself.
     async admitting({ session, role, turn, emit, invoke }) {
       if (role !== 'azpr-review-reviewer' || turn !== 1) return;
-      const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
       refused.push(await outcome(() => emit('session', 'context', { sessionID: session.id, agent: role, model: clone(session.model), system: [], messages: [], tools: {} })));
       refused.push(await outcome(() => invoke(session, 'azpr_read_file', { path: '/src/Other.java', version: 'head' })));
       refused.push(await outcome(() => f.registry.tool('azpr_read_file').execute({ path: '/src/Other.java', version: 'head' }, { sessionID: session.id, agent: role })));
@@ -332,7 +331,6 @@ test('a private session gets a model request and a tool only while a turn of it 
 
 test('input that reaches a session while it goes idle is part of its turn; what the host starts after the turn\'s marker gets no request and no tool', async t => {
   const azure = fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Extra.java': 'extra\n', '/src/Unasked.java': 'unasked\n', '/src/Late.java': 'late\n' } });
-  const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
   const frame = (session, role) => ({ sessionID: session.id, agent: role, model: clone(session.model), system: [], messages: f.project(session.history), tools: {} });
   const request = (session, role) => ({ sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
   const seen = { resting: [], woken: [] };
@@ -390,7 +388,6 @@ test('a turn ends at a step the host interrupted or a person declined: what the 
   // did not know); either way the declined call says what ended the step.
   for (const [name, declined] of [['interrupted', true], ['another error first', { error: { type: 'provider.invalid-output', message: 'unknown finish' } }]]) {
     const azure = fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Late.java': 'late\n' } });
-    const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
     const seen = [];
     let f;
     f = await fixture(t, { azure, settings: quickSettings,
@@ -432,8 +429,7 @@ test('a correction turn that a person\'s decline ended leaves the answer before 
   const f = await fixture(t, { settings: quickSettings, answer(input) {
     if (input.role !== 'azpr-quick-reviewer') return undefined;
     if (input.turn) return { $declined: true };
-    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+    return unplacedAnswer(input);
   } });
   const receipt = await f.command('pr-quick');
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/, receipt);
@@ -475,7 +471,6 @@ test('a request is the turn\'s only on the word of the session\'s own messages: 
   const e = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' && !input.turn ? 'Not the JSON that was asked for.' : undefined,
     async admitted({ session, role, turn, emit, invoke }) {
       if (role !== 'azpr-quick-reviewer' || turn !== 1) return;
-      const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
       early = [await outcome(() => emit('session', 'context', { sessionID: session.id, agent: role, model: clone(session.model), system: [], messages: e.project(session.history), tools: {} })),
         // What follows a request needs a request of this turn that was found to be the turn's: there is none yet.
         await outcome(() => emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' })),
@@ -496,7 +491,6 @@ test('a request is the turn\'s only on the word of the session\'s own messages: 
   const m = await fixture(t, { settings: quickSettings, reading() { if (unreadable) throw new Error('Fixture cannot read the session'); },
     async during({ session, role, turn, emit }) {
       if (role !== 'azpr-quick-reviewer' || turn) return;
-      const outcome = async run => { try { await run(); return 'ran'; } catch (error) { return error.message; } };
       const frame = () => ({ sessionID: session.id, agent: role, model: clone(session.model), system: [], messages: m.project(session.history), tools: {} });
       const tool = () => m.registry.tool('azpr_read_file').execute({ path: '/src/Main.java', version: 'head' }, { sessionID: session.id, agent: role });
       const retry = async () => (await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: { type: 'provider.transport' }, attempt: 2, decision: { retry: true, delay: 5 } })).decision.retry;
@@ -606,16 +600,13 @@ test('a file that a reviewer reads in several windows is one observation, saved 
   const state = async () => [await pages(f), await Promise.all(saved.map(file => readFile(file, 'utf8')))];
   // How often the text of a file is hashed for a put: twice for each save that is begun (by the run's record of
   // what it has put, and by the store), before either makes one of two puts of a value.
-  const OTHER = 'other\nsecond line\n', original = cryptoModule.createHash;
+  const OTHER = 'other\nsecond line\n';
   let hashed = 0;
-  const restore = () => { cryptoModule.createHash = original; syncBuiltinESMExports(); };
-  t.after(restore);
-  cryptoModule.createHash = (...args) => {
+  const restore = replaced(t, cryptoModule, 'createHash', original => (...args) => {
     const hash = original(...args), update = hash.update.bind(hash);
     hash.update = (value, ...rest) => { if (value === OTHER) hashed++; return update(value, ...rest); };
     return hash;
-  };
-  syncBuiltinESMExports();
+  });
   const f = await fixture(t, { azure: fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Other.java': 'other\nsecond line\n' } }), settings: quickSettings,
     async during({ session, role, turn, invoke }) {
       if (role !== 'azpr-quick-reviewer' || turn) return;
@@ -654,8 +645,7 @@ test('a prompt the host admits after the call that sent it has ended opens no tu
     const f = await fixture(t, { settings: quickSettings, stageIdleMs: 400,
       answer(input) {
         if (input.role !== 'azpr-quick-reviewer') return undefined;
-        const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-        return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+        return unplacedAnswer(input);
       },
       async admitting({ session, role, turn }) {
         if (role !== 'azpr-quick-reviewer' || turn !== 1) return;

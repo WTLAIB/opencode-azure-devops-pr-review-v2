@@ -1,9 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: comment planning, and a run's sessions and their deletion.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import fsPromises, { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
@@ -11,9 +9,10 @@ import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
   COMPLETE, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, finding, findingPerFile,
-  fixture, garbled, holding, inTime, oldReviews, ownFinding, quickSettings, repeating, reportSession, reviewId,
-  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, until, within
+  fixture, garbled, holding, oldReviews, ownFinding, quickSettings, repeating, reportSession, reviewId,
+  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, until, within, gate, unplacedAnswer, unansweredDeletion, temporary
 } from './runtime-fixture.mjs';
+import { replaced } from './replaced.mjs';
 
 test('planning gets runtime-read discussions and source; transient thread reads are retried and logged', async t => {
   const f = await fixture(t);
@@ -67,7 +66,7 @@ test('comment pages are planned two at a time, never more than parallelSessions;
     assert.deepEqual(planners.slice(1).map(session => session.packet.commentWork.page).sort(), [1, 2], 'Six findings fill two pages.');
     assert.deepEqual(f.calls.filter(call => call.kind === 'create' && call.agent === 'azpr-review-comment-plan').map(call => call.title.replace(/^\[AZPR [a-f0-9]{8}\] /, '')).sort(),
       ['Comment plan (grouping)', 'Comment plan (page 1 of 2)', 'Comment plan (page 2 of 2)']);
-    const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
+    const saved = await savedReview(f, id);
     assert.equal(saved.commentEvidence.length, 2);
     assert.ok(saved.commentEvidence.every(item => item.page === f.sessions.get(item.sessionID).packet.commentWork.page), 'The runtime tags each planner tool result with its page.');
     const debug = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
@@ -92,7 +91,7 @@ test('when a planning page fails, the page already running finishes before the c
   assert.match(receipt, /\] INCOMPLETE/);
   const planners = (await stageRecords(receipt)).filter(stage => stage.stage === 'comment-plan' && stage.commentWork.kind === 'plan');
   assert.deepEqual(planners.map(stage => [stage.commentWork.page, stage.status]).sort(), [[1, 'READY'], [2, 'FAILED']], 'The running page finished; the failed page was not retried.');
-  const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
+  const saved = await savedReview(f, id);
   assert.equal(saved.plan, null);
   // The page that is still running is asked for no correction once the other has failed: its answer, also one
   // that cannot be read, is taken as its last turn would take it, and no further model turn is spent on a plan
@@ -122,7 +121,7 @@ test('when a planning page fails, the page already running finishes before the c
       async interrupting(sessionID) {
         if (!fails || sessionID !== failing) return;
         stopping.resolve();
-        held = await inTime(release.promise);
+        held = await within(release.promise.then(() => true), 4000);
       },
       async during({ role, packet, turn }) {
         if (role !== 'azpr-review-comment-plan' || packet.commentWork.kind !== 'plan' || packet.commentWork.page !== 1) return;
@@ -141,14 +140,13 @@ test('when a planning page fails, the page already running finishes before the c
 
 test('/pr-stop cancels both running planning pages; nothing keeps running and no plan is kept', async t => {
   const files = ['/src/A.java', '/src/B.java', '/src/C.java'];
-  const both = deferred(), release = deferred();
+  const { entered: both, release } = gate(t);
   let entered = 0, hold = true;
   const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, files, answer: findingPerFile(files), async during({ role, packet, turn }) {
     if (role !== 'azpr-review-comment-plan' || turn || !hold || packet.commentWork.kind !== 'plan') return;
     if (++entered === 2) both.resolve();
     await within(release.promise, 10000);
   } });
-  t.after(() => release.resolve());
   const id = reviewId(await f.command());
   const running = f.command('pr-comment', '');
   await within(both.promise);
@@ -161,7 +159,7 @@ test('/pr-stop cancels both running planning pages; nothing keeps running and no
   assert.deepEqual(planners.map(stage => [stage.status, stage.failureClass]), [['FAILED', 'cancelled'], ['FAILED', 'cancelled']], 'Both pages were stopped; none is left running.');
   hold = false;
   release.resolve();
-  const saved = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
+  const saved = await savedReview(f, id);
   assert.equal(saved.plan, null, 'A cancelled refresh keeps no plan.');
   assert.match(await f.command('pr-comment', ''), /\] PREVIEW/, 'A later preview plans again.');
 });
@@ -169,8 +167,7 @@ test('/pr-stop cancels both running planning pages; nothing keeps running and no
 test('a first /pr-comment that is stopped while it reads the PR\'s threads saves the review with its disclosure lines, as it always did', async t => {
   const f = await fixture(t, {});
   const id = reviewId(await f.command());
-  const savedReview = async () => JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
-  const before = await savedReview();
+  const before = await savedReview(f, id);
   assert.deepEqual([Object.hasOwn(before, 'attribution'), Object.hasOwn(before, 'summaryAttribution')], [false, false], 'A review that was never planned has none yet.');
   const reading = deferred();
   f.azure.state.fail.threads = () => { reading.resolve(); return new Promise(() => {}); };
@@ -181,13 +178,13 @@ test('a first /pr-comment that is stopped while it reads the PR\'s threads saves
   assert.match(await running, /\] CANCELLED/);
   delete f.azure.state.fail.threads;
   // The lines were set before the read began, so the save that ends the stopped command carries them.
-  const stopped = await savedReview();
+  const stopped = await savedReview(f, id);
   assert.equal(stopped.plan, null);
   assert.ok(typeof stopped.attribution === 'string' && stopped.attribution.length > 0, 'The disclosure line is on disk.');
   assert.ok(typeof stopped.summaryAttribution === 'string' && stopped.summaryAttribution.length > 0, 'So is the summary\'s.');
   // They are the lines a preview that ran to its end saves.
   assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
-  const planned = await savedReview();
+  const planned = await savedReview(f, id);
   assert.deepEqual([stopped.attribution, stopped.summaryAttribution], [planned.attribution, planned.summaryAttribution]);
 });
 
@@ -227,15 +224,14 @@ test('a comment for several places is its own comment on the PR: posted in full 
   const reviewers = input => input.role === 'azpr-review-reviewerb' ? { ...perFile(input), findings: [] } : perFile(input);
   const f = await fixture(t, { files, answer: input => reviewers(input) ?? repeating(input) });
   const id = reviewId(await f.command());
-  const record = async () => JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
-  const saved = async () => (await record()).plan.comments.find(item => item.otherPlaces);
+  const saved = async () => (await savedReview(f, id)).plan.comments.find(item => item.otherPlaces);
   assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
   const planned = await saved();
   assert.deepEqual([planned.path, planned.findingIds], ['/src/A.java', ['F-1', 'F-2', 'F-3']]);
   assert.ok(planned.content.endsWith(`\n\n${planned.linesMarker}\n\n${planned.marker}`), 'The comment ends with the marker of its lines and its own.');
   // Meanwhile the PR got a comment for that place alone (an earlier plan, posted from another machine): it has the
   // marker any comment for one place on those quoted lines has, which is not the shared comment's.
-  const place = inlineMarker((await record()).target, planned, 0);
+  const place = inlineMarker((await savedReview(f, id)).target, planned, 0);
   assert.equal([planned.marker, planned.linesMarker].includes(place), false);
   const single = `${planned.body}\n\n${place}`;
   f.azure.state.threads.push({ id: 77, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, commentType: 'text', author: { displayName: 'AZPR fixture' }, content: single }],
@@ -268,7 +264,7 @@ test('a comment for several places is planned away from lines where the PR alrea
   // An earlier publication: a thread for each place. Only the first is posted here.
   assert.match(await f.command('pr-comment', ''), /Inline comments prepared: 3\n/);
   const id = reviewId(f.notices.map(n => n.text).filter(text => /\] COMPLETE/.test(text))[0]);
-  const first = JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body).plan.comments[0];
+  const first = (await savedReview(f, id)).plan.comments[0];
   assert.deepEqual([first.findingId, first.path, Object.hasOwn(first, 'otherPlaces')], ['F-1', '/src/A.java', false]);
   f.azure.state.threads.push({ id: 77, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, commentType: 'text', author: { displayName: 'AZPR fixture' }, content: first.content }],
     threadContext: { filePath: '/src/A.java', rightFileStart: { line: 1, offset: 1 }, rightFileEnd: { line: 1, offset: 13 } } });
@@ -484,8 +480,7 @@ test('a deletion OpenCode refuses because the session is gone already needs no f
     ['the deletion fails and the session is still there', () => new Error('Fixture deletion failed'), null, [['ses_old_0']]],
     ['the deletion fails and the session cannot be read either', () => new Error('Fixture deletion failed'), () => new Error('Fixture read failed'), [['ses_old_0']]],
   ]) {
-    const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-    t.after(() => rm(directory, { recursive: true, force: true }));
+    const directory = await temporary(t);
     await oldReviews(directory, 20);
     const f = await fixture(t, { directory, files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
       conversation(id) { if (id === 'ses_old_0' && reading) throw reading(); return { id, location: { directory } }; },
@@ -500,10 +495,6 @@ test('a deletion OpenCode refuses because the session is gone already needs no f
 // retry of an earlier turn, no retry the hook refused or the host did not propose, and no retry that left no errored
 // message.
 test('a step OpenCode retried without its mark counts only where its turn saw it marked after a retry AZPR allowed', async t => {
-  const unplacedAnswer = input => {
-    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
-  };
   // One retried step, and two in one turn: each was seen marked, and the answer stands in its own session.
   for (const count of [1, 2]) {
     const f = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' ? { $cuts: Array.from({ length: count }, () => ({})) } : undefined });
@@ -667,8 +658,7 @@ test('the receipt lists the passes in their order and the report goes to the las
 });
 
 test('once a run has ended, a command typed in a session it is deleting is refused, while it is saved and while the host deletes', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t);
   await oldReviews(directory, 20);
   const deleting = deferred(), stalled = deferred(), outcomes = {};
   const typed = (instance, sessionID) => instance.commands.get('pr-comment').execute({ sessionID, prompt: { text: '' }, delivery: 'steer' });
@@ -740,7 +730,7 @@ test('a review is not evicted until its command has ended: the cleanup, the rece
 });
 
 test('a session a command still owes its answer is not deleted, and is one of the review\'s own afterwards', async t => {
-  const answering = deferred(), release = deferred();
+  const { entered: answering, release, pause } = gate(t);
   let started, listing;
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 60000,
     async during({ role }) {
@@ -751,8 +741,7 @@ test('a session a command still owes its answer is not deleted, and is one of th
       listing = f.commands.get('pr-comment').execute({ sessionID: started, prompt: { text: '--list' }, delivery: 'steer' });
       await within(answering.promise);
     },
-    async syntheticDelay(input) { if (started && input.sessionID === started) { answering.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+    async syntheticDelay(input) { if (started && input.sessionID === started) { await pause(); } } });
   const receipt = await f.command();
   assert.match(receipt, COMPLETE);
   const review = reviewId(receipt), report = reportSession(receipt);
@@ -770,25 +759,21 @@ test('a session a command still owes its answer is not deleted, and is one of th
 });
 
 test('a session whose deletion OpenCode never answered stays closed to commands, also after a restart, and is on its run\'s own record as still to be deleted', async t => {
-  const answer = deferred();
-  let unanswered;
-  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 30,
-    async remove(sessionID) { if (f.sessions.get(sessionID)?.agent === 'azpr-review-reviewerb') { unanswered = sessionID; await answer.promise; } } });
-  t.after(() => answer.resolve());
+  const f = await unansweredDeletion(t);
   const receipt = await f.command();
   assert.match(receipt, COMPLETE);
   const review = reviewId(receipt), report = reportSession(receipt);
   assert.ok(receipt.includes('\nSession notice: 2 reviewer session(s) of this run were deleted'), 'Only the deletions OpenCode confirmed are counted: two of three.');
   const saved = await savedReview(f, review);
   assert.deepEqual(saved.reportSessions, [report], 'It is no session of the review any more.');
-  assert.deepEqual(saved.closingSessions, [unanswered], 'It stays on the review\'s record apart, to be deleted with the review.');
+  assert.deepEqual(saved.closingSessions, [f.unanswered], 'It stays on the review\'s record apart, to be deleted with the review.');
   // The run that asked for the deletion records it as still to be deleted, under a name of its own, and its record goes.
   const records = await sessionRecords(f);
-  assert.deepEqual(records.retried, [[unanswered]]);
+  assert.deepEqual(records.retried, [[f.unanswered]]);
   assert.ok(records.names.length === 1 && records.names[0].endsWith(`-retry${review}u.json`), records.names.join());
   assert.deepEqual(await runFiles(f), []);
   // OpenCode may still carry the deletion out, so no command starts there: its answer could lose its session.
-  const typed = instance => instance.commands.get('pr-comment').execute({ sessionID: unanswered, prompt: { text: '--list' }, delivery: 'steer' });
+  const typed = instance => instance.commands.get('pr-comment').execute({ sessionID: f.unanswered, prompt: { text: '--list' }, delivery: 'steer' });
   await assert.rejects(typed(f), /This reviewer session is being deleted: its run has ended/);
   // A new plugin instance does not know what the earlier one was waiting for; the records tell it. Here OpenCode
   // still has the session and refuses to delete it.
@@ -796,8 +781,8 @@ test('a session whose deletion OpenCode never answered stays closed to commands,
   let refuse = true;
   const removed = [];
   const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: s => { s.debug.enabled = false; },
-    remove: sessionID => { removed.push(sessionID); if (refuse && sessionID === unanswered) throw new Error('Fixture deletion refused'); } });
-  await eventually(() => removed.includes(unanswered), 'Tried again at the pass after the load.');
+    remove: sessionID => { removed.push(sessionID); if (refuse && sessionID === f.unanswered) throw new Error('Fixture deletion refused'); } });
+  await eventually(() => removed.includes(f.unanswered), 'Tried again at the pass after the load.');
   await assert.rejects(typed(g), /This reviewer session is being deleted: its run has ended/);
   assert.match(await g.command('pr-comment', '--list', report), /Reviews saved for this conversation \(1\)/, 'The review\'s own session still works.');
   // Once OpenCode deletes it, no record names it any more.
@@ -841,13 +826,12 @@ test('an unfinished review keeps its draft session until its command has ended, 
 test('a session leaves the records only when it is gone: kept drafts in use, refused deletions and evicted reviews', async t => {
   // 1. A person types a command in an older unfinished review's draft session while 20 later unfinished runs push
   //    its record beyond the limit: the draft is spared, and recorded as still to be deleted.
-  const answering = deferred(), release = deferred();
+  const { entered: answering, release, pause } = gate(t);
   let draft, refuse;
   const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 60000,
     answer: garbled,
     remove(sessionID) { if (refuse?.(sessionID)) throw new Error('Fixture deletion refused'); },
-    async syntheticDelay(input) { if (draft && input.sessionID === draft && /No completed review/.test(input.text)) { answering.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+    async syntheticDelay(input) { if (draft && input.sessionID === draft && /No completed review/.test(input.text)) { await pause(); } } });
   assert.match(await f.command('pr-review', f.azure.prUrl(), 'origin-0'), /\] PARTIAL/);
   draft = draftSession(f);
   const listing = f.commands.get('pr-comment').execute({ sessionID: draft, prompt: { text: '--list' }, delivery: 'steer' });
@@ -876,8 +860,7 @@ test('a session leaves the records only when it is gone: kept drafts in use, ref
 
   // 3. An evicted review whose report session cannot be deleted leaves that session on record as still to be
   //    deleted. It takes no commands, also after a restart, and a pass at load tries it again.
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t);
   await oldReviews(directory, 20);
   let refusing = true;
   const options = { directory, files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
@@ -959,7 +942,7 @@ test('a session of an unfinished review that is still to be deleted takes no com
   assert.deepEqual(await sessionRecords(h), before);
 
   // 2. A session a command still answered in when the run ended is spared, closed, and deleted at the next pass.
-  const answering = deferred(), release = deferred();
+  const { entered: answering, release, pause } = gate(t);
   let started, listing;
   const i = await fixture(t, { settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 60000, answer: garbled,
     async during({ role }) {
@@ -969,8 +952,7 @@ test('a session of an unfinished review that is still to be deleted takes no com
       listing = typed(i, started);
       await within(answering.promise);
     },
-    async syntheticDelay(input) { if (started && input.sessionID === started) { answering.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+    async syntheticDelay(input) { if (started && input.sessionID === started) { await pause(); } } });
   assert.match(await i.command(), /\] PARTIAL/);
   const draft = draftSession(i);
   assert.ok(started !== draft && i.sessions.has(started), 'The session the command answers in was left alone.');
@@ -985,8 +967,7 @@ test('a session of an unfinished review that is still to be deleted takes no com
 });
 
 test('an evicted review stays on record until its sessions are dealt with, so a process that ends meanwhile finds it again', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t);
   await oldReviews(directory, 20);
   const stalled = deferred(), deleting = deferred();
   const f = await fixture(t, { directory, files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 60000,
@@ -1070,8 +1051,7 @@ test('the review whose receipt arrives last is the current one, also when its cl
 });
 
 test('what could not be deleted is tried again after every run: one that creates no session, and a comment run', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t);
   await oldReviews(directory, 20);
   const f = await fixture(t, { directory, files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
     remove(sessionID) { if (sessionID === 'ses_old_0') throw new Error('Fixture deletion refused'); } });
@@ -1120,9 +1100,8 @@ test('a review whose session a running command answers in is not evicted under i
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
     async during({ role }) { if (role === 'azpr-review-comment-plan') { entered.resolve(); await planning.promise; } } });
   t.after(() => planning.resolve());
-  const reportOf = receipt => /Report delivery: report queued to session=(\S+)\./.exec(receipt)[1];
   const older = await f.command(), newer = await f.command();
-  const olderReport = reportOf(older);
+  const olderReport = reportSession(older);
   // In the older review's report session a person asks for the newer review's comments: the answer goes there.
   await f.commands.get('pr-comment').execute({ sessionID: olderReport, prompt: { text: reviewId(newer) }, delivery: 'steer' });
   await within(entered.promise);
@@ -1149,7 +1128,7 @@ test('a run\'s sessions are on record before any is deleted, for a comment run a
     async remove(sessionID) { if (f.sessions.get(sessionID)?.agent === 'azpr-review-comment-plan') { deleting.resolve(sessionID); await stalled.promise; } } });
   t.after(() => stalled.resolve());
   const receipt = await f.command();
-  const review = reviewId(receipt), report = /Report delivery: report queued to session=(\S+)\./.exec(receipt)[1];
+  const review = reviewId(receipt), report = reportSession(receipt);
   const previewing = f.command('pr-comment', '');
   const planner = await within(deleting.promise);
   const meanwhile = await savedReview(f, review);
@@ -1192,9 +1171,8 @@ test('a run\'s sessions are on record before any is deleted, for a comment run a
 });
 
 test('a comment planning that failed leaves alone a preview that another command planned while it ended', async t => {
-  const original = fsPromises.writeFile, entered = deferred(), gate = deferred();
-  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
-  t.after(() => { restore(); gate.resolve(); });
+  const entered = deferred(), gate = deferred();
+  t.after(() => gate.resolve());
   // The first planning session fails for good; the second plans as usual.
   let planners = 0;
   const f = await fixture(t, { files: ['/src/Main.java'], answer(input) {
@@ -1204,11 +1182,10 @@ test('a comment planning that failed leaves alone a preview that another command
   const id = reviewId(await f.command());
   // The failed run's diagnostics are saved after its command locks were released: that save stalls.
   let armed = true;
-  fsPromises.writeFile = async (file, data, ...rest) => {
+  const restore = replaced(t, fsPromises, 'writeFile', original => async (file, data, ...rest) => {
     if (armed && /[\\/]result\.json$/.test(String(file))) { armed = false; entered.resolve(); await gate.promise; }
     return original(file, data, ...rest);
-  };
-  syncBuiltinESMExports();
+  });
   const failing = f.command('pr-comment', id);
   assert.equal(await within(entered.promise.then(() => true), 5000), true, 'The failed run is saving its diagnostics.');
   const second = await within(f.command('pr-comment', id), 5000);
@@ -1222,15 +1199,13 @@ test('a comment planning that failed leaves alone a preview that another command
 });
 
 test('a tool call stopped while its observation is saved ends at once and is credited with no read', async t => {
-  const original = fsPromises.writeFile, entered = deferred(), gate = deferred(), outcomes = {};
-  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
-  t.after(() => { restore(); gate.resolve(); });
+  const entered = deferred(), gate = deferred(), outcomes = {};
+  t.after(() => gate.resolve());
   const f = await fixture(t, { azure: fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Other.java': 'other code\n' } }),
     async during({ session, role, turn, invoke }) {
       if (turn !== 0 || role !== 'azpr-review-reviewerb') return;
       // The tool's own work is done when the text it showed is saved for comment planning; that save stalls.
-      fsPromises.writeFile = async (file, data, ...rest) => { if (data === 'other code\n') { entered.resolve(); await gate.promise; } return original(file, data, ...rest); };
-      syncBuiltinESMExports();
+      const restore = replaced(t, fsPromises, 'writeFile', original => async (file, data, ...rest) => { if (data === 'other code\n') { entered.resolve(); await gate.promise; } return original(file, data, ...rest); });
       const controller = new AbortController();
       const pending = invoke(session, 'azpr_read_file', { path: '/src/Other.java' }, { signal: controller.signal }).then(() => 'returned', error => error);
       outcomes.saving = await within(entered.promise.then(() => true), 2000);
@@ -1251,7 +1226,7 @@ test('a tool call stopped while its observation is saved ends at once and is cre
 test('a review cannot be started from a saved review\'s own session, also after a restart', async t => {
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; } });
   const receipt = await f.command();
-  const report = /Report delivery: report queued to session=(\S+)\./.exec(receipt)[1];
+  const report = reportSession(receipt);
   const start = (fixtureInstance, name) => fixtureInstance.commands.get(name).execute({ sessionID: report, prompt: { text: f.azure.prUrl() }, delivery: 'steer' });
   await assert.rejects(start(f, 'pr-review'), /Start a new review from your ordinary development session, not a reviewer session/);
   // A new plugin instance no longer knows which sessions the earlier one created; the saved review still names its own.
@@ -1275,13 +1250,8 @@ test('a review cannot be started from a saved review\'s own session, also after 
 
 test('evicted reviews take their private sessions with them; deletePrivateSessions false keeps them', async t => {
   for (const keep of [false, true]) {
-    const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-    t.after(() => rm(directory, { recursive: true, force: true }));
-    const store = await createReviewStore({ root: join(directory, 'state') });
-    for (let i = 0; i < 21; i++) {
-      await store.save({ id: i.toString(16).padStart(8, '0'), origin: 'ordinary', completedAt: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z`,
-        reportSessions: new Set([`ses_old_${i}`]), publication: new Map(), final: { dispositions: [] } });
-    }
+    const directory = await temporary(t);
+    await oldReviews(directory, 21);
     const f = await fixture(t, { directory, settings: s => { s.deletePrivateSessions = !keep; } });
     const removed = f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
     assert.deepEqual(removed, keep ? [] : ['ses_old_0']);
@@ -1289,8 +1259,7 @@ test('evicted reviews take their private sessions with them; deletePrivateSessio
 });
 
 test('private sessions are deleted a few at a time, so a host that stalls on deletion costs one timeout per batch', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t);
   const store = await createReviewStore({ root: join(directory, 'state') });
   const evicted = Array.from({ length: 20 }, (_, i) => `ses_old_${i}`);
   for (let i = 0; i < 21; i++) {

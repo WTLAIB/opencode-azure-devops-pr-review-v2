@@ -419,10 +419,8 @@ test('replacement adds the empty quick list and an empty rater to settings witho
   const stamped = install(s, ['--replace']); ok(stamped);
   assert.match(stamped.stdout, /Settings defaults added: version\n/);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...unversioned, version: 3 });
-  for (const reserved of ['pr-quick']) {
-    const t = setup(); writeFileSync(join(t.root, 'opencode.json'), JSON.stringify({ command: { [reserved]: { template: 'x' } } }));
-    const refused = install(t); assert.notEqual(refused.status, 0); assert.match(refused.stderr, /Reserved command\/agent keys/);
-  }
+  const t = setup(); writeFileSync(join(t.root, 'opencode.json'), JSON.stringify({ command: { 'pr-quick': { template: 'x' } } }));
+  const refused = install(t); assert.notEqual(refused.status, 0); assert.match(refused.stderr, /Reserved command\/agent keys/);
   original(s); clean(s);
 });
 

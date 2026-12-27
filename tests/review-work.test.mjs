@@ -78,6 +78,24 @@ async function context(t, { files, workflow = {}, mode = 'review', models = { re
   const of = kind => calls.filter(call => ROLES[call.role].kind === kind);
   return { ctx, run, azure, calls, of, notices, request: { prUrl: azure.prUrl(), userContext: '', target: parsePullRequestUrl(azure.prUrl()) } };
 }
+// Every session is started, and each hands its outcome to the review only once the session after it in the
+// tasks' order has handed over its own: the sessions finish in the reverse of the order they were started in.
+const reverse = sessions => f => {
+  const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
+  const started = [], finished = [], stage = f.ctx.runStage;
+  f.ctx.runStage = async (stageRun, role, payload, handler, options) => {
+    if (!handed.has(options.label)) return stage(stageRun, role, payload, handler, options);
+    const next = sessions[sessions.indexOf(options.label) + 1];
+    started.push(options.label);
+    try { return await stage(stageRun, role, payload, handler, options); }
+    finally {
+      if (next) await handed.get(next).over;
+      finished.push(options.label);
+      handed.get(options.label).release();
+    }
+  };
+  return { started, finished };
+};
 const answer = (payload, findings, extra = {}) => JSON.stringify({ status: 'COMPLETE', coverage: { files: payload.assignment.files, gaps: [] }, additionalFiles: [], findings, report: `Checked ${payload.assignment.shard}`, ...extra });
 const finding = (id, location, summary = `Defect ${id}`, extra = {}) => ({ id, summary, location, evidence: 'HEAD `x` drops the guard; BASE kept it.', counterevidence: 'No caller re-checks.', severity: 'medium', suggestion: 'Restore the guard; add a regression case.', ...extra });
 /** A reviewer that reads its files and files what `find(payload, pass)` returns. */
@@ -561,11 +579,11 @@ test('the duplicate check never puts two findings of one session into one findin
 
 test('the duplicate checks of the two sides of one file are told apart in the progress, the warnings and the method', async t => {
   // Both passes file a finding on line 1 of /src/a.ts in HEAD and one on line 1 of what the PR removed from it.
-  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe: async () => { throw new Error('dedupe crashed'); },
-    behave: async ({ payload, pass, read }) => {
-      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
-    } });
+  const behave = async ({ payload, pass, read }) => {
+    for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
+    return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
+  };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] }, dedupe: async () => { throw new Error('dedupe crashed'); }, behave });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual(f.of('dedupe').map(call => [call.label, call.payload.assignment.side, call.payload.assignment.file]), [['group 1 of 2', 'base', '/src/a.ts'], ['group 2 of 2', 'head', '/src/a.ts']]);
   assert.deepEqual(f.notices.filter(message => /^Duplicate check:/.test(message)), ['Duplicate check: 2 group(s) of findings from more than one reviewer session, in 1 file(s).']);
@@ -576,11 +594,7 @@ test('the duplicate checks of the two sides of one file are told apart in the pr
   const g = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a', 'p/b'] },
     dedupe: async ({ payload }) => payload.assignment.side === 'base'
       ? JSON.stringify({ status: 'COMPLETE', merged: [{ id: 'F-99', mergedInto: payload.assignment.findingIds[0], reason: 'Not one of the findings.' }], report: 'The removed guard is reported twice.' })
-      : JSON.stringify({ status: 'COMPLETE', merged: [], report: 'Nothing repeats in HEAD.' }),
-    behave: async ({ payload, pass, read }) => {
-      for (const path of payload.assignment.files) { read(path); read(path, 'base'); }
-      return answer(payload, [finding('F-1', 'head:/src/a.ts:1', `Head defect, pass ${pass + 1}`), finding('F-2', 'base:/src/a.ts:1', `Removed guard, pass ${pass + 1}`)]);
-    } });
+      : JSON.stringify({ status: 'COMPLETE', merged: [], report: 'Nothing repeats in HEAD.' }), behave });
   const checked = await runReview(g.ctx, g.run, g.request);
   assert.match(checked.report, /### Duplicate check: base:\/src\/a\.ts\n\nThe removed guard is reported twice\./);
   assert.match(checked.report, /### Duplicate check: \/src\/a\.ts\n\nNothing repeats in HEAD\./);
@@ -1174,15 +1188,16 @@ test('the record names the files each pass reviewed, and for every answer that s
   // Pass 1: every part answers; the second lists one of its two files and names two unfinished checks, one of them
   // by a finding of its own. Pass 2: the first part reviewed its files and names a gap, the second fails, and the
   // third answers with a text that is no review.
-  const f = await context(t, { files, workflow: { shardFiles: 2 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
+  const behave = async ({ payload, pass, read }) => {
     const { shard, files: assigned, firstFindingId } = payload.assignment;
     for (const path of assigned) read(path);
     if (pass === 0) return shard !== '2/3' ? answer(payload, [])
       : answer(payload, [finding(firstFindingId, 'head:/b/2.ts:1')], { status: 'PARTIAL', coverage: { files: ['/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', `${firstFindingId} was not compared with BASE.`] } });
-    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned, gaps: ['Generated code was skipped.'] } });
+    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned.toReversed(), gaps: ['Generated code was skipped.'] } });
     if (shard === '2/3') throw new Error('provider 401');
     return 'I looked at the change and it seems fine.';
-  } });
+  };
+  const f = await context(t, { files, workflow: { shardFiles: 2 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave });
   const final = await runReview(f.ctx, f.run, f.request);
   assert.deepEqual([final.status, rows(final)], ['COMPLETE', ['F-1:REPORTED']]);
   // The files of a pass are those a usable answer of that pass listed, in the order of the changed files; a gap is
@@ -1204,30 +1219,10 @@ test('the record names the files each pass reviewed, and for every answer that s
   // The record does not depend on which session finished first: every session is started, and each hands its
   // outcome to the review (its result after the correction turns, or its failure) only once the session after it
   // in the tasks' order has handed over its own. No clock decides the order.
-  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave: async ({ payload, pass, read }) => {
-    const { shard, files: assigned, firstFindingId } = payload.assignment;
-    for (const path of assigned) read(path);
-    if (pass === 0) return shard !== '2/3' ? answer(payload, [])
-      : answer(payload, [finding(firstFindingId, 'head:/b/2.ts:1')], { status: 'PARTIAL', coverage: { files: ['/b/2.ts'], gaps: ['The callers of /b/1.ts were not read.', `${firstFindingId} was not compared with BASE.`] } });
-    if (shard === '1/3') return answer(payload, [], { status: 'PARTIAL', coverage: { files: assigned.toReversed(), gaps: ['Generated code was skipped.'] } });
-    if (shard === '2/3') throw new Error('provider 401');
-    return 'I looked at the change and it seems fine.';
-  } });
-  const sessions = [1, 2].flatMap(pass => ['1/3', '2/3', '3/3'].map(shard => `${shard} pass ${pass}`));
-  const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
-  const started = [], finished = [], stage = reversed.ctx.runStage;
-  reversed.ctx.runStage = async (run, role, payload, handler, options) => {
-    const session = `${payload.assignment.shard} pass ${role === 'azpr-review-reviewer' ? 1 : 2}`, next = sessions[sessions.indexOf(session) + 1];
-    started.push(session);
-    try { return await stage(run, role, payload, handler, options); }
-    finally {
-      if (next) await handed.get(next).over;
-      finished.push(session);
-      handed.get(session).release();
-    }
-  };
+  const reversed = await context(t, { files, workflow: { shardFiles: 2, parallelSessions: 6 }, models: { reviewers: ['p/a', 'p/b'], rater: false }, behave });
+  const sessions = [1, 2].flatMap(pass => [1, 2, 3].map(part => `reviewer ${pass} of 2, part ${part} of 3`)), order = reverse(sessions)(reversed);
   const late = await runReview(reversed.ctx, reversed.run, reversed.request);
-  assert.deepEqual([started, finished], [sessions, sessions.toReversed()]);
+  assert.deepEqual([order.started, order.finished], [sessions, sessions.toReversed()]);
   final.fileCoverage.gaps[0].files.pop();
   assert.deepEqual(late.fileCoverage, final.fileCoverage);
 
@@ -1991,24 +1986,6 @@ test('--since: the IDs, the record and what the later stages are given do not de
     const before = f.calls.length, order = gate?.(f);
     const final = await sinceRun(f, savedAs(reloaded(first)));
     return { final, calls: f.calls.slice(before), order };
-  };
-  // Every session is started, and each hands its outcome to the review only once the session after it in the
-  // tasks' order has handed over its own: the sessions finish in the reverse of the order they were started in.
-  const reverse = sessions => f => {
-    const handed = new Map(sessions.map(session => { let release; return [session, { over: new Promise(resolve => { release = resolve; }), release }]; }));
-    const started = [], finished = [], stage = f.ctx.runStage;
-    f.ctx.runStage = async (stageRun, role, payload, handler, options) => {
-      if (!handed.has(options.label)) return stage(stageRun, role, payload, handler, options);
-      const next = sessions[sessions.indexOf(options.label) + 1];
-      started.push(options.label);
-      try { return await stage(stageRun, role, payload, handler, options); }
-      finally {
-        if (next) await handed.get(next).over;
-        finished.push(options.label);
-        handed.get(options.label).release();
-      }
-    };
-    return { started, finished };
   };
 
   const natural = await run();

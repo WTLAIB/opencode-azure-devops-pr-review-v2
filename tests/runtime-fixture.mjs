@@ -25,15 +25,31 @@ export const within = (promise, ms = 5000) => {
   let timer;
   return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
 };
+// A directory that goes with its test.
+export const temporary = async (t, prefix = 'azpr-v2-runtime-') => {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+};
+// A place where a hook waits: `pause` says that it is there and goes on after `release`, at the latest when the test ends.
+export const gate = t => {
+  const entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  return { entered, release, pause: async () => { entered.resolve(); await release.promise; } };
+};
+// A hook that holds the first call for which `when` says so once it is armed: `waiting` resolves when that call is
+// there, and it goes on after `release`.
+export const holdOnce = (when = () => true) => {
+  const entered = deferred(), left = deferred();
+  const hold = { armed: false, waiting: entered.promise, release: left.resolve, hook: async (...args) => {
+    if (!hold.armed || !when(...args)) return;
+    hold.armed = false; entered.resolve(); await left.promise;
+  } };
+  return hold;
+};
 // For a test whose host never ends an interrupted session: how long the runtime waits for the interrupt to settle
 // before it goes on with the abort unconfirmed (five seconds outside tests). A shorter wait ends the same way.
 export const UNSETTLED_ABORT_MS = 100;
-// A wait that must end by what it waits for: it answers whether that happened in time, so that running out of
-// time fails an assertion instead of letting a test pass late.
-export const inTime = (promise, ms = 4000) => {
-  let timer;
-  return Promise.race([promise.then(() => true), new Promise(resolve => { timer = setTimeout(() => resolve(false), ms); })]).finally(() => clearTimeout(timer));
-};
 export const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
 // The first line of the receipt of a COMPLETE review whose two passes each reviewed every changed file.
 export const COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, (\d+)\/\1 file\(s\) in every pass; verification none\n/;
@@ -77,8 +93,7 @@ export function defaultAnswer({ role, packet }) {
 }
 
 export async function fixture(t, opts = {}) {
-  const directory = opts.directory ?? await mkdtemp(join(tmpdir(), 'azpr-v2-runtime-'));
-  if (!opts.directory) t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = opts.directory ?? await temporary(t);
   await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   // Two passes of two models for /pr-review and for /pr-deep; /pr-quick stays off unless a test names its model
@@ -512,6 +527,13 @@ export const savedReviews = async f => Promise.all((await readdir(join(f.stateDi
 // A reviewer's answer that is PARTIAL and names unfinished work gets one follow-up turn.
 export const partialAnswer = (packet, findings, gaps = ['Callers of the changed method were not read.']) => ({ status: 'PARTIAL', coverage: { files: packet.assignment.files, gaps }, additionalFiles: [], report: 'Stopped early.', findings });
 export const completeAnswer = (packet, findings) => ({ status: 'COMPLETE', coverage: { files: packet.assignment.files, gaps: [] }, additionalFiles: [], report: 'Finished.', findings });
+// A review without findings.
+export const noFindings = ({ role, packet }) => ROLES[role].format === 'initial' ? { ...completeAnswer(packet, []), report: 'No defects.' } : undefined;
+// A reviewer's answer with one good finding and one without a location, which costs a correction turn.
+export const unplacedAnswer = input => {
+  const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
+  return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+};
 
 export function savedBy04(review, id, kind) {
   // What 0.4.x did not record is left out: the method, and which file each pass reviewed (`fileCoverage`, from 0.5.11).
@@ -693,6 +715,15 @@ export const methodBefore080 = (() => {
   };
 })();
 
+// A fixture whose host never answers the deletion of the second pass's session, which is `unanswered` once it was asked for.
+export const unansweredDeletion = async t => {
+  const answer = deferred();
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 30,
+    async remove(sessionID) { if (f.sessions.get(sessionID)?.agent === 'azpr-review-reviewerb') { f.unanswered = sessionID; await answer.promise; } } });
+  t.after(() => answer.resolve());
+  return f;
+};
+
 // The comments of a review made with `--since`: what the earlier review posted is not planned again.
 export const SECOND_LINE = { '/src/A.java': 'fixture code\na changed second line\n' };
 export const lineOne = (review, ordinal, path = '/src/A.java') => inlineMarker(review.target, { path, anchor: 'fixture code' }, ordinal);
@@ -768,7 +799,7 @@ export const offer = (review, rest) => ({ review, state: 'a word', target: descr
 export const offersNothing = (f, text) => !Object.hasOwn(f.notices.findLast(notice => notice.text === text), 'metadata');
 // The command of the next round, where a notice offers that and nothing else.
 export const offersRound = (f, text) => { const { review, target, again, ...rest } = f.notices.findLast(notice => notice.text === text).metadata?.azpr?.next ?? {}; return target === describedAs(review) && !Object.keys(rest).length ? again : rest; };
-export const panelOf = f => { const panel = buildPanel(panelSource(f), 'ordinary'); return [panel.run, panel.status, panel.next ? actionRows(panel.next).map(row => row.label) : []]; };
+export const panelOf = f => stepsOf(panelAt(f));
 // The section of a review's receipt, or of its report, that lists the comment commands, up to the paragraph every review has.
 export const commentCommands = text => /\n## PR comments\n\n([^]*?)\n\nThese commands need no review ID: /.exec(text)[1];
 // Its list of commands. `examples` are the ones that adjust this review's findings: without one the list has no row for them.

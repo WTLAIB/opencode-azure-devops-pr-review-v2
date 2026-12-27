@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fileSystem, { chmod, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFile } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, pairable, sourceWindow, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
@@ -16,6 +15,8 @@ import { renderPublication, publicationEntries, movedPublication, renderOtherPla
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
 import { serializeReview, deserializeReview } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { replaced } from './replaced.mjs';
+import { byMarker, deferred, sleep, within } from './runtime-fixture.mjs';
 
 const head = 'b'.repeat(40);
 // The attribution of a comment as the runtime writes it, in English.
@@ -38,6 +39,13 @@ const reportedRow = ({ id, shard = '1/1 pass 1', ...own }) => ({ id, status: 'RE
 // The line of a file that `comment(id)` quotes for a finding.
 const codeFor = id => `code for ${id}`;
 
+// A private data store in a directory of its own, which goes when the test ends.
+async function privateStore(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return { directory, store: await createCommentData({ root: directory }) };
+}
+
 /**
  * A saved review of this pipeline with these findings, its private data store and a fake Azure DevOps. A finding is
  * REPORTED only when its own session read its file at that commit, so the review has those reads on record, and a
@@ -45,9 +53,7 @@ const codeFor = id => `code for ${id}`;
  * sessions read it; by default it holds the line `comment(id)` quotes for each of the file's findings.
  */
 async function setup(t, findings, azure = fakeAzure(), { source = (path, located) => located.map(f => codeFor(f.id)).join('\n') + '\n' } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-work-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = await createCommentData({ root: directory });
+  const { store } = await privateStore(t);
   const target = parsePullRequestUrl(azure.prUrl());
   const review = {
     id: 'abcdef12', target, outputLanguage: 'en', attribution: ATTRIBUTION, ...RECORD,
@@ -81,10 +87,6 @@ function stages(answer) {
   return { invoke, payloads };
 }
 const comment = id => ({ findingId: id, severity: 'high', path: '/src/Main.java', startLine: 1, endLine: 1, anchor: codeFor(id), body: `🔴 high: ${id} loses state` });
-const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-// Waits in these tests are bounded, so a broken lane fails an assertion instead of hanging.
-const within = (promise, ms = 5000) => Promise.race([promise, sleep(ms)]);
 // A wait that must end by what it waits for: running out of time fails the test instead of letting it pass late.
 const inTime = (promise, what, ms = 5000) => {
   let timer;
@@ -1985,22 +1987,22 @@ test('an excluded finding is no repeat candidate; the other one is planned on it
   assert.doesNotMatch(plan.summary.content, /F-1\b/);
 });
 
+// The same markers with other text, as after a person changed a severity in another review of this commit.
+const withOtherText = review => ({ ...review, publication: new Map(), plan: { ...review.plan,
+  summary: { ...review.plan.summary, content: review.plan.summary.content.replace('high: 2', 'high: 1 · medium: 1') },
+  comments: review.plan.comments.map((item, index) => index ? item : { ...item, content: item.content.replace('🔴 high:', '🟡 medium:') }) } });
 test('items the PR already has are skipped as always; with `compare` those with other text are marked and other comments counted', async t => {
   const azure = fakeAzure();
   const { review } = await plannedReview(t, azure);
   const { api, run, attempts } = publisher(azure);
   assert.equal((await publishPlan({ run, review, azure: api, attempts })).status, 'POSTED');
   const writes = azure.callsTo('createThread').length;
-  // The same markers with other text, as after a person changed a severity in another review of this commit.
-  const changed = () => ({ ...review, publication: new Map(), plan: { ...review.plan,
-    summary: { ...review.plan.summary, content: review.plan.summary.content.replace('high: 2', 'high: 1 · medium: 1') },
-    comments: review.plan.comments.map((item, index) => index ? item : { ...item, content: item.content.replace('🔴 high:', '🟡 medium:') }) } });
-  const plain = changed();
+  const plain = withOtherText(review);
   const skipped = await publishPlan({ run, review: plain, azure: api, attempts });
   assert.equal(skipped.status, 'POSTED');
   assert.ok([...plain.publication.values()].every(entry => entry.state === 'ALREADY_PRESENT' && !Object.hasOwn(entry, 'earlierText')));
   assert.equal(Object.hasOwn(skipped, 'otherComments'), false, 'Without `compare` the result is as before.');
-  const compared = changed();
+  const compared = withOtherText(review);
   const result = await publishPlan({ run, review: compared, azure: api, attempts, compare: true });
   assert.equal(result.status, 'POSTED');
   assert.equal(azure.callsTo('createThread').length, writes, 'Nothing is posted again or replaced.');
@@ -2020,9 +2022,7 @@ test('an earlier comment that only the read-back lists is marked as keeping its 
   assert.equal((await publishPlan({ run, review, azure: api, attempts })).status, 'POSTED');
   const writes = azure.callsTo('createThread').length;
   // Another review of this commit with other text on the same lines; the first thread list lags behind.
-  const changed = { ...review, publication: new Map(), plan: { ...review.plan,
-    summary: { ...review.plan.summary, content: review.plan.summary.content.replace('high: 2', 'high: 1 · medium: 1') },
-    comments: review.plan.comments.map((item, index) => index ? item : { ...item, content: item.content.replace('🔴 high:', '🟡 medium:') }) } };
+  const changed = withOtherText(review);
   let listings = 0;
   azure.state.fail.threads = () => listings++ ? undefined : { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: [], count: 0 }) };
   const result = await publishPlan({ run, review: changed, azure: api, attempts, compare: true });
@@ -2041,9 +2041,7 @@ test('without a local record, a refused write whose marker the read-back finds i
   const threads = azure.state.threads.length;
   // Another machine: no publication record of its own. Its first thread list lags, and Azure DevOps refuses the writes.
   const other = publisher(azure);
-  const changed = { ...review, publication: new Map(), plan: { ...review.plan,
-    summary: { ...review.plan.summary, content: review.plan.summary.content.replace('high: 2', 'high: 1 · medium: 1') },
-    comments: review.plan.comments.map((item, index) => index ? item : { ...item, content: item.content.replace('🔴 high:', '🟡 medium:') }) } };
+  const changed = withOtherText(review);
   let listings = 0;
   azure.state.fail.threads = () => listings++ ? undefined : { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: [], count: 0 }) };
   azure.state.fail.createThread = () => azureError(403, 'AccessDeniedException', 'Fixture writes denied.');
@@ -2057,9 +2055,7 @@ test('without a local record, a refused write whose marker the read-back finds i
 // The rows are kept under HOST_READ_LINE_CHARACTERS, where the native read of earlier hosts cut a line and said so at
 // its end (`hostRead` below); a model reads the pages of a private value with that tool, one row per line.
 test('the rows of a private value\'s pages come back whole through the host\'s read, and together they are the value', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = await createCommentData({ root: directory });
+  const { store } = await privateStore(t);
   const hostRead = line => line.length <= HOST_READ_LINE_CHARACTERS ? line : `${line.slice(0, HOST_READ_LINE_CHARACTERS)}... (line truncated to ${HOST_READ_LINE_CHARACTERS} chars)`;
   const texts = {
     prose: Array.from({ length: 60 }, (_, i) => `Paragraph ${i}: the "retry budget" check moves before the cache lookup; see /src/file-0.ts.`).join('\n'),
@@ -2141,9 +2137,7 @@ const linked = HARD_LINKS ? {} : { skip: 'This file system has no hard links.' }
 const leave = async (path, content) => { await rm(path, { force: true, recursive: true }); if (content !== null) await writeFile(path, content); };
 
 test('this version\'s pages are a file of their own name and one layout; a value is made ready when it is handed out, and what an earlier version wrote is left as it is', linked, async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const first = await createCommentData({ root: directory });
+  const { directory, store: first } = await privateStore(t);
   const text = Array.from({ length: 300 }, (_, i) => `line ${i} of a tool output that a review saved`).join('\n');
   const right = async (reference, value) => assert.deepEqual([await readFile(reference.file, 'utf8'), await readFile(`${reference.file}.rows.jsonl`, 'utf8')], [value, writtenPages(value)]);
   // A value as 0.5.0 saved it: its object, and pages with rows that the read of earlier hosts cut. No pages of this version.
@@ -2247,22 +2241,16 @@ test('this version\'s pages are a file of their own name and one layout; a value
   await right(once, twice);
   // Two puts of one value at once are one, and each gets the reference: the files are written once (the rows
   // and the object), not once for each put.
-  const writing = fileSystem.writeFile;
-  let writes = 0;
-  fileSystem.writeFile = (...given) => { writes++; return writing(...given); };
-  syncBuiltinESMExports();
-  let both;
-  try { both = await Promise.all([reopened.put(`${twice}!`), reopened.put(`${twice}!`)]); }
-  finally { fileSystem.writeFile = writing; syncBuiltinESMExports(); }
+  let writes = 0, both;
+  const restore = replaced(t, fileSystem, 'writeFile', writing => (...given) => { writes++; return writing(...given); });
+  try { both = await Promise.all([reopened.put(`${twice}!`), reopened.put(`${twice}!`)]); } finally { restore(); }
   assert.deepEqual([both[0], writes], [both[1], 2]);
   await right(both[0], `${twice}!`);
   assert.deepEqual((await readdir(join(first.directory, 'objects'))).filter(name => name.endsWith('.tmp')), [], 'No working file is left.');
 });
 
 test('a store this version wrote is one an earlier version can use: every object it finds there has pages of the name it hands out, which are there before the object is', linked, async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = await createCommentData({ root: directory });
+  const { store } = await privateStore(t);
   const texts = [`report ${'r'.repeat(9000)}`, Array.from({ length: 200 }, (_, i) => `line ${i} "quoted" \\ and more`).join('\n'), ''];
   await store.put(texts[0]); await store.object({ list: texts[1] }); await store.put(texts[2]);
   // As 0.5.0 opens a store and puts a value that is there: it lists the objects, writes nothing for one it
@@ -2295,14 +2283,9 @@ test('a store this version wrote is one an earlier version can use: every object
 test('where no link can be made a value is ready all the same, and nothing is left under the earlier name', async t => {
   // A file system without hard links (the link is refused as not supported). This version reads its own pages,
   // so nothing of a review is lost; going back to an earlier version is then not provided for.
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const linking = fileSystem.link;
+  const { store } = await privateStore(t);
   let refused = 0;
-  fileSystem.link = async () => { refused++; throw Object.assign(new Error('operation not supported'), { code: 'EOPNOTSUPP' }); };
-  syncBuiltinESMExports();
-  t.after(() => { fileSystem.link = linking; syncBuiltinESMExports(); });
-  const store = await createCommentData({ root: directory });
+  replaced(t, fileSystem, 'link', () => async () => { refused++; throw Object.assign(new Error('operation not supported'), { code: 'EOPNOTSUPP' }); });
   const value = `no hard links here ${'n'.repeat(5000)}`, reference = await store.put(value);
   const files = async () => [await readFile(reference.file, 'utf8'), await readFile(reference.pages, 'utf8'), await readFile(earlierPages(reference), 'utf8').catch(error => error.code)];
   assert.deepEqual([await files(), refused > 0], [[value, writtenPages(value), 'ENOENT'], true]);
@@ -2318,9 +2301,7 @@ test('where no link can be made a value is ready all the same, and nothing is le
 });
 
 test('an object is what its name says by its bytes; one that is damaged or gone is written again from complete pages, and a value that cannot be made ready is not handed out', linked, async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const first = await createCommentData({ root: directory });
+  const { directory, store: first } = await privateStore(t);
   const sound = await first.put('x'.repeat(5000)), damaged = await first.put('z'.repeat(9000));
   const fresh = await readFile(damaged.pages, 'utf8');
   const store = await createCommentData({ directory: first.directory });
@@ -2377,11 +2358,9 @@ test('an object is what its name says by its bytes; one that is damaged or gone 
   // Handing out a value whose object had to be written again settles its pages once: they are read for the
   // value, and once more to see that they are right, not a third time.
   await leave(damaged.file, null);
-  const reading = fileSystem.readFile;
   let looks = 0;
-  fileSystem.readFile = (path, ...rest) => { if (path === damaged.pages) looks++; return reading(path, ...rest); };
-  syncBuiltinESMExports();
-  try { assert.deepEqual(await store.handed(damaged), damaged); } finally { fileSystem.readFile = reading; syncBuiltinESMExports(); }
+  const restore = replaced(t, fileSystem, 'readFile', reading => (path, ...rest) => { if (path === damaged.pages) looks++; return reading(path, ...rest); });
+  try { assert.deepEqual(await store.handed(damaged), damaged); } finally { restore(); }
   assert.deepEqual([looks, await readFile(damaged.file, 'utf8')], [2, 'z'.repeat(9000)]);
   // A sound object is read as it is: no pages are looked at or written for it.
   await leave(damaged.pages, null);
@@ -2443,9 +2422,7 @@ test('an object is what its name says by its bytes; one that is damaged or gone 
 });
 
 test('a value is stored as the text a file can hold; a saved review\'s observations are listed as they are handed out, a few values at a time; and a run puts a value once', linked, async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-comment-data-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = await createCommentData({ root: directory });
+  const { directory, store } = await privateStore(t);
   // A lone surrogate cannot be written as UTF-8: the object would hold U+FFFD in its place and the pages the
   // surrogate itself. The value is the text the object holds, in both.
   const given = `tool output with half a pair \uD83D and more ${'m'.repeat(2500)}`, kept = given.replace('\uD83D', '�');
@@ -2688,7 +2665,6 @@ test('R is posted; N, made with --since on it, plans around R\'s comments, posts
   const creates = () => azure.callsTo('createThread').length;
   const live = () => azure.state.threads.filter(thread => !thread.isDeleted);
   const holding = marker => live().filter(thread => thread.comments.some(c => c.content.includes(marker))).map(thread => thread.id);
-  const byMarker = rows => [...rows].sort((x, y) => x.marker.localeCompare(y.marker));
 
   // R reported F-1 at line two of A and F-2 at line two of B, and its preview is posted: two comments and its summary.
   const r = await placedOn([placed('F-1', 'A'), placed('F-2', 'B')], '1234abcd');

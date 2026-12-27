@@ -169,7 +169,7 @@ export function fakeAzure(options = {}) {
       const path = request.query.get('path'), scope = request.query.get('scopePath'), version = request.query.get('versionDescriptor.version');
       if (request.query.get('$format') === 'zip') {
         const paths = new Set([...state.files, ...Object.keys(state.sources).flatMap(key => key.includes(':') ? (key.startsWith(`${version}:`) ? [key.slice(version.length + 1)] : []) : [key])]);
-        const entries = [...paths].sort().map(file => [file.replace(/^\//, ''), state.binary.has(file) ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) : source(file, version)]);
+        const entries = [...paths].sort().map(file => [file.replace(/^\//, ''), bytesOf(file, version)]);
         const bytes = zipFiles(entries);
         return { status: 200, headers: { 'content-type': 'application/zip', 'content-length': String(bytes.length), ...AZURE_HEADERS }, body: bytes };
       }

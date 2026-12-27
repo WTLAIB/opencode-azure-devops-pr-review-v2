@@ -6,17 +6,27 @@ import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { reviewMethod } from '../src/comments.mjs';
 import { deserializeReview } from '../src/store.mjs';
-import { buildPanel } from '../src/tui-model.mjs';
 import { planCommand, publishCommand } from '../src/tui-actions.mjs';
 import { azureError } from './fake-azure.mjs';
 import {
   AUTOMATIC_PUBLICATION, commandList, COMPLETE, CORRECTED, FIRST_LINE, GRANTS_REVOKED, NEXT_ROUND, RECEIPT, SECOND_LINE, SINCE_DISCLOSURE,
   SINCE_HEAD, byMarker, carriesAdjustments, checkedFindings, commentCommands, commentStep, defaultAnswer, defect, describedAs,
-  finding, fixture, holding, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextRound, nextSteps,
-  notAttempted, offer, offersNothing, offersRound, panelAt, panelOf, panelSource, plannedSince, receiptParts, reportSession,
+  finding, fixture, holding, holdOnce, laterReviewers, leave, lineOne, methodBefore060, methodBefore080, namingReviewers, nextIn, nextRound, nextSteps,
+  notAttempted, offer, offersNothing, offersRound, panelAt, panelOf, plannedSince, receiptParts, reportSession,
   reviewFile, reviewId, roundSent, runFiles, savedReview, shownPreview, sinceFixture, skippedOnPr, sleep, stageRecords, stepHead,
   stepStarted, stepsOf, threadText, twoPullRequests, within
 } from './runtime-fixture.mjs';
+
+// The review R and its comments, posted by a person: the markers of the two on the first line of A.java, and their threads.
+const postedReview = async f => {
+  const R = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', '--publish'), new RegExp(`\\] POSTED; source review=${R}\\n`));
+  const earlier = await savedReview(f, R), [m0, m1] = [lineOne(earlier, 0), lineOne(earlier, 1)];
+  return { R, earlier, m0, m1, t0: holding(f, m0)[0], t1: holding(f, m1)[0] };
+};
+// Reviewers whose rating gives each finding the level that `level` says for its ID.
+const ratedAs = level => state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
+  : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: level(id), reason: 'Fixture rating.' })), report: '' });
 
 test('/pr-review <URL> --since says what it builds on when it starts, as it goes and in its receipt, and saves a review that says so of itself', async t => {
   const files = ['/src/A.java', '/src/B.java'];
@@ -581,12 +591,9 @@ test('--since takes over a person\'s adjustments of the earlier review for the f
 test('the comments of a --since review are planned around those the earlier review posted: such a finding goes to no planner, a new one on its line takes another marker, and only what is new is posted', async t => {
   const state = {};
   const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer: laterReviewers(state) });
-  const R = reviewId(await f.command()), X = f.azure.state.head;
-  assert.match(await f.command('pr-comment', '--publish'), new RegExp(`\\] POSTED; source review=${R}\\n`));
-  assert.equal(f.azure.state.threads.length, 3);
-  const earlier = await savedReview(f, R);
   // Both findings of R stand on the first line of A.java, and so do their comments: the first and the second there.
-  const [m0, m1] = [lineOne(earlier, 0), lineOne(earlier, 1)], [t0] = holding(f, m0), [t1] = holding(f, m1);
+  const { R, earlier, m0, m1, t0, t1 } = await postedReview(f), X = f.azure.state.head;
+  assert.equal(f.azure.state.threads.length, 3);
   assert.deepEqual(earlier.plan.comments.map(c => [c.findingId, c.marker]), [['F-1', m0], ['F-2', m1]]);
   // A push changes the second line of A.java: the file is reviewed again, and the line of the two findings is as it was.
   f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
@@ -707,7 +714,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.ok(receipt.includes(`\nWrap-up notice: ${standing} `), receipt);
     // The step the panel offers plans the preview with the adjustments. A person posts it, and the PR gets what
     // they leave: a summary without F-1 that lists F-2 as low, and the comments of the two new findings.
-    const plan = planCommand(buildPanel(panelSource(f), 'ordinary').next);
+    const plan = planCommand(panelAt(f).next);
     assert.match(plan.text, new RegExp(`^${N} --seen [a-f0-9]{12}$`));
     const preview = await f.command(plan.name, plan.text), run = reviewId(preview);
     await previewed(made, { receipt: preview, run }, stepHead(run, 'PREVIEW', N));
@@ -752,7 +759,7 @@ test('a --since review that carries a person\'s adjustments: without a step its 
     assert.equal(step.started, stepStarted(step.run, N, 'publication', '--publish'));
     await previewed(made, step, `${stepHead(step.run, 'PREVIEW', N, '--publish')}${notAttempted(N, R)} After reading the preview, post it with /pr-comment ${N} --publish\n`, '--publish');
     // A person posts it, with the step the panel offers: the summary and the two new comments.
-    const publish = publishCommand(buildPanel(panelSource(f), 'ordinary').next);
+    const publish = publishCommand(panelAt(f).next);
     assert.match(await f.command(publish.name, publish.text), new RegExp(`\\] POSTED; source review=${N}\\n`));
     assert.equal(f.azure.state.threads.length, 3);
   }
@@ -761,21 +768,19 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   // receipt's own lines name no publication that was not attempted and no command that posts. What it encloses is
   // the preview as the action returned it, its last sentence with it, as for a /pr-comment command stopped there.
   {
-    let armed = false, entered, release;
-    const saving = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const { f, state, url } = await sinceFixture(t, { during({ role }) { if (state.later && ROLES[role].format === 'comment-plan') armed = true; },
-      reviewSaveHook: async () => { if (!armed) return; armed = false; entered(); await held; } });
+    const hold = holdOnce();
+    const { f, state, url } = await sinceFixture(t, { during({ role }) { if (state.later && ROLES[role].format === 'comment-plan') hold.armed = true; }, reviewSaveHook: hold.hook });
     const R = reviewId(await f.command());
     assert.match(await f.command('pr-comment', '--exclude F-1 --severity F-2=low'), /\] PREVIEW; source review=/);
     f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
     state.later = true;
     const receipt = await f.command('pr-review', `${url} --since --publish`), N = reviewId(receipt);
     // The step planned its preview and saves it now: the first save after its planner ran.
-    await within(saving, 10000);
+    await within(hold.waiting, 10000);
     const started = f.notices.findLast(notice => /\] STARTED \/pr-comment /.test(notice.text)).text, run = reviewId(started);
     assert.equal(started, stepStarted(run, N, 'publication', '--publish'));
     assert.match(await f.command('pr-stop', run), /cancellation requested/);
-    release();
+    hold.release();
     const stopped = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text;
     assert.ok(stopped.startsWith(`[AZPR ${run}] CANCELLED; source review=${N}\nActed on ${describedAs(N)}.\nStarted automatically after review ${N} completed (--publish).\n`), stopped);
     const cut = receiptParts(stopped);
@@ -790,21 +795,20 @@ test('a --since review that carries a person\'s adjustments: without a step its 
   // comment). Its receipt says what the step found and names no command: only the receipt that is held to its preview, the one of
   // the status NOTHING_TO_POST, names the command that posts the summary.
   {
-    let armed = true, entered, release, f;
-    const saving = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const made = await sinceFixture(t, { reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
-      : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: 'low', reason: 'Fixture rating.' })), report: '' }),
-      // The first save of a review after the step said that it started: the step saves the plan it made.
-      reviewSaveHook: async () => { if (!armed || !f?.notices.some(notice => /\] STARTED \/pr-comment /.test(notice.text))) return; armed = false; entered(); await held; } });
+    // The first save of a review after the step said that it started: the step saves the plan it made.
+    let f;
+    const hold = holdOnce(() => f?.notices.some(notice => /\] STARTED \/pr-comment /.test(notice.text)));
+    hold.armed = true;
+    const made = await sinceFixture(t, { reviewers: ratedAs(() => 'low'), reviewSaveHook: hold.hook });
     f = made.f;
     const R = reviewId(await f.command());
     f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
     made.state.later = 'none';
     const N = reviewId(await f.command('pr-review', `${made.url} --since --publish`));
-    await within(saving, 10000);
+    await within(hold.waiting, 10000);
     const run = reviewId(f.notices.findLast(notice => /\] STARTED \/pr-comment /.test(notice.text)).text);
     assert.match(await f.command('pr-stop', run), /cancellation requested/);
-    release();
+    hold.release();
     const stopped = receiptParts((await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text);
     assert.ok(stopped.head.startsWith(`${stepHead(run, 'CANCELLED', N, '--publish')}Automatic publication found nothing new to post: no finding was reported new since review ${R} of bbbbbbbbbbbb, and the plan holds no inline comment. The plan is saved.\nReason: `), stopped.head);
     assert.doesNotMatch(stopped.head, /\/pr-comment/, 'A stopped step names no command that posts.');
@@ -869,25 +873,22 @@ test('a --since review whose record never reached the disk does not say that its
     // Every finding is low and nothing is new, so the step of N will find nothing new to post. While N's sessions are
     // cleaned up, a person previews N, and that preview cannot be saved: it stays in this process. The step takes
     // it as the plan there is, and says nothing of a save it did not make.
-    let armed = false, entered, release;
-    const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const { f, state, url } = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: async () => { if (!armed) return; armed = false; entered(); await held; },
-      reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
-        : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: 'low', reason: 'Fixture rating.' })), report: '' }) });
+    const hold = holdOnce();
+    const { f, state, url } = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.hook, reviewers: ratedAs(() => 'low') });
     t.after(() => chmod(reviews(f), 0o700).catch(() => {}));
     const R = reviewId(await f.command());
     f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
     state.later = 'none';
-    armed = true;
+    hold.armed = true;
     const from = f.notices.length;
     await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since --publish` }, delivery: 'steer' });
-    await within(waiting, 15000);
-    const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1];
+    await within(hold.waiting, 15000);
+    const N = reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text);
     await chmod(reviews(f), 0o500);
     const preview = await f.command('pr-comment', N);
     assert.match(preview, new RegExp(`\\] PREVIEW; source review=${N}\\n`));
     assert.match(preview, /could not be saved/, 'The person is told that this preview is not on disk.');
-    release();
+    hold.release();
     const receipt = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${N}] COMPLETE`)))).text;
     const step = await commentStep(f, receipt);
     const head = receiptParts(step.receipt).head;
@@ -1047,8 +1048,7 @@ test('a --since review that no person adjusted is posted by itself under --publi
 test('automatic publication of a --since review posts nothing where no finding is new and no inline comment is planned, also beside a low finding and on a PR that has no summary; a person\'s command posts the summary', async t => {
   for (const [name, low, posted] of [['beside a low finding', ['F-2'], true], ['on a PR without a summary', ['F-1', 'F-2'], false]]) {
     // The rating of the first review makes the named findings low; a carried finding is not rated again.
-    const { f, state, url } = await sinceFixture(t, { reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
-      : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: low.includes(id) ? 'low' : 'high', reason: 'Fixture rating.' })), report: '' }) });
+    const { f, state, url } = await sinceFixture(t, { reviewers: ratedAs(id => low.includes(id) ? 'low' : 'high') });
     const R = reviewId(await f.command());
     // Posted, R's plan is the comment of its one high finding and its summary; a low finding has no comment.
     if (posted) assert.match(await f.command('pr-comment', '--publish'), /\nPublication \(VERIFIED=2\):\n/, name);
@@ -1079,25 +1079,15 @@ test('automatic publication of a --since review posts nothing where no finding i
 
 test('a --since step that found nothing new names the command that posts its summary only for the plan it showed: replaced while the step ended, its receipt says REPLACED; the receipt of any other review stays as it was', async t => {
   // The deletion of the step's planner session waits for OpenCode: the step's command locks are released by then.
-  const holding = () => {
-    const hold = { armed: false };
-    hold.waiting = new Promise(resolve => { hold.entered = resolve; });
-    hold.held = new Promise(resolve => { hold.release = resolve; });
-    hold.remove = sessions => async sessionID => {
-      if (!hold.armed || ROLES[sessions().get(sessionID)?.agent]?.format !== 'comment-plan') return;
-      hold.armed = false; hold.entered(); await hold.held;
-    };
-    return hold;
-  };
+  const heldPlanner = sessions => holdOnce(sessionID => ROLES[sessions().get(sessionID)?.agent]?.format === 'comment-plan');
   const stepOf = (f, from) => reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-comment /.test(notice.text)).text);
   const lateReceipt = async (f, run) => (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${run}] `) && RECEIPT.test(notice.text)))).text;
   {
     // R holds a high and a low finding and is posted. A push brings nothing new: the step of N plans a summary
     // alone, posts nothing and names the command that posts it.
-    const hold = holding();
-    const world = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.remove(() => world.f.sessions),
-      reviewers: state => input => (ROLES[input.role].format !== 'rating' ? laterReviewers(state)(input)
-        : { status: 'COMPLETE', ratings: input.packet.assignment.findingIds.map(id => ({ id, severity: id === 'F-2' ? 'low' : 'high', reason: 'Fixture rating.' })), report: '' }) });
+    const hold = heldPlanner(() => world.f.sessions);
+    const world = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.hook,
+      reviewers: ratedAs(id => id === 'F-2' ? 'low' : 'high') });
     const { f, state, url } = world;
     await f.command();
     assert.match(await f.command('pr-comment', '--publish'), /\nPublication \(VERIFIED=2\):\n/);
@@ -1107,25 +1097,25 @@ test('a --since step that found nothing new names the command that posts its sum
     const from = f.notices.length;
     await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since --publish` }, delivery: 'steer' });
     await within(hold.waiting, 15000);
-    const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1], step = stepOf(f, from);
+    const N = reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text), step = stepOf(f, from);
     // A person raises the low finding meanwhile: the preview that is saved now holds an inline comment.
     assert.match(await f.command('pr-comment', `${N} --severity F-2=high`), new RegExp(`\\] PREVIEW; source review=${N}\\n`));
     assert.equal((await savedReview(f, N)).plan.comments.length, 1);
-    const shown = buildPanel(panelSource(f), 'ordinary');
+    const shown = panelAt(f);
     hold.release();
     const late = await lateReceipt(f, step);
     assert.ok(late.startsWith(`[AZPR ${step}] REPLACED; source review=${N}\nActed on ${describedAs(N)}.\nThis run's preview was replaced before its receipt: `), late);
     assert.doesNotMatch(late, /<azpr_comment_data>|--publish|nothing new to post/, 'It names no command that would post another plan than the one it made.');
     assert.ok(offersNothing(f, late));
-    assert.deepEqual(buildPanel(panelSource(f), 'ordinary'), shown, 'The panel goes on showing what the person\'s command said.');
+    assert.deepEqual(panelAt(f), shown, 'The panel goes on showing what the person\'s command said.');
     assert.equal(f.azure.state.threads.length, 2, 'Nothing was posted.');
   }
   {
     // A review made without --since whose findings are all discussed on the PR: its step's receipt names no command,
     // and is what it was also where a person planned the preview again meanwhile.
-    const hold = holding();
+    const hold = heldPlanner(() => f.sessions);
     let discussed = null;
-    const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.remove(() => f.sessions), answer({ role, packet }) {
+    const f = await fixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.hook, answer({ role, packet }) {
       if (ROLES[role].format !== 'comment-plan' || discussed === null) return undefined;
       return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
     } });
@@ -1135,7 +1125,7 @@ test('a --since step that found nothing new names the command that posts its sum
     const from = f.notices.length;
     await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${f.azure.prUrl()} --publish` }, delivery: 'steer' });
     await within(hold.waiting, 15000);
-    const review = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text)[1], step = stepOf(f, from);
+    const review = reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text), step = stepOf(f, from);
     assert.match(await f.command('pr-comment', review), new RegExp(`\\] PREVIEW; source review=${review}\\n`));
     hold.release();
     const late = await lateReceipt(f, step);
@@ -1172,18 +1162,17 @@ test('whether a person adjusted a --since review is asked when its step takes th
     const published = variant.startsWith('published'), flag = variant === 'published, to preview' ? '--preview' : '--publish';
     // The deletion of one session of the review waits for OpenCode. The run's command locks are released by then,
     // and the review can be named from its STARTED notice.
-    let armed = false, entered, release;
-    const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const { f, state, url } = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: async () => { if (!armed) return; armed = false; entered(); await held; } });
+    const hold = holdOnce();
+    const { f, state, url } = await sinceFixture(t, { settings: s => { s.debug.enabled = false; }, remove: hold.hook });
     await f.command();
     f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
     state.later = true;
     // N is made without adjustments: R has none. Its command says --publish (one variant: --preview; the last: no step at all).
-    armed = true;
+    hold.armed = true;
     const from = f.notices.length;
     await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${url} --since${variant === 'no step' ? '' : ` ${flag}`}` }, delivery: 'steer' });
-    await waiting;
-    const N = /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.slice(from).find(notice => /\] STARTED /.test(notice.text)).text)[1];
+    await hold.waiting;
+    const N = reviewId(f.notices.slice(from).find(notice => /\] STARTED \/pr-review /.test(notice.text)).text);
     // A person adjusts N meanwhile, and in four variants goes on: lifts the adjustment again, leaves every
     // finding out, or posts the preview. In one variant nobody adjusts N: a person posts it as it is.
     if (variant === 'posted') assert.match(await f.command('pr-comment', `${N} --publish`), new RegExp(`\\] POSTED; source review=${N}\\n`));
@@ -1198,7 +1187,7 @@ test('whether a person adjusted a --since review is asked when its step takes th
     let lookups = 0;
     const list = f.context.model.list;
     f.context.model.list = async () => { lookups++; return variant === 'no model' ? { data: [] } : list(); };
-    release();
+    hold.release();
     const receipt = (await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${N}] COMPLETE`)))).text;
     // The section of comment commands is of the moment the review completed: four findings, none adjusted.
     const commands = commandList('/pr-comment --exclude F-1,F-2', '/pr-comment --severity F-3=low');
@@ -1421,10 +1410,7 @@ test('text that names a finding a carried adjustment excludes, or one the review
 
 test('the comments of a --since review need nothing of the review it builds on: with that review and its data gone, a new process plans around the comments it posted, shows, adjusts and posts the preview, and the next --since knows them all', async t => {
   const { f, state, url } = await sinceFixture(t);
-  const R = reviewId(await f.command());
-  assert.match(await f.command('pr-comment', '--publish'), new RegExp(`\\] POSTED; source review=${R}\\n`));
-  const earlier = await savedReview(f, R);
-  const [m0, m1] = [lineOne(earlier, 0), lineOne(earlier, 1)], [t0] = holding(f, m0), [t1] = holding(f, m1);
+  const { R, earlier, m0, m1, t0, t1 } = await postedReview(f);
   f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
   state.later = true;
   const N = reviewId(await f.command('pr-review', `${url} --since`));
@@ -1488,10 +1474,7 @@ test('a --since review whose PR moved once more is published to as any review is
     box.f.azure.push({ head: LAST, sources: { '/src/A.java': 'fixture code\na second change\n' } });
   } });
   box.f = f;
-  const R = reviewId(await f.command());
-  assert.match(await f.command('pr-comment', '--publish'), new RegExp(`\\] POSTED; source review=${R}\\n`));
-  const earlier = await savedReview(f, R);
-  const [m0, m1] = [lineOne(earlier, 0), lineOne(earlier, 1)], [t0] = holding(f, m0), [t1] = holding(f, m1);
+  const { R, earlier, m0, m1, t0, t1 } = await postedReview(f);
   f.azure.push({ head: SINCE_HEAD, sources: SECOND_LINE });
   state.later = 'one';
   box.move = true;
@@ -1547,13 +1530,12 @@ test('the step of a review made without --since is as it was: adjusted by a comm
   // review that a person adjusted meanwhile. The rule that such a review is only previewed is a --since review's.
   // A review whose command says --publish, up to the moment the deletion of one of its sessions waits for OpenCode.
   const cleanedUp = async answer => {
-    let armed = false, entered, release;
-    const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer, settings: s => { s.debug.enabled = false; }, remove: async () => { if (!armed) return; armed = false; entered(); await held; } });
-    armed = true;
+    const hold = holdOnce();
+    const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], answer, settings: s => { s.debug.enabled = false; }, remove: hold.hook });
+    hold.armed = true;
     await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${f.azure.prUrl()} --publish` }, delivery: 'steer' });
-    await waiting;
-    return { f, release, review: /^\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review /.exec(f.notices.find(notice => /\] STARTED /.test(notice.text)).text)[1] };
+    await hold.waiting;
+    return { f, release: hold.release, review: reviewId(f.notices.find(notice => /\] STARTED \/pr-review /.test(notice.text)).text) };
   };
   const { f, release, review } = await cleanedUp();
   assert.match(await f.command('pr-comment', `${review} --exclude F-2`), new RegExp(`\\] PREVIEW; source review=${review}\\nActed on [^\\n]+\\nAdjusted by a person: excluded F-2\\.`));

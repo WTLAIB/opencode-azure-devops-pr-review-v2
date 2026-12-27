@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises, { readFile } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { createReviewStore } from '../src/store.mjs';
@@ -11,10 +10,11 @@ import { actionRows, adjustCommand, planCommand, publishCommand, savedAdjustment
 import { azureError } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
-  deferred, duplicateFixture, finding, findingPerFile, fixture, noCommentStep, offer, ownFinding, panelOf, panelSource,
+  deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, offer, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
-  savedReviews, sleep, stageRecords, twoPullRequests, until, within
+  savedReviews, sleep, stageRecords, twoPullRequests, until, within, gate, unplacedAnswer, noFindings
 } from './runtime-fixture.mjs';
+import { replaced } from './replaced.mjs';
 
 test('/pr-quick is the same review with its own models: one pass per shard, the rating, and comments in the same format', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'], settings: s => { quickSettings(s); s.workflow.shardFiles = 1; } });
@@ -272,8 +272,7 @@ test('a correction turn that fails leaves the answer before it standing where it
   const f = await fixture(t, { settings: quickSettings, answer(input) {
     if (input.role !== 'azpr-quick-reviewer') return undefined;
     if (input.turn) return { $provider: 401 };
-    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+    return unplacedAnswer(input);
   } });
   const receipt = await f.command('pr-quick');
   assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
@@ -323,8 +322,7 @@ test('the latest usable answer stands: a correction after a follow-up keeps the 
   const g = await fixture(t, { settings: quickSettings, answer(input) {
     if (input.role !== 'azpr-quick-reviewer') return undefined;
     if (input.turn) return 'I fixed the location.';
-    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+    return unplacedAnswer(input);
   } });
   const prose = await g.command('pr-quick');
   assert.match(prose, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
@@ -714,9 +712,8 @@ test('a review whose PR moved hands on, and automatic publication posts nothing 
 });
 
 test('only a COMPLETE review hands on: cancelled reviews make no comments', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const { entered, release, pause } = gate(t);
+  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { await pause(); } } });
   const running = f.command('pr-review', `${f.azure.prUrl()} --publish`);
   await entered.promise;
   assert.match(await f.command('pr-stop', ''), /cancellation requested/);
@@ -726,11 +723,7 @@ test('only a COMPLETE review hands on: cancelled reviews make no comments', asyn
 });
 
 test('a review without findings to comment on gets one notice and no planning, model or publication', async t => {
-  const empty = ({ role, packet }) => {
-    if (ROLES[role].format === 'initial') return { status: 'COMPLETE', coverage: { files: packet.assignment.files, gaps: [] }, additionalFiles: [], findings: [], report: 'No defects.' };
-    return undefined;
-  };
-  const f = await fixture(t, { answer: empty, settings: s => { quickSettings(s); s.afterReview = { review: 'preview' }; } });
+  const f = await fixture(t, { answer: noFindings, settings: s => { quickSettings(s); s.afterReview = { review: 'preview' }; } });
   const receipt = await f.command();
   const prompts = f.prompts().length;
   const step = await commentStep(f, receipt);
@@ -815,14 +808,10 @@ test('a repeated automatic publication says that its plan is saved only where a 
     failing = true;
     return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
   } });
-  const original = fsPromises.writeFile;
-  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
-  t.after(restore);
-  fsPromises.writeFile = async (file, data, ...rest) => {
+  const restore = replaced(t, fsPromises, 'writeFile', original => async (file, data, ...rest) => {
     if (failing && String(file).startsWith(join(f.stateDirectory, 'reviews'))) throw Object.assign(new Error('Fixture disk error'), { code: 'EIO' });
     return original(file, data, ...rest);
-  };
-  syncBuiltinESMExports();
+  });
   assert.match((await commentStep(f, await f.command('pr-review', `${f.azure.prUrl()} --publish`))).receipt, /\] POSTED; /);
   discussed = f.azure.state.threads.find(thread => thread.threadContext).id;
   const receipt = await f.command('pr-review', `${f.azure.prUrl()} --publish`);
@@ -872,12 +861,11 @@ test('a repeated automatic publication of an unchanged PR has nothing new to pos
 });
 
 test('a stop while the review report is delivered keeps the COMPLETE review but starts no comment step, and its receipt names no command for a file left out', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release } = gate(t);
   const files = ['/a.ts', '/b.ts'], short = input => (input.role === 'azpr-review-reviewer' ? { ...defaultAnswer(input), coverage: { files: ['/a.ts'], gaps: [] } } : undefined);
   const f = await fixture(t, { files, answer: short, async syntheticDelay(input) {
     if (/^# AZPR [a-f0-9]{8} — COMPLETE/.test(input.text)) { entered.resolve(); await within(release.promise, 10000); }
   } });
-  t.after(() => release.resolve());
   const running = f.command('pr-review', `${f.azure.prUrl()} --publish`);
   await entered.promise;
   assert.match(await f.command('pr-stop', ''), /Authorization revoked and cancellation requested/);
@@ -898,10 +886,9 @@ test('a stop while the review report is delivered keeps the COMPLETE review but 
 });
 
 test('a busy PR or conversation skips the automatic step and names the command to run', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   let hold = false;
-  const f = await fixture(t, { async during({ role }) { if (hold && role === 'azpr-review-comment-plan') { hold = false; entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const f = await fixture(t, { async during({ role }) { if (hold && role === 'azpr-review-comment-plan') { hold = false; await pause(); } } });
   await f.command('pr-review', f.azure.prUrl(), 'origin-b');
   hold = true;
   const manual = f.command('pr-comment', '', 'origin-b');
@@ -917,9 +904,8 @@ test('a busy PR or conversation skips the automatic step and names the command t
 });
 
 test('/pr-stop cancels an automatic comment step like any run; no preview is kept', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release } = gate(t);
   const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (role === 'azpr-review-comment-plan') { entered.resolve(); await within(release.promise, 10000); } } });
-  t.after(() => release.resolve());
   const receipt = await f.command('pr-review', `${f.azure.prUrl()} --publish`);
   await entered.promise;
   const started = f.notices.find(n => /\] STARTED \/pr-comment /.test(n.text)).text;
@@ -987,9 +973,8 @@ test('terminalPanel: manual travels with every notice, for the terminal panel; t
 });
 
 test('a run says with its STARTED notice that it can be stopped, and the step the terminal panel makes of it stops that run', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const { entered, release, pause } = gate(t);
+  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { await pause(); } } });
   const running = f.command();
   await entered.promise;
   // What the notice's last sentence says is there as data as well: the ID of the very run it starts.
@@ -1173,24 +1158,22 @@ test('a preview that another command replaced or posted while its run ended is n
   for (const [name, second, expected, publishedBefore] of [['adjusted and planned again', ids => `--exclude ${ids[1]}`, /\] PREVIEW; source review=/],
     ['posted', () => '--publish', /\] POSTED; source review=/], ['posted, after an earlier publication', () => '--publish', /\] POSTED; source review=/, true]]) {
     // The deletion of one session waits for OpenCode: the run's command locks are released by then.
-    let armed = false, entered, release;
-    const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-      remove: async () => { if (!armed) return; armed = false; entered(); await held; } });
+    const hold = holdOnce();
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, remove: hold.hook });
     const review = reviewId(await f.command());
     const ids = f.notices.find(notice => COMPLETE.test(notice.text)).metadata.azpr.next.findings.map(finding => finding.id);
     if (publishedBefore) assert.match(await f.command('pr-comment', '--publish'), /\] POSTED; source review=/, name);
-    armed = true;
+    hold.armed = true;
     const before = f.notices.length;
     await f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' }, delivery: 'steer' });
-    await waiting;
+    await hold.waiting;
     const first = /\[AZPR ([a-f0-9]{8})\] STARTED/.exec(f.notices.slice(before).find(notice => /\] STARTED /.test(notice.text)).text)[1];
     // Another command acts on the same review meanwhile, and has its receipt.
     assert.match(await f.command('pr-comment', second(ids)), expected, name);
     const shown = buildPanel(panelSource(f), 'ordinary');
     // The first run ends now. What it planned is not what would be posted or adjusted any more: its receipt has
     // a status of its own, encloses nothing and offers nothing.
-    release();
+    hold.release();
     const late = await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${first}] `) && !/^\[AZPR [a-f0-9]{8}\] (?:STARTED|PROGRESS)\b/.test(notice.text)));
     assert.ok(late.text.startsWith(`[AZPR ${first}] REPLACED; source review=${review}\nActed on review ${review} (/pr-review) of PR #123 in proj/repo.\nThis run's preview was replaced before its receipt: while the run ended, another /pr-comment command changed or posted the preview of this review, so what this run planned is not shown. The receipt of that command says what can be done next, and /pr-comment ${review} --show shows the saved preview.\n`), late.text);
     assert.match(late.text, /All grants are revoked\.$/);
@@ -1208,17 +1191,15 @@ test('a run whose preview was replaced does not make its review the current one,
   // Review A's preview run ends while the deletion of its session waits; its preview is planned again from A's
   // own session, which is answered there; then another review of the conversation is used. When A's first run
   // ends, its receipt says REPLACED and changes nothing a person acts on.
-  let armed = false, entered, release;
-  const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-    remove: async () => { if (!armed) return; armed = false; entered(); await held; } });
+  const hold = holdOnce();
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, remove: hold.hook });
   const other = reviewId(await f.command());
   await f.command('pr-comment', '');
   const review = reviewId(await f.command());
-  armed = true;
+  hold.armed = true;
   const before = f.notices.length;
   await f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: '' }, delivery: 'steer' });
-  await waiting;
+  await hold.waiting;
   const first = /\[AZPR ([a-f0-9]{8})\] STARTED/.exec(f.notices.slice(before).find(notice => /\] STARTED /.test(notice.text)).text)[1];
   // The conversation's panel shows that run as running.
   assert.deepEqual([buildPanel(panelSource(f), 'ordinary').run, buildPanel(panelSource(f), 'ordinary').status], [first, 'RUNNING']);
@@ -1228,7 +1209,7 @@ test('a run whose preview was replaced does not make its review the current one,
   assert.equal(buildPanel(panelSource(f), 'ordinary').status, 'RUNNING');
   // Another review is used in the conversation: it is the current one, and its saved preview is what the panel shows.
   assert.match(await f.command('pr-comment', `${other} --show`), new RegExp(`^\\[AZPR\\] Saved preview of review ${other}`));
-  release();
+  hold.release();
   await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${first}] REPLACED; source review=${review}\n`)));
   const panel = buildPanel(panelSource(f), 'ordinary');
   assert.deepEqual([panel.run, panel.next.review], [other, other], 'The panel shows what happened last: the other review\'s preview.');
@@ -1243,9 +1224,8 @@ test('a run whose preview was replaced does not make its review the current one,
 });
 
 test('a preview\'s receipt offers the preview it shows, also when that preview is planned again while the record is saved after it', async t => {
-  const original = fsPromises.writeFile, entered = deferred(), gate = deferred();
-  const restore = () => { fsPromises.writeFile = original; syncBuiltinESMExports(); };
-  t.after(() => { restore(); gate.resolve(); });
+  const entered = deferred(), gate = deferred();
+  t.after(() => gate.resolve());
   let watching = false, cleaned = false, held = false, planned = 0;
   const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
     remove: () => { if (watching) cleaned = true; },
@@ -1255,13 +1235,12 @@ test('a preview\'s receipt offers the preview it shows, also when that preview i
   // waits for before its receipt is delivered, after the text and the offer were made (the saves of its cleanup
   // carry the earlier choice).
   let usedAtCleanup;
-  fsPromises.writeFile = async (file, data, ...rest) => {
+  const restore = replaced(t, fsPromises, 'writeFile', original => async (file, data, ...rest) => {
     const used = String(file).includes(`${review}.json`) ? (() => { try { return JSON.parse(JSON.parse(data).body).usedAt; } catch { return undefined; } })() : undefined;
     if (used !== undefined && !cleaned) usedAtCleanup = used;
     else if (used !== undefined && !held && used !== usedAtCleanup) { held = true; entered.resolve(); await gate.promise; }
     return original(file, data, ...rest);
-  };
-  syncBuiltinESMExports();
+  });
   watching = true;
   const first = f.command('pr-comment', '');
   assert.equal(await within(entered.promise.then(() => true), 5000), true, 'The save after the cleanup was reached.');
@@ -1318,16 +1297,15 @@ test('a step of the panel that is refused for its word changes nothing: the curr
 });
 
 test('a review\'s receipt offers a preview only of a review that nothing has acted on since', async t => {
-  let armed = true, entered, release;
-  const waiting = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
-  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; },
-    remove: async () => { if (!armed) return; armed = false; entered(); await held; } });
+  const hold = holdOnce();
+  hold.armed = true;
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, remove: hold.hook });
   await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: f.azure.prUrl() }, delivery: 'steer' });
-  await waiting;
+  await hold.waiting;
   // The review is kept already and its STARTED notice names it: a preview is planned before its receipt arrives.
   const review = /\[AZPR ([a-f0-9]{8})\] STARTED \/pr-review/.exec(f.notices.find(notice => /\] STARTED \/pr-review/.test(notice.text)).text)[1];
   assert.match(await f.command('pr-comment', review), /\] PREVIEW; source review=/);
-  release();
+  hold.release();
   const receipt = await f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${review}] COMPLETE`)));
   assert.equal(Object.hasOwn(receipt, 'metadata'), false, 'It encloses the report, and a preview exists by now: nothing is offered under it.');
   assert.equal(Object.hasOwn(buildPanel(panelSource(f), 'ordinary'), 'next'), false);

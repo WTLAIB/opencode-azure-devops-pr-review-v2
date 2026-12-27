@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises, { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID, savePerformance } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
+import { replaced } from './replaced.mjs';
 
 async function root(t) {
   const directory = await mkdtemp(join(tmpdir(), 'azpr-store-'));
@@ -450,21 +450,17 @@ test('the state directory is private: a directory of this user that no one else 
   // On a file system that keeps no modes, taking the permission away changes nothing: the directory is refused.
   const modeless = await root(t);
   await chmod(modeless, 0o777);
-  const original = fsPromises.chmod;
-  fsPromises.chmod = async () => {};
-  syncBuiltinESMExports();
+  const restoreChmod = replaced(t, fsPromises, 'chmod', () => async () => {});
   try { await assert.rejects(createReviewStore({ root: modeless }), /stays writable by others: its file system keeps no modes/); }
-  finally { fsPromises.chmod = original; syncBuiltinESMExports(); }
+  finally { restoreChmod(); }
   // Nor is a store whose files show modes of their own, as a CIFS mount without Unix extensions may (file_mode=0666).
   const fileModes = await root(t);
-  const lstatOriginal = fsPromises.lstat;
-  fsPromises.lstat = async (path, ...rest) => {
-    const info = await lstatOriginal(path, ...rest);
+  const restoreLstat = replaced(t, fsPromises, 'lstat', lstat => async (path, ...rest) => {
+    const info = await lstat(path, ...rest);
     return String(path).includes('.probe-') ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, { mode: info.mode | 0o066 }) : info;
-  };
-  syncBuiltinESMExports();
+  });
   try { await assert.rejects(createReviewStore({ root: fileModes }), /files in .* stay writable by others: its file system keeps no modes/); }
-  finally { fsPromises.lstat = lstatOriginal; syncBuiltinESMExports(); }
+  finally { restoreLstat(); }
   assert.deepEqual((await readdir(join(fileModes, 'sessions'))).filter(name => name.startsWith('.probe-')), [], 'The probe is gone.');
   // A store whose directory of sessions takes no file now opens all the same.
   const shut = await root(t);
@@ -578,18 +574,16 @@ test('a record is read from the very file that was checked, also where its name 
   const swapped = join(directory, 'runs', 'swapped.tmp');
   await writeFile(swapped, JSON.stringify({ ...runRecord('aaaaaaaa', { stages: [{ sessionID: 'ses_swapped', role: 'azpr-review-reviewer', status: 'RUNNING' }] }), format: 1 }), { mode: 0o600 });
   // Right after the check of the open file, its name is given to another file.
-  const original = fsPromises.open;
-  fsPromises.open = async (path, ...rest) => {
+  const restore = replaced(t, fsPromises, 'open', original => async (path, ...rest) => {
     const handle = await original(path, ...rest);
     if (String(path).endsWith('aaaaaaaa.json')) {
       const stat = handle.stat.bind(handle);
       handle.stat = async (...args) => { const info = await stat(...args); await fsPromises.rename(swapped, path); return info; };
     }
     return handle;
-  };
-  syncBuiltinESMExports();
+  });
   let listed;
-  try { listed = await store.runs.list(); } finally { fsPromises.open = original; syncBuiltinESMExports(); }
+  try { listed = await store.runs.list(); } finally { restore(); }
   assert.deepEqual(listed.find(entry => entry.id === 'aaaaaaaa').record.stages.map(stage => stage.sessionID), ['ses_a']);
   // The name was given to the other file while the record was read: what was listed is the file that was checked.
   assert.match(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8'), /ses_swapped/);

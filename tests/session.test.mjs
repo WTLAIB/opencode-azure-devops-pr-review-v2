@@ -14,6 +14,7 @@ const assistant = (fields = {}) => ({
 });
 const idle = () => ({ id: 'msg_idle', type: 'idle', outcome: 'succeeded', time: { created: 4 } });
 const admitted = () => ({ id: 'msg_input', sessionID, type: 'user', payload: { text: input }, delivery: 'steer' });
+const prompt = { id: 'msg_input', type: 'user', text: input };
 
 function host(overrides = {}) {
   const calls = [];
@@ -224,7 +225,6 @@ test('V2 output rejects incomplete, truncated, filtered, failed and interrupted 
 });
 
 test('a turn ends at the first idle marker after its prompt, whatever came before that marker', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   const answer = (id, text) => assistant({ id, content: [{ type: 'text', text }] });
   // A prompt becomes a message in the execution that takes it, and an execution leaves one marker: a marker right
   // after the prompt is the end of the prompt's own execution, which ended before the model answered (it was
@@ -247,7 +247,6 @@ test('a turn ends at the first idle marker after its prompt, whatever came befor
 });
 
 test('a turn ends at a step the host interrupted or a person declined, whatever follows it, and fails as interrupted', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   const declined = { type: 'tool', id: 'call_1', name: 'shell', state: { status: 'error', error: { type: 'aborted', message: 'The user declined this tool call' } } };
   // Like OpenCode 2.3.0 to the tested version: a person declined one of the step's tool calls without a message.
   const step = assistant({ id: 'msg_step', finish: 'error', error: { type: 'aborted', message: 'Step interrupted' }, content: [declined] });
@@ -603,7 +602,7 @@ test('a turn whose responses all stay empty fails as the host ends it and is tri
 });
 
 test('the words of the host\'s request for a visible answer count nowhere but directly after an empty response, and no other words do', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input }, answered = assistant({ id: 'msg_visible' });
+  const answered = assistant({ id: 'msg_visible' });
   const tool = { type: 'tool', id: 'tool_1', state: { status: 'completed' } };
   const earlier = [{ id: 'msg_earlier', type: 'user', text: 'the first prompt' }, assistant({ id: 'msg_first' }), { ...idle(), id: 'msg_idle1' }];
   for (const [name, history] of Object.entries({
@@ -777,7 +776,6 @@ test('only a compaction the host attempted in the failed turn marks it; a refuse
     assert.ok(caught?.execution, 'The failed turn is described.');
     return caught;
   };
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   const toolTurn = assistant({ id: 'msg_tools', finish: 'tool-calls', content: [{ type: 'tool', id: 'tool_0', state: { status: 'completed' } }] });
   const expired = assistant({ finish: 'error', error: { type: 'provider.auth', status: 401, message: 'expired' } });
   // OpenCode opens the compaction's message before it asks for the summary; AZPR refuses it and the turn ends.
@@ -830,7 +828,6 @@ test('failure classification drives stage retries and shard splitting', () => {
 });
 
 test('a response that reached the model\'s output limit fails its turn as output-limit, never for another message', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   const cut = (id, extra = {}) => assistant({ id, finish: 'length', content: [{ type: 'text', text: '{"status":"COMPLETE","cov' }], ...extra });
   // What OpenCode 2.3.0 to the tested version write after such a step when nothing else is pending; AZPR does not
   // look at it for this.
@@ -918,7 +915,6 @@ test('what the host wrote of instructions into a session is no step of a turn an
   const load = (fields = {}) => ({ id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/AGENTS.md\nNESTED RULES', description: 'Loaded sub/AGENTS.md',
     metadata: { instruction: { paths: ['/work/sub/AGENTS.md'] } }, ...fields });
   const update = (id = 'msg_update') => ({ id, type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED', metadata: { notice: 'instructions', instructionSources: ['core/instructions'] } });
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   const reading = () => assistant({ id: 'msg_read', finish: 'tool-calls', content: [{ type: 'tool', id: 'call_read', name: 'read', state: { status: 'completed' } }] });
   const cut = assistant({ id: 'msg_cut', finish: 'error', error: { type: 'provider.transport', message: 'connection lost' }, retry: { attempt: 2, at: 5 }, content: [{ type: 'text', text: '{"status":"COM' }] });
   // What the host wrote into the session by itself is the host's doing, not someone's input: the answer is the
@@ -963,7 +959,7 @@ test('what the host wrote of instructions into a session is no step of a turn an
 });
 
 test('a turn that did not succeed fails by its own outcome, whatever else reached the session', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input }, foreign = { id: 'msg_other', type: 'synthetic', text: 'someone else wrote this' };
+  const foreign = { id: 'msg_other', type: 'synthetic', text: 'someone else wrote this' };
   const limit = assistant({ id: 'msg_limit', finish: 'error', error: { type: 'provider.chatgpt-workspace-limit', status: 429, message: 'used up' }, content: [] });
   // Someone else's message before the prompt, in the turn or after it does not make a used-up limit or an
   // interruption a failure that is tried again in a new session: the turn's own marker and error decide that.
@@ -1039,7 +1035,6 @@ test('a command that ends after the answer wakes the session by itself; the answ
 });
 
 test('a shell notice the session did not start, a second one for a shell, and anything else that arrives, stays foreign input', async () => {
-  const prompt = { id: 'msg_input', type: 'user', text: input };
   for (const [name, history] of Object.entries({
     'a shell this session never started': [prompt, shellCall('sh_1'), assistant({ id: 'msg_first' }), shellNotice('sh_other'), assistant({ id: 'msg_second' }), idle()],
     'no shell call at all (a command a person ran)': [prompt, assistant({ id: 'msg_first' }), shellNotice('sh_1'), assistant({ id: 'msg_second' }), idle()],

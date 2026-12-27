@@ -38,7 +38,7 @@ test('settings reject removed transports and unknown keys', () => {
     assert.throws(() => validateSettings({ ...input(), models: { ...input().models, review: { ...input().models.review, [key]: 'p/m' } } }), new RegExp(`Unknown setting models\\.review\\.${key}`));
   }
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, quick: { reviewer: 'p/m' } } }), /Unknown setting models\.quick\.reviewer;/);
-  for (const key of ['shardFindings']) assert.equal(Object.hasOwn(schema.properties.workflow.properties, key), false, key);
+  assert.equal(Object.hasOwn(schema.properties.workflow.properties, 'shardFindings'), false);
   assert.equal(Object.hasOwn(schema.properties.models.properties, '_help'), false);
   assert.throws(() => validateSettings({ ...input(), mcp: { server: 'x' } }), /settings\.mcp is no longer used/);
   assert.throws(() => validateSettings({ ...input(), azure: { ...input().azure, server: 'x' } }), /Unknown setting azure\.server/);

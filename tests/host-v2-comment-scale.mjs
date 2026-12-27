@@ -1,4 +1,4 @@
-import { privateSessions, withCommandCompletion } from './host-command.mjs';
+import { gitIn, privateSessions, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 /** Opt-in exact-host scale fixture. Fake loopback models and Azure DevOps REST only.
  * node tests/host-v2-comment-scale.mjs /absolute/path/opencode
@@ -46,16 +46,6 @@ await mkdir(join(root, '.local'), { recursive: true });
 const fixture = await mkdtemp(join(root, '.local/host-v2-scale-'));
 const dirs = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(dirs).map(path => mkdir(path, { recursive: true })));
-/**
- * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
- * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
- */
-function gitIn(cwd, ...args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
-  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
 // The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
 // private session may read of them is asked of AZPR's permission hook.
 gitIn(dirs.work, 'init', '-q');

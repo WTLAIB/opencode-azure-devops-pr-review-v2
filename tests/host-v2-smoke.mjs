@@ -1,4 +1,4 @@
-import { releasedSince, withCommandCompletion } from './host-command.mjs';
+import { gitIn, releasedSince, withCommandCompletion } from './host-command.mjs';
 import { fakeAzure, FAKE_PAT } from './fake-azure.mjs';
 import { fakeProxy } from './fake-proxy.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
@@ -88,16 +88,6 @@ await mkdir(fixturesRoot, { recursive: true });
 const fixture = await mkdtemp(join(fixturesRoot, 'host-v2-smoke-'));
 const directories = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
 await Promise.all(Object.values(directories).map(path => mkdir(path, { recursive: true })));
-/**
- * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
- * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
- */
-function gitIn(cwd, ...args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
-  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
 // The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
 // private session may read of them is asked of AZPR's permission hook.
 gitIn(directories.work, 'init', '-q');
@@ -498,6 +488,22 @@ try {
   const PRIVATE_ROLES = ['azpr-quick-comment-plan', 'azpr-quick-dedupe', 'azpr-quick-fix-check', 'azpr-quick-rating', 'azpr-quick-reviewer', 'azpr-review-comment-plan',
     'azpr-review-dedupe', 'azpr-review-fix-check', 'azpr-review-rating', 'azpr-review-reviewer', 'azpr-review-reviewerb'];
   const privateRoles = async () => (await rawApi('/api/agent')).data.map(agent => agent.name).filter(name => name.startsWith('azpr-')).sort();
+  // One of AZPR's commands, sent to a session as an ordinary prompt: refused, with one notice there and no message.
+  const refusedPrompt = async session => {
+    const response = await fetch(`${url}/api/session/${session}/prompt`, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': directories.work },
+      body: JSON.stringify({ text: `/pr-check ${prUrl} ${MARKS.stray}` }), signal: AbortSignal.timeout(60000) });
+    // OpenCode answers a prompt that a plugin's hook refused with a general error (2.4.1: HTTP 500, UnknownError,
+    // "Check server logs"): the reason is in the notice AZPR leaves in the conversation.
+    const text = await response.text();
+    assert.equal(response.ok, false, `OpenCode did not refuse the prompt: ${response.status} ${text}`);
+    await rawApi(`/api/experimental/session/${session}/wait`, {});
+    const notices = await inbox(session);
+    assert.ok(notices.length === 1 && notices[0].startsWith('[AZPR] /pr-check reached OpenCode as an ordinary prompt, not as a command, so AZPR stopped it: nothing ran and no model received it.'), JSON.stringify(notices));
+    const context = await rawApi(`/api/session/${session}/context`);
+    const messages = Array.isArray(context) ? context : context?.data;
+    assert.ok(Array.isArray(messages), `The conversation's messages were not answered as a list: ${JSON.stringify(context).slice(0, 200)}`);
+    assert.deepEqual(messages.filter(message => message.type === 'user').map(message => message.text), [], 'The refused prompt is no message of the conversation, so no later request holds it either.');
+  };
   let nativeSetup;
   if (native) {
     const origin = (await rawApi('/api/session', { title: 'Native setup', location: { directory: directories.work } })).data.id;
@@ -510,18 +516,7 @@ try {
     // Before a first setup the review commands only say that AZPR is not ready, and one that reaches OpenCode
     // as an ordinary prompt (the terminal UI submitted it before it had loaded the commands) would give a model
     // the PR URL and the context all the same: AZPR refuses it without settings too, and says so there.
-    const early = (await rawApi('/api/session', { title: 'Command sent as a prompt before setup', location: { directory: directories.work } })).data.id;
-    const earlyPrompt = await fetch(`${url}/api/session/${early}/prompt`, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': directories.work },
-      body: JSON.stringify({ text: `/pr-check ${prUrl} ${MARKS.stray}` }), signal: AbortSignal.timeout(60000) });
-    const earlyText = await earlyPrompt.text();
-    assert.equal(earlyPrompt.ok, false, `OpenCode did not refuse the prompt before a first setup: ${earlyPrompt.status} ${earlyText}`);
-    await rawApi(`/api/experimental/session/${early}/wait`, {});
-    const earlyNotices = (await rawApi(`/api/session/${early}/inbox`)).data.map(item => item.payload?.text ?? '');
-    assert.ok(earlyNotices.length === 1 && earlyNotices[0].startsWith('[AZPR] /pr-check reached OpenCode as an ordinary prompt, not as a command, so AZPR stopped it: nothing ran and no model received it.'), JSON.stringify(earlyNotices));
-    const earlyContext = await rawApi(`/api/session/${early}/context`);
-    const earlyMessages = Array.isArray(earlyContext) ? earlyContext : earlyContext?.data;
-    assert.ok(Array.isArray(earlyMessages), `The conversation's messages were not answered as a list: ${JSON.stringify(earlyContext).slice(0, 200)}`);
-    assert.deepEqual(earlyMessages.filter(message => message.type === 'user').map(message => message.text), [], 'The refused prompt is no message of the conversation.');
+    await refusedPrompt(await newOrigin('Command sent as a prompt before setup'));
     assert.equal(requests.length, 0, 'No model was asked before a first setup, not even for a title.');
     assert.match(await invoke('pr-setup', '--help'), /--organization[\s\S]*--model[\s\S]*--pat-file/);
     // Without --pat-file, setup uses the default PAT file under XDG_CONFIG_HOME; --organization also takes a PR URL.
@@ -1233,19 +1228,7 @@ try {
   //     command itself works there afterwards.
   const strayOrigin = await newOrigin('Command sent as a prompt');
   const beforeStray = requests.length;
-  const stray = await fetch(`${url}/api/session/${strayOrigin}/prompt`, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': directories.work },
-    body: JSON.stringify({ text: `/pr-check ${prUrl} ${MARKS.stray}` }), signal: AbortSignal.timeout(60000) });
-  // OpenCode answers a prompt that a plugin's hook refused with a general error (2.4.1: HTTP 500, UnknownError,
-  // "Check server logs"): the reason is in the notice AZPR leaves in the conversation.
-  const strayText = await stray.text();
-  assert.equal(stray.ok, false, `OpenCode did not refuse the prompt: ${stray.status} ${strayText}`);
-  await api(`/api/experimental/session/${strayOrigin}/wait`, {});
-  const strayNotices = await inbox(strayOrigin);
-  assert.ok(strayNotices.length === 1 && strayNotices[0].startsWith('[AZPR] /pr-check reached OpenCode as an ordinary prompt, not as a command, so AZPR stopped it: nothing ran and no model received it.'), JSON.stringify(strayNotices));
-  const strayContext = await rawApi(`/api/session/${strayOrigin}/context`);
-  const strayMessages = Array.isArray(strayContext) ? strayContext : strayContext?.data;
-  assert.ok(Array.isArray(strayMessages), `The conversation's messages were not answered as a list: ${JSON.stringify(strayContext).slice(0, 200)}`);
-  assert.deepEqual(strayMessages.filter(message => message.type === 'user').map(message => message.text), [], 'The refused prompt is no message of the conversation, so no later request holds it either.');
+  await refusedPrompt(strayOrigin);
   assert.equal(requests.length, beforeStray, 'No model was asked, not even for a title.');
   await api(`/api/session/${strayOrigin}/command`, { name: 'pr-check', text: prUrl, delivery: 'steer' });
   assert.match(await latest(strayOrigin), /\] READY/, 'The command itself still runs in that conversation.');

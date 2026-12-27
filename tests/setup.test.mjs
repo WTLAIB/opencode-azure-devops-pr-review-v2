@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, mkdir, readFile, writeFile, lstat, rm, symlink, readdir, cp, utimes } from 'node:fs/promises';
 import fsPromises from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addMissingSettings, defaultPatFile, settingsFileFor, parseSetupArguments, saveSetup, setupPlugin } from '../src/setup.mjs';
 import { AFTER_REVIEW, COMMANDS, COMMAND_NAMES, MAX_REVIEWERS, EARLIER_SETTINGS, EARLIER_UPDATE, SETTING_DEFAULTS, TERMINAL_PANEL, settingsText, validateSettings, withMissingSettings } from '../src/config.mjs';
 import { AZURE_HEADERS, FAKE_PAT, azureError, fakeAzure, toolRegistry } from './fake-azure.mjs';
 import { SETUP_RPC, createSetup } from '../src/tui-setup.mjs';
+import { replaced } from './replaced.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'azpr-setup-'));
@@ -365,6 +365,10 @@ test('private reviewers and reserved command conflicts cannot use setup', async 
 // earlier version left it: every setting that came later is missing from it.
 const minimalSettings = f => ({ version: 3, models: { review: { reviewers: ['fixture/model', 'fixture/model'] }, quick: { reviewers: ['fixture/model'] } },
   azure: { organization: 'fixture', pat: '', patFile: f.pat } });
+async function writeSettingsFile(f, text) {
+  await mkdir(join(f.root, 'private config'), { recursive: true, mode: 0o700 });
+  await writeFile(f.path, text, { mode: 0o600 });
+}
 // The same of AZPR 0.4.x (settings version 2), as 0.4.1's /pr-setup wrote it: three models for a review, one for a quick review.
 const legacyMinimal = f => ({ version: 2, models: { review: { functional: 'fixture/model', risk: 'fixture/model', verifier: 'fixture/model' }, quick: { reviewer: 'fixture/model' } },
   azure: { organization: 'fixture', pat: '', patFile: f.pat } });
@@ -415,10 +419,9 @@ test('a completed settings file is left alone: the next load writes nothing and 
 
 test('a settings file that is off, unusable or not safely replaceable is never rewritten', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   // Disabled: AZPR does nothing, also not to the file.
   const disabled = JSON.stringify({ ...minimalSettings(f), enabled: false });
-  await writeFile(f.path, disabled, { mode: 0o600 });
+  await writeSettingsFile(f, disabled);
   await (await f.setup())();
   assert.equal(await readFile(f.path, 'utf8'), disabled);
   // Not usable: the person repairs it; nothing is added around the problem. Nor to settings of another
@@ -448,9 +451,8 @@ test('a settings file that is off, unusable or not safely replaceable is never r
 
 test('a settings file another writer holds: the load waits for it, then uses the file as it is', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const minimal = JSON.stringify(minimalSettings(f));
-  await writeFile(f.path, minimal, { mode: 0o600 });
+  await writeSettingsFile(f, minimal);
   // A lock that stays (a setup that was killed): nothing is written, and the reason names no value.
   await writeFile(`${f.path}.setup.lock`, '');
   const started = Date.now();
@@ -492,9 +494,8 @@ test('a settings file another writer holds: the load waits for it, then uses the
 
 test('what a person saves while the settings file is being completed is kept', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const minimal = minimalSettings(f);
-  await writeFile(f.path, JSON.stringify(minimal), { mode: 0o600 });
+  await writeSettingsFile(f, JSON.stringify(minimal));
   // The setup lock keeps AZPR's own writers apart, not an editor: this one saves after the completed text
   // was prepared and before it takes the file's place.
   let saves = 0;
@@ -518,9 +519,8 @@ test('what a person saves while the settings file is being completed is kept', a
 
 test('a settings file switched off while AZPR loads is not rewritten', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const disabled = JSON.stringify({ ...minimalSettings(f), enabled: false });
-  await writeFile(f.path, disabled, { mode: 0o600 });
+  await writeSettingsFile(f, disabled);
   assert.deepEqual(await addMissingSettings(f.path), { added: [] }, 'Called for a disabled file, the completion writes nothing.');
   assert.equal(await readFile(f.path, 'utf8'), disabled);
   // Enabled when the load looked at it, switched off before the completion could write.
@@ -533,9 +533,8 @@ test('a settings file switched off while AZPR loads is not rewritten', async t =
 
 test('a load that stopped waiting for another writer accepts the completed file later; a person\'s change still blocks', async t => {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const minimal = JSON.stringify(minimalSettings(f));
-  await writeFile(f.path, minimal, { mode: 0o600 });
+  await writeSettingsFile(f, minimal);
   // Another load holds the lock while this one loads: it reads the file as it is.
   await writeFile(`${f.path}.setup.lock`, '');
   t.after(await f.setup({ settingsWaitMs: 60 }));
@@ -555,20 +554,15 @@ test('a load that stopped waiting for another writer accepts the completed file 
   const edited = JSON.parse(await readFile(f.path, 'utf8'));
   edited.outputLanguage = 'ja';
   await writeFile(f.path, settingsText(edited));
-  await f.invoke('pr-check', f.azure.prUrl());
-  for (let count = 0; count < 200 && !f.reports.some(report => report.includes('changed since OpenCode')); count++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(f.reports.some(report => report.includes('settings.json changed since OpenCode loaded it')));
+  assert.match(await checkReport(f), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/);
   assert.equal((await f.rpc.handlers.status({})).state, 'restart');
   // So is a completed file that also carries another value.
   const g = await fixture(t);
-  await mkdir(join(g.root, 'private config'), { mode: 0o700 });
-  await writeFile(g.path, minimal.replace(f.pat, g.pat), { mode: 0o600 });
+  await writeSettingsFile(g, minimal.replace(f.pat, g.pat));
   await writeFile(`${g.path}.setup.lock`, '');
   t.after(await g.setup({ settingsWaitMs: 60 }));
   await writeFile(g.path, settingsText({ ...withMissingSettings(minimalSettings(g)).settings, shell: 'ask' }), { mode: 0o600 });
-  await g.invoke('pr-check', g.azure.prUrl());
-  for (let count = 0; count < 200 && !g.reports.some(report => report.includes('changed since OpenCode')); count++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(g.reports.some(report => report.includes('settings.json changed since OpenCode loaded it')), 'Defaults written in are accepted, a changed value with them is not.');
+  assert.match(await checkReport(g), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/, 'Defaults written in are accepted, a changed value with them is not.');
 });
 
 test('loads that happen at the same time complete the settings file once and all read the same text', async t => {
@@ -603,9 +597,7 @@ test('legacy installed configuration loads where it is, without being moved or r
   t.after(await f.setup());
   assert.equal(await readFile(legacy, 'utf8'), before);
   await writeFile(legacy, before + '\n');
-  await f.invoke('pr-check', f.azure.prUrl());
-  for (let count = 0; count < 100 && !f.reports.some(report => report.includes('changed since OpenCode')); count++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(f.reports.some(report => report.includes('changed since OpenCode')));
+  assert.match(await checkReport(f), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/);
   assert.equal(f.azure.state.calls.length, 0);
 });
 
@@ -818,19 +810,22 @@ test('settings files that share the directory of the default PAT file get a toke
   assert.deepEqual(await named(k), ['fixture', theirs, FAKE_PAT], 'The file other settings name was not written.');
 });
 
+/** Run `work` while a file whose path `matches` cannot be removed: its result, and how often that was tried. */
+async function withFailingUnlink(t, matches, work) {
+  let failed = 0;
+  const restore = replaced(t, fsPromises, 'unlink', unlink => async path => {
+    if (matches(String(path))) { failed++; throw Object.assign(new Error('EIO: i/o error, unlink'), { code: 'EIO' }); }
+    return unlink(path);
+  });
+  try { return { result: await work(), failed }; } finally { restore(); }
+}
+
 test('settings that were written stay written when the cleanup after them fails: the token they name is not taken away', async t => {
   const f = await fixture(t), environment = environmentOf(f);
   t.after(await f.setup({ environment }));
   // The temporary file of the settings cannot be removed any more once the settings are in place.
-  const unlink = fsPromises.unlink;
-  let failed = 0, result;
-  fsPromises.unlink = async path => {
-    if (/settings\.json\.[0-9a-f-]+\.tmp$/.test(String(path))) { failed++; throw Object.assign(new Error('EIO: i/o error, unlink'), { code: 'EIO' }); }
-    return unlink(path);
-  };
-  syncBuiltinESMExports();
-  try { result = await f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }); }
-  finally { fsPromises.unlink = unlink; syncBuiltinESMExports(); }
+  const { result, failed } = await withFailingUnlink(t, path => /settings\.json\.[0-9a-f-]+\.tmp$/.test(path),
+    () => f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }));
   assert.equal(failed, 1, 'The cleanup failed after the settings were in place.');
   assert.deepEqual([result.ok, result.status.state], [true, 'ready'], 'What was written is reported as written.');
   const { organization, patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure;
@@ -843,15 +838,8 @@ test('a token that was replaced stays reported as replaced when the cleanup afte
   await saveSetup(f.context, f.path, f.args);
   t.after(await f.setup({ environment }));
   // The temporary file of the token cannot be removed (or looked for) any more once the token is in place.
-  const unlink = fsPromises.unlink;
-  let failed = 0, result;
-  fsPromises.unlink = async path => {
-    if (String(path).startsWith(`${f.pat}.`) && String(path).endsWith('.tmp')) { failed++; throw Object.assign(new Error('EIO: i/o error, unlink'), { code: 'EIO' }); }
-    return unlink(path);
-  };
-  syncBuiltinESMExports();
-  try { result = await f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture', changes: { language: 'ja' } }); }
-  finally { fsPromises.unlink = unlink; syncBuiltinESMExports(); }
+  const { result, failed } = await withFailingUnlink(t, path => path.startsWith(`${f.pat}.`) && path.endsWith('.tmp'),
+    () => f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture', changes: { language: 'ja' } }));
   assert.equal(failed, 1);
   assert.deepEqual([result.ok, result.status.state], [true, 'restart'], 'The token was replaced and the settings were written: that is what is reported.');
   assert.deepEqual([await readFile(f.pat, 'utf8'), JSON.parse(await readFile(f.path, 'utf8')).outputLanguage], [NEW_TOKEN, 'ja']);
@@ -882,8 +870,7 @@ test('a token file that settings name for no organization, or the default PAT fi
   // organization, nothing is written for it, and no token is sent for it.
   for (const version of [3, 2]) {
     const f = await fixture(t), environment = environmentOf(f);
-    await mkdir(join(f.root, 'private config'), { mode: 0o700 });
-    await writeFile(f.path, JSON.stringify({ version, azure: { patFile: f.pat } }), { mode: 0o600 });
+    await writeSettingsFile(f, JSON.stringify({ version, azure: { patFile: f.pat } }));
     t.after(await f.setup({ environment }));
     if (version === 2) {
       const refused = await f.rpc.handlers.status({});
@@ -959,8 +946,7 @@ test('a settings file removed while AZPR runs: setup starts again, and what it s
 test('a saved token is kept only with the saved way to Azure DevOps: a proxy typed in a first setup asks for the token', async t => {
   const f = await fixture(t), environment = environmentOf(f);
   // Settings that name an organization and a token file but no model: setup is required, and a token is saved.
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
-  await writeFile(f.path, JSON.stringify({ version: 3, azure: { organization: 'fixture', pat: '', patFile: f.pat } }), { mode: 0o600 });
+  await writeSettingsFile(f, JSON.stringify({ version: 3, azure: { organization: 'fixture', pat: '', patFile: f.pat } }));
   t.after(await f.setup({ environment }));
   const before = await f.rpc.handlers.status({});
   assert.deepEqual([before.state, rowsOf(before).token.saved], ['required', true]);
@@ -1137,9 +1123,7 @@ test('one setting is saved at a time from the list; settings in use wait for a r
   assert.deepEqual(untouched(saved), untouched(JSON.parse(initial)));
   assert.equal(await mode(f.path), 0o600);
   // The runtime still has the settings it read: it refuses new runs until the restart, as for any changed file.
-  await f.invoke('pr-check', f.azure.prUrl());
-  for (let attempt = 0; attempt < 200 && !f.reports.some(report => /settings\.json changed since OpenCode loaded it/.test(report)); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.match(f.reports.at(-1), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/);
+  assert.match(await checkReport(f), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/);
   // A value that differs between the modes is shown as that; a list of several models as its models in their order.
   await writeFile(f.path, JSON.stringify({ ...saved, afterReview: { quick: 'none', review: 'preview', deep: 'publish' }, models: { ...saved.models, review: { reviewers: ['fixture/model', 'fixture/model#high', 'fixture/model#high', 'fixture/model'] } } }));
   assert.deepEqual([await value('afterReview'), await value('reviewModel')], ['differs by mode', 'model + model#high ×2 + model'], 'The list has room for a few words; the file has each value.');
@@ -1268,9 +1252,8 @@ test('a mode\'s models are given as text: a model alone is the mode\'s usual pas
 test('a first setup names one model: two review passes and one quick pass of it; /pr-deep and who rates stay as they are', async t => {
   const f = await fixture(t), environment = environmentOf(f);
   // Settings a person began by hand: /pr-deep and the ratings are decided, the organization and the review models are not.
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const begun = { version: 3, models: { review: { rater: false }, deep: { reviewers: ['fixture/model#high', 'fixture/other', 'fixture/model#high'], rater: 'fixture/other' }, quick: { reviewers: ['fixture/other', 'fixture/other'], rater: false } } };
-  await writeFile(f.path, JSON.stringify(begun), { mode: 0o600 });
+  await writeSettingsFile(f, JSON.stringify(begun));
   t.after(await f.setup({ environment }));
   const before = await f.rpc.handlers.status({});
   assert.deepEqual([before.state, before.editable, rowsOf(before).reviewModel.value, rowsOf(before).quickModel.value, rowsOf(before).deepModel.value], ['required', true, 'not set', 'other ×2', 'model#high + other + model#high']);
@@ -1310,9 +1293,7 @@ test('what setup reports as waiting for a restart is what the runtime refuses ne
   // Any other text of the settings file is refused by the preflight, also one with the same values.
   await writeFile(f.path, `${initial}\n`, { mode: 0o600 });
   assert.equal(await state(), 'restart');
-  await f.invoke('pr-check', f.azure.prUrl());
-  for (let attempt = 0; attempt < 200 && !f.reports.some(report => /settings\.json changed since OpenCode loaded it/.test(report)); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.match(f.reports.at(-1), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/, 'The runtime says the same.');
+  assert.match(await checkReport(f), /settings\.json changed since OpenCode loaded it\. Restart the OpenCode service/, 'The runtime says the same.');
   await writeFile(f.path, initial, { mode: 0o600 });
   assert.equal(await state(), 'ready');
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR [a-f0-9]{8}\] STARTED/);
@@ -1403,8 +1384,7 @@ test('settings that name an organization but no token have none, whatever the de
   // The default PAT file may be the token of other settings, for another organization.
   await mkdir(join(environment.XDG_CONFIG_HOME, 'azpr'), { recursive: true, mode: 0o700 });
   await writeFile(common, NEW_TOKEN, { mode: 0o600 });
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
-  await writeFile(f.path, JSON.stringify({ version: 3, azure: { organization: 'fixture' } }), { mode: 0o600 });
+  await writeSettingsFile(f, JSON.stringify({ version: 3, azure: { organization: 'fixture' } }));
   t.after(await f.setup({ environment }));
   const before = await f.rpc.handlers.status({});
   assert.deepEqual([before.state, rowsOf(before).token.saved, rowsOf(before).token.value], ['required', false, 'not set']);
@@ -1529,8 +1509,7 @@ test('a new token replaces the token file in one step and owner-only; a path tha
 
 test('a settings file setup cannot change is reported, never rewritten', async t => {
   const f = await fixture(t), environment = environmentOf(f);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
-  await writeFile(f.path, '{"version":3,"azure":{"pat":"PRIVATE_TOKEN_0123456789abcdef",}', { mode: 0o600 });
+  await writeSettingsFile(f, '{"version":3,"azure":{"pat":"PRIVATE_TOKEN_0123456789abcdef",}');
   const broken = await readFile(f.path, 'utf8');
   t.after(await f.setup({ environment }));
   const { status, validate, check, save } = f.rpc.handlers;
@@ -1623,8 +1602,7 @@ test('a process that found no usable settings loads nothing by itself: settings 
   const cleanup = await f.setup({ environment });
   assert.match(await f.invoke('pr-check', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n/);
   // Settings that still cannot be used are named with their problem of now, not the one found at load.
-  await mkdir(join(f.root, 'private config'), { recursive: true, mode: 0o700 });
-  await writeFile(f.path, '{"version":3,"models":{"review":{"reviewers":["fixture/model","fixture/model"]}},"azure":{"organization":"fixture","pat":"","patFile":""}}', { mode: 0o600 });
+  await writeSettingsFile(f, '{"version":3,"models":{"review":{"reviewers":["fixture/model","fixture/model"]}},"azure":{"organization":"fixture","pat":"","patFile":""}}');
   assert.match(await f.invoke('pr-review', f.azure.prUrl()), /^\[AZPR\] SETUP REQUIRED\n.*cannot be used: azure\.pat must be an Azure DevOps personal access token/);
   // Settings that are switched off are said to be, not that there is no file.
   await writeFile(f.path, JSON.stringify({ ...minimalSettings(f), enabled: false }), { mode: 0o600 });
@@ -1805,18 +1783,15 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   const awaited = join(once.root, 'token that arrives');
   await writeFile(once.path, settingsText(withMissingSettings({ version: 3, models: { review: { reviewers: ['fixture/model', 'fixture/model'] } }, azure: { organization: 'fixture', pat: '', patFile: awaited } }).settings), { mode: 0o600 });
   t.after(await once.setup({ environment: single, releaseWaitMs: 50 }));
-  const open = fsPromises.open;
   let looks = 0, arrived = false, outcome;
-  fsPromises.open = async (file, ...rest) => {
+  const restore = replaced(t, fsPromises, 'open', open => async (file, ...rest) => {
     if (String(file) !== awaited || arrived) return open(file, ...rest);
     looks++;
     // The look finds no token; the other writer's token is there a moment later.
     try { return await open(file, ...rest); }
     finally { arrived = true; await writeFile(awaited, FAKE_PAT, { mode: 0o600 }); }
-  };
-  syncBuiltinESMExports();
-  try { outcome = await once.rpc.handlers.save({ changes: { language: 'ja' } }); }
-  finally { fsPromises.open = open; syncBuiltinESMExports(); }
+  });
+  try { outcome = await once.rpc.handlers.save({ changes: { language: 'ja' } }); } finally { restore(); }
   assert.deepEqual([looks, outcome.ok, outcome.status.state, once.agents.size], [1, true, 'restart', 0]);
 
   // Settings that are switched off while this setup's save is being loaded load nothing, and that is no load.
@@ -1853,18 +1828,18 @@ test('settings that replaced the ones this setup saved are not loaded by its nex
   const g = await fixture(t), shared = environmentOf(g);
   t.after(await g.setup({ environment: shared, releaseWaitMs: 50 }));
   const list = g.context.command.list;
-  let replaced = false;
+  let swapped = false;
   g.context.command.list = async () => {
     // Asked once the commands that say "setup required" are gone, right before the runtime reads the settings.
-    if (!replaced && await readFile(g.path, 'utf8').then(() => true, () => false)) {
-      replaced = true;
+    if (!swapped && await readFile(g.path, 'utf8').then(() => true, () => false)) {
+      swapped = true;
       await writeFile(g.path, settingsText({ ...JSON.parse(await readFile(g.path, 'utf8')), shell: 'ask' }), { mode: 0o600 });
     }
     return list();
   };
   const receipt = await g.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${g.pat}"`);
   g.context.command.list = list;
-  assert.equal(replaced, true);
+  assert.equal(swapped, true);
   assert.match(receipt, /\nTo load them, restart the OpenCode service /);
   assert.equal(g.agents.size, 0, 'What the runtime read was not this setup\'s text: it was unloaded again.');
   assert.deepEqual([...g.commands.keys()].sort(), ['pr-setup', ...Object.keys(COMMANDS)].sort(), 'The commands that say so are back.');
@@ -2014,9 +1989,8 @@ const OPTIONS = f => ['--language ja', '--review-model fixture/model', '--quick-
 /** A fixture whose settings file holds these settings of 0.4.x, as text. */
 async function outdated(t, make = legacySettings) {
   const f = await fixture(t);
-  await mkdir(join(f.root, 'private config'), { mode: 0o700 });
   const legacy = make(f), text = settingsText(legacy);
-  await writeFile(f.path, text, { mode: 0o600 });
+  await writeSettingsFile(f, text);
   return { f, environment: environmentOf(f), legacy, text };
 }
 
@@ -2024,11 +1998,8 @@ test('settings of AZPR 0.4.x are neither used nor touched: the commands say that
   const f = await fixture(t), environment = environmentOf(f), directory = join(f.root, 'private config');
   await mkdir(directory, { mode: 0o700 });
   // Nothing such settings name is used either: the token file is opened by `readPatFile` alone, and every open of it is counted.
-  const open = fsPromises.open;
   let tokenOpens = 0;
-  fsPromises.open = async (file, ...rest) => { if (String(file) === f.pat) tokenOpens++; return open(file, ...rest); };
-  syncBuiltinESMExports();
-  t.after(() => { fsPromises.open = open; syncBuiltinESMExports(); });
+  replaced(t, fsPromises, 'open', open => async (file, ...rest) => { if (String(file) === f.pat) tokenOpens++; return open(file, ...rest); });
   assert.match(EARLIER_SETTINGS, /^settings\.json is from AZPR 0\.4\.x \(settings version 2\), which this version does not read or change\. Update it with AZPR 0\.6\.1, whose \/pr-setup shows the update and writes it, or move the file away and run \/pr-setup to set AZPR up anew\.$/);
   // As 0.4.6 left them, and as 0.4.1's /pr-setup wrote them (what it asked for and nothing else): 0.4.x could use both.
   for (const legacy of [legacySettings(f), legacyMinimal(f)]) {
@@ -2273,8 +2244,7 @@ test('a token pasted where a model goes is named, never returned: also not in a 
   for (const notice of [await old.f.invoke('pr-setup', ''), await old.f.invoke('pr-review', old.f.azure.prUrl())]) assert.ok(!notice.includes(FAKE_PAT));
   // Settings of this version: the token as an entry of the review models.
   const now = await fixture(t);
-  await mkdir(join(now.root, 'private config'), { mode: 0o700 });
-  await writeFile(now.path, JSON.stringify({ version: 3, models: { review: { reviewers: [FAKE_PAT, 'fixture/model'] } }, azure: { organization: 'fixture', pat: '', patFile: now.pat } }), { mode: 0o600 });
+  await writeSettingsFile(now, JSON.stringify({ version: 3, models: { review: { reviewers: [FAKE_PAT, 'fixture/model'] } }, azure: { organization: 'fixture', pat: '', patFile: now.pat } }));
   t.after(await now.setup({ environment: environmentOf(now) }));
   for (const notice of [await now.invoke('pr-setup', '--help'), await now.invoke('pr-review', now.azure.prUrl())]) assert.ok(!notice.includes(FAKE_PAT));
   const listed = await now.rpc.handlers.status({});

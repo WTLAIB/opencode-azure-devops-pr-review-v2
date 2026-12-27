@@ -7,10 +7,10 @@ const lcs = (a, b) => {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) table[i][j] = a[i - 1] === b[j - 1] ? table[i - 1][j - 1] + 1 : Math.max(table[i - 1][j], table[i][j - 1]);
   return table[a.length][b.length];
 };
+const randomFrom = seed => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
 test('line diffs rebuild both sides with the fewest edits', () => {
-  let seed = 7;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(7);
   const lines = () => Array.from({ length: Math.floor(random() * 14) }, () => 'abcde'[Math.floor(random() * 5)]);
   for (let round = 0; round < 2000; round++) {
     const a = lines(), b = lines(), ops = diffLines(a, b);
@@ -34,8 +34,7 @@ test('every changed line is in a hunk or a folded repeat, however long the chang
   const { hunks } = diffHunks(base.join('\n'), [...base.slice(0, 20), ...added, ...base.slice(20)].join('\n'));
   assert.equal(hunks.length, 1, 'One insertion longer than the context is one hunk, not its two ends.');
   assert.deepEqual(hunks[0].lines.filter(row => row.kind === '+').map(row => row.head), Array.from({ length: 14 }, (_, i) => 21 + i));
-  let seed = 11;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(11);
   const lines = count => Array.from({ length: count }, () => ['a', 'b', 'c', 'x = 1', 'x = 2', '    if y:', '}'][Math.floor(random() * 7)]);
   const within = (span, line) => span !== 'none' && line >= Number(span.split('-')[0]) && line <= Number(span.split('-')[1]);
   for (let round = 0; round < 2000; round++) {
@@ -115,8 +114,7 @@ test('the lines that differ between two versions are those the diff shows; past 
   // Of equal lines it is the one the diff shows, also where the one that stands reads the same at that number.
   assert.deepEqual(of(['open', 'pop', 'pop', 'close'], ['open', '', 'pop', '', 'close']), [[3], [2, 4]]);
   // They are the lines the edit script marks, whatever the two versions hold.
-  let seed = 41;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(41);
   for (let round = 0; round < 1000; round++) {
     const [a, b] = [0, 1].map(() => Array.from({ length: Math.floor(random() * 12) }, () => 'abcd'[Math.floor(random() * 4)]));
     const ops = diffLines(a, b);
@@ -199,8 +197,7 @@ test('a range mapper maps the lines of a file at one commit to the other, readin
 });
 
 test('a range mapper that was asked for other ranges of a file answers of each what a comparison of its own answers', async () => {
-  let seed = 23;
-  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const random = randomFrom(23);
   const text = () => Array.from({ length: 1 + Math.floor(random() * 12) }, () => `${'abcd'[Math.floor(random() * 4)]}\n`).join('');
   const seen = { start: 0, changed: 0, repeated: 0, range: 0 };
   for (let round = 0; round < 300; round++) {

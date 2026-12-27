@@ -17,6 +17,7 @@ const pr = (extra = {}) => ({ pullRequestId: 123, status: 'active', title: 'T', 
 const iterations = [{ id: 1, sourceRefCommit: { commitId: 'd'.repeat(40) }, commonRefCommit: { commitId: M } },
   { id: 2, sourceRefCommit: { commitId: H }, commonRefCommit: { commitId: M }, targetRefCommit: { commitId: T } }];
 const run = () => ({ id: 'run1', controller: new AbortController() });
+const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
 const client = (azure, options = {}) => createAzureClient({ organization: options.organization ?? 'org', pat: FAKE_PAT, queue: createToolQueue({ concurrency: 2, timeoutMs: options.timeoutMs ?? 2000 }),
   retryDelayMs: 1, fetch: options.fetch ?? azure.fetch, onCall: options.onCall, maxArchiveBytes: options.maxArchiveBytes, transport: options.transport });
 
@@ -63,7 +64,6 @@ test('enum, iteration and binary helpers', () => {
 });
 
 test('markers are found in live comments only', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
   const found = markersInThreads([
     { id: 1, comments: [{ content: `a ${marker('a')}` }] },
     { id: 2, isDeleted: true, comments: [{ content: marker('b') }] },
@@ -73,7 +73,6 @@ test('markers are found in live comments only', () => {
 });
 
 test('a marker is the thread\'s whose opening comment holds it, whatever order the threads are listed in', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`;
   const threads = [
     // A reply that quotes the comment of thread 8.
     { id: 7, comments: [{ id: 1, parentCommentId: 0, content: `own ${marker('a')}` }, { id: 2, parentCommentId: 1, content: `As in ${marker('b')}` }] },
@@ -99,7 +98,7 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
 });
 
 test('a thread that is still open is one that AZPR opened, whose opening comment is still there with its marker and that nobody closed', () => {
-  const marker = id => `<!-- azpr-comment:${id.repeat(32)} -->`, opened = (id, sign, more = {}) => ({ id, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: `own ${marker(sign)}` }], ...more });
+  const opened = (id, sign, more = {}) => ({ id, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: `own ${marker(sign)}` }], ...more });
   const open = threads => [...openThreads(threads)].map(([id, markers]) => [id, [...markers]]);
   assert.deepEqual(open([opened(1, 'a'), opened(2, 'b', { status: 'pending' }), opened(3, 'c', { status: 'Active' }), opened(4, 'd', { status: 1 }), opened(5, 'e', { status: 6 })]),
     ['a', 'b', 'c', 'd', 'e'].map((sign, index) => [index + 1, [marker(sign)]]), 'Active and pending, as the service writes them and as numbers.');
@@ -311,7 +310,7 @@ test('client timeouts abort the request, retry reads and mark writes uncertain',
   const r = run();
   const snapshot = await c.snapshot(r, target);
   let aborted = 0;
-  const hang = (_call, _state) => new Promise(() => {});
+  const hang = () => new Promise(() => {});
   azure.state.fail.threads = hang;
   const original = azure.fetch;
   const watching = client(azure, { timeoutMs: 30, fetch: (url, init) => { init.signal.addEventListener('abort', () => aborted++); return original(url, init); } });
@@ -340,7 +339,7 @@ test('file reads: exact text, binary detection, oversized files and a per-run ca
 test('commits: messages reach the snapshot shortened; an unreadable list is a warning, not a failure', async () => {
   const long = 'Use list schema for bare MutableSequence\n\n' + 'detail '.repeat(200);
   const azure = fakeAzure({ commits: [{ commitId: 'c'.repeat(40), comment: long }, { commitId: 'd'.repeat(40), comment: 'Second', commentTruncated: true }, { commitId: 'e'.repeat(40), comment: '  ' }] });
-  const snapshot = await client(azure).snapshot(run(), { ...target, organization: 'org' });
+  const snapshot = await client(azure).snapshot(run(), target);
   assert.equal(snapshot.commits.length, 2, 'Empty messages are left out.');
   assert.equal(snapshot.commits[0].id, 'c'.repeat(12));
   assert.match(snapshot.commits[0].message, /^Use list schema for bare MutableSequence\n\ndetail [\s\S]* \[…\]$/);

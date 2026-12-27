@@ -17,7 +17,7 @@ import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
   defect, defectOf, deferred, draftSession, finding, fixture, garbled, leave, nextIn, offer, ownFinding, partialAnswer,
   previewIds, quickSettings, receiptParts, repeating, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
-  twoPullRequests, until, within
+  twoPullRequests, until, within, gate, unplacedAnswer, temporary, namingReviewers
 } from './runtime-fixture.mjs';
 
 test('completion and /pr-stop release the rendered pages of a live review', async t => {
@@ -319,7 +319,7 @@ test('a reviewer repair counts another read round but only one stream start per 
 });
 
 test('stopping a reviewer still records the cancelled workflow without retaining debug sessions', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   const f = await fixture(t, {
     settings(s) {
       s.performanceMetrics = true;
@@ -328,12 +328,10 @@ test('stopping a reviewer still records the cancelled workflow without retaining
     },
     async during({ role }) {
       if (ROLES[role].format !== 'initial') return;
-      entered.resolve();
-      await release.promise;
+      await pause();
     },
     interrupting() { release.resolve(); },
   });
-  t.after(() => release.resolve());
   const running = f.command();
   await entered.promise;
   assert.match(await f.command('pr-stop', ''), /cancellation requested/);
@@ -876,7 +874,7 @@ test('a review without findings is COMPLETE with the reviewers\' own checks and 
 });
 
 test('stopping during the first half of a split cannot start the queued half', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   const f = await fixture(t, {
     files: ['/a.ts', '/b.ts'],
     settings(s) {
@@ -886,12 +884,10 @@ test('stopping during the first half of a split cannot start the queued half', a
     async during({ role, packet, compact }) {
       if (role !== 'azpr-review-reviewer') return;
       if (packet.assignment.files.length > 1) return compact();
-      entered.resolve();
-      await release.promise;
+      await pause();
     },
     interrupting() { release.resolve(); },
   });
-  t.after(() => release.resolve());
   const running = f.command();
   await entered.promise;
   assert.match(await f.command('pr-stop', ''), /cancellation requested/);
@@ -920,6 +916,7 @@ test('a compaction the host attempts marks context overflow and the shard is spl
   assert.deepEqual(saved.final.method.passes, [{ pass: 1, model: 'fixture/review-a', sessions: 2, failed: 0 }, { pass: 2, model: 'fixture/review-b', sessions: 1, failed: 0 }]);
 });
 
+const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
 test('a file that never fits is named in the report, and the command its receipt gives reviews just that file once the limit is raised', async t => {
   const files = ['/a.ts', '/b.ts', '/c.ts', '/d.ts'], both = ['azpr-review-reviewer', 'azpr-review-reviewerb'];
   // A host on which a session that is given /d.ts fills its context, for the roles named, until the limit is raised.
@@ -930,7 +927,6 @@ test('a file that never fits is named in the report, and the command its receipt
     } });
     return { f, raise() { raised = true; } };
   };
-  const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
   const since = ' To have those files reviewed, run /pr-review --since in this conversation: it reviews them and what changed since, and keeps the rest.';
   const limit = models => `penCode tried to compact a session that had a single file to review, as it does when the model's context is full (${models}): where OpenCode's limit for that model is lower than the model's own, raise it in opencode.json first (${CONTEXT_LIMITS}).`;
@@ -987,7 +983,6 @@ test('a file that never fits is named in the report, and the command its receipt
 });
 
 test('the command a receipt gives for files left out takes that PR, also where a person used a review of another PR here while the run ended', async t => {
-  const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
   const files = ['/a.ts', '/d.ts'], { azure, url, posted } = twoPullRequests(files);
   let raised = false, looking = '', look = false;
   const f = await fixture(t, { azure, async during({ role, packet, compact }) {
@@ -1030,7 +1025,6 @@ test('the command a receipt gives for files left out takes that PR, also where a
 });
 
 test('a receipt with files left out says of another failure only that it comes first, and names --since only where that can build on the review', async t => {
-  const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
   const names = 'the report names at its top the changed files that were not reviewed, or not in every pass. ';
   const since = 'To have those files reviewed, run /pr-review --since in this conversation: it reviews them and what changed since, and keeps the rest.';
   const refused = ({ role }) => role === 'azpr-review-reviewer' ? { $provider: 401, $providerType: 'provider.auth' } : undefined;
@@ -1054,14 +1048,12 @@ test('a receipt with files left out says of another failure only that it comes f
   assert.ok(noticeOf(whole).endsWith('To have those files reviewed, run the same command again, for the whole PR: --since cannot build on this review (Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch).'), whole);
   assert.match(await h.command('pr-review', '--since'), /cannot be built on: Azure DevOps reported no merge base for it/, 'What that command answers.');
   // A run that was stopped says nothing of the kind.
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   const s = await fixture(t, { files: ['/a.ts', '/b.ts'], async during({ role, packet, compact }) {
     if (role !== 'azpr-review-reviewer') return;
     if (packet.assignment.files.length > 1) return compact();
-    entered.resolve();
-    await release.promise;
+    await pause();
   }, interrupting() { release.resolve(); } });
-  t.after(() => release.resolve());
   const running = s.command();
   await entered.promise;
   await s.command('pr-stop', '');
@@ -1107,8 +1099,7 @@ test('a correction or a follow-up that reaches the output limit leaves the answe
   const f = await fixture(t, { settings: quickSettings, files: ['/a.ts', '/b.ts'], answer(input) {
     if (input.role !== 'azpr-quick-reviewer') return undefined;
     if (input.turn) return { $length: ['{"status":"COMPLETE"'] };
-    const path = input.packet.assignment.files[0], { location: _missing, ...unplaced } = ownFinding(input, path, 'medium', 2);
-    return { ...defaultAnswer(input), findings: [ownFinding(input, path), { ...unplaced, summary: 'A defect without a place' }] };
+    return unplacedAnswer(input);
   } });
   const receipt = await f.command('pr-quick');
   assert.equal(f.sessionsFor('azpr-quick-reviewer').length, 1, 'Neither split nor tried again: the answer before the cut turn is the review.');
@@ -1891,10 +1882,9 @@ test('an adjusted review whose new preview failed is not planned and posted in o
 });
 
 test('a saved adjustment never meets the preview planned before it, also when OpenCode stops while planning', async t => {
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   let hold = false;
-  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, files: ['/src/Main.java'], async during({ role }) { if (hold && ROLES[role].format === 'comment-plan') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, files: ['/src/Main.java'], async during({ role }) { if (hold && ROLES[role].format === 'comment-plan') { await pause(); } } });
   const review = reviewId(await f.command());
   const [first] = previewIds(await f.command('pr-comment', ''));
   const final = (await savedReview(f, review)).final;
@@ -2000,11 +1990,7 @@ test('a new preview of an adjusted review that cannot be saved is dropped, also 
 test('a summary row that names an excluded finding holds the adjusted preview until a person resolves it', async t => {
   // The second pass files two findings on one line, and the second names the first by the ID the answer gave it. The
   // review gives them F-2 and F-3 (the first pass's finding on that line is F-1), and F-3's text names F-2.
-  const f = await fixture(t, { files: ['/src/Main.java'], answer(input) {
-    if (input.role !== 'azpr-review-reviewerb') return undefined;
-    const first = input.packet.assignment.firstFindingId, next = `F-${Number(first.slice(2)) + 1}`;
-    return { ...defaultAnswer(input), findings: [finding(first, '/src/Main.java', 'high', `${defectOf(input)}: the cause`), finding(next, '/src/Main.java', 'high', `${defectOf(input)}, as in ${first}`)] };
-  } });
+  const f = await fixture(t, { files: ['/src/A.java'], answer: namingReviewers('/src/A.java')({}) });
   const review = reviewId(await f.command());
   assert.deepEqual(previewIds(await f.command('pr-comment', '')), ['F-1', 'F-2', 'F-3']);
   const [first, second] = ['F-2', 'F-3'];
@@ -2025,9 +2011,8 @@ test('a summary row that names an excluded finding holds the adjusted preview un
 });
 
 test('/pr-stop only cancels runs from the same conversation', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const { entered, release, pause } = gate(t);
+  const f = await fixture(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, async during({ role }) { if (ROLES[role].format === 'initial') { await pause(); } } });
   const running = f.command('pr-review', f.azure.prUrl(), 'origin-a');
   await entered.promise;
   const runId = /\[AZPR ([a-f0-9]{8})\] STARTED/.exec(f.notices.find(n => /STARTED/.test(n.text)).text)[1];
@@ -2038,9 +2023,8 @@ test('/pr-stop only cancels runs from the same conversation', async t => {
 });
 
 test('a changed settings file blocks new runs only', async t => {
-  const entered = deferred(), release = deferred();
-  const f = await fixture(t, { async during({ role }) { if (role === 'azpr-review-rating') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+  const { entered, release, pause } = gate(t);
+  const f = await fixture(t, { async during({ role }) { if (role === 'azpr-review-rating') { await pause(); } } });
   const running = f.command('pr-review', f.azure.prUrl(), 'origin-a');
   await entered.promise;
   await writeFile(join(f.directory, 'settings.json'), JSON.stringify(f.settings) + '\n');
@@ -2262,8 +2246,7 @@ test('azure.proxy, azure.caFile and azure.verifyTls reach every Azure DevOps req
     azure.fetch = (url, init) => { inits.push(init); return inner(url, init); };
     return { azure, inits };
   };
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-ca-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t, 'azpr-v2-ca-');
   const caFile = join(directory, 'corp-root.pem');
   await writeFile(caFile, `Corporate root\n${rootCertificates[0]}\n`);
   const a = recording();
@@ -2377,8 +2360,7 @@ test('a host without the permission hook gets a /pr-check warning about the proj
 });
 
 test('an unusable azure.caFile, or proxy and TLS settings on a runtime whose fetch ignores them, stop loading', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-transport-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t, 'azpr-v2-transport-');
   await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   settings.models.review.reviewers = ['fixture/review-a', 'fixture/review-b'];
@@ -2401,14 +2383,12 @@ test('an unusable azure.caFile, or proxy and TLS settings on a runtime whose fet
 });
 
 test('azure.patFile: the PAT comes from an owner-only file and is never shown; a changed file blocks new runs only', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-patfile-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t, 'azpr-v2-patfile-');
   const patFile = join(directory, 'pat');
   await writeFile(patFile, `${FAKE_PAT}\n`, { mode: 0o600 });
-  const entered = deferred(), release = deferred();
+  const { entered, release, pause } = gate(t);
   const f = await fixture(t, { settings(s) { s.azure.pat = ''; s.azure.patFile = patFile; },
-    async during({ role }) { if (role === 'azpr-review-rating') { entered.resolve(); await release.promise; } } });
-  t.after(() => release.resolve());
+    async during({ role }) { if (role === 'azpr-review-rating') { await pause(); } } });
   // The fake service accepts only the PAT from the file.
   const check = await f.command('pr-check');
   assert.match(check, /\] READY/);
@@ -2430,8 +2410,7 @@ test('azure.patFile: the PAT comes from an owner-only file and is never shown; a
 });
 
 test('an unusable azure.patFile stops loading and never shows its content', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'azpr-v2-patfile-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await temporary(t, 'azpr-v2-patfile-');
   await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   settings.models.review.reviewers = ['fixture/review-a', 'fixture/review-b'];

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -27,6 +28,17 @@ export function withCommandCompletion(raw, milliseconds = 90000) {
     } while (Date.now() < end);
     throw new Error('Fixture timed out waiting for the admitted workflow receipt.');
   };
+}
+
+/**
+ * git in a repository that this run made, whatever the caller's shell or configuration says: from a Git hook a process inherits
+ * GIT_DIR and the like, which name the caller's own repository, and a person's configuration can sign commits or name hooks.
+ */
+export function gitIn(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const result = spawnSync('git', ['-c', 'user.name=AZPR fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
 }
 
 /** Whether one OpenCode release (x.y.z) is another or a later one, for a step that holds what the host does from a release on. */

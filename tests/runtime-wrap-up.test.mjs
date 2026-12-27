@@ -17,6 +17,7 @@ const text = path => Array.from({ length: 40 }, (_, index) => `line ${index + 1}
 const lineOf = location => Number(/:(\d+)/.exec(location)[1]);
 /** A finding on one line of a file; its level is the one the rating gives it (`level`). */
 const at = (path, line, level, summary = `Defect on line ${line}`) => ({ ...finding(`F-${line}`, path, level, `${summary} (${level})`), location: `head:${path}:${line}` });
+const NO_MERGE_BASE = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
 const ICONS = { high: '🔴', medium: '🟡', low: '🔵' };
 
 /**
@@ -260,8 +261,7 @@ test('the panel\'s step runs that round: the command it sends reviews what was p
 test('where --since cannot build on a review no text names it and nothing offers it: the review of the whole PR is what goes on', async t => {
   // Azure DevOps gives no merge base for the PR.
   const { f, state, azure, url } = await rounds(t);
-  const iterations = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
-  azure.state.fail.iterations = () => iterations;
+  azure.state.fail.iterations = () => NO_MERGE_BASE;
   state.first = [at('/src/A.java', 5, 'high')];
   const receipt = await f.command('pr-review', url), why = 'Azure DevOps reported no merge base for it, so it compared the PR with the tip of the target branch';
   assert.ok(noticeOf(receipt).includes(` Fix what is in the way and push, then run the same command again, for the whole PR: --since cannot build on this review (${why}). A finding `), noticeOf(receipt));
@@ -307,8 +307,7 @@ test('the next round is offered where its command would go on, by the review tha
   assert.deepEqual(await shown(), [true, offered]);
 
   // Another conversation reviewed the PR later, when Azure DevOps gave no merge base for it: `--since` takes that review, and cannot build on it.
-  const iterations = { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...AZURE_HEADERS }, body: JSON.stringify({ value: [{ id: 1, sourceRefCommit: { commitId: 'b'.repeat(40) }, targetRefCommit: { commitId: 'c'.repeat(40) } }] }) };
-  azure.state.fail.iterations = () => iterations;
+  azure.state.fail.iterations = () => NO_MERGE_BASE;
   const barred = reviewId(await f.command('pr-review', url, 'elsewhere'));
   delete azure.state.fail.iterations;
   assert.deepEqual(await shown(), [false, undefined]);
