@@ -1,7 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: comment planning, and a run's sessions and their deletion.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { readFile, readdir } from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
@@ -1256,6 +1256,24 @@ test('evicted reviews take their private sessions with them; deletePrivateSessio
     const removed = f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
     assert.deepEqual(removed, keep ? [] : ['ses_old_0']);
   }
+});
+
+test('a saved review whose data cannot be deleted at a start hides none of the others: they are shown, and their sessions stay private', async t => {
+  const directory = await temporary(t);
+  await oldReviews(directory, 21);
+  const store = await createReviewStore({ root: join(directory, 'state') });
+  const data = join(store.dirs.data, 'oldest'), locked = join(data, 'locked');
+  await mkdir(locked, { recursive: true });
+  await writeFile(join(locked, 'entry'), '');
+  await store.save({ ...await store.saved('00000000'), dataDirectory: data });
+  await store.save({ ...await store.saved('00000014'), origin: 'ordinary' });
+  await chmod(locked, 0o500);
+  try {
+    const f = await fixture(t, { directory });
+    assert.match(await f.command('pr-comment', '--show'), /^\[AZPR\] Review 00000014 has no saved preview/);
+    await assert.rejects(f.commands.get('pr-check').execute({ sessionID: 'ses_old_15', prompt: { text: f.azure.prUrl() } }), /not a reviewer session/);
+    assert.equal((await savedReviews(f)).length, 20);
+  } finally { await chmod(locked, 0o700); }
 });
 
 test('private sessions are deleted a few at a time, so a host that stalls on deletion costs one timeout per batch', async t => {

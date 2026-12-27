@@ -383,11 +383,14 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
 
   return {
     root, dirs, runs,
-    /** Saved reviews, oldest first; reviews beyond the limit are evicted. */
+    /**
+     * Saved reviews, oldest first; reviews beyond the limit are evicted. One that cannot be removed holds back none
+     * of the others: a later load finds its record again, or `sweep` its data where the record is gone.
+     */
     async load() {
       const reviews = await listReviews();
       const evicted = reviews.slice(0, Math.max(0, reviews.length - limit));
-      for (const review of evicted) await removeReview(review);
+      for (const review of evicted) await removeReview(review).catch(() => {});
       return reviews.slice(evicted.length);
     },
     async save(review) {

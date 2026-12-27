@@ -105,6 +105,33 @@ test('the newest reviews are kept; evicted reviews lose their data directory', a
   await assert.rejects(stat(data.directory));
 });
 
+test('a review over the limit that cannot be removed takes no other review with it, and what is left of it goes later', async t => {
+  const directory = await root(t);
+  let clock = Date.now(), refused;
+  const store = await createReviewStore({ root: directory, limit: 2, now: () => clock });
+  const data = await createCommentData({ root: store.dirs.data });
+  await store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z', { dataDirectory: data.directory }));
+  for (const [id, day] of [['bbbbbbbb', 2], ['cccccccc', 3], ['dddddddd', 4]]) await store.save(review(id, `2026-01-0${day}T00:00:00Z`));
+  const restore = replaced(t, fsPromises, 'rm', original => async (path, ...rest) => {
+    if (path === refused) throw Object.assign(new Error('Fixture removal refused'), { code: 'EACCES' });
+    return original(path, ...rest);
+  });
+  const loaded = async () => (await store.load()).map(saved => saved.id), records = async () => (await readdir(store.dirs.reviews)).sort();
+  try {
+    refused = join(store.dirs.reviews, 'aaaaaaaa.json');
+    assert.deepEqual(await loaded(), ['cccccccc', 'dddddddd']);
+    assert.deepEqual(await records(), ['aaaaaaaa.json', 'cccccccc.json', 'dddddddd.json'], 'The next one over the limit went all the same.');
+    await stat(data.directory);
+    // The next load finds the record again. Once it is gone, data that cannot be removed is data no record names.
+    refused = data.directory;
+    assert.deepEqual(await loaded(), ['cccccccc', 'dddddddd']);
+    assert.deepEqual(await records(), ['cccccccc.json', 'dddddddd.json']);
+    await stat(data.directory);
+  } finally { restore(); }
+  clock += 48 * 3600 * 1000;
+  assert.deepEqual(await store.sweep(), [data.directory]);
+});
+
 test('evicted reviews are reported once for session cleanup', async t => {
   const directory = await root(t);
   const removed = [];
