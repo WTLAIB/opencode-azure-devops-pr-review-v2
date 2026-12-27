@@ -39,7 +39,7 @@ done
 command -v python3 >/dev/null 2>&1 || die 'Python 3 is required for safe JSON settings merging. Install python3 and retry; no installation files were changed.'
 runtime_files='session.mjs runtime.mjs comment-data.mjs comment-work.mjs comments.mjs config.mjs output.mjs diagnostics.mjs attribution.mjs host.mjs tool-queue.mjs azure.mjs diff.mjs search.mjs review-tools.mjs review-work.mjs since.mjs fix-check.mjs wrap-up.mjs store.mjs setup.mjs plugin.js tui-model.mjs tui-setup.mjs tui-actions.mjs tui-view.jsx'
 prompt_names='common review fix-check dedupe rating comment-policy comment-plan'
-command_names='pr-setup pr-check pr-review pr-deep pr-quick pr-stop pr-comment'
+command_names='pr-setup pr-check pr-review pr-deep pr-quick pr-stop pr-comment pr-panel'
 require_file() { [ -f "$src/$1" ] && [ -r "$src/$1" ] || die "Incomplete package: $1 is missing or unreadable."; }
 for file in LICENSE scripts/merge-settings.py config/settings.example.json; do require_file "$file"; done
 for file in $runtime_files; do require_file "src/$file"; done
@@ -89,7 +89,7 @@ trap '' PIPE
 
 # Refuse conflicts rather than trying to rewrite JSONC.
 for config in "$root/opencode.json" "$root/opencode.jsonc" "$root/config.json"; do
-  if [ -f "$config" ] && grep -Eq '"(pr-setup|pr-check|pr-review|pr-deep|pr-quick|pr-stop|pr-comment|azpr-[^"]+)"[[:space:]]*:' "$config"; then
+  if [ -f "$config" ] && grep -Eq '"(pr-setup|pr-check|pr-review|pr-deep|pr-quick|pr-stop|pr-comment|pr-panel|azpr-[^"]+)"[[:space:]]*:' "$config"; then
     die "Reserved command/agent keys appear in $config. Resolve them manually."
   fi
 done

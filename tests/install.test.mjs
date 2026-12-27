@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { PROMPTS } from '../src/config.mjs';
+import { COMMAND_NAMES, PROMPTS } from '../src/config.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 
 const pkg = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -487,6 +487,23 @@ test('replacement adds an empty azure.patFile, keeps the PAT where it is and nev
   assert.deepEqual([again.pat, again.patFile], ['', '/home/team/.config/azpr/pat']);
   original(s); clean(s);
 });
+test('a command of a person under any of AZPR\'s command names stops installation and is preserved', () => {
+  const s = setup(), jsonc = JSON.stringify({ command: { NAME: { template: 'EXISTING_PRIVATE_CONTENT' } } });
+  for (const [rel, content, message] of [['command/NAME.md', 'EXISTING_PRIVATE_CONTENT', /Conflicting command file/],
+    ['commands/NAME.md', 'EXISTING_PRIVATE_CONTENT', /Conflicting command file/], ['opencode.jsonc', jsonc, /Reserved command\/agent keys/]]) {
+    for (const name of COMMAND_NAMES) {
+      const file = join(s.root, rel.replace('NAME', name)), text = content.replace('NAME', name);
+      mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text);
+      const result = install(s);
+      assert.notEqual(result.status, 0, `${rel}: ${name}`);
+      assert.match(result.stderr, message); assert.doesNotMatch(result.stderr, /EXISTING_PRIVATE_CONTENT/);
+      assert.equal(readFileSync(file, 'utf8'), text);
+      assert.ok(!existsSync(installed(s, ''))); original(s); clean(s);
+      rmSync(file);
+    }
+  }
+});
+
 test('reserved JSONC keys stop installation without editing configuration', () => {
   const s = setup(), file = join(s.root, 'opencode.jsonc');
   const content = '// User comment\n{"command":{"pr-review":{"template":"mine"}}}\n'; writeFileSync(file, content);
