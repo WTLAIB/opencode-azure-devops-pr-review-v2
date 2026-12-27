@@ -290,6 +290,42 @@ test('replacement is explicit and preserves deep, proxy, workflow and disabled i
   assert.equal(f.commands.size, 0, 'enabled:false registers nothing.');
 });
 
+test('--replace saves what its other options repair: the file is validated with every option of the command applied', async t => {
+  const f = await fixture(t), environment = environmentOf(f), replace = '--organization changed --model fixture/model --replace';
+  t.after(await f.setup({ environment }));
+  const base = withMissingSettings(minimalSettings(f)).settings;
+  const proxy = { azure: { ...base.azure, proxy: 'not a proxy' } }, language = { outputLanguage: 'not a language' };
+  const deep = { models: { ...base.models, deep: { reviewers: ['not a model'], rater: '' } } };
+  for (const [wrong, option, label, repaired] of [
+    [proxy, '--proxy none', 'Proxy', saved => assert.equal(saved.azure.proxy, '')],
+    [language, '--language ja', 'Output language', saved => assert.equal(saved.outputLanguage, 'ja')],
+    [deep, '--deep-model off', 'Deep models', saved => assert.deepEqual(saved.models.deep.reviewers, [])],
+  ]) {
+    const content = settingsText({ ...base, ...wrong });
+    await writeSettingsFile(f, content);
+    // Without the option that repairs it, the value stands in the way, whatever else is set.
+    assert.match(await f.invoke('pr-setup', `${replace} --report full`), /^\[AZPR\] (?!SETTINGS SAVED)/, option);
+    assert.equal(await readFile(f.path, 'utf8'), content, option);
+    const receipt = await f.invoke('pr-setup', `${replace} ${option}`);
+    assert.ok(receipt.startsWith(`[AZPR] SETTINGS SAVED\nSettings: ${f.path}\nOrganization: changed; PAT file: ${f.pat}\nChanged: ${label}\n`), receipt);
+    const saved = JSON.parse(await readFile(f.path, 'utf8'));
+    assert.equal(saved.azure.organization, 'changed');
+    repaired(saved);
+  }
+  // No option makes up for a file that setup does not change, nor for a second value that is wrong.
+  for (const content of ['{"version":3,', JSON.stringify({ ...base, ...proxy, version: 2 }), JSON.stringify({ ...base, ...proxy, version: 4 }), JSON.stringify({ ...base, azure: [] }),
+    settingsText({ ...base, ...proxy, ...language })]) {
+    await writeSettingsFile(f, content);
+    assert.match(await f.invoke('pr-setup', `${replace} --proxy none`), /^\[AZPR\] (?!SETTINGS SAVED)/, content);
+    assert.equal(await readFile(f.path, 'utf8'), content);
+  }
+  // Settings that cannot be used are refused before --model is looked up in the model catalog and the PAT file is read.
+  await rm(f.path);
+  await rm(f.pat);
+  f.context.model.list = async () => { throw new Error('The catalog was asked.'); };
+  assert.match(await f.invoke('pr-setup', `--organization "my org" --model fixture/model --pat-file "${f.pat}"`), /^\[AZPR\] azure\.organization must be /);
+});
+
 test('invalid JSON and unknown settings are never silently replaced or leaked', async t => {
   const f = await fixture(t);
   await mkdir(join(f.root, 'private config'));

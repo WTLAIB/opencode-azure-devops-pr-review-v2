@@ -380,8 +380,19 @@ export async function saveSetup(context, path, arguments_, environment = process
     valid(SETTING_CHECKS.model, model, 'The model');
     next = { ...withReviewers(withReviewers(raw, 'review', Array(USUAL_PASSES.review).fill(model)), 'quick', Array(USUAL_PASSES.quick).fill(model)),
       azure: { ...raw.azure, organization, pat: '', patFile } };
-    valid(validateSettings, withMissingSettings(next).settings);
-    await checkModels(context, [model]);
+  }
+  // Each of the other options changes one setting; an answer is checked as the terminal UI's is.
+  const changed = [];
+  for (const row of ROWS) {
+    if (!row.flag || row.flag === '--organization' || arguments_[row.flag] === undefined) continue;
+    next = row.set(next, await row.accept(context, arguments_[row.flag], next, row));
+    changed.push(row.label);
+  }
+  // Validated with every option applied: one of them may repair the value that made the file unusable.
+  const { settings } = withMissingSettings(next);
+  valid(validateSettings, settings);
+  if (first) {
+    await checkModels(context, [arguments_['--model']]);
     // The PAT file must be usable. Its token goes with what this save leaves when the settings name the file
     // anew; for a file they named already, the token is the one of the look above, whatever is there by now.
     try {
@@ -395,15 +406,6 @@ export async function saveSetup(context, path, arguments_, environment = process
       throw new Error(`[AZPR] No --pat-file was given, and the ${kept ? 'PAT file in the current settings' : 'default PAT file'} ${patFile} ${problem} Create it as the quickstart shows, or name another file with --pat-file.`);
     }
   }
-  // Each of the other options changes one setting; an answer is checked as the terminal UI's is.
-  const changed = [];
-  for (const row of ROWS) {
-    if (!row.flag || row.flag === '--organization' || arguments_[row.flag] === undefined) continue;
-    next = row.set(next, await row.accept(context, arguments_[row.flag], next, row));
-    changed.push(row.label);
-  }
-  const { settings } = withMissingSettings(next);
-  valid(validateSettings, settings);
   await writeSettings(path, previous, settings);
   return { organization: text(settings.azure?.organization), patFile, changed, first, unusable: Boolean(held.problem),
     before: previous === null ? undefined : pairWith(previous, held.digest), after: pairWith(settingsText(settings), leftDigest) };
