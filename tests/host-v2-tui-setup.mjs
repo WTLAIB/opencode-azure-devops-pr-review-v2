@@ -76,7 +76,7 @@ if (native) {
   let spec = published;
   if (!spec) {
     // As published: npm's own packing, installed through OpenCode's plugin manager from an isolated Git commit.
-    const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root }))[0];
+    const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: root, env: { ...process.env, npm_config_cache: env.npm_config_cache } }))[0];
     assert.ok(['src/tui-view.jsx', 'src/tui-model.mjs', 'src/tui-setup.mjs'].every(path => packed.files.some(file => file.path === path)), 'The package carries the terminal part.');
     spec = committedPackage(fixture, packed.filename);
   }

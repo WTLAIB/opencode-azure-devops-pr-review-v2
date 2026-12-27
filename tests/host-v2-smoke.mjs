@@ -81,8 +81,10 @@ const binary = process.argv[2];
 assert.ok(binary?.startsWith('/'), 'Supply the exact host binary as an absolute path.');
 const replacement = process.argv[3] === '--replace';
 const native = process.argv[3] === '--native';
+assert.ok(replacement || native || process.argv[3] === undefined, 'The option is --replace or --native.');
 const publishedPackage = native && process.argv[4] === '--package' ? process.argv[5] : undefined;
 assert.ok(process.argv.length <= 4 || (publishedPackage && process.argv.length === 6), 'Only --native accepts a following --package SPEC.');
+if (!replacement) assert.equal(spawnSync('openssl', ['version'], { timeout: 15000 }).status, 0, 'openssl is required: the proxy step makes its certificates with it.');
 const fixturesRoot = join(sourceRoot, '.local');
 await mkdir(fixturesRoot, { recursive: true });
 const fixture = await mkdtemp(join(fixturesRoot, 'host-v2-smoke-'));
@@ -117,12 +119,14 @@ settings.outputLanguage = 'zh-TW';
 settings.afterReview = { quick: 'none', review: 'none', deep: 'none' };
 settings.azure = { ...settings.azure, organization: 'fixture', pat: FAKE_PAT };
 await writeFile(join(fixture, 'settings.json'), JSON.stringify(settings, null, 2));
+// npm keeps its cache and logs in the home directory of the account unless it is told another place: here the fixture's profile.
+const npmCache = join(directories.cache, 'npm');
 const install = args => {
   const result = spawnSync('/bin/sh', [join(sourceRoot, 'install.sh'), '--config-dir', directories.config, ...args], { encoding: 'utf8', timeout: 15000 });
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
 };
 if (native && !publishedPackage) {
-  const pack = spawnSync('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: sourceRoot, encoding: 'utf8', timeout: 30000 });
+  const pack = spawnSync('npm', ['pack', '--json', '--pack-destination', fixture], { cwd: sourceRoot, env: { ...process.env, npm_config_cache: npmCache }, encoding: 'utf8', timeout: 30000 });
   assert.equal(pack.status, 0, pack.stderr);
   const metadata = JSON.parse(pack.stdout)[0];
   assert.ok(metadata.files.every(file => !file.path.includes('.local/') && !file.path.endsWith('/settings.json')));
@@ -381,7 +385,7 @@ await writeFile(join(directories.config, 'opencode.json'), JSON.stringify({
 const password = randomUUID();
 const env = {
   PATH: '/usr/bin:/bin', LANG: 'C.UTF-8',
-  XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: directories.data, XDG_CACHE_HOME: directories.cache, XDG_STATE_HOME: directories.state,
+  XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: directories.data, XDG_CACHE_HOME: directories.cache, XDG_STATE_HOME: directories.state, npm_config_cache: npmCache,
   TMPDIR: directories.tmp, OPENCODE_TEST_HOME: directories.home, OPENCODE_CONFIG_DIR: directories.config, OPENCODE_PASSWORD: password,
   OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1',
   AZPR_TEST_AZURE_BASE_URL: azureURL,
@@ -1467,7 +1471,6 @@ try {
   // OpenCode (2.2.4, 2.3.0) puts 127.0.0.1, localhost and ::1 in NO_PROXY, and Bun then skips even an explicit proxy,
   // so the proxied Azure DevOps fixture listens on 127.0.0.2.
   if (replacement) results.proxy = 'covered by the fresh run';
-  else if (spawnSync('openssl', ['version']).status !== 0) results.proxy = 'SKIPPED: openssl is unavailable';
   else {
     const pki = join(fixture, 'pki');
     await mkdir(pki);
