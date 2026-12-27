@@ -82,11 +82,6 @@ test('the list a review saved is the list as Azure DevOps gives it now where the
   assert.equal(sameList(saved, listedFiles([...entries.slice(0, 2), entry('/c.js', { type: 'edit, rename' }), entries[3]])), false, 'no earlier path where the saved list has one');
   assert.equal(sameList(saved, listedFiles([entry('/A.js'), ...entries.slice(1)])), false, 'a path in another case');
   assert.equal(sameList([...saved, saved[0]], listedFiles([...entries, entry('/e.js')])), false, 'a saved list that gives a path twice');
-  for (const none of [null, undefined, {}, 'list']) {
-    assert.equal(sameList(none, listedFiles(entries)), false);
-    assert.equal(sameList(saved, none), false);
-  }
-  assert.equal(sameList(saved, [...listedFiles(entries).values()]), false, 'The list now is asked by path.');
   assert.equal(sameList([], new Map()), true);
 });
 
@@ -672,7 +667,7 @@ function snapshotOf(iterations, { targetRef = 'refs/heads/main', pr = {}, comple
  * A saved review of a snapshot as a run copies it: two passes that covered every file, unless `uncovered` names files
  * per pass. `comments` are the rows of comments the runtime copies with it (`postedRows` in comments.mjs).
  */
-function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, stages = ['p/a', 'p/b'], comments = null } = {}) {
+function reviewOf(snapshot, { id = 'aaaaaaaa', rows = [], uncovered = {}, gaps = [], adjustments, method = {}, final = {}, stages = ['p/a', 'p/b'], comments = [] } = {}) {
   const count = snapshot.files.length;
   return earlierCopy({ id, profile: 'review', completedAt: '2026-12-01T00:00:00.000Z', snapshot,
     method: { kind: 'reviewers', version: 1, requested: ['p/a', 'p/b'], rating: { state: 'first', model: 'p/a' }, ...method },
@@ -806,17 +801,13 @@ test('--since hands on every row of comments the earlier review knew, once: also
     earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/a.js:2'), reported('F-2', '/c.js:1'), { id: 'F-3', status: 'NEEDS_INFO', finding: { id: 'F-3' } }], comments }) })).comments;
   const row = (marker, thread, ...findings) => ({ marker, thread, findings });
   // F-1 stands where it stood and the line of F-2 changed; F-3 was never reported and F-9 is no finding of the review.
-  // The comment of each may still be on the PR: every row goes on, in the order it was given, with the names that are names.
-  const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', '', 7, 'F-2')];
+  // The comment of each may still be on the PR: every row goes on, in the order it was given.
+  const rows = [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')];
   assert.deepEqual(await rowsOf(rows), [row('m2', 12, 'F-2'), row('m1', 11, 'F-1'), row('m3', 13, 'F-3', 'F-9'), row('m4', 14), row('m5', 15, 'F-1', 'F-2')]);
   // The same row twice (given to the earlier review and found in its own ledger) goes on once; rows that differ in
   // their thread or in what they name are different rows.
-  assert.deepEqual(await rowsOf([row('m1', 11, 'F-1'), row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2'), row('m1', 11, 'F-1', '')]),
+  assert.deepEqual(await rowsOf([row('m1', 11, 'F-1'), row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2')]),
     [row('m1', 11, 'F-1'), row('m1', 12, 'F-1'), row('m1', 11, 'F-2'), row('m1', 11, 'F-1', 'F-2')]);
-  // What is no row is left out: a marker, a thread and a list of names make one.
-  assert.deepEqual(await rowsOf([row('', 11, 'F-1'), row(7, 11, 'F-1'), row('m1', '11', 'F-1'), row('m1', 1.5, 'F-1'), { marker: 'm1', thread: 11, findings: 'F-1' }, { marker: 'm1', thread: 11 }, null, 'm1', row('m6', 16, 'F-1')]),
-    [row('m6', 16, 'F-1')]);
-  for (const none of [null, undefined, [], 'rows', { 0: row('m1', 11, 'F-1') }]) assert.deepEqual(await rowsOf(none), [], JSON.stringify(none) ?? 'undefined');
 });
 
 test('--since at the commit that was reviewed reviews the files a pass did not cover, with no request for lists or history', async () => {

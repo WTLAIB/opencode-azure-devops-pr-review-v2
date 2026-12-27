@@ -28,7 +28,7 @@ export function locationPath(location) {
 }
 
 export function visibleText(response) {
-  return (response?.parts ?? []).filter(p => p.type === 'text' && !p.ignored).map(p => p.text ?? '').join('\n');
+  return (response?.parts ?? []).filter(p => p.type === 'text').map(p => p.text ?? '').join('\n');
 }
 
 // Call only after JSON.parse establishes grammar. Repeated keys must never
@@ -240,7 +240,7 @@ function findingProblems(row) {
 export function assignIds(findings, prefix, warnings) {
   const pattern = new RegExp(`^${prefix}-[1-9][0-9]*$`);
   // Whether the parser gave an ID is its own mark: one an answer wrote is no mark.
-  for (const row of findings) if (isObject(row)) delete row.generatedId;
+  for (const row of findings) delete row.generatedId;
   const reserved = new Set(findings.map(row => row.id).filter(id => typeof id === 'string' && pattern.test(id)));
   const used = new Set();
   let next = 1;
@@ -364,14 +364,14 @@ export function evaluateDuplicates(answerText, { ids, sessions = {} }) {
     if (!assigned.has(id)) problems.push(both('id') ? 'id is given twice, in two spellings' : `id ${JSON.stringify(id)} is not an assigned finding`);
     if (!assigned.has(into) || into === id) problems.push(both('mergedInto') ? 'mergedInto is given twice, in two spellings' : 'mergedInto must name another assigned finding');
     // A reason is text: false or a list is none, however it would read once turned into text.
-    if (both('reason') || typeof row.reason !== 'string' || !text(row.reason)) problems.push(both('reason') ? 'reason is given twice, in two spellings' : 'give a concrete reason');
+    if (both('reason') || !text(row.reason)) problems.push(both('reason') ? 'reason is given twice, in two spellings' : 'give a concrete reason');
     if (rowsById.has(id)) problems.push(`${id} is merged more than once`);
     if (problems.length) {
       issues.push(`merged[${index}]: ${problems.join('; ')}.`);
       for (const named of assigned.has(id) && assigned.has(into) && into !== id ? [id, into] : ids) leftOut.add(named);
       continue;
     }
-    rowsById.set(id, { id, mergedInto: into, reason: asText(row.reason).trim() });
+    rowsById.set(id, { id, mergedInto: into, reason: row.reason.trim() });
   }
   // A cycle names no finding that stays: its rows are reported and left out.
   const cyclic = new Set();

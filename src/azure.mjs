@@ -153,7 +153,7 @@ export const prStatus = value => typeof value === 'number' ? PR_STATUS[value] ??
 
 /** The newest iteration; iterations are numbered from 1 per push. */
 export function latestIteration(iterations) {
-  return (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
+  return iterations.filter(item => Number.isInteger(item?.id))
     .reduce((latest, item) => (!latest || item.id > latest.id ? item : latest), null);
 }
 
@@ -190,7 +190,7 @@ function listedFile(entry) {
 /** The files of an iteration's change list by path (folders left out), each with its change type and earlier path. */
 export function changedFiles(changes) {
   const files = new Map();
-  for (const entry of Array.isArray(changes) ? changes : []) {
+  for (const entry of changes) {
     const file = listedFile(entry);
     if (file && !files.has(file.path)) files.set(file.path, file);
   }
@@ -206,7 +206,7 @@ export function changedFiles(changes) {
  */
 export function listedFiles(changes) {
   const files = new Map();
-  for (const entry of Array.isArray(changes) ? changes : []) {
+  for (const entry of changes) {
     const file = listedFile(entry);
     if (!file) continue;
     if (files.has(file.path)) {
@@ -223,9 +223,9 @@ export function listedFiles(changes) {
 
 const entryPaths = entry => [...new Set([entry?.item?.path, entry?.originalPath, entry?.item?.originalPath].filter(text).map(normalizePath))];
 /** Every path that the entries of a change list name, in any of their path fields (folders among them). */
-export const namedPaths = changes => [...new Set((Array.isArray(changes) ? changes : []).flatMap(entryPaths))];
+export const namedPaths = changes => [...new Set(changes.flatMap(entryPaths))];
 /** For each entry of a change list that names more than one path (a rename): the paths it names. */
-export const renamedPaths = changes => (Array.isArray(changes) ? changes : []).map(entryPaths).filter(paths => paths.length > 1);
+export const renamedPaths = changes => changes.map(entryPaths).filter(paths => paths.length > 1);
 
 /**
  * Whether a page of a change list names no further page: `nextSkip` and `nextTop` both absent, as Azure DevOps
@@ -312,7 +312,7 @@ export function buildSnapshot({ pr, iterations, changes, complete, plain, commit
   if (!listing) return snapshot;
   const commit = value => (sha(value) ? value.toLowerCase() : null);
   LISTINGS.set(snapshot, { files: listedFiles(changes), plain: plain === true,
-    iterations: (Array.isArray(iterations) ? iterations : []).filter(item => Number.isInteger(item?.id))
+    iterations: iterations.filter(item => Number.isInteger(item?.id))
       .map(item => ({ id: item.id, source: commit(item.sourceRefCommit?.commitId), common: commit(item.commonRefCommit?.commitId) })) });
   return snapshot;
 }
@@ -630,7 +630,7 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
           continue;
         }
         if (attempt > 1) error.message = `${error.message.replace(/\.$/, '')} after ${attempt} attempts.`;
-        if (error.hint && !error.message.endsWith(error.hint)) error.message += ` ${error.hint}`;
+        if (error.hint) error.message += ` ${error.hint}`;
         throw error;
       }
     }

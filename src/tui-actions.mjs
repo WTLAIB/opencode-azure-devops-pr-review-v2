@@ -167,7 +167,7 @@ function describeChanges(next, adjustments) {
 export function createActions(host) {
   const { dialog, toast, send } = host;
   let running = false, stopped = false;
-  const changed = () => { if (!stopped) toast({ title: 'AZPR', message: CHANGED, variant: 'warning', duration: 8000 }); };
+  const changed = () => toast({ title: 'AZPR', message: CHANGED, variant: 'warning', duration: 8000 });
 
   /**
    * Send one command. One that the server part refuses (another command is running, the review is no longer
@@ -190,8 +190,7 @@ export function createActions(host) {
       // Which PR, by its number and repository: the row shows some fifty characters, and a project's name can take them.
       { title: 'No, post nothing', value: 'keep', description: next.target.replace(/^review \S+ \(\S+\) of /, '').replace(/ in [^/]*\//, ' in ') || undefined },
       { title: `Yes, post ${plural(next.posts, 'comment')}`, value: 'post', description: 'As the PAT owner' }] });
-    if (answer !== 'post' || stopped) return;
-    await dispatch(sessionID, publishCommand(next), still);
+    if (answer === 'post') await dispatch(sessionID, publishCommand(next), still);
   }
 
   /**
@@ -215,8 +214,7 @@ export function createActions(host) {
     const answer = await dialog.select({ title: `Reset ${plural(excluded.size + levels.size, 'adjustment')}?`, search: byBeginning, options: [
       { title: 'No, keep them', value: 'keep', description: [...(excluded.size ? [`${excluded.size} left out`] : []), ...(levels.size ? [`${plural(levels.size, 'level')} changed`] : [])].join(', ') },
       { title: 'Yes, reset them', value: 'reset', description: next.plan ? 'Then a preview is planned' : 'Then the preview is planned again' }] });
-    if (answer !== 'reset' || stopped) return;
-    await dispatch(sessionID, resetCommand(next), still);
+    if (answer === 'reset') await dispatch(sessionID, resetCommand(next), still);
   }
 
   /** Stopping is asked once more, with "no" first: the run goes on unless a person says otherwise. */
@@ -224,8 +222,7 @@ export function createActions(host) {
     const answer = await dialog.select({ title: 'Stop this run?', search: byBeginning, options: [
       { title: 'No, let it run', value: 'keep', description: `AZPR ${next.stop}${next.command ? ` (/${next.command})` : ''}` },
       { title: 'Yes, stop it', value: 'stop', description: 'Sent requests may still be billed' }] });
-    if (answer !== 'stop' || stopped) return;
-    await dispatch(sessionID, stopCommand(next), still);
+    if (answer === 'stop') await dispatch(sessionID, stopCommand(next), still);
   }
 
   /**

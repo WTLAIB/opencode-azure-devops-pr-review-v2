@@ -1579,7 +1579,7 @@ test('repeat candidates: high and medium findings on HEAD lines; a set needs one
   const a = placed('F-1', 'A'), b = placed('F-2', 'B'), c = placed('F-3', 'C', 'medium'), d = placed('F-4', 'A');
   assert.deepEqual(repeatEligible([a, b, c, placed('F-5', 'D', 'low'), { ...placed('F-6', 'E'), inline: false }, { ...placed('F-7', 'F'), location: 'base:/src/F.java:2' },
     { ...placed('F-8', 'G'), location: 'head:/src/G.java' }]).map(f => f.id), ['F-1', 'F-2', 'F-3']);
-  assert.deepEqual(repeatEligible([a, b, c], ['/src/A.java', 'src/C.java']).map(f => f.id), ['F-1', 'F-3'], 'Only places on files the PR changes.');
+  assert.deepEqual(repeatEligible([a, b, c], ['/src/A.java', '/src/C.java']).map(f => f.id), ['F-1', 'F-3'], 'Only places on files the PR changes.');
   assert.deepEqual(repeatEligible([a, { ...b, location: 'head:/src/B.java:5-3' }, { ...c, location: 'head:/src/x-->y.java:2' }, { ...d, location: 'head:/src/a\tb.java:2' }]).map(f => f.id), ['F-1'],
     'Lines that end before they begin are no place, and a file name a list cannot hold as it is is listed nowhere.');
   assert.deepEqual(severitySets([a, b, c]), [['F-1', 'F-2']], 'One medium finding is no set.');

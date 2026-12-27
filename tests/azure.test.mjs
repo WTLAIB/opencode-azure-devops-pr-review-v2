@@ -525,7 +525,6 @@ test('listed files keep the blob IDs as written, mark a path that two entries gi
   ]);
   // The files a snapshot lists are the same paths, in the same order, without the IDs.
   assert.deepEqual([...changedFiles([{ item: { path: '/src/a.ts', objectId: up, originalObjectId: was }, changeType: 'edit' }]).values()], [{ path: '/src/a.ts', changeType: ['edit'] }]);
-  assert.deepEqual([...listedFiles(null)], []);
 });
 
 test('the paths a change list names: every path field of every entry, folders among them, and which entries name more than one', () => {
@@ -540,7 +539,6 @@ test('the paths a change list names: every path field of every entry, folders am
   ];
   assert.deepEqual(namedPaths(entries), ['/a.ts', '/b.ts', '/old/b.ts', '/c.ts', '/old/c.ts', '/gone.ts', '/dir', '/old-dir', '/same.ts']);
   assert.deepEqual(renamedPaths(entries), [['/b.ts', '/old/b.ts'], ['/c.ts', '/old/c.ts'], ['/dir', '/old-dir']]);
-  assert.deepEqual([namedPaths(undefined), renamedPaths('none')], [[], []]);
 });
 
 test('what a snapshot was built from is kept beside it: in neither the snapshot nor a copy or a saved form of it', () => {

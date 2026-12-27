@@ -55,7 +55,7 @@ export function sameFingerprint(a, b) {
 const listsTwice = files => [...files.values()].some(file => file.repeated);
 
 export function sameList(saved, listed) {
-  if (!Array.isArray(saved) || !(listed instanceof Map) || saved.length !== listed.size) return false;
+  if (saved.length !== listed.size) return false;
   const seen = new Set();
   return saved.every(file => {
     const now = listed.get(file?.path);
@@ -295,7 +295,7 @@ function knownState(row, origin, { earlier, head }) {
  * @returns {Promise<{rows: object[], retired: object[], placed: Map<string, string>}>} the kept rows in the earlier review's order, what was retired, and by ID where the findings stand at Y whose lines are shown unchanged
  */
 export async function carryFindings({ earlier, head, base, baseThen = null, listX, listY, renames = [], changes, map }) {
-  const changeOf = new Map((changes ?? []).map(change => [change.path, change]));
+  const changeOf = new Map(changes.map(change => [change.path, change]));
   const decided = new Map(), placed = new Map(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
   const rows = earlier.final.dispositions, parts = location => LOCATION.exec(String(location ?? '').trim());
@@ -509,7 +509,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
     for (const path of paths) if (gone.has(path) && paths.some(other => other !== path && took(other))) renamed.add(path);
   }
   if (renamed.size) refuse('renamed', `${renamed.size} file${renamed.size === 1 ? '' : 's'} that review ${earlier.id} lists or has a finding on ${renamed.size === 1 ? 'was' : 'were'} renamed since.`);
-  const passes = passFiles(earlier), reviewers = Array.isArray(earlier.method?.requested) ? earlier.method.requested.length : 0;
+  const passes = passFiles(earlier), reviewers = earlier.method.requested.length;
   // A record without the files of each pass passed the check above: every pass reviewed every file.
   const covered = path => (passes ? passes.length === reviewers && passes.every(files => files.has(path)) : true);
   // Any other one left with its change (taken back, or an added file deleted again). That can break a file that did not
@@ -560,9 +560,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   // ledger with its marker, its thread and the findings its item named, once. Also a row of a finding that is not
   // carried: its comment may still be on the PR, and no new comment may take its marker.
   const rowsSeen = new Set();
-  const comments = (Array.isArray(earlier.comments) ? earlier.comments : [])
-    .filter(row => text(row?.marker) && Number.isSafeInteger(row.thread) && Array.isArray(row.findings))
-    .map(row => ({ marker: row.marker, thread: row.thread, findings: row.findings.filter(text) }))
+  const comments = earlier.comments
     .filter(row => { const key = JSON.stringify(row); return rowsSeen.has(key) ? false : Boolean(rowsSeen.add(key)); });
   // Which round of the chain this is, by the earlier review's own record alone: a push makes the next one.
   const { number, atLeast } = roundOf(earlier);

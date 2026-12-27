@@ -122,10 +122,10 @@ export function reviewToolDefinitions() {
 
 /** "head", "base" or a full SHA, resolved against the run's snapshot. */
 export function resolveVersion(version, snapshot) {
-  const value = version === undefined || version === null ? 'head' : typeof version === 'string' ? version.trim() : null;
+  const value = version === undefined ? 'head' : typeof version === 'string' ? version.trim() : null;
   const baseLabel = `BASE (${{ target: 'target branch', reported: 'the commit the findings were reported at' }[snapshot.baseKind] ?? 'merge base'})`;
   if (value === null) throw new ToolInputError('version must be a string: "head", "base" or a full commit SHA.');
-  if (value === '' || value.toLowerCase() === 'head') return { sha: snapshot.head, label: 'HEAD (PR source)' };
+  if (value.toLowerCase() === 'head') return { sha: snapshot.head, label: 'HEAD (PR source)' };
   if (value.toLowerCase() === 'base') return { sha: snapshot.base, label: baseLabel };
   if (isCommitSha(value)) {
     const sha = value.toLowerCase();
@@ -136,7 +136,7 @@ export function resolveVersion(version, snapshot) {
 
 function pathArgument(value, fallback) {
   if (value === undefined && fallback !== undefined) return fallback;
-  if (typeof value !== 'string' || !value.trim() || value.length > 1000 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a repository path such as /src/app.ts.');
+  if (typeof value !== 'string' || value.length > 1000 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a repository path such as /src/app.ts.');
   return normalizePath(value.trim());
 }
 const lineArgument = (value, name) => {
@@ -163,7 +163,6 @@ export function renderFile(file, { label, startLine, endLine, startColumn }) {
   const first = startLine ?? 1, column = startColumn ?? 1;
   if (column > 1 && column > lines[first - 1].length) return { text: `${head}: line ${first} has ${lines[first - 1].length} characters; startColumn ${column} is past its end.` };
   let last = Math.min(endLine ?? first + READ_LINES - 1, total, first + READ_LINES - 1);
-  if (last < first) throw new ToolInputError('endLine must not be smaller than startLine.');
   const rows = [];
   let used = 0, cut;
   for (let number = first; number <= last; number++) {
@@ -297,7 +296,7 @@ export function renderMatches(items, { pattern, path, label, version }) {
 /** A path filter: a folder (its files and subfolders) or a glob. */
 function scopeFilter(value) {
   if (value === undefined) return () => true;
-  if (typeof value !== 'string' || !value.trim() || value.length > 300 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a folder such as /src or a glob such as "*.py".');
+  if (typeof value !== 'string' || value.length > 300 || /[\0\r\n]/.test(value)) throw new ToolInputError('path must be a folder such as /src or a glob such as "*.py".');
   if (/[*?]/.test(value)) return pathMatcher(value.trim());
   const folder = normalizePath(value.trim()).replace(/\/+$/, '');
   return folder ? path => path === folder || path.startsWith(folder + '/') : () => true;
@@ -412,7 +411,6 @@ function renderedPage(run, key, render) {
   const page = render();
   if (!(page.shown || page.sides?.length) || bytes(page.text) > OUTPUT_BYTES) return page;
   const size = pageBytes(id, page);
-  if (size > RENDER_CACHE_BYTES) return page;
   while (cache.bytes + size > RENDER_CACHE_BYTES) {
     const [oldest, evicted] = pages.entries().next().value;
     pages.delete(oldest);

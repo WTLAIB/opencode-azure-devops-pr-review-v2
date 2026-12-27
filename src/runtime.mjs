@@ -473,7 +473,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     return owner.data;
   }
   async function discardData(owner) {
-    if (!owner?.data) return;
+    if (!owner.data) return;
     try { const data = await owner.data; openStores.delete(data.directory); await data.dispose(); } catch { /* Cleanup never replaces an outcome. */ }
     owner.data = undefined;
   }
@@ -504,7 +504,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * waiting, so it may still be carried out.
    */
   async function removeSessions(sessionIDs, job) {
-    const requested = [...new Set(sessionIDs ?? [])];
+    const requested = [...new Set(sessionIDs)];
     if (!deletesSessions) return { left: requested, unanswered: [] };
     const pending = [...requested], left = [], unanswered = [];
     const worker = async () => {
@@ -536,7 +536,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    */
   async function discardSessions(sessionIDs, id = randomUUID().slice(0, 8), unrecorded = false) {
     if (!deletesSessions) return true;
-    const due = [...new Set(sessionIDs ?? [])];
+    const due = [...new Set(sessionIDs)];
     for (const sessionID of due) closing.add(sessionID);
     if (unrecorded) await store.retrySessions(id, due).catch(() => {});
     const { left, unanswered } = await removeSessions(due);
@@ -578,7 +578,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * after an unconfirmed abort, or where sessions are not deleted at all.
    */
   function endedSessions(run, keep) {
-    const sessions = [...new Set(run.stages.map(stage => stage.sessionID).filter(Boolean))];
+    const sessions = [...new Set(run.stages.map(stage => stage.sessionID))];
     const prune = deletesSessions && !settings.debug.enabled && !run.abortUnconfirmed;
     return { sessions, obsolete: prune ? sessions.filter(id => id !== keep) : [] };
   }
@@ -711,8 +711,8 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
   function noteChange(run, review, mark) { run.changes.set(mark, { review: review.id, at: ++changeCount }); }
   function carried(id, through) { if ((savedThrough.get(id) ?? 0) < through) savedThrough.set(id, through); }
   /** A save of a review for a run, after the changes `marks` name; whether it succeeded. */
-  async function saveFor(run, review, ...marks) {
-    for (const mark of marks) noteChange(run, review, mark);
+  async function saveFor(run, review, mark) {
+    noteChange(run, review, mark);
     return persistReview(review);
   }
   /**
@@ -778,7 +778,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    */
   function recordRun(run) {
     let live = false, retired = false, covered = new Set();
-    const value = ended => ({ run: run.id, mode: run.mode, conversation: run.origin, receiptSession: run.notifySession ?? run.origin, place,
+    const value = ended => ({ run: run.id, mode: run.mode, conversation: run.origin, receiptSession: run.notifySession, place,
       ...(run.review ? { review: run.review.id, publishes: Boolean(run.publishes) } : {}), process: identity, startedAt: run.startedAt,
       stages: run.stages.map(stage => ({ sessionID: stage.sessionID, role: stage.role, ...(stage.label ? { label: stage.label } : {}),
         ...(stage.attempt > 1 ? { attempt: stage.attempt } : {}), status: stage.status })),
@@ -1006,7 +1006,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     return { queued: false, attempts: 3, file, error: errorText(failure) };
   }
   function progress(run, message) {
-    if (!settings.progressNotices || !run.active || !run.notifySession) return;
+    if (!settings.progressNotices || !run.active) return;
     const body = `[AZPR ${run.id}] PROGRESS — ${message}`;
     void deadline(signal => notice({ sessionID: run.notifySession, text: body, signal }), 5000).catch(() => {});
   }
@@ -1289,7 +1289,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       }
       // An answer that is not usable never replaces a usable one before it: neither a follow-up's nor a correction's.
       // The last turn is named where it was a correction turn; the follow-up's own outcome is said below.
-      if (evaluation.usable !== true && lastUsable && evaluation !== lastUsable.evaluation) {
+      if (evaluation.usable !== true && lastUsable) {
         const lastTurn = repairs.length + (followUp ? 1 : 0);
         ({ evaluation, answerText } = lastUsable);
         if (followUp?.turn !== lastTurn) record.repairFailure = { turn: lastTurn, failureClass: 'unusable', error: 'The corrected answer was not usable; the usable answer before it stands.' };
@@ -1438,7 +1438,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (run.lockKey) commentLocks.add(run.lockKey);
     // On record from here on (`recordRun`): its first write has ended before STARTED is sent (`launch`).
     run.journal = recordRun(run);
-    if (dispatch) dispatch.run = run;
+    dispatch.run = run;
     const timer = run.deadlineAt === null ? null : setTimeout(() => {
       void abortRun(run, `The command exceeded the ${settings.runTimeoutSeconds}-second runTimeoutSeconds limit.`, 'TIMED_OUT');
     }, settings.runTimeoutSeconds * 1000);
@@ -1446,10 +1446,10 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const outcome = { status: 'INCOMPLETE', report: '', failure: '' };
     try {
       run.debug = await createDiagnostics(settings, { directory: context.location?.directory }, run, new Set(runs.keys()));
-      if (dispatch) await bounded(() => dispatch.ready, run.controller.signal);
+      await bounded(() => dispatch.ready, run.controller.signal);
       await preflight(run);
       Object.assign(outcome, await action(run));
-      if (!run.active) throw new Error(run.reason || 'Review stopped.');
+      if (!run.active) throw new Error(run.reason);
       await displayReport(run, outcome.report, outcome.status);
       // A stop, timeout or unload while the report was delivered keeps the finished
       // result, but nothing may follow it (the caller hands on no comment step).
@@ -1476,8 +1476,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
           run.performance = run.parentMetrics ? { ...run.parentMetrics, automaticComment: summary } : summary;
         } catch { /* Optional local statistics. */ }
       }
-      if (!run.debug) run.debug = { directory: '', warnings: [] };
-      else if (settings.debug.enabled) await finishDiagnostics(run, outcome.status, outcome.report, outcome.failure);
+      if (settings.debug.enabled) await finishDiagnostics(run, outcome.status, outcome.report, outcome.failure);
       // Data of reviews that did not complete is private scratch; keep it only for debugging.
       if (!run.review && outcome.status !== 'COMPLETE' && !settings.debug.enabled) await discardData(run);
     }
@@ -1518,13 +1517,13 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   async function runCheck(run, request) {
     const checks = [];
-    for (const problem of run.readiness?.modelProblems ?? []) checks.push({ name: 'Model', ok: false, detail: problem });
+    for (const problem of run.readiness.modelProblems) checks.push({ name: 'Model', ok: false, detail: problem });
     // A quick model problem affects only /pr-quick, so it does not make the PR check NOT_READY.
-    for (const problem of run.readiness?.quick?.modelProblems ?? []) {
+    for (const problem of run.readiness.quick?.modelProblems ?? []) {
       checks.push({ name: 'Quick model', ok: true, warning: true, detail: `${problem} /pr-quick is unavailable until it is fixed; other commands are not affected.` });
     }
     // Likewise for /pr-deep, which differs from /pr-review only in its models: say when it is off or would repeat /pr-review.
-    for (const problem of run.readiness?.deep?.modelProblems ?? []) {
+    for (const problem of run.readiness.deep?.modelProblems ?? []) {
       checks.push({ name: 'Deep model', ok: true, warning: true, detail: `${problem} /pr-deep is unavailable until it is fixed; other commands are not affected.` });
     }
     // What each mode runs with: its passes in order (a model without a variant runs at its provider's default),
@@ -1533,7 +1532,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     const ratingOf = mode => raterState(settings, mode) === 'off' ? 'no severity rating (rater: false)' : `severity rating by ${stageModel(settings, roleFor(mode, 'rating'))}${raterState(settings, mode) === 'first' ? ' (the first reviewer model)' : ''}`;
     // What a mode runs, however its settings write it: a model at #default is that model, and a rater left empty is
     // the first reviewer model.
-    const effective = model => String(model ?? '').replace(/#default$/, '');
+    const effective = model => model.replace(/#default$/, '');
     const effectiveModels = mode => ({ reviewers: settings.models[mode].reviewers.map(effective),
       rater: raterState(settings, mode) === 'off' ? false : effective(stageModel(settings, roleFor(mode, 'rating'))) });
     checks.push({ name: 'Review models', ok: true, detail: `${passesOf('review')}; ${ratingOf('review')}.` });
@@ -1786,7 +1785,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       } catch { /* Naming is a convenience: the command goes on, and the conversation keeps the name it has. */ }
       finally {
         close();
-        void run.debug?.write?.('conversation-name.json', { outcome, ...(outcome === 'named' ? { title: own } : {}) });
+        void run.debug.write('conversation-name.json', { outcome, ...(outcome === 'named' ? { title: own } : {}) });
       }
     })();
   }
@@ -1856,9 +1855,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         return review ? earlierCopy(review, postedRows(review)) : null;
       };
       const final = await runReview({ azure, runStage, progress, settings, dataFor, earlier }, run, request);
-      // Every later reader of this review goes by what it says of itself: no separate verification, and the
-      // method that produced it. A result that does not say both is not saved as a review.
-      if (final.verification !== 'none' || final.method?.kind !== 'reviewers') throw new Error('[AZPR] The review did not state how its findings were produced; nothing was saved.');
       run.reviewSummary = { coverage: final.coverageSummary };
       // A review that builds on an earlier one: the receipt names that review, the two commits and the counts, and
       // the comment commands say where a person's adjustments that it carries are from.
@@ -1895,7 +1891,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       const rendered = `${renderFinalReport(final, settings.outputLanguage, opening)}\n\n---\n\n${provenanceReport(provenance, final, settings.outputLanguage)}${final.status === 'COMPLETE' ? '\n\n' + commandsOf(run, shown) : ''}`;
       return { status: final.status, report: rendered, review: completedReview };
     }, dispatch);
-    if (status === 'COMPLETE' && review) {
+    if (status === 'COMPLETE') {
       // Not evicted until this command has ended, with its receipt delivered and the comment step it hands on
       // done: an eviction in between would bring the record back with the cleanup's save, or take the report
       // session and the review's data from under the receipt and that step. `launch` gives the hold up.
@@ -1934,7 +1930,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     if (run.unsaved.has('review')) enclosed = enclosed.replace(commandsOf(run, run.afterReview), commandsOf(run, run.afterReview, { unsaved: true }));
     // Only a COMPLETE review that nothing stopped hands on to the comment step, after its receipt. The step of a
     // review without findings to comment on ends at once, with a notice.
-    const handsOn = status === 'COMPLETE' && review && after.mode !== 'none' && !stopped;
+    const handsOn = status === 'COMPLETE' && after.mode !== 'none' && !stopped;
     const follows = Boolean(handsOn) && publishableFindings(review).length > 0;
     // What the receipt's word on what is left to do goes by (`renderCoverageNotice`, `renderSinceNotice`), read with the
     // receipt's text: whether the run was stopped, the comment flag that was typed, and whether the comment step runs
@@ -1950,7 +1946,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // one follows, its own notices are what the panel shows next. The receipt encloses the report, not a preview: it
     // offers planning one, never posting. A command that acted on this review while its sessions were cleaned up
     // (the review can be named from its STARTED notice) has a receipt of its own, which says what is next.
-    if (status === 'COMPLETE' && review && !follows && !review.plan && !adjustedByCommand(review)) output.extra = offerOf(review, previewActions(review), nextRound(review));
+    if (status === 'COMPLETE' && !follows && !review.plan && !adjustedByCommand(review)) output.extra = offerOf(review, previewActions(review), nextRound(review));
   }
 
   /** Whether a PR is of the organization that the settings give access to; a command about another one is refused. */
@@ -1992,7 +1988,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
    * already, and one that follows an earlier publication). So the same objects and the same record mean the
    * same preview, of which nothing was posted since.
    */
-  const publicationRecord = review => review.publication instanceof Map ? [...review.publication.values()].map(entry => `${entry?.state}@${entry?.at}`).join(' ') : '';
+  const publicationRecord = review => [...review.publication.values()].map(entry => `${entry?.state}@${entry?.at}`).join(' ');
   const previewState = review => ({ plan: review.plan, adjustments: review.adjustments, posting: publicationRecord(review) });
   /** Said to a command that was picked for comments the review no longer has (`--seen`, `commentToken`). */
   const changedSince = review => `[AZPR] Review ${review.id} is no longer as it was shown: its preview was planned again or its findings were adjusted since, in another session or by another command. Nothing was done. /pr-comment ${review.id} --show shows the saved preview.`;
@@ -2187,7 +2183,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
     // Planning needs the first reviewer model of the review's mode; posting a saved preview needs no model.
     // The step that a review made with `--since` hands on may have to plan where a preview is saved: once a person's
     // adjustments are on such a review it is not posted by itself, and whether they are is known under the lock.
-    const planning = !publish || !review.plan || Boolean(adjust) || Boolean(auto && sinceOf(review));
+    const planning = !publish || !review.plan || Boolean(auto && sinceOf(review));
     if (planning && !modeReady(settings, review.profile)) throw new Error(`[AZPR] Review ${review.id} is a /pr-${review.profile} review, and models.${review.profile}.reviewers names no model to plan its comments with. Name one there (its first entry plans the comments) and restart the OpenCode service${review.plan ? `, or post the saved preview with /pr-comment ${review.id} --publish` : ''}.`);
     let held = [], nothingNew = '', summaryWaits = false, discussions = null, changed = [], earlier = '', hold = '', shown, waited = false, planned = false, moved;
     // The step of a review made with `--since` that a person adjusted: it plans the preview, and posting it is a person's.
@@ -2448,7 +2444,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
 
   async function execute(input, output, dispatch) {
     const mode = COMMANDS[input.command];
-    if (!mode) return;
     // Its answer would have nowhere to go.
     if (closing.has(input.sessionID)) {
       throw new Error('[AZPR] This reviewer session is being deleted: its run has ended, or its review is no longer kept. Type the command in the conversation the review was started in, or in the session that holds its report.');
@@ -2494,11 +2489,11 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
       // A run whose body did not retire its record (one that ended before its cleanup): right before the receipt.
       await run.journal.retire(run.settled !== false && !survivorsOf(run).length);
       const delivered = await deliver(sessionID, output.text, run.id, output.extra);
-      await run.debug?.write('delivery.json', { ...delivered, sessionID });
+      await run.debug.write('delivery.json', { ...delivered, sessionID });
     }).catch(async error => {
       await run.journal.retire(!run.stages.length);
       const delivered = await deliver(sessionID, `[AZPR ${run.id}] INCOMPLETE\nReason: ${errorText(error)}`, run.id);
-      await run.debug?.write('delivery.json', { ...delivered, sessionID, error: errorText(error) });
+      await run.debug.write('delivery.json', { ...delivered, sessionID, error: errorText(error) });
     }).then(() => output.next && commentAfterReview(sessionID, output.next)).catch(() => { /* The step reports its own outcome. */ }).finally(ended);
     jobs.add(completion);
     void completion.finally(() => jobs.delete(completion));
@@ -2935,7 +2930,6 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
         try {
           const data = await dataFor(g.run);
           const reference = await data.object(event.result);
-          g.run.review.commentEvidence ??= [];
           g.run.review.commentEvidence.push({ sessionID: event.sessionID, ...(g.commentPage ? { page: g.commentPage } : {}), tool: event.tool, input: await data.pack(event.input), result: reference });
           let visible = JSON.stringify(event.result);
           if (visible.length > PAGE_CHARACTERS) {
@@ -2944,7 +2938,7 @@ export async function setupAzurePrReview(context, baseDirectory = DEFAULT_DIR, o
             visible = notice;
           }
           g.visibleCharacters += visible.length + (g.toolArgumentCharacters.get(call) ?? 0);
-          if (commentRole(g.role) && g.visibleCharacters >= COMMENT_TURN_CHARACTERS) g.checkpointRequested = true;
+          if (g.visibleCharacters >= COMMENT_TURN_CHARACTERS) g.checkpointRequested = true;
         } catch {
           g.run.debug.warnings.push('A comment tool result could not be saved privately; it stays in the session.');
         }

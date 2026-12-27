@@ -1491,7 +1491,7 @@ test('a review whose content search was refused lists that among its limitations
 // ------------------------------------------------------------------ a review of what changed since an earlier one
 
 /** The earlier review as a run copies it: a run's result, saved as the runtime saves a review. Its ID is part of none of the fixture's commits. */
-const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'], comments = null } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
+const savedAs = (final, { id = '1234abcd', profile = 'review', adjustments = null, models = ['p/a', 'p/b'], comments = [] } = {}) => earlierCopy({ id, profile, status: final.status, completedAt: '2026-12-01T00:00:00.000Z',
   snapshot: final.snapshot, method: final.method, final, adjustments, provenance: { stages: models.map(model => ({ model })) } }, comments);
 /** A further run of a context that builds on an earlier review: a run of its own, and --since in the request. */
 const sinceRun = (f, earlier, more = {}) => runReview({ ...f.ctx, earlier: () => earlier }, { id: 'run67890', profile: f.run.profile, active: true, controller: new AbortController(), stages: [] }, { ...f.request, since: true, ...more });

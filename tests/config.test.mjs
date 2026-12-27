@@ -322,7 +322,6 @@ test('agents: one per configured role, a reviewer role per entry of the list; a 
   assert.deepEqual(Object.keys(buildAgents(validateSettings(all), prompts)).sort(), Object.keys(ROLES).sort(), 'Every role exists once every mode has four reviewers.');
   assert.equal(Object.keys(ROLES).length, 24);
   assert.throws(() => validateSettings({ ...input(), models: { ...input().models, quick: { reviewers: ['YOUR_PROVIDER/YOUR_MODEL'] } } }), /models\.quick\.reviewers\[0\]: select an actual provider\/model ID/);
-  assert.deepEqual(buildAgents(validateSettings({ ...input(), enabled: false }), prompts), {});
   // The roles of the 0.4.x pipeline, and the planner that AZPR 0.5.0 to 0.6.1 gave a verified review saved by
   // 0.4.x, are no roles any more, and stay AZPR's own names: a session that a saved review still names is never
   // taken for an ordinary one, and no settings register them.

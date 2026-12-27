@@ -14,7 +14,7 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value);
 // A text as a file holds it: UTF-8 has no lone surrogate, so one becomes U+FFFD when it is written. Pages are
 // derived from this text, so that they and the object are one value.
-const wellFormed = text => typeof text.isWellFormed === 'function' ? (text.isWellFormed() ? text : text.toWellFormed()) : Buffer.from(text, 'utf8').toString('utf8');
+const wellFormed = text => text.toWellFormed();
 
 /** UTF-16 offsets match JS/Azure positions; never split a surrogate pair. */
 export function textPages(text, size = PAGE_CHARACTERS) {
@@ -55,18 +55,6 @@ export function pageRows(text, limit = ROW_CHARACTERS) {
     start = end;
   }
   return rows;
-}
-
-export function itemPages(items, size = PAGE_CHARACTERS, maxItems = Infinity) {
-  const pages = [];
-  let page = [], characters = 0;
-  for (const item of items) {
-    const length = json(item).length;
-    if (page.length && (characters + length > size || page.length >= maxItems)) { pages.push(page); page = []; characters = 0; }
-    page.push(item); characters += length;
-  }
-  if (page.length) pages.push(page);
-  return pages;
 }
 
 /**

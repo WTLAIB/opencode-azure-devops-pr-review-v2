@@ -31,13 +31,10 @@ const escapeComments = value => value.replaceAll('<!--', '&lt;!--').replaceAll('
  *   published.
  */
 export function reviewMethod(review) {
-  const profile = review?.profile;
-  if (review?.method !== undefined) {
-    const known = review.method?.version === 1 || (madeSince(review.method) && namesEarlier(review.method.since));
-    return isObject(review.method) && review.method.kind === 'reviewers' && known && review.verification === 'none'
-      && ['review', 'deep', 'quick'].includes(profile) ? 'reviewers' : null;
-  }
-  return null;
+  const method = review?.method;
+  const known = method?.version === 1 || (madeSince(method) && namesEarlier(method.since));
+  return isObject(method) && method.kind === 'reviewers' && known && review.verification === 'none'
+    && ['review', 'deep', 'quick'].includes(review.profile) ? 'reviewers' : null;
 }
 
 /**
@@ -1128,7 +1125,7 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
   const excluded = excludedIds(review);
   // Nor one that an earlier review of the chain held and this one does not (a review made with `--since`).
   const retired = retiredIds(review);
-  const changed = new Set(review.snapshot.files.map(path => path.startsWith('/') ? path : '/' + path));
+  const changed = new Set(review.snapshot.files);
   const comments = [], skipped = [], handled = new Set(), reported = new Set(), refusedCombinations = [];
   const skip = (findingId, reason, extra = {}) => { if (!handled.has(findingId)) { handled.add(findingId); skipped.push({ findingId, reason, ...extra }); } };
   // A location that can carry an inline comment: on a changed HEAD file whose text the page shows.

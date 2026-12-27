@@ -320,7 +320,7 @@ export function createSetup(host) {
         if (answer.token === undefined) continue; // The saved token was checked, or left unchecked: nothing to save.
         // Saved for the organization it was checked for: the server part refuses it when the settings name another by now.
         input = { token: answer.token, organization };
-      } else if (row.id === 'organization' && (tokenRow?.bound ?? tokenRow?.saved) === true) {
+      } else if (row.id === 'organization' && tokenRow?.bound === true) {
         const answer = await askText(row);
         if (answer === undefined) continue;
         const previous = text(status.organization);

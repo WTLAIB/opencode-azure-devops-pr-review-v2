@@ -295,7 +295,7 @@ export function validateSettings(raw) {
   const idle = workflow.stageIdleSeconds;
   if (idle !== 0 && (!Number.isInteger(idle) || idle < 60 || idle > 7200)) throw new Error('workflow.stageIdleSeconds must be 0 (off) or an integer from 60 to 7200.');
   return { models, debug: { enabled: debug.enabled, directory: debug.directory ?? '', keepRuns },
-    enabled: raw.enabled !== false, outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
+    outputLanguage, returnReport, runTimeoutSeconds, shell, progressNotices, deletePrivateSessions, terminalPanel, performanceMetrics, afterReview, azure, workflow };
 }
 
 function languagePrompt(role, language) {
@@ -358,7 +358,6 @@ function severityRules(common) {
 /** Pure compilation: file I/O and OpenCode config mutation stay in the adapter. */
 export function buildAgents(settings, prompts) {
   for (const name of PROMPTS) if (typeof prompts[name] !== 'string' || !prompts[name].trim()) throw new Error(`Missing or empty prompt: ${name}.md`);
-  if (!settings.enabled) return {};
   // A role is built only where its mode is configured and it has a model: one reviewer role per entry of the
   // mode's list, and no rating role where the rating is off.
   const agents = Object.fromEntries(Object.entries(ROLES).filter(([role, spec]) => modeReady(settings, spec.mode) && stageModel(settings, role)).map(([role, spec]) => {

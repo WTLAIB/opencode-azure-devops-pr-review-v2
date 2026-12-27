@@ -768,24 +768,18 @@ function panelPart(context) {
  */
 function askSecret(context, options) {
   return new Promise((resolve) => {
-    let settled = false
-    const done = (value) => {
-      if (settled) return
-      settled = true
-      resolve(value)
-    }
     context.ui.dialog.show(
       () => (
         <Secret
           context={context}
           options={options}
           done={(value) => {
-            done(value)
+            resolve(value)
             context.ui.dialog.clear()
           }}
         />
       ),
-      () => done(undefined),
+      () => resolve(undefined),
     )
   })
 }

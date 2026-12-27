@@ -1,6 +1,6 @@
 // Comment planning (model pages) and deterministic, idempotent publication.
 import { commentFindings, adjustmentInput, publicationItems, sendingOrder, evaluatePlanPage, planRepairPrompt, evaluateGrouping, groupingRepairPrompt, assemblePlan, parseLocation, placeOf } from './comments.mjs';
-import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, itemPages, PAGE_CHARACTERS } from './comment-data.mjs';
+import { observationIndex, anchorObservations, putOnce, rowLines, compactDispositions, textPages, PAGE_CHARACTERS } from './comment-data.mjs';
 import { markersInThreads, markerTexts, deletedThreads, threadMarkers, isCommitSha } from './azure.mjs';
 import { listedPlaces, listablePlace, literalPath } from './attribution.mjs';
 import { parseModelJSON, syntaxProblem } from './output.mjs';
@@ -79,7 +79,7 @@ export function plansWithoutModel(review, cover) {
  * in the file is for the caller, which reads it (`prepareComments`).
  */
 export function repeatEligible(findings, files = null) {
-  const changed = files && new Set(files.map(path => path.startsWith('/') ? path : '/' + path));
+  const changed = files && new Set(files);
   return findings.filter(finding => {
     const at = parseLocation(finding.location);
     return ['high', 'medium'].includes(finding.severity) && finding.inline !== false && at?.side === 'head' && Boolean(at.start) && at.end >= at.start &&
@@ -141,7 +141,6 @@ export function boundedGroups(groups, findings, size = PAGE_CHARACTERS) {
  * @returns {{pages: object[][], offered: string[][]}}
  */
 export function candidatePages(findings, candidates, size = PAGE_CHARACTERS, maxItems = PLANNING_FINDINGS_PER_PAGE) {
-  if (!candidates.length) return { pages: itemPages(findings, size, maxItems), offered: [] };
   const byId = new Map(findings.map(finding => [finding.id, finding]));
   const groupOf = new Map(candidates.flatMap(ids => ids.map(id => [id, ids])));
   const units = [], placed = new Set();
@@ -293,7 +292,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
     const paths = [...new Set(eligible.map(finding => parseLocation(finding.location).path))];
     let next = 0;
     const reader = async () => { while (next < paths.length && active()) await source(paths[next++]); };
-    await Promise.all(Array.from({ length: Math.min(paths.length, Number.isSafeInteger(parallel) && parallel > 1 ? parallel : 1) }, reader));
+    await Promise.all(Array.from({ length: Math.min(paths.length, parallel) }, reader));
     // A run that was stopped meanwhile reads no further file and plans nothing.
     if (!active()) throw new Error('Comment planning was stopped.');
     // Lines are counted once for a file, however many findings it holds.
@@ -438,13 +437,13 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       const accounted = new Set([...page.comments.flatMap(item => item.findingIds ?? [item.findingId]), ...page.skipped.map(item => item.findingId)]);
       pending = pending.filter(item => !accounted.has(item.id));
       continuation = page.status === 'CONTINUE' ? page.continuation : undefined;
-      let stopped;
       if (continuation) {
         // Rephrasing a checkpoint or repeating the same reads is not progress, and
         // a page gets PAGE_CONTINUATIONS more sessions at most. Either way the page
         // ends here and keeps its finished work; only what is still open is skipped.
         // Details and reads of other pages are not this page's progress.
         const details = [...new Set(parts.map(part => part.summaryDetails).filter(text))].sort();
+        let stopped;
         const signature = JSON.stringify([pending.map(item => item.id), details, evidenceKeys(evidence())]);
         if (signatures.has(signature)) stopped = 'repeated a checkpoint without progress';
         else if (sessions > PAGE_CONTINUATIONS) stopped = `did not finish the page in ${sessions} sessions`;
@@ -452,13 +451,8 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         if (stopped) {
           continuation = undefined;
           progress?.(`Planning comments, page ${index + 1} of ${count}: the planner ${stopped}; ${pending.length} finding(s) skipped.`);
+          parts.push({ status: 'READY', comments: [], skipped: pending.map(item => ({ findingId: item.id, reason: `The comment planner ${stopped}; it remains in the summary index.` })), summaryDetails: '' });
         }
-      }
-      if (!continuation && pending.length) {
-        // A READY page that left findings unaccounted was already finalized
-        // with skips; anything still pending here is recorded explicitly.
-        const reason = stopped ? `The comment planner ${stopped}` : 'The comment planner did not address this finding';
-        parts.push({ status: 'READY', comments: [], skipped: pending.map(item => ({ findingId: item.id, reason: `${reason}; it remains in the summary index.` })), summaryDetails: '' });
       }
     } while (continuation && !failure);
     return parts;
@@ -474,8 +468,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
       catch (error) { if (!failure || index < failure.index) failure = { index, error }; }
     }
   };
-  const lanes = Number.isSafeInteger(parallel) && parallel > 1 ? Math.min(parallel, count) : 1;
-  await Promise.all(Array.from({ length: lanes }, lane));
+  await Promise.all(Array.from({ length: Math.min(parallel, count) }, lane));
   if (failure) throw failure.error;
   return assemblePlan(review, [...known, ...planned.flat()], numbering);
 }

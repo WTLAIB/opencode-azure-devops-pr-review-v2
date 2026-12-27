@@ -672,11 +672,11 @@ async function settingsTextProblem(text) {
     if (raw.enabled === false) return { disabled: true, problem: '', digest: await tokenDigest(text) };
     settings = validateSettings(raw);
   } catch (error) {
-    return { problem: error instanceof Error && error.message ? error.message.replace(/^\[AZPR\] /, '') : 'the settings could not be loaded.', digest: await tokenDigest(text) };
+    return { problem: error.message.replace(/^\[AZPR\] /, ''), digest: await tokenDigest(text) };
   }
   if (!settings.azure.patFile) return { problem: '', digest: '' };
   try { return { problem: '', digest: digestOf(await readPatFile(settings.azure.patFile)) }; }
-  catch (error) { return { problem: error instanceof Error && error.message ? error.message.replace(/^\[AZPR\] /, '') : 'the settings could not be loaded.', digest: '' }; }
+  catch (error) { return { problem: error.message.replace(/^\[AZPR\] /, ''), digest: '' }; }
 }
 
 /** A token as it may be compared and remembered: a digest, never the token. */
@@ -1105,9 +1105,8 @@ export async function setupPlugin(context, sourceDirectory = SOURCE_DIRECTORY, t
    * is the one time they are read. Only `afterSave` calls it. Returns whether the runtime is loaded afterwards.
    */
   function activate() {
-    if (!use.blocked) return Promise.resolve(true);
     if (closed) return Promise.resolve(false);
-    activating ??= inLane(async () => {
+    activating = inLane(async () => {
       try {
         const now = await settingsProblem(path);
         if (now.problem || now.disabled) { use.problem = now.problem || 'AZPR is switched off in its settings (enabled: false).'; return false; }

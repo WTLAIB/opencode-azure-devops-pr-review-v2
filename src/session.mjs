@@ -12,7 +12,7 @@ function sessionApi(context, methods) {
 }
 
 function aborted(signal) {
-  if (signal?.aborted) throw signal.reason ?? new Error('[AZPR] Session operation cancelled.');
+  if (signal?.aborted) throw signal.reason;
 }
 
 // OpenCode's Promise adapter ignored request options, signals included, in its calls of the host's endpoints through
@@ -23,14 +23,13 @@ function cancellable(operation, signal) {
   const promise = Promise.resolve().then(() => { aborted(signal); return operation(); });
   if (!signal) return promise;
   return new Promise((resolve, reject) => {
-    const onAbort = () => settle(reject, signal.reason ?? new Error('[AZPR] Session operation cancelled.'));
+    const onAbort = () => settle(reject, signal.reason);
     const settle = (finish, value) => {
       signal.removeEventListener('abort', onAbort);
       finish(value);
     };
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(value => settle(resolve, value), error => settle(reject, error));
-    if (signal.aborted) onAbort();
   });
 }
 
@@ -339,7 +338,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
   const api = sessionApi(context, ['prompt', 'wait', 'context', 'get']);
   if (!textValue(sessionID) || !textValue(text) || !textValue(role)) throw new Error('[AZPR] A session, role and literal prompt are required.');
   const selectedModel = modelRef(model);
-  aborted(signal);
   const admitted = await cancellable(() => admission(context, sessionID,
     () => api.prompt({ sessionID, text, ...(metadata === undefined ? {} : { metadata }), delivery: 'steer', resume: true })), signal);
   if (!record(admitted) || !textValue(admitted.id) || admitted.sessionID !== sessionID || admitted.type !== 'user' ||
@@ -427,7 +425,7 @@ export async function requestReview(context, { sessionID, text, role, model, met
     const execution = { sessionOutcome: outcome(session.outcome),
       terminalOutcome: terminal?.type === 'idle' ? outcome(terminal.outcome) : cut ? 'interrupted' : 'missing-idle',
       assistantResponses: assistants.length, lastFinish: finish,
-      interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' || final?.error?.type === 'aborted' };
+      interrupted: cut || (!marked && session.outcome === 'interrupted') || terminal?.outcome === 'interrupted' };
     if (compaction) execution.compaction = compaction;
     const provider = !execution.interrupted && providerFailure(final, assistants);
     if (provider) execution.provider = provider;
@@ -478,7 +476,6 @@ export async function requestReview(context, { sessionID, text, role, model, met
   answer.notices = messages.slice(from).filter(message => notices.has(message)).map(message => message.id).filter(id => typeof id === 'string');
   // The assistant messages of the turn: what their tool calls read is what this turn's answer was given after.
   answer.assistants = assistants.map(message => message.id).filter(id => typeof id === 'string');
-  aborted(signal);
   return answer;
 }
 

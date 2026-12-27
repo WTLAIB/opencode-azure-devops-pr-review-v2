@@ -616,8 +616,7 @@ const oneLine = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ')
  * literal text, and of a partly fixed one what is left. `reason` is why the severity rating set another level than the
  * reviewer gave (`ratingReason` of the finding's row, in any review): the caller's word too, and one line.
  */
-function renderFinding(finding = {}, w, row = null, reason = '') {
-  finding ??= {};
+function renderFinding(finding, w, row = null, reason = '') {
   // A level the rating changed shows the one its reviewer gave next to it.
   const level = `${finding.severity || '—'}${finding.reviewerSeverity && finding.reviewerSeverity !== finding.severity ? `; ${w.reviewer}: ${finding.reviewerSeverity}` : ''}`;
   const place = displayLocation(finding.location);
@@ -635,8 +634,7 @@ function renderFinding(finding = {}, w, row = null, reason = '') {
 
 function renderSnapshot(final) {
   const s = final.snapshot;
-  if (!s) return 'Snapshot not established.';
-  const fresh = final.freshness ?? {};
+  const fresh = final.freshness;
   const files = s.files.length > 60 ? `${s.files.slice(0, 60).join(', ')}, … (${s.files.length} total)` : s.files.join(', ');
   return `${s.organization}/${s.project}/${s.repository} · PR #${s.prId} · ${s.title ? `"${s.title}" · ` : ''}${s.status}\n\n` +
     `- head (source): \`${s.head}\`\n- base (target): \`${s.base}\`\n` +
@@ -660,7 +658,6 @@ function renderLeftOut(final, w) {
 }
 
 function renderCoverage(final, w) {
-  if (!final.coverage) return '';
   const rows = Object.entries(final.coverage).map(([role, c]) =>
     `- ${role}: ${c.covered}/${c.assigned} assigned file(s) reported as reviewed${c.failedFiles.length ? `; ${c.failedFiles.length} file(s) in failed shards` : ''}${c.gaps.length ? `; gaps: ${c.gaps.slice(0, 10).join(' | ')}${c.gaps.length > 10 ? ' …' : ''}` : ''}`).join('\n');
   return `\n\n**${w.coverage}**\n\n${rows}`;
@@ -782,7 +779,7 @@ export function renderFinalReport(final, language, opening = '') {
   const since = sinceRecord(final.method);
   const banner = `${moved}${opening ? `${opening}\n\n` : ''}${usable ? `**${w.banner}**` : `**${final.status}: ${w.partial}**`}\n\n${coverageLine}\n\n${since ? renderEarlier(final, since, w) : ''}`;
   // The move first: it is on record only, never among the warnings that comment planning is given.
-  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...(final.reviewWarnings ?? [])].map(message => `- ${message}`).join('\n');
+  const limitations = [...(final.sourceMoved ? [movedLimitation(final.sourceMoved)] : []), ...final.reviewWarnings].map(message => `- ${message}`).join('\n');
   // Which findings are the earlier review's is the word of their rows, and only in a review made with `--since`.
   const earlierRows = new Map(since ? final.dispositions.filter(d => d.status === 'REPORTED' && d.carried).map(d => [d.id, d]) : []);
   const reasons = new Map(final.dispositions.filter(d => d.status === 'REPORTED').map(d => [d.id, d.ratingReason]));
@@ -792,7 +789,7 @@ export function renderFinalReport(final, language, opening = '') {
   const decisions = [...(reportedIds.length ? [`- **${reportedIds.join(', ')} — REPORTED:** ${w.reported}`] : []),
     ...(carriedIds.length ? [`- **${carriedIds.join(', ')} — REPORTED:** ${w.since.decision(since.review)}`] : []),
     ...final.dispositions.filter(d => d.status !== 'REPORTED').map(d => `- **${d.id || '—'} — ${d.status}${d.mergedInto ? ' → ' + d.mergedInto : ''}:** ${d.reason || w.none}`)].join('\n');
-  const reference = [...(final.initialObservations ?? []).map(f => renderFinding(f, w)), ...(final.unstructuredInitials ?? [])].join('\n\n');
+  const reference = [...final.initialObservations.map(f => renderFinding(f, w)), ...final.unstructuredInitials].join('\n\n');
   const referenceTitle = pick(language, 'Review observations (reference only, not final conclusions)', '審查觀察（參考資料，非最終結論）', '审查观察（参考资料，非最终结论）');
   // The report in two parts, around the section of what else a review made with `--since` does not hold: that
   // section lists what the rest of the report names, so it is given the rest as it is shown.
