@@ -1564,3 +1564,70 @@ test('a location that the planner writes for another place is never used: the fi
   assert.deepEqual(page.comments.map(c => c.otherPlaces), [[{ findingId: 'F-2', place: '/src/b.ts:2-3' }, { findingId: 'F-3', place: '/src/a.ts:4' }]], 'Each other place is the location of its finding.');
   assert.doesNotMatch(assemblePlan(r, [page]).comments[0].content, /invented/);
 });
+
+
+// Why automatic publication leaves a comment with this text to a person: [] where it posts it.
+const heldBack = text => automaticPublicationProblems(assemblePlan(review([finding('F-1')]), [{ comments: [comment({ body: `🔴 high: Issue\n\n${text}` })], skipped: [] }]))
+  .map(problem => problem.reason.replace('the comment for F-1 (/src/a.ts:2) contains ', ''));
+
+test('automatic publication leaves every tag that embeds content or runs a script to a person, also one without an attribute', () => {
+  for (const tag of ['img', 'image', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'video', 'audio', 'source', 'track', 'picture', 'svg', 'script', 'style', 'link', 'meta', 'base', 'portal']) {
+    assert.deepEqual(heldBack(`Text <${tag}> here.`), ['HTML that embeds content or runs a script'], `<${tag}>`);
+  }
+});
+
+test('automatic publication leaves every attribute that loads content or runs a script to a person, on any tag', () => {
+  for (const attribute of ['onclick', 'src', 'srcset', 'style', 'background', 'poster', 'xlink:href']) {
+    assert.deepEqual(heldBack(`Text <p ${attribute}="y"> here.`), ['HTML that embeds content or runs a script'], attribute);
+  }
+  assert.deepEqual(heldBack('Text <p title="y"> here.'), [], 'The tag alone holds nothing back.');
+});
+
+test('automatic publication leaves a data: link to a person whatever its media type', () => {
+  for (const type of ['text/html', 'image/svg+xml', 'application/xhtml+xml', 'font/woff', 'audio/wav']) {
+    assert.deepEqual(heldBack(`[x](data:${type},a)`), ['a script, data or local-file link'], type);
+  }
+});
+
+test('an adjustment of one place of a comment for several places leaves its other places as they are', () => {
+  const r = repeated();
+  r.plan = assemblePlan(r, [evaluatePlanPage(answer([combined(['F-1', 'F-2', 'F-3'])]), { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2', 'F-3']], sources: shown }).result]);
+  assert.deepEqual(r.plan.comments.map(c => c.findingIds), [['F-1', 'F-2', 'F-3']]);
+  assert.deepEqual(resolveAdjustments(r, { exclude: ['F-2'] }).next, { excluded: ['F-2'], severity: {} }, 'Only the place that was named is excluded.');
+  assert.deepEqual(resolveAdjustments(r, { severity: { 'F-2': 'high' } }).next, { excluded: [], severity: { 'F-2': 'high' } }, 'Only the place that was named has another level.');
+});
+
+test('findings whose lines overlap in part, or lie within another\'s, are no different places', () => {
+  const at = (first, second) => repeatProblems([finding('F-1', 'high', { location: `head:/src/a.ts:${first}` }), finding('F-2', 'high', { location: `head:/src/a.ts:${second}` })]);
+  for (const [first, second] of [['2-6', '4-9'], ['4-9', '2-6'], ['2-9', '4-5'], ['4', '2-9'], ['2-4', '4-6']]) {
+    assert.deepEqual(at(first, second), ['F-1 and F-2 are on the same lines, which is not another place'], `${first} and ${second}`);
+  }
+  assert.deepEqual(at('2-4', '5-6'), [], 'Lines next to each other are two places.');
+});
+
+test('a comment for several places is refused where its quote ends after the last line the page says the file has', () => {
+  // The text on record holds a fourth line of /src/b.ts, so the quote is found; the page's file has three.
+  const r = repeated();
+  r.toolText = [twoFiles[0], { ...twoFiles[1], output: 'first\nsecond\nthird\nfourth\n' }];
+  const page = answer([combined(['F-1', 'F-2'], { path: '/src/b.ts', startLine: 3, endLine: 4, anchor: 'third\nfourth' }), third]);
+  const planned = sources => evaluatePlanPage(page, { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2']], sources });
+  assert.match(planned(shown).issues.join('\n'), /the anchor \(lines 3-4\) reaches past the end of \/src\/b\.ts, which has 3 line\(s\); quote lines the file has/);
+  assert.deepEqual(planned([shown[0], { ...shown[1], lastLine: 4, totalLines: 4 }]).issues, [], 'Where the file has the line, the same comment stands.');
+});
+
+test('whether findings are one defect is the planner\'s judgment: findings that share no word are combined as it says', () => {
+  const r = review([finding('F-1', 'medium', { summary: 'Null dereference', evidence: 'load() returns nothing', counterevidence: 'none seen', suggestion: 'Check value first' }),
+    finding('F-2', 'medium', { location: 'head:/src/b.ts:2-3', summary: 'Crash on empty input', evidence: 'second line throws', counterevidence: 'callers unguarded', suggestion: 'Return early' })], twoFiles);
+  const { result, issues } = evaluatePlanPage(answer([combined(['F-1', 'F-2'])]), { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2']], sources: shown });
+  assert.deepEqual(issues, [], 'The runtime compares no text of the findings.');
+  assert.deepEqual(result.comments.map(c => c.findingIds), [['F-1', 'F-2']]);
+});
+
+test('separate comments of one listed group stay separate also where their texts are the same', () => {
+  const r = repeated(), body = '🟡 medium: Value is lost\n\nBody.';
+  const { result, issues } = evaluatePlanPage(answer([comment({ severity: 'medium', body }),
+    comment({ findingId: 'F-2', severity: 'medium', path: '/src/b.ts', startLine: 2, endLine: 2, anchor: 'second', body }), { ...third, body }]),
+  { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2', 'F-3']], sources: shown });
+  assert.deepEqual(issues, []);
+  assert.deepEqual(result.comments.map(c => [c.findingId, c.findingIds, c.otherPlaces]), [['F-1', undefined, undefined], ['F-2', undefined, undefined], ['F-3', undefined, undefined]], 'The runtime combines nothing by itself.');
+});

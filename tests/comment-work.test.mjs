@@ -3328,3 +3328,33 @@ test('publication does not go by the list in a posted comment: another comment t
     assert.deepEqual([result.status, result.counts, azure.callsTo('createThread').length], ['POSTED', { VERIFIED: 1 }, 2], 'The places a posted comment lists skip nothing.');
   }
 });
+
+
+test('no planner session is given what changed after the reviewed commit: neither the grouping pass nor a page', async t => {
+  const move = { reviewed: head, current: 'd'.repeat(40), reviewedIteration: 1, currentIteration: 2 };
+  for (const list of [{ files: ['/src/A.java', '/src/ChangedLater.java'], complete: true, findings: ['F-1'] }, { listError: 'The list ended with HTTP 503.' }]) {
+    const { review, store } = await placedSetup(t, ['A', 'B', 'C', 'D', 'E'].map((file, i) => placed(`F-${i + 1}`, file)));
+    review.final.sourceMoved = { ...move, ...list };
+    const { invoke, payloads } = stages(async payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload));
+    await prepareComments(review, store, invoke, { fetchSource: sourceOf });
+    const passes = payloads.filter(p => p.commentWork.kind === 'group');
+    assert.deepEqual([passes.length, pagesOf(payloads).length], [1, 2]);
+    assert.deepEqual(Object.keys(passes[0]).sort(), ['commentWork', 'findings', 'outputLanguage', 'reviewId'], 'The grouping pass was given more than the findings.');
+    for (const payload of payloads) assert.doesNotMatch(JSON.stringify(payload), /ChangedLater|d{40}|HTTP 503|sourceMoved/, `Given to the ${payload.commentWork.kind} session.`);
+  }
+});
+
+test('after a grouping pass that failed no group is proposed, also where the findings have the same text', async t => {
+  const same = { summary: 'The result of the call is not checked.', evidence: 'The call can fail.', suggestion: 'Check the result.' };
+  const { review, store } = await placedSetup(t, ['A', 'B', 'C', 'D', 'E'].map((file, i) => placed(`F-${i + 1}`, file, 'high', same)));
+  const pages = stages(async payload => groupwise(payload));
+  let asked = 0;
+  const plan = await prepareComments(review, store, async (payload, handler) => {
+    if (payload.commentWork.kind !== 'group') return pages.invoke(payload, handler);
+    asked++;
+    throw Object.assign(new Error('Provider unavailable.'), { failureClass: 'transient' });
+  }, { fetchSource: sourceOf });
+  assert.equal(asked, 1);
+  assert.deepEqual(pagesOf(pages.payloads).map(p => [p.findings.map(f => f.id), p.repeatCandidates ?? null]), [[['F-1', 'F-2', 'F-3', 'F-4'], null], [['F-5'], null]], 'The runtime proposed a group by itself.');
+  assert.deepEqual(plan.comments.map(c => c.findingIds ?? c.findingId), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5']);
+});
