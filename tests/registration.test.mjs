@@ -161,3 +161,57 @@ test('a later reserved-command shadow fails before session creation', async t =>
   assert.match(await f.invoke('pr-check'), /missing or shadowed/);
   assert.equal(f.azure.state.calls.length, 0);
 });
+
+const twoModels = async () => ({ data: ['first', 'second'].map(id => ({ providerID: 'fixture', id, enabled: true, capabilities: { tools: true } })) });
+
+test('after the first use a change of any field of a private definition is refused before a session is created, not only one of its permissions', async t => {
+  const alterations = {
+    model: agent => { agent.model.id = 'different'; },
+    system: agent => { agent.system += '\nforeign instructions'; },
+    hidden: agent => { agent.hidden = false; },
+    steps: agent => { agent.steps = 1; },
+    request: agent => { agent.request.settings.timeout = 1; },
+  };
+  const used = [];
+  for (const [field, alter] of Object.entries(alterations)) {
+    const f = await fixture(t);
+    f.context.model.list = twoModels;
+    t.after(await f.setup());
+    assert.match(await f.invoke('pr-check'), /\] READY/, `${field}: the definitions are pinned as they were registered.`);
+    for (const role of ['azpr-review-reviewer', 'azpr-review-reviewerb']) alter(f.agents.get(role));
+    const receipt = await f.invoke('pr-review');
+    if (f.calls.reviewSessions || !receipt.includes('Private reviewer configuration changed')) used.push(field);
+  }
+  assert.deepEqual(used, [], 'A session was created with a definition whose field changed after the first use.');
+});
+
+test('a private definition that changes after its role has run a session is refused for the role\'s next session, in the same run and in a later one', async t => {
+  const { fixture: runtimeFixture } = await import('./runtime-fixture.mjs');
+  const role = 'azpr-quick-reviewer';
+  // Two shards, one after the other: the definition changes while the first one's session runs.
+  const f = await runtimeFixture(t, { files: ['/src/A.java', '/src/B.java'],
+    settings: settings => { settings.models.quick.reviewers = ['fixture/quick-reviewer']; Object.assign(settings.workflow, { shardFiles: 1, parallelSessions: 1 }); },
+    during: ({ role: running }) => { if (running === role) f.agents.get(role).system += '\nforeign instructions'; } });
+  const first = await f.command('pr-quick');
+  const created = () => f.calls.filter(call => call.kind === 'create' && call.agent === role).length;
+  assert.equal(created(), 1, 'The second shard got a session with the changed definition.');
+  assert.match(first, /coverage incomplete, 1\/2 file\(s\) reviewed/, 'The shard whose session was refused is unreviewed.');
+  const second = await f.command('pr-quick');
+  assert.equal(created(), 1, 'A later run got a session with the changed definition.');
+  assert.match(second, /Private reviewer configuration changed/);
+});
+
+test('every private role is compared with its registration before the first pin, not only the reviewers', async t => {
+  const listed = await fixture(t);
+  t.after(await listed.setup());
+  const roles = [...listed.agents.keys()].filter(role => role.startsWith('azpr-review-'));
+  for (const stage of ['reviewer', 'reviewerb', 'dedupe', 'rating', 'fix-check', 'comment-plan']) assert.ok(roles.includes(`azpr-review-${stage}`), stage);
+  const pinned = [];
+  for (const role of roles) {
+    const f = await fixture(t);
+    t.after(await f.setup());
+    f.agents.get(role).system += '\nforeign instructions';
+    if (!(await f.invoke('pr-check')).includes(`Host configuration changed private agent ${role};`)) pinned.push(role);
+  }
+  assert.deepEqual(pinned, [], 'An altered definition of these roles was pinned as the right one.');
+});

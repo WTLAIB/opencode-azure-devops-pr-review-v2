@@ -2375,3 +2375,35 @@ test('the settings file is replaced as a whole, by a load and by /pr-setup: who 
     } finally { await reader.close(); }
   }
 });
+
+// The hooks of tools and permissions, which the fixture's host takes without a record of them.
+function admissionHooksOf(f) {
+  const registered = [];
+  const hook = domain => async (name, callback) => { const entry = { name: `${domain}:${name}`, callback }; registered.push(entry); return { dispose() { registered.splice(registered.indexOf(entry), 1); } }; };
+  f.context.tool.hook = hook('tool');
+  f.context.permission = { hook: hook('permission') };
+  return () => registered.map(entry => entry.name);
+}
+
+test('switched off, the server part registers no tool, and nothing else either', async t => {
+  const f = await fixture(t), admission = admissionHooksOf(f);
+  await writeSettingsFile(f, JSON.stringify({ ...minimalSettings(f), enabled: false }));
+  t.after(await f.setup());
+  assert.deepEqual(await f.context.tool.list(), [], 'A process that is switched off registered a tool.');
+  assert.deepEqual([[...f.commands.keys()], [...f.agents.keys()], f.hooks, admission(), f.rpc.handlers], [[], [], [], [], null]);
+});
+
+test('a process without usable settings registers no hook for tools or permissions: these come with the runtime', async t => {
+  const f = await fixture(t), admission = admissionHooksOf(f), environment = environmentOf(f);
+  for (const text of ['{ "version": 3, ', JSON.stringify(legacyMinimal(f))]) {
+    await writeSettingsFile(f, text);
+    const unload = await f.setup({ environment });
+    assert.deepEqual(admission(), [], `An admission hook without the runtime, with the settings ${text}`);
+    await unload();
+  }
+  await rm(f.path);
+  t.after(await f.setup({ environment }));
+  assert.deepEqual(admission(), [], 'An admission hook without the runtime, before a first setup.');
+  assert.match(await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`), /AZPR has loaded them/);
+  assert.ok(admission().includes('tool:execute.before') && admission().includes('permission:evaluate'), 'The runtime brings them.');
+});
