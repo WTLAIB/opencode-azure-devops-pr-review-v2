@@ -3004,6 +3004,15 @@ test('a lone surrogate in the pages of an earlier version is replaced when a val
   assert.deepEqual([await readFile(reference.file, 'utf8'), await readFile(reference.pages, 'utf8')], [kept, writtenPages(kept)], 'Object and pages are one value.');
 });
 
+/** A person's publication of a review whose PR moved: `after` is the file's text at the new head, `change` alters the plan or the fake first. */
+async function publishedOnMovedPr(t, after, change) {
+  const f = await movedReview(t, after);
+  change?.(f.review.plan, f.azure);
+  const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  return { ...f, result, rows: ['F-1', 'F-2'].map(id => [id, row(f.review, id).state, row(f.review, id).reason ?? '']), sent: created(f.azure).map(([, , id]) => id) };
+}
+const listedPlaceChanged = place => `a place it lists (\`${place}\`) changed or moved since the reviewed commit`;
+
 test('a private file that is damaged is replaced in one step: what is written gets its name by one rename, and the name is never removed or written over', async t => {
   const { store } = await privateStore(t);
   const text = 'z'.repeat(9000), value = await store.put(text);
@@ -3038,4 +3047,284 @@ test('a store that holds a value which cannot be made ready is opened all the sa
   let store;
   await assert.doesNotReject(async () => { store = await createCommentData({ directory: first.directory }); }, 'Opening a store never fails for one value.');
   assert.deepEqual([await store.handed(damaged), await store.handed(sound), await store.read(sound)], [undefined, sound, 'x'.repeat(5000)]);
+});
+
+test('on a moved PR a renamed file is not followed: its comments are CHANGED, and no other path is read', async t => {
+  const f = await publishedOnMovedPr(t, undefined, (plan, azure) => {
+    azure.state.files = ['/lib/Main.java'];
+    azure.state.missing.add(`${H2}:/src/Main.java`);
+    azure.state.sources[`${H2}:/lib/Main.java`] = reviewedText;
+  });
+  const gone = 'its file is not at this path at the commit the publication read';
+  assert.deepEqual([f.rows, f.sent], [[['F-1', 'CHANGED', gone], ['F-2', 'CHANGED', gone]], ['summary']]);
+  assert.deepEqual([...new Set(f.azure.callsTo('items').map(call => call.query.path))], ['/src/Main.java']);
+});
+
+test('on a moved PR every place that a comment lists is checked, on all of its lines: one that was rewritten where it stands holds the comment back', async t => {
+  const three = `${reviewedText}third line\n`;
+  const listing = (...places) => (plan, azure) => {
+    azure.state.sources[`${head}:/src/Main.java`] = three;
+    plan.comments[0].otherPlaces = places.map((place, index) => ({ findingId: `F-${index + 2}`, place }));
+  };
+  const first = f => [f.rows[0], f.sent.includes('F-1')];
+  // The listed place is on the same line, with other text.
+  const rewritten = await publishedOnMovedPr(t, 'code for F-1\ncode for F-2, changed\nthird line\n', listing('/src/Main.java:2'));
+  assert.deepEqual(first(rewritten), [['F-1', 'CHANGED', listedPlaceChanged('/src/Main.java:2')], false], 'a listed place that changed');
+  // The first listed place is as it was; the second one moved.
+  const second = await publishedOnMovedPr(t, `${reviewedText}added\nthird line\n`, listing('/src/Main.java:2', '/src/Main.java:3'));
+  assert.deepEqual(first(second), [['F-1', 'CHANGED', listedPlaceChanged('/src/Main.java:3')], false], 'the second listed place');
+  // The first line of the listed place is as it was; its last one changed.
+  const last = await publishedOnMovedPr(t, `${reviewedText}third line, changed\n`, listing('/src/Main.java:2-3'));
+  assert.deepEqual(first(last), [['F-1', 'CHANGED', listedPlaceChanged('/src/Main.java:2-3')], false], 'the last line of a listed place');
+  // With nothing changed the same lists are posted.
+  const kept = await publishedOnMovedPr(t, `${three}added below\n`, listing('/src/Main.java:2', '/src/Main.java:2-3'));
+  assert.deepEqual(first(kept), [['F-1', 'VERIFIED', ''], true]);
+});
+
+test('on a moved PR an item of an earlier attempt that the thread list does not show is recorded as that attempt left it, and is not placed', async t => {
+  // Azure DevOps answers the first publication's creates with a thread, or with an answer that names none, and lists
+  // nothing yet; then the lines both comments quote change.
+  const again = async answer => {
+    const f = await movedReview(t, reviewedText), now = () => Date.parse('2026-01-01T00:00:00Z');
+    let id = 50;
+    f.azure.state.fail.createThread = () => ({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(answer(++id)) });
+    const publish = () => publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, now });
+    await publish();
+    f.azure.state.head = 'e'.repeat(40);
+    f.azure.state.sources[`${'e'.repeat(40)}:/src/Main.java`] = 'all\nnew\n';
+    const before = ['items', 'createThread'].map(route => f.azure.callsTo(route).length);
+    const result = await publish();
+    return { rows: ['F-1', 'F-2'].map(name => [row(f.review, name).state, row(f.review, name).threadId]), changed: result.moved.changed,
+      requests: ['items', 'createThread'].map((route, index) => f.azure.callsTo(route).length - before[index]) };
+  };
+  assert.deepEqual(await again(id => ({ id, comments: [] })), { rows: [['UNVERIFIED', 52], ['UNVERIFIED', 51]], changed: [], requests: [0, 0] }, 'an attempt that created a thread');
+  assert.deepEqual(await again(() => ({ comments: [] })), { rows: [['UNCERTAIN', undefined], ['UNCERTAIN', undefined]], changed: [], requests: [0, 0] }, 'an attempt whose outcome is unknown');
+});
+
+test('on a moved PR a comment whose saved lines the reviewed file does not have is CHANGED, and nothing is sent or recorded as an attempt for it', async t => {
+  const f = await publishedOnMovedPr(t, reviewedText, plan => { Object.assign(plan.comments[0], { startLine: 9, endLine: 9 }); });
+  assert.deepEqual([f.rows, f.sent], [[['F-1', 'CHANGED', 'its saved lines are not lines of the reviewed file'], ['F-2', 'VERIFIED', '']], ['F-2', 'summary']]);
+  assert.equal(Object.hasOwn(f.attempts.entries, f.review.plan.comments[0].marker), false);
+});
+
+test('on a moved PR the comments of a file that is missing at the reviewed commit are CHANGED, not failed, and nothing is sent or recorded as an attempt for them', async t => {
+  const f = await publishedOnMovedPr(t, reviewedText, (plan, azure) => { azure.state.missing.add(`${head}:/src/Main.java`); });
+  const unreadable = 'the reviewed version of its file can no longer be read';
+  assert.deepEqual([f.rows, f.sent], [[['F-1', 'CHANGED', unreadable], ['F-2', 'CHANGED', unreadable]], ['summary']]);
+  assert.deepEqual(Object.keys(f.attempts.entries), [f.review.plan.summary.marker]);
+});
+
+// A create that Azure DevOps answers without naming a thread: whether it landed is unknown.
+const emptyAnswer = () => ({ status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{}' });
+
+test('a later publication that meets an attempt whose outcome is still unknown says in its row where that attempt was sent', async t => {
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  f.azure.state.fail.createThread = call => /F-1 loses/.test(call.body.comments[0].content) ? emptyAnswer() : undefined;
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  const later = row(f.review, 'F-1');
+  assert.deepEqual([later.state, created(f.azure).length], ['UNCERTAIN', 3]);
+  assert.match(later.error, /^An earlier attempt /, 'The row is the second publication\'s.');
+  assert.deepEqual(later.sentAt, { head: H2, startLine: 2, endLine: 2 });
+});
+
+test('the attempt record of a comment on several lines names the whole range it was sent on', async t => {
+  const f = await movedReview(t, 'added\n' + reviewedText);
+  f.review.plan.comments[0].endLine = 2;
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  assert.deepEqual(created(f.azure).find(([, , id]) => id === 'F-1'), [2, 3, 'F-1']);
+  assert.deepEqual(f.attempts.entries[f.review.plan.comments[0].marker].sentAt, { head: H2, startLine: 2, endLine: 3 });
+  assert.deepEqual(row(f.review, 'F-1').sentAt, { head: H2, startLine: 2, endLine: 3 });
+});
+
+test('an attempt record that is brought up to date with another thread found on the PR takes over no placement', async t => {
+  const f = await movedReview(t, reviewedText);
+  const { marker } = f.review.plan.comments[0];
+  f.attempts.entries[marker] = { state: 'CREATED', threadId: 1000, at: new Date().toISOString(), review: 'earlier', sentAt: { head: H2, startLine: 1, endLine: 1 } };
+  f.azure.state.threads.push({ id: 1001, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: `elsewhere\n\n${marker}`, commentType: 'text' }] });
+  f.azure.state.nextThread = 2000;
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts });
+  const record = f.attempts.entries[marker], found = row(f.review, 'F-1');
+  assert.deepEqual([record.state, record.threadId, found.state, found.threadId], ['CREATED', 1001, 'ALREADY_PRESENT', 1001]);
+  assert.equal(Object.hasOwn(record, 'sentAt'), false, 'The record says nothing of where the other thread was sent.');
+  assert.equal(Object.hasOwn(found, 'sentAt'), false, 'Nor does the row.');
+});
+
+test('a publication of nothing but comments whose lines changed is NOTHING_TO_POST, not POSTED', async t => {
+  const f = await movedReview(t, 'all\nnew\n');
+  const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, only: new Set(f.review.plan.comments.map(c => c.marker)) });
+  assert.deepEqual([result.status, result.counts, created(f.azure)], ['NOTHING_TO_POST', { CHANGED: 2 }, []]);
+  assert.equal(publicationStarted(f.review), false);
+});
+
+test('the save of what needs no request has ended before a publication reads a file or sends anything', async t => {
+  const f = await movedReview(t, reviewedText);
+  await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, only: new Set([f.review.plan.summary.marker]) });
+  f.review.publication = new Map();
+  let saving = false, saves = 0;
+  const requests = [], during = [];
+  for (const route of ['items', 'createThread']) f.azure.state.fail[route] = () => { requests.push(route); if (saving) during.push(route); };
+  // A save takes a turn of the event loop: whatever does not wait for it goes on meanwhile.
+  const persist = async () => { saves++; saving = true; await new Promise(resolve => setImmediate(resolve)); saving = false; };
+  const result = await publishPlan({ run: f.run, review: f.review, azure: f.api, attempts: f.attempts, persist });
+  assert.deepEqual([result.counts, requests], [{ ALREADY_PRESENT: 1, VERIFIED: 2 }, ['items', 'items', 'createThread', 'createThread']]);
+  assert.ok(saves > 0);
+  assert.deepEqual(during, [], 'No request was made while a save was under way.');
+});
+
+test('what needs no request is recorded in the plan\'s order, not in the order of sending', async t => {
+  const { review, azure } = await orderedReview(t);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  review.publication = new Map();
+  const items = publicationItems(review.plan);
+  assert.notDeepEqual(sendingOrder(review, items), items, 'The two orders differ here.');
+  assert.deepEqual((await publishPlan({ run, review, azure: api, attempts })).counts, { ALREADY_PRESENT: 7 });
+  assert.deepEqual([...review.publication.keys()], items.map(item => item.marker));
+});
+
+test('a stop between two requests leaves the records of what needed no request as they are', async t => {
+  const { review, azure } = await orderedReview(t);
+  const { api, run, attempts } = publisher(azure);
+  const { summary, comments } = review.plan, markerOf = id => comments.find(c => c.findingId === id).marker;
+  // One item of each kind: the summary is on the PR, F-1's outcome is unknown, F-2 was created and is not listed.
+  await publishPlan({ run, review, azure: api, attempts, only: new Set([summary.marker]) });
+  await attempts.set(markerOf('F-1'), { state: 'SENDING', at: new Date().toISOString(), review: review.id });
+  await attempts.set(markerOf('F-2'), { state: 'CREATED', threadId: 4242, at: new Date().toISOString(), review: review.id });
+  review.publication = new Map();
+  const persist = async () => { if (review.publication.get(markerOf('F-5'))?.state === 'POSTED') run.active = false; };
+  await assert.rejects(publishPlan({ run, review, azure: api, attempts, persist }), /Publication stopped/);
+  assert.deepEqual(sentIds(azure), ['summary', 'F-5'], 'The stop came after the first create.');
+  assert.deepEqual([summary.marker, markerOf('F-1'), markerOf('F-2')].map(marker => review.publication.get(marker).state), ['ALREADY_PRESENT', 'UNCERTAIN', 'POSTED']);
+});
+
+test('the sending order is taken from the findings, never from the summary\'s Markdown or a comment\'s text', async t => {
+  const { review } = await orderedReview(t);
+  const order = plan => sendingOrder({ ...review, plan }, publicationItems(plan)).map(item => item.findingId ?? 'summary');
+  const expected = ['F-5', 'F-8', 'F-7', 'F-6', 'F-2', 'F-1', 'summary'];
+  assert.deepEqual(order(review.plan), expected);
+  // A summary whose text holds rows of the index's form, in another order and with other levels.
+  const rows = ['F-5', 'F-8', 'F-1', 'F-7', 'F-2', 'F-6'].map(id => `| ${id === 'F-5' ? '🔴 high' : '🔵 low'} | ${id} — Defect ${id} | /src/Main.java:1 |`).join('\n');
+  assert.deepEqual(order({ ...review.plan, summary: { ...review.plan.summary, content: `${rows}\n\n${review.plan.summary.content}` } }), expected, 'The summary\'s Markdown decides nothing.');
+  // Comments whose text names another level than their finding has: the medium one as high, the high ones as low.
+  const comments = review.plan.comments.map(item => ({ ...item, content: `${item.findingId === 'F-5' ? '🔴 high' : '🔵 low'}: ${item.content}` }));
+  assert.deepEqual(order({ ...review.plan, comments }), expected, 'A comment\'s text decides nothing.');
+});
+
+test('a planning page is handed the same input whichever page finishes first', async t => {
+  // One store for all three plannings, so that a reference to the same text is the same reference.
+  const { review, store } = await setup(t, Array.from({ length: PLANNING_FINDINGS_PER_PAGE * 2 }, (_, i) => finding(`F-${i + 1}`)));
+  // Each page finishes one finding, goes on from its checkpoint and finishes the others.
+  const answer = ({ findings: open, continuation, commentWork: { page } }) => JSON.stringify(continuation
+    ? { status: 'READY', comments: open.map(f => comment(f.id)), skipped: [] }
+    : { status: 'CONTINUE', comments: [comment(open[0].id)], skipped: [], continuation: `Page ${page} goes on.` });
+  // What each page was handed, in its own order, with the pages one at a time or `last` held until the other is done.
+  const handed = async last => {
+    const otherDone = deferred();
+    const { invoke, payloads } = stages(async payload => {
+      if (payload.commentWork.page === last) await within(otherDone.promise);
+      return answer(payload);
+    });
+    await prepareComments(review, store, async (payload, handler) => {
+      const page = await invoke(payload, handler);
+      if (payload.commentWork.page !== last && page.status === 'READY') otherDone.resolve();
+      return page;
+    }, { parallel: last ? 2 : 1 });
+    return [1, 2].map(page => payloads.filter(p => p.commentWork.page === page));
+  };
+  const alone = await handed();
+  assert.deepEqual(alone.map(page => page.length), [2, 2]);
+  assert.deepEqual(await handed(1), alone, 'Page 2 finished first.');
+  assert.deepEqual(await handed(2), alone, 'Page 1 finished first.');
+});
+
+test('two pages that go on side by side are each handed their own checkpoint', async t => {
+  const { review, store } = await setup(t, Array.from({ length: PLANNING_FINDINGS_PER_PAGE * 2 }, (_, i) => finding(`F-${i + 1}`)));
+  const { invoke, payloads } = stages(async payload => JSON.stringify(payload.continuation
+    ? { status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] }
+    : { status: 'CONTINUE', comments: [comment(payload.findings[0].id)], skipped: [], continuation: `Checkpoint of page ${payload.commentWork.page}.` }));
+  // Neither page goes on before both have written their checkpoints.
+  const both = deferred();
+  let written = 0;
+  await prepareComments(review, store, async (payload, handler) => {
+    const page = await invoke(payload, handler);
+    if (page.status === 'CONTINUE') { if (++written === 2) both.resolve(); await within(both.promise); }
+    return page;
+  }, { parallel: 2 });
+  const continued = payloads.filter(p => p.continuation).map(p => [p.commentWork.page, p.continuation]).sort(([a], [b]) => a - b);
+  assert.deepEqual(continued, [[1, 'Checkpoint of page 1.'], [2, 'Checkpoint of page 2.']]);
+});
+
+
+test('a later plan is told which places a thread says it covers, and no comment at such a place is sent back for it', async t => {
+  const first = await placedSetup(t, [placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'C')]);
+  const shared = await prepareComments(first.review, first.store, stages(async payload => groupwise(payload)).invoke, { fetchSource: sourceOf });
+  assert.deepEqual(shared.comments.map(c => c.findingIds), [['F-1', 'F-2', 'F-3']]);
+  const threads = [{ id: 51, status: 'active', comments: [{ id: 1, parentCommentId: 0, content: shared.comments[0].content }], threadContext: { filePath: '/src/A.java', rightFileStart: { line: 2 } } }];
+  // A later plan has findings at the two listed places alone, and its planner comments on each.
+  const later = await placedSetup(t, [placed('F-1', 'B'), placed('F-2', 'C')]), sentBack = [];
+  const { invoke, payloads } = stages(async (payload, turn, evaluation) => { if (turn) sentBack.push(...evaluation.issues); return groupwise({ ...payload, repeatCandidates: [] }); });
+  const plan = await prepareComments(later.review, later.store, invoke, { fetchSource: sourceOf, discussions: discussionDigest(threads), posted: markersInThreads(threads) });
+  assert.deepEqual(payloads.map(p => p.existingDiscussions.map(thread => [thread.threadId, thread.alsoAt])), [[[51, ['/src/B.java:2', '/src/C.java:2']]]], 'The page names the places the thread lists.');
+  assert.deepEqual(sentBack, [], 'A listed place is no problem of a comment.');
+  assert.deepEqual([plan.comments.map(c => [c.findingId, c.path]), plan.skipped], [[['F-1', '/src/B.java'], ['F-2', '/src/C.java']], []]);
+});
+
+test('a list of other places under a heading with other words in its brackets is not read back, in any language', () => {
+  const marker = sign => `<!-- azpr-comment:${sign.repeat(32)} -->`, tail = `\n\n---\n${ATTRIBUTION}\n\n${marker('c')}\n\n${marker('e')}`;
+  for (const [language, words] of [['en', 'the same defect'], ['zh-TW', '同一個問題'], ['zh-CN', '同一个问题']]) {
+    const list = renderOtherPlaces([{ findingId: 'F-2', place: '/src/b.ts:30-34' }], language);
+    assert.ok(list.split('\n')[0].includes(words), language);
+    assert.deepEqual(listedPlaces(`Body.\n\n${list}${tail}`), ['/src/b.ts:30-34'], language);
+    assert.deepEqual(listedPlaces(`Body.\n\n${list.replace(words, 'withdrawn')}${tail}`), [], `${language}: another heading.`);
+  }
+});
+
+test('a grouping pass that stopped early is not continued in another session: the groups it named are used', async t => {
+  const { review, store } = await placedSetup(t, ['A', 'B', 'C', 'D', 'E', 'F'].map((file, i) => placed(`F-${i + 1}`, file)));
+  const { invoke, payloads } = stages(async payload => payload.commentWork.kind === 'group'
+    ? JSON.stringify({ status: 'CONTINUE', continuation: 'F-3 to F-6 remain.', groups: [{ findingIds: ['F-1', 'F-2'], reason: 'The same call.' }] }) : groupwise(payload));
+  const plan = await prepareComments(review, store, invoke, { fetchSource: sourceOf });
+  assert.equal(payloads.filter(p => p.commentWork.kind === 'group').length, 1, 'The grouping pass has one session.');
+  assert.deepEqual(plan.comments.map(c => c.findingIds ?? c.findingId), [['F-1', 'F-2'], 'F-3', 'F-4', 'F-5', 'F-6']);
+});
+
+test('the grouping pass has its findings inline with their evidence up to its own limit, which is above that of a page\'s inputs', async t => {
+  const { review, store } = await placedSetup(t, Array.from({ length: 10 }, (_, i) => placed(`F-${i + 1}`, `F${i}`, 'high', { evidence: 'e'.repeat(4800) })));
+  const { invoke, payloads } = stages(async payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload));
+  await prepareComments(review, store, invoke, { fetchSource: sourceOf });
+  const { findings } = payloads.find(p => p.commentWork.kind === 'group'), size = JSON.stringify(findings).length;
+  assert.ok(Array.isArray(findings), 'The findings are inline, never a reference the pass would have to read.');
+  assert.deepEqual([findings.length, findings.every(f => f.evidence.length === 4800), size > 40000 && size <= 60000], [10, true, true]);
+});
+
+test('the grouping pass is not asked about a finding whose only partner lies on lines the file does not have', async t => {
+  const high = ['A', 'B', 'C', 'D'].map((file, i) => placed(`F-${i + 1}`, file));
+  const passOf = async line => {
+    const { review, store } = await placedSetup(t, [...high, placed('F-5', 'E', 'medium'), placed('F-6', 'F', 'medium', { location: `head:/src/F.java:${line}` })]);
+    const { invoke, payloads } = stages(async payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload));
+    await prepareComments(review, store, invoke, { fetchSource: sourceOf });
+    return payloads.filter(p => p.commentWork.kind === 'group').map(p => p.findings.map(f => f.id));
+  };
+  assert.deepEqual(await passOf(2), [['F-1', 'F-2', 'F-3', 'F-4', 'F-5', 'F-6']]);
+  assert.deepEqual(await passOf(99), [['F-1', 'F-2', 'F-3', 'F-4']], 'F-6 has no such line, so F-5 has no partner left.');
+});
+
+test('publication does not go by the list in a posted comment: another comment that lists the same places is posted', async t => {
+  const findings = [placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'C')];
+  for (const options of [{}, { compare: true }, { automatic: true }]) {
+    const { review, store, azure } = await placedSetup(t, findings), { api, run, attempts } = publisher(azure);
+    // The same three places in one comment, which quotes one line of the first place or two.
+    const plan = async quoted => (await prepareComments(review, store, stages(async payload => {
+      const answer = JSON.parse(groupwise(payload));
+      return JSON.stringify({ ...answer, comments: answer.comments.map(item => ({ ...item, ...quoted })) });
+    }).invoke, { fetchSource: sourceOf })).comments;
+    const one = await plan({}), other = await plan({ endLine: 3, anchor: 'line two\nline three' });
+    assert.deepEqual([one, other].map(comments => comments.map(item => listedPlaces(item.content))), [[['/src/B.java:2', '/src/C.java:2']], [['/src/B.java:2', '/src/C.java:2']]]);
+    assert.notEqual(one[0].marker, other[0].marker);
+    const publish = comments => publishPlan({ run, review: { ...review, publication: new Map(), plan: { summary: null, skipped: [], comments } }, azure: api, attempts, ...options });
+    await publish(one);
+    const result = await publish(other);
+    assert.deepEqual([result.status, result.counts, azure.callsTo('createThread').length], ['POSTED', { VERIFIED: 1 }, 2], 'The places a posted comment lists skip nothing.');
+  }
 });

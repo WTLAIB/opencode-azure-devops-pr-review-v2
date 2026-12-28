@@ -12,6 +12,7 @@ import { commentAttribution } from '../src/attribution.mjs';
 import { parsePullRequestUrl } from '../src/azure.mjs';
 import { parseCommentRequest } from '../src/output.mjs';
 import { readable } from '../src/tui-model.mjs';
+import { planRepairPrompt } from '../src/comments.mjs';
 
 const target = parsePullRequestUrl('https://dev.azure.com/org/proj/_git/repo/pullrequest/7');
 const head = 'b'.repeat(40);
@@ -1546,4 +1547,20 @@ test('the adjustments a --since review took over with its findings are a person\
   assert.equal(adjustedByCommand({ ...taken, adjustments: { ...taken.adjustments, changes: [{ at: 'x', excluded: ['F-1'], severity: {} }] } }), true);
   assert.equal(adjustedByCommand({ ...taken, adjustments: { ...taken.adjustments, carried: '' } }), true);
   assert.equal(adjustedByCommand({ ...taken, adjustments: { excluded: ['F-1'], severity: {}, carried: '1234abcd' } }), true, 'A record without its list of changes is not the runtime\'s.');
+});
+
+
+test('the correction turn of a planning page lists each problem of the page on a line of its own', () => {
+  const r = review([finding('F-1'), finding('F-2')]);
+  const { issues } = evaluatePlanPage(answer([comment({ path: '/not/changed.ts' })]), { review: r, assigned: publishableFindings(r) });
+  assert.ok(issues.some(issue => /F-1: path .* is not a changed file/.test(issue)) && issues.some(issue => /missing: F-2\.$/.test(issue)), issues.join('\n'));
+  assert.deepEqual(planRepairPrompt(issues).split('\n').filter(line => line.startsWith('- ')), issues.map(issue => `- ${issue}`), 'The planner is told every problem.');
+});
+
+test('a location that the planner writes for another place is never used: the finding\'s own stands', () => {
+  const r = repeated();
+  const invented = combined(['F-1', 'F-2', 'F-3'], { otherPlaces: [{ findingId: 'F-2', place: '/src/invented.ts:99' }] });
+  const page = evaluatePlanPage(answer([invented]), { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2', 'F-3']], sources: shown }).result;
+  assert.deepEqual(page.comments.map(c => c.otherPlaces), [[{ findingId: 'F-2', place: '/src/b.ts:2-3' }, { findingId: 'F-3', place: '/src/a.ts:4' }]], 'Each other place is the location of its finding.');
+  assert.doesNotMatch(assemblePlan(r, [page]).comments[0].content, /invented/);
 });

@@ -6,6 +6,7 @@ import {
   reviewProvenance, provenanceReport, methodText, renderIncompleteDraft, renderReviewSummary, commentAttribution, coverageNote, enclose, renderOtherPlaces, stagesInOrder, stageName, sinceRecord, sinceText, roundOf, madeSince } from '../src/attribution.mjs';
 import { parseReviewRequest } from '../src/output.mjs';
 import { buildPanel, disclose } from '../src/tui-model.mjs';
+import { renderInterruptedReceipt } from '../src/attribution.mjs';
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -1368,4 +1369,32 @@ test('the command that reviews what was pushed since is written in one place: th
     for (const [key, value] of Object.entries(read)) assert.equal(parsed[key], value, `${text}: ${key}`);
     assert.equal(parsed.userContext, '');
   }
+});
+
+
+test('the receipt of an interrupted run lists the stages in the pipeline\'s order, however their sessions were created', () => {
+  const stage = (role, label, sessionID) => ({ role, label, sessionID, status: 'COMPLETE' });
+  const inOrder = [
+    stage('azpr-review-reviewer', 'pass 1/2 shard 2/12', 'ses_1'), stage('azpr-review-reviewer', 'pass 1/2 shard 10/12', 'ses_2'),
+    stage('azpr-review-reviewerb', 'pass 2/2 shard 1/12', 'ses_3'), stage('azpr-review-dedupe', '1/1', 'ses_4'), stage('azpr-review-rating', '', 'ses_5'),
+  ];
+  for (const created of [[...inOrder].reverse(), [...inOrder.slice(2), ...inOrder.slice(0, 2)]]) {
+    const receipt = renderInterruptedReceipt({ run: '12345678', mode: 'review', stages: created }, { saved: false }, { outputLanguage: 'en' });
+    assert.deepEqual([...receipt.matchAll(/^- azpr-.*; session=(\S+)$/gm)].map(match => match[1]), inOrder.map(s => s.sessionID));
+  }
+});
+
+test('a report says nothing of the unfinished work that the record\'s file coverage keeps: it names the files that the numbers leave out, and no more', () => {
+  const files = ['/a.ts', '/b.ts', '/c.ts'], passes = [{ pass: 1, files: ['/a.ts'] }, { pass: 2, files: ['/a.ts', '/b.ts'] }];
+  const gaps = [{ pass: 1, session: '1/1 pass 1', files, gaps: ['Callers of the changed method were not read.'] }];
+  for (const passesOf of [passes, passes.map(pass => ({ ...pass, files }))]) {
+    const report = (kept, language) => renderFinalReport(final('COMPLETE', { snapshot: { ...final().snapshot, files }, fileCoverage: { passes: passesOf, gaps: kept } }), language);
+    for (const language of ['en', 'zh-TW', 'zh-CN']) assert.equal(report(gaps, language), report([], language), 'The entries of unfinished work change nothing in the report.');
+  }
+});
+
+test('a long list of other places is as plain as a short one: a heading and one row for each place', () => {
+  const places = Array.from({ length: 30 }, (_, index) => ({ findingId: `F-${index + 2}`, place: `/src/f${index}.ts:${index + 1}` }));
+  assert.deepEqual(renderOtherPlaces(places, 'en').split('\n'),
+    ['**📍 Also at** (the same defect; fix these places with it):', ...places.map(({ findingId, place }) => `- \`${place}\` (${findingId})`)], 'Nothing is collapsed, left out or added.');
 });
