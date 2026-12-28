@@ -15,6 +15,7 @@ import {
   savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
+import { garbled } from './runtime-fixture.mjs';
 
 test('/pr-quick is the same review with its own models: one pass per shard, the rating, and comments in the same format', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'], settings: s => { quickSettings(s); s.workflow.shardFiles = 1; } });
@@ -1409,4 +1410,38 @@ test('the request hooks know a private session by its ID, not by the agent the h
   const said = await admissionAnswers(g, kept);
   assert.equal(said.context, EVERY_HOOK_REFUSED.context, 'The context hook went by the agent.');
   assert.equal(said['model.request'], EVERY_HOOK_REFUSED['model.request'], 'The model.request hook went by the agent.');
+});
+
+test('/pr-quick runs a pass for every entry of its list of reviewers, each with its own model', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.models.quick.reviewers = ['fixture/quick-a', 'fixture/quick-b', 'fixture/quick-a']; } });
+  assert.match(await f.command('pr-quick'), /\] COMPLETE;/);
+  const passes = [...f.sessions.values()].filter(session => ROLES[session.agent].format === 'initial').map(session => [session.agent, session.model.id]);
+  assert.deepEqual(passes.sort(), [['azpr-quick-reviewer', 'quick-a'], ['azpr-quick-reviewerb', 'quick-b'], ['azpr-quick-reviewerc', 'quick-a']], '/pr-quick left a reviewer pass out.');
+});
+
+test('a PARTIAL review hands nothing on: no comment step and no word of one follows its receipt, also with --publish', async t => {
+  const f = await fixture(t, { answer: garbled });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --publish`), /^\[AZPR [a-f0-9]{8}\] PARTIAL;/);
+  await noCommentStep(f);
+  assert.equal(f.azure.callsTo('createThread').length, 0);
+});
+
+test('a review that ends INCOMPLETE hands nothing on: no comment step and no word of one follows its receipt, also with --publish', async t => {
+  const f = await fixture(t);
+  f.context.model.list = async () => ({ data: [] });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --publish`), /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\nReason \(workflow\): [^\n]+ is unavailable in the host catalog/);
+  await noCommentStep(f);
+  assert.equal(f.azure.callsTo('createThread').length, 0);
+});
+
+test('automatic publication of a COMPLETE review whose findings all need more information posts nothing, not even a summary', async t => {
+  const f = await fixture(t, { settings: quickSettings, answer: ({ role, packet }) => ROLES[role].format === 'initial' ? completeAnswer(packet, [finding('F-1', '/never/read.java')]) : undefined });
+  const receipt = await f.command('pr-quick', `${f.azure.prUrl()} --publish`);
+  assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
+  const [saved] = await savedReviews(f);
+  assert.deepEqual(saved.final.dispositions.map(row => row.status), ['NEEDS_INFO']);
+  const step = await commentStep(f, receipt);
+  assert.equal(f.azure.callsTo('createThread').length, 0, 'A review without a finding to comment on was published.');
+  assert.match(step.skipped, /\] Automatic publication skipped: the review has no findings to comment on/);
+  assert.ok(![...f.sessions.values()].some(session => /comment-plan$/.test(session.agent)), 'No comments were planned.');
 });
