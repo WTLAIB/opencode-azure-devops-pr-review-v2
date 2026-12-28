@@ -2849,3 +2849,193 @@ test('R is posted; N, made with --since on it, plans around R\'s comments, posts
   // What was sent is the summary of a plan with other comments, as for any review whose plan changed: no comment.
   assert.deepEqual(azure.callsTo('createThread').slice(6).map(call => Boolean(call.body.threadContext)), [false]);
 });
+
+test('what is said beside a packed value names its pages and the native read tool', async t => {
+  const { store } = await privateStore(t);
+  const packed = await store.pack({ list: 'p'.repeat(5000) }, 100);
+  assert.equal(await store.read(packed.azprData), JSON.stringify({ list: 'p'.repeat(5000) }, null, 2));
+  assert.match(packed.instruction, /\bpages with the native read tool\b/, 'A model is sent to the pages, and to no other tool.');
+});
+
+test('the index of a review\'s saved observations has rows that the host\'s read returns whole, however long its own lines are', async t => {
+  const { store } = await privateStore(t);
+  // Arguments just short enough to stand in the index as they are, so that its own lines are longer than a row may be.
+  const observations = await Promise.all([0, 1, 2].map(index => captureObservation(store, 'azpr_read_file', { path: `/src/file-${index}.ts`, note: 'n'.repeat(1900) }, `output ${index}`)));
+  const index = await observationIndex(store, observations), text = await store.read(index), pages = await readFile(index.pages, 'utf8');
+  assert.ok(text.trimEnd().split('\n').every(line => line.length > ROW_CHARACTERS), 'Every line of the index itself is too long for a row.');
+  assert.ok(pages.split('\n').every(row => row.length <= ROW_CHARACTERS), 'A row of the index is longer than a row may be.');
+  assert.equal(pages, writtenPages(text));
+});
+
+test('one text has one layout of pages, whatever format it is put as', async t => {
+  const { store } = await privateStore(t);
+  const lines = name => Array.from({ length: 80 }, (_, i) => JSON.stringify({ name, line: i, text: 'one JSON value per line' })).join('\n') + '\n';
+  for (const formats of [['text', 'jsonl', 'json'], ['jsonl', 'json', 'text']]) {
+    const text = lines(formats.join()), first = await store.put(text, formats[0]), file = await inode(first.pages);
+    for (const format of formats) {
+      assert.deepEqual(await store.put(text, format), { ...first, format });
+      assert.equal(await readFile(first.pages, 'utf8'), writtenPages(text), `${format} after ${formats[0]}: the one layout`);
+      assert.equal(await inode(first.pages), file, `${format} after ${formats[0]}: the pages are not written again`);
+    }
+  }
+});
+
+test('the first put of a value writes its pages, under both names, before its object', linked, async t => {
+  const { store } = await privateStore(t);
+  const value = `put for the first time ${'f'.repeat(5000)}`, file = join(store.directory, 'objects', `${createHash('sha256').update(value).digest('hex')}.txt`);
+  const there = path => readFile(path, 'utf8').catch(error => error.code), found = [];
+  const restore = replaced(t, fileSystem, 'writeFile', writing => async (path, ...rest) => {
+    if (path === file) found.push([await there(`${file}.rows.jsonl`), await there(`${file}.pages.jsonl`)]);
+    return writing(path, ...rest);
+  });
+  try { await store.put(value); } finally { restore(); }
+  assert.deepEqual(found, [[writtenPages(value), writtenPages(value)]], 'Both are there when the object is written.');
+  assert.equal(await readFile(file, 'utf8'), value);
+});
+
+test('a sound object without a file of the earlier name gets one when its value is handed out', linked, async t => {
+  const { store } = await privateStore(t);
+  const value = `saved without the earlier name ${'e'.repeat(5000)}`, reference = await store.put(value);
+  // Without either pages file, and with this version's alone.
+  for (const pages of [null, writtenPages(value)]) {
+    await leave(reference.pages, pages);
+    await leave(earlierPages(reference), null);
+    assert.deepEqual(await store.handed(reference), reference);
+    assert.equal(await readFile(earlierPages(reference), 'utf8').catch(error => error.code), writtenPages(value), 'The rows are there under the earlier name.');
+    assert.equal(await inode(earlierPages(reference)), await inode(reference.pages), 'As a link.');
+  }
+});
+
+test('a value is ready whatever error says that no link can be made', async t => {
+  const { store } = await privateStore(t);
+  let code, refused = 0;
+  replaced(t, fileSystem, 'link', () => async () => { refused++; throw Object.assign(new Error('no link'), { code }); });
+  // EPERM is what Linux gives for a file system without hard links; the others are a file with too many links, no
+  // support for the call, a refusal, and a full disk.
+  for (code of ['EPERM', 'EMLINK', 'EOPNOTSUPP', 'ENOTSUP', 'ENOSYS', 'EACCES', 'ENOSPC']) {
+    const value = `${code} ${'n'.repeat(5000)}`, before = refused;
+    const reference = await store.put(value).catch(error => assert.fail(`${code}: the put failed: ${error.message}`));
+    await rm(reference.pages);
+    assert.deepEqual(await store.handed(reference), reference, `${code}: the value is handed out`);
+    assert.deepEqual([await readFile(reference.file, 'utf8'), await readFile(reference.pages, 'utf8'), refused > before], [value, writtenPages(value), true], code);
+  }
+});
+
+test('where a row ends is the layout of the pages\' name, for a line break at any place in a row', () => {
+  const ends = (at, fill) => pageRows(`${fill.repeat(at)}\n${fill.repeat(ROW_CHARACTERS)}`).map(row => JSON.parse(row).end);
+  // The first row of this text takes more than 1,800 characters where no line break ends it.
+  assert.ok(ends(850, 'a')[0] > 1800, 'A line break before the middle of a row does not end it.');
+  assert.equal(ends(1000, 'a')[0], 1001, 'One after the middle does.');
+  const places = ['a', '"'].map(fill => Array.from({ length: ROW_CHARACTERS }, (_, at) => ends(at, fill)));
+  assert.equal(createHash('sha256').update(JSON.stringify(places)).digest('hex'), '7d3c32aa8a41a457347575e989fa1f1095b3605caf4d8d40572f87dd1618a0b8',
+    'The rows of a `.rows.jsonl` file no longer end where this version ends them: give the pages of another layout another name.');
+});
+
+test('how a character is written in a row is the layout of the pages\' name, for every character', () => {
+  // As they are, where JSON leaves the choice.
+  assert.equal(pageRows('\u2028\u2029\u007f\ufffd/é').join('\n'), '{"start":0,"end":6,"text":"\u2028\u2029\u007f\ufffd/é"}');
+  // Every UTF-16 unit but the surrogates, which a value holds in pairs only, and one pair.
+  const units = Array.from({ length: 0x10000 }, (_, unit) => unit).filter(unit => unit < 0xd800 || unit > 0xdfff);
+  const every = `${units.map(unit => String.fromCharCode(unit)).join('')}🙂`;
+  assert.equal(createHash('sha256').update(writtenPages(every)).digest('hex'), '0e144d93d5a6bb198809d0c3b79ffe11eb8eee2e1bbfb7ac790b3ebcf628d53d',
+    'The rows of a `.rows.jsonl` file no longer write a character as this version does: give the pages of another layout another name.');
+});
+
+// A review of one finding with twenty-one saved observations of its file, the last of which holds the line its
+// comment quotes, and the store that a stopped run is planned with: `stop` is called at the first look of `method`.
+async function stoppedAtFirstLook(t, method, stop) {
+  const { review, store } = await setup(t, [finding('F-1')]);
+  review.toolText.unshift(...await Promise.all(Array.from({ length: 20 }, (_, i) => captureObservation(store, 'azpr_read_diff', { path: '/src/Main.java', version: head, context: i }, `diff window ${i}\n`))));
+  const looked = [], put = [];
+  return { review, looked, put, store: { ...store,
+    async [method](reference) { looked.push(reference.sha256); stop(); return store[method](reference); },
+    put(text, format) { put.push(format); return store.put(text, format); } } };
+}
+const readyPlanner = () => stages(async payload => JSON.stringify({ status: 'READY', comments: payload.findings.map(f => comment(f.id)), skipped: [] })).invoke;
+
+test('a run that is stopped while a page\'s comments are checked reads no further saved observation', async t => {
+  let running = true;
+  const { review, store, looked } = await stoppedAtFirstLook(t, 'read', () => { running = false; });
+  await prepareComments(review, store, readyPlanner(), { active: () => running });
+  assert.equal(looked.length, 8, 'The batch that was under way, of twenty-one values.');
+});
+
+test('a run that is stopped while the planner\'s index of saved observations is made looks at no further one and writes no index', async t => {
+  let running = true;
+  const { review, store, looked, put } = await stoppedAtFirstLook(t, 'handed', () => { running = false; });
+  await prepareComments(review, store, readyPlanner(), { active: () => running });
+  assert.equal(looked.length, 8, 'The batch that was under way, of twenty-one values.');
+  assert.deepEqual(put.filter(format => format === 'jsonl'), [], 'No index was written.');
+  // The same review in a run that goes on: every value, and the index.
+  running = true;
+  const whole = await stoppedAtFirstLook(t, 'handed', () => {});
+  await prepareComments(whole.review, whole.store, readyPlanner(), { active: () => running });
+  assert.deepEqual([whole.looked.length, whole.put.filter(format => format === 'jsonl').length], [21, 1]);
+});
+
+test('what a planning page\'s sessions read is handed to its continuation without being looked at again', async t => {
+  const { review, store } = await setup(t, [finding('F-1'), finding('F-2')]);
+  const files = new Set(), looked = [];
+  const { invoke, payloads } = stages(async payload => {
+    if (payload.continuation) return JSON.stringify({ status: 'READY', comments: [comment('F-2')], skipped: [] });
+    // As the runtime keeps what a planner session read: each result is a value that this run has put.
+    review.commentEvidence = await Promise.all([1, 2, 3].map(async offset => ({ sessionID: 'ses_1', page: 1, tool: 'azpr_read_file', input: { path: '/src/Main.java', offset }, result: await store.object({ output: `offset ${offset}` }) })));
+    for (const { result } of review.commentEvidence) for (const path of [result.file, result.pages, earlierPages(result)]) files.add(path);
+    return JSON.stringify({ status: 'CONTINUE', comments: [comment('F-1')], skipped: [], continuation: 'F-2 is still to check.' });
+  });
+  // Whatever looks at a value reads its files.
+  const restore = replaced(t, fileSystem, 'readFile', reading => (path, ...rest) => { if (files.has(path)) looked.push(path); return reading(path, ...rest); });
+  try { await prepareComments(review, store, invoke); } finally { restore(); }
+  assert.equal(payloads.length, 2);
+  assert.deepEqual((await store.read(payloads[1].workEvidence)).trim().split('\n').map(row => JSON.parse(row)), review.commentEvidence, 'Each is listed.');
+  assert.deepEqual(looked, [], 'None of their files was read again.');
+});
+
+test('a lone surrogate in the pages of an earlier version is replaced when a value is taken from them', async t => {
+  const { store } = await privateStore(t);
+  // 0.5.0 wrote the pages from the text as it was given: they can hold what the object cannot.
+  const given = `half a pair \uD83D in a saved output ${'h'.repeat(5000)}`, kept = given.replace('\uD83D', '\uFFFD');
+  const reference = await store.put(given);
+  await rm(reference.file);
+  await rm(reference.pages);
+  await leave(earlierPages(reference), earlierRows(given));
+  assert.ok(!JSON.parse((await readFile(earlierPages(reference), 'utf8')).split('\n')[0]).text.isWellFormed(), 'The earlier pages hold the surrogate.');
+  assert.equal(await store.read(savedEarlier(reference)), kept, 'The value is the text a file can hold.');
+  assert.deepEqual([await readFile(reference.file, 'utf8'), await readFile(reference.pages, 'utf8')], [kept, writtenPages(kept)], 'Object and pages are one value.');
+});
+
+test('a private file that is damaged is replaced in one step: what is written gets its name by one rename, and the name is never removed or written over', async t => {
+  const { store } = await privateStore(t);
+  const text = 'z'.repeat(9000), value = await store.put(text);
+  /** What `act` does to the file at `path`, which holds `damaged` before it. */
+  const steps = async (path, damaged, act) => {
+    await writeFile(path, damaged);
+    const right = path === value.file ? text : writtenPages(text), seen = [];
+    const restores = [
+      // A write that only makes a new file (`wx`) leaves one that is there as it is.
+      replaced(t, fileSystem, 'writeFile', original => (to, content, options) => { if (to === path && options?.flag !== 'wx') seen.push('written over'); return original(to, content, options); }),
+      replaced(t, fileSystem, 'rm', original => (gone, options) => { if (gone === path) seen.push('removed'); return original(gone, options); }),
+      replaced(t, fileSystem, 'rename', original => async (from, to) => {
+        if (to === path) seen.push(await readFile(from, 'utf8') === right && await readFile(path, 'utf8') === damaged ? 'renamed whole' : 'renamed in part');
+        return original(from, to);
+      }),
+    ];
+    try { await act(); } finally { for (const restore of restores.reverse()) restore(); }
+    assert.equal(await readFile(path, 'utf8'), right);
+    return seen;
+  };
+  assert.deepEqual(await steps(value.pages, 'cut', () => store.handed(value)), ['renamed whole'], 'the pages of a value');
+  assert.deepEqual({ put: await steps(value.file, 'cut', () => store.put(text)), read: await steps(value.file, 'cut', () => store.read(value)) },
+    { put: ['renamed whole'], read: ['renamed whole'] }, 'an object, by a put and by a read that has it from its pages');
+});
+
+test('a store that holds a value which cannot be made ready is opened all the same, and hands out its other values', async t => {
+  const { store: first } = await privateStore(t);
+  const sound = await first.put('x'.repeat(5000)), damaged = await first.put('z'.repeat(9000));
+  await leave(damaged.file, 'z'.repeat(4000));
+  await leave(damaged.pages, null);
+  await leave(earlierPages(damaged), null);
+  let store;
+  await assert.doesNotReject(async () => { store = await createCommentData({ directory: first.directory }); }, 'Opening a store never fails for one value.');
+  assert.deepEqual([await store.handed(damaged), await store.handed(sound), await store.read(sound)], [undefined, sound, 'x'.repeat(5000)]);
+});
