@@ -14,6 +14,7 @@ import {
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 import { partialAnswer } from './runtime-fixture.mjs';
+import { COMMANDS } from '../src/config.mjs';
 
 test('a private role gets AZPR\'s instructions and the host\'s date and environment; what the host collects for the conversation\'s place stays out, and its own load of instruction files ends no turn', async t => {
   const load = instructionLoad();
@@ -1037,4 +1038,33 @@ test('a request refused because the turn\'s prompt is no longer among the messag
   } });
   assert.match(await f.command('pr-quick'), QUICK_COMPLETE);
   assert.deepEqual(seen, [['ran', 'ran', true], [CLOSED_TURN, NO_TOOL_ANSWER, false], ['ran', 'ran', true]]);
+});
+
+
+test('every command that the runtime registers is one of the names that are stopped as text, beside those of the setup and of the terminal part', async t => {
+  assert.deepEqual([...COMMAND_NAMES].sort(), [...Object.keys(COMMANDS), 'pr-setup', 'pr-panel'].sort(), 'A command of the runtime is missing from the names, or a name belongs to no command.');
+  const f = await fixture(t), registered = [...f.commands.keys()];
+  assert.ok(registered.includes('pr-review'));
+  assert.deepEqual(registered.filter(name => !COMMAND_NAMES.includes(name)), [], 'These commands are registered and would reach a model as text.');
+});
+
+test('the URL of a PR that a person sends without a command is their own prompt, alone or with a question', async t => {
+  const f = await fixture(t), url = f.azure.prUrl(), refused = [];
+  for (const text of [url, `${url}\n`, `${url}?_a=files`, `${url} What does this PR change?`, `${url}\n\nPlease review it.`, `Review ${url}`]) {
+    await f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text } }).catch(() => refused.push(text));
+  }
+  assert.deepEqual(refused, [], 'These texts are no command of AZPR\'s and were refused.');
+  assert.deepEqual(f.notices.filter(notice => notice.sessionID === 'ordinary'), [], 'Nothing is said about them.');
+});
+
+test('every prompt of a run has a nonce of its own: no two turns share one, in one session or in two', async t => {
+  const prompts = [];
+  // Each reviewer's first answer has a finding without a location, so that its session has a correction turn.
+  const f = await fixture(t, { files: ['/src/Main.java'], answer: input => input.role.includes('reviewer') && !input.turn ? unplacedAnswer(input) : undefined,
+    during({ session, turn }) { prompts.push({ session: session.id, turn, nonce: session.history.findLast(message => message.type === 'user').metadata.azprGrant }); } });
+  assert.match(await f.command(), COMPLETE);
+  for (const turn of [0, 1]) assert.ok(new Set(prompts.filter(prompt => prompt.turn === turn).map(prompt => prompt.session)).size >= 2, `Two sessions have a turn ${turn}.`);
+  assert.equal(prompts.length, f.prompts().length);
+  assert.ok(prompts.every(prompt => typeof prompt.nonce === 'string' && prompt.nonce));
+  assert.equal(new Set(prompts.map(prompt => prompt.nonce)).size, prompts.length, `Two prompts of the run share a nonce: ${JSON.stringify(prompts)}`);
 });

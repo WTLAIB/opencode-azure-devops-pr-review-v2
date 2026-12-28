@@ -16,6 +16,8 @@ import {
 import { replaced } from './replaced.mjs';
 import { renderOtherPlaces } from '../src/attribution.mjs';
 import { commentAttribution } from '../src/attribution.mjs';
+import { instructionLoad } from './runtime-fixture.mjs';
+import { placeSystem } from './runtime-fixture.mjs';
 
 test('planning gets runtime-read discussions and source; transient thread reads are retried and logged', async t => {
   const f = await fixture(t);
@@ -1575,4 +1577,120 @@ test('the hooks of a summary and a generation call no accessor that stands in th
     await f.emit('session', kind, { sessionID: 'ordinary', agent: 'build', system: [], messages: [], get tools() { asked++; return { read: {}, azpr_read_file: {} }; } });
     assert.equal(asked, 0, `${kind}: the event's tools were read as a property.`);
   }
+});
+
+
+test('the answer of a planning page whose work was given up is taken as its last: the page is READY with what is wrong with the answer, not failed', async t => {
+  const files = ['/src/A.java', '/src/B.java', '/src/C.java'], reviewers = findingPerFile(files), stopping = deferred();
+  let failing;
+  const f = await fixture(t, { files,
+    answer(input) {
+      if (input.role !== 'azpr-review-comment-plan' || input.packet.commentWork.kind !== 'plan') return reviewers(input);
+      if (input.packet.commentWork.page === 1) return 'This is no JSON.';
+      failing = input.session.id;
+      return { $provider: 401 };
+    },
+    // The stage has said that page 2 failed for good before it stops that page's session.
+    interrupting(sessionID) { if (sessionID === failing) stopping.resolve(true); },
+    async during({ role, packet }) {
+      if (role === 'azpr-review-comment-plan' && packet.commentWork.kind === 'plan' && packet.commentWork.page === 1) assert.ok(await within(stopping.promise), 'Page 2 failed while page 1 was running.');
+    } });
+  await f.command();
+  const receipt = await f.command('pr-comment', '');
+  assert.match(receipt, /\] INCOMPLETE/);
+  const page = (await stageRecords(receipt)).find(stage => stage.stage === 'comment-plan' && stage.commentWork.kind === 'plan' && stage.commentWork.page === 1);
+  assert.deepEqual([page.status, page.error, page.repairs?.length, page.unresolvedIssues], ['READY', undefined, undefined, ['Your answer could not be used: no JSON object was found.']], 'The answer that was there was taken, uncorrected.');
+});
+
+test('a stopped tool call aborts its own request for a listing of one level, which no other call waits for', async t => {
+  const azure = fakeAzure({ files: ['/src/Main.java', '/lib/Other.java'] }), send = azure.fetch, arrived = deferred();
+  const oneLevel = query => query.get('scopePath') === '/lib' && query.get('recursionLevel') === 'OneLevel';
+  let request, outcome;
+  azure.fetch = (url, init = {}) => { if (oneLevel(new URL(url).searchParams)) request = init; return send(url, init); };
+  const f = await fixture(t, { azure, async during({ session, role, turn, invoke }) {
+    if (turn || role !== 'azpr-review-reviewerb') return;
+    // The listing is never answered: only the stop can end it.
+    azure.state.fail.items = call => { if (oneLevel(new URLSearchParams(call.query))) { arrived.resolve(); return new Promise(() => {}); } };
+    const controller = new AbortController();
+    const stopped = invoke(session, 'azpr_list_files', { path: '/lib' }, { signal: controller.signal }).then(() => 'returned', error => error.message);
+    await within(arrived.promise);
+    const before = request?.signal.aborted;
+    controller.abort(new Error('Fixture: the host stopped the call'));
+    outcome = { ended: await within(stopped, 1000), before, after: request?.signal.aborted };
+    delete azure.state.fail.items;
+  } });
+  assert.match(await f.command(), COMPLETE);
+  assert.match(String(outcome.ended), /the host stopped the call/);
+  assert.deepEqual([outcome.before, outcome.after], [false, true], 'The request for the listing was aborted with the call.');
+});
+
+test('no private session may compact, whatever its role: reviewers, the check of earlier findings, the duplicate check, the rating, the grouping pass and the planning pages', async t => {
+  const files = ['/src/A.java', '/src/B.java', '/src/C.java'], reviewers = findingPerFile(files), asked = new Map();
+  const f = await fixture(t, { files, answer: input => ROLES[input.role].format === 'fix-check' ? undefined : reviewers(input), async during({ session, role, packet, turn, emit }) {
+    if (turn) return;
+    const outcome = await emit('session', 'model.request', { sessionID: session.id, agent: role, model: structuredClone(session.model), kind: 'compaction' }).then(() => 'allowed', error => error.message);
+    const name = packet.commentWork ? `${role} (${packet.commentWork.kind})` : role;
+    asked.set(name, [...(asked.get(name) ?? []), outcome]);
+  } });
+  await f.command();
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  // A review made with --since after a push also checks the earlier findings.
+  f.azure.push({ head: 'e'.repeat(40), sources: { '/src/B.java': 'a changed first line\n' } });
+  await f.command('pr-review', `${f.azure.prUrl()} --since`);
+  const ran = [...new Set([...f.sessions.values()].map(session => session.agent))];
+  assert.deepEqual([...new Set(ran.map(role => ROLES[role].format))].sort(), [...new Set(Object.values(ROLES).map(spec => spec.format))].sort(), 'The fixture ran every kind of private session.');
+  assert.ok(asked.has('azpr-review-comment-plan (group)') && asked.has('azpr-review-comment-plan (plan)'), 'Both kinds of comment planning asked.');
+  for (const [name, outcomes] of asked) for (const outcome of outcomes) assert.match(outcome, /^\[AZPR\] Private review compaction is not authorized/, `${name}: a compaction was not refused.`);
+});
+
+test('a session that is being deleted refuses /pr-stop and a command\'s help as well', async t => {
+  const deleting = deferred(), stalled = deferred();
+  t.after(() => stalled.resolve());
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, removeTimeoutMs: 60000,
+    // The deletion of the second pass's session stalls, so commands can be typed there while it is under way.
+    async remove(sessionID) { if (f.sessions.get(sessionID)?.agent === 'azpr-review-reviewerb') { deleting.resolve(sessionID); await stalled.promise; } } });
+  const reviewing = f.command(), sessionID = await within(deleting.promise);
+  assert.ok(sessionID, 'The cleanup reached the session of the second pass.');
+  const typed = (command, text) => f.commands.get(command).execute({ sessionID, prompt: { text }, delivery: 'steer' }).then(() => 'answered', error => error.message);
+  const outcomes = { stop: await typed('pr-stop', ''), commentHelp: await typed('pr-comment', '--help'), stopHelp: await typed('pr-stop', '--help') };
+  stalled.resolve();
+  assert.match(await reviewing, COMPLETE);
+  assert.match(outcomes.stop, /This reviewer session is being deleted/, '/pr-stop is refused there.');
+  assert.match(outcomes.commentHelp, /This reviewer session is being deleted/, 'The help of /pr-comment is refused there.');
+  assert.match(outcomes.stopHelp, /This reviewer session is being deleted/, 'The help of /pr-stop is refused there.');
+});
+
+test('the summaries and generations of an ordinary session keep their system parts and messages; only AZPR\'s tools are taken out', async t => {
+  const f = await fixture(t);
+  for (const kind of ['compaction', 'generate']) {
+    const messages = () => [{ id: 'msg_1', role: 'user', content: [{ type: 'text', text: 'How does the guard work?' }] }, instructionLoad()];
+    const event = await f.emit('session', kind, { sessionID: 'ordinary', agent: 'build', system: placeSystem(), messages: messages(), tools: { read: {}, azpr_read_file: {} } });
+    assert.deepEqual(event.system, placeSystem(), `${kind}: the system parts stay, the instructions of its place among them.`);
+    assert.deepEqual(event.messages, messages(), `${kind}: the messages stay.`);
+    assert.deepEqual(Object.keys(event.tools), ['read'], kind);
+  }
+});
+
+test('a grouping pass that is told to finish runs no tool either, where a list that could not be emptied still offers them', async t => {
+  const files = ['/src/A.java', '/src/B.java', '/src/C.java'], reviewers = findingPerFile(files);
+  let offered, calls;
+  const f = await fixture(t, { files, answer: input => reviewers(input) ?? repeating(input), async during({ session, role, packet, turn, emit, invoke }) {
+    if (role !== 'azpr-review-comment-plan' || turn || packet.commentWork.kind !== 'group') return;
+    const request = async tools => {
+      const event = { sessionID: session.id, agent: role, model: structuredClone(session.model), system: [], messages: f.project(session.history), tools };
+      await emit('session', 'context', event);
+      await emit('session', 'model.request', { sessionID: session.id, agent: role, model: structuredClone(session.model), kind: 'primary' });
+      return event;
+    };
+    // Eleven more steps of the turn: the request after them is told to finish.
+    for (let step = 0; step < 11; step++) await request({ azpr_read_file: {}, read: {} });
+    offered = await request(Object.freeze({ azpr_read_file: {}, read: {} }));
+    calls = [];
+    for (const [tool, input] of [['read', { filePath: 'notes.md' }], ['azpr_read_file', { path: '/src/A.java' }]]) calls.push(await invoke(session, tool, input).then(() => 'ran', error => error.message));
+  } });
+  await f.command();
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  assert.match(offered.system[0].text, /^Finish the grouping now; tools are unavailable for this response\./);
+  assert.deepEqual(Object.keys(offered.tools), ['azpr_read_file', 'read'], 'The list still offers them.');
+  assert.deepEqual(calls, Array(2).fill('[AZPR] Tools are unavailable for this response.'), 'Neither tool was run.');
 });
