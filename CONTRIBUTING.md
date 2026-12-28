@@ -31,10 +31,10 @@ npm run check
 npm test
 ```
 
-Read [AGENTS.md](AGENTS.md) for the design rules and change-specific checks,
-and the file under `docs/rules/` of each area your change touches, which it
-lists. Add a focused regression test when fixing behavior, and update the
-relevant documentation when it changes.
+Read [AGENTS.md](AGENTS.md) for the design rules, and the file under
+`docs/rules/` of each area your change touches, which it lists. Add a focused
+regression test when fixing behavior, and update the relevant documentation
+when it changes.
 
 Changes to hooks, sessions, tools, Azure access or publication also need the
 `host-v2-smoke` run, fresh and with `--replace`, and the
