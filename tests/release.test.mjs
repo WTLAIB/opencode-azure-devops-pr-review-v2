@@ -613,3 +613,14 @@ test('every host fixture under tests/ is run by CONTRIBUTING\'s list and by a jo
     assert.deepEqual(files.filter(file => !run.has(file)), [], `${path} runs every host fixture that is there.`);
   }
 });
+
+test('npm run check runs each of its checks and stops at the first that fails; npm test runs every test file', () => {
+  assert.deepEqual(pkg.scripts.check.split(' && '), [
+    'for f in src/*.mjs src/*.js server.js scripts/*.mjs; do node --check "$f" || exit 1; done',
+    'node scripts/check-names.mjs src/*.mjs src/tui-view.jsx src/plugin.js server.js scripts/*.mjs tests/*.mjs',
+    'node scripts/check-rules.mjs',
+    'sh -n install.sh',
+    'sh -n uninstall.sh',
+  ]);
+  assert.equal(pkg.scripts.test, 'node --test tests/*.test.mjs');
+});
