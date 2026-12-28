@@ -580,3 +580,8 @@ test('AGENTS.md is no longer than what an agent is handed of it, it and the rule
     ['a file under another title', /setup\.md does not open with/, new Map([...files, ['setup.md', setup.replace('# Setup\n', '# Set up\n')]])],
   ]) finds(what, problem, agents, rules);
 });
+
+test('no condition decides whether a pushed release tag publishes: neither the job nor a step of it has one', () => {
+  const conditions = read('.github/workflows/publish.yml').split('\n').filter(line => /^\s*(?:- +)?(["']?)if\1\s*:/.test(line));
+  assert.deepEqual(conditions, [], 'A condition can keep a pushed tag from publishing, or skip a step on the way.');
+});
