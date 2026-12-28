@@ -1014,9 +1014,13 @@ set when a comment command selects a review, also one that answers at once
 comment run has ended, after the cleanup of its sessions and next to its
 receipt. The review whose receipt arrived last is therefore the current one,
 also when that cleanup waited for OpenCode while a person used another review.
-Every write of a review's record, and its removal on eviction, goes through one
-queue per review (`createReviewWrites`), so two writes of a record never
-overlap and an earlier one never lands after a later one. A selection is
+Every write of a review's record, and its removal when the process evicts it,
+goes through one queue per review (`createReviewWrites`), so two writes of a
+record never overlap and an earlier one never lands after a later one. The
+pass over the disk that ends an eviction (`enforceLimit`) is outside that
+queue: it removes the records beyond the limit that no command of the process
+works on, those of other processes among them
+([what follows from that](#a-runs-sessions-and-their-deletion)). A selection is
 saved by a write that reads the review when it starts: a choice made before it
 starts is carried by it, and a choice made while it writes gets a write of its
 own after it, so the record ends with the last choice even when commands
@@ -1187,11 +1191,18 @@ no session is forgotten and none is taken from a command that needs it:
   run, a comment run's last steps, and after a review the cleanup of its
   sessions, the delivery of its receipt and the start of the comment step it
   hands on. Nor is a review evicted while a command answers in one of its
-  sessions. This holds in the process and on disk; what waited is evicted
-  when the next review completes. The same holds for an unfinished review's
-  record of kept sessions, which later runs do not release before its command
-  has ended. A save of a review that was evicted is refused instead of
-  bringing its record back.
+  sessions. This holds in the process and on disk for that process's own
+  commands; what waited is evicted when the next review completes. The same
+  holds for an unfinished review's record of kept sessions, which later runs
+  do not release before its command has ended. A save of a review that the
+  process evicted is refused instead of bringing its record back. Processes
+  that share a state directory know nothing of each other's reviews and
+  commands, and the limit counts every record on disk: one process's
+  eviction can remove the record and the private data of a review that
+  another process still holds, or that it holds itself where the disk has
+  reviews it does not know. The holder goes on with what it has in memory,
+  and its next save writes the record back, now naming private data that is
+  gone, until a later eviction or a start removes it again.
 - A session leaves the records only when it is gone: OpenCode confirmed its
   deletion, or answered the deletion or a read of it with its error for a
   session that does not exist (`isSessionNotFound` in `host.mjs`, which knows
