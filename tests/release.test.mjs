@@ -541,10 +541,10 @@ test('AGENTS.md is no longer than what an agent is handed of it, it and the rule
   assert.ok(row?.includes('`setup.mjs`'), 'The row the changes below are made to.');
   const start = agents.indexOf(AREA_TABLE), table = agents.slice(start, agents.indexOf('\n\n', start));
   assert.ok(start >= 0 && table.endsWith(row), 'The table, whose last row is that one.');
-  // A link to that area's file after the table.
-  const link = '](docs/rules/setup.md)', last = agents.lastIndexOf(link);
-  assert.ok(last > start + table.length, 'A link to a rule file outside the table.');
-  const linked = to => `${agents.slice(0, last)}](${to})${agents.slice(last + link.length)}`;
+  // A link after the table, as one to that area's file would stand there: in order as it is, and found where it is
+  // changed below. AGENTS.md itself needs no such link.
+  const linked = to => `${agents}\nSee [Setup](${to}).\n`;
+  assert.deepEqual(areaProblems(linked('docs/rules/setup.md'), files, sources, exists), [], 'A link to a rule file outside the table.');
   const finds = (what, problem, text, rules = files) => {
     const problems = areaProblems(text, rules, sources, exists);
     assert.ok(text !== agents || rules !== files, `${what}: the change was made`);
