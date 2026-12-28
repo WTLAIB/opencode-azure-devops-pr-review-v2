@@ -1288,3 +1288,89 @@ test('a session that only a session record or the record of a run names makes no
   assert.deepEqual(said, Object.fromEntries(Object.keys(named).map(record => [record, refused])), 'The hooks refuse every session that a record names.');
   assert.deepEqual(await answers('ordinary'), { context: 'admitted', 'model.request': 'admitted', 'execute.before': 'admitted' }, 'A session that no record names runs as it always did.');
 });
+
+// `/pr-comment --list` typed in a session, as a promise.
+const listTypedIn = (f, sessionID) => f.commands.get('pr-comment').execute({ sessionID, prompt: { text: '--list' }, delivery: 'steer' });
+const removedSessions = f => f.calls.filter(call => call.kind === 'remove').map(call => call.sessionID);
+
+test('a comment run\'s receipt says too that a session of it was prompted while no write named it', async t => {
+  let refusing = false;
+  const f = await fixture(t, { files: ['/src/Main.java'], async runRecordHook(kind) {
+    if (kind === 'write' && refusing) { refusing = false; throw new Error('Fixture planner write failed'); }
+  } });
+  const review = reviewId(await f.command());
+  refusing = true;
+  const preview = await f.command('pr-comment', review);
+  assert.equal(refusing, false, 'A write of the comment run failed.');
+  assert.match(preview, /\] PREVIEW; source review=/);
+  assert.match(preview, /\nRecord notice: a session of this run was prompted before a write of the run's record named it \(Fixture planner write failed\), so had OpenCode ended then, that session would not have been dealt with after the restart\.\n/, 'The receipt of a comment run left its record notice out.');
+});
+
+test('the claim of a run carries the identity of the loader that made it, so that another loader leaves the run to it', async t => {
+  const { first } = await leave(t, directory => [leftRun(directory, 'eeee0a01')]);
+  const { entered, release, pause } = gate(t);
+  const settings = s => { s.debug.enabled = false; };
+  // The first loader has claimed the run and is held while it deletes the run's session.
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings, remove: pause });
+  assert.notEqual(await within(entered.promise.then(() => 'held')), undefined, 'The first loader deletes the session of the run.');
+  const [claim, ...others] = await runFiles(g);
+  assert.deepEqual(others, []);
+  const claimant = JSON.parse(Buffer.from(/^eeee0a01\.claim\.([A-Za-z0-9_-]+)\.json$/.exec(claim)[1], 'base64url').toString('utf8'));
+  assert.deepEqual(claimant, processIdentity(), 'The claim names another process than the loader that made it.');
+  const h = await fixture(t, { directory: first.directory, azure: first.azure, settings });
+  await h.cleanup();
+  assert.deepEqual([interruptedReceipts(h).length, removedSessions(h), await runFiles(h)], [0, [], [claim]], 'The second loader took the run from the first.');
+  release.resolve();
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  await g.cleanup();
+  assert.deepEqual(await runFiles(g), []);
+});
+
+test('a session that a recovery deletes takes no command from before its deletion is asked for, and none after OpenCode refused it', async t => {
+  const { first } = await leave(t, directory => [leftRun(directory, 'eeee0a02')]);
+  const { entered, release, pause } = gate(t);
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; },
+    async remove() { await pause(); throw new Error('Fixture deletion refused'); } });
+  assert.notEqual(await within(entered.promise.then(() => 'held')), undefined, 'The recovery deletes the session of the run.');
+  await assert.rejects(listTypedIn(g, 'ses_left_eeee0a02'), /This reviewer session is being deleted/, 'A session whose deletion is under way took a command.');
+  release.resolve();
+  await g.waitFor(() => interruptedReceipts(g).length === 1);
+  await assert.rejects(listTypedIn(g, 'ses_left_eeee0a02'), /This reviewer session is being deleted/, 'A session whose deletion failed took a command.');
+});
+
+test('what a recovery could not delete is tried again by a pass once no loader holds the run\'s claim', async t => {
+  const { first, store } = await leave(t, () => []);
+  await store.retrySessions('eeee0a03i', ['ses_wc14_left']);
+  const g = await fixture(t, { directory: first.directory, azure: first.azure, settings: s => { s.debug.enabled = false; } });
+  await eventually(() => removedSessions(g).includes('ses_wc14_left'), 'No pass took on the sessions that a recovery left on its record.');
+  await eventually(async () => !(await sessionRecords(g)).retried.length, 'Once OpenCode deleted it, its record goes.');
+});
+
+test('a session whose deletion OpenCode never answered takes no command after its run\'s receipt, also where no record of sessions names it', async t => {
+  const f = await unansweredDeletion(t);
+  const sessions = join(f.stateDirectory, 'sessions');
+  await chmod(sessions, 0o500);
+  try {
+    assert.match(await f.command(), COMPLETE);
+    assert.ok(f.unanswered, 'A deletion went unanswered.');
+    // No pass knows of the session, so what closes it is the cleanup of its run alone.
+    assert.deepEqual((await sessionRecords(f)).names, []);
+    await assert.rejects(listTypedIn(f, f.unanswered), /This reviewer session is being deleted/, 'The cleanup opened a session whose deletion may still be carried out.');
+  } finally { await chmod(sessions, 0o700); }
+});
+
+test('a later run of a review deletes its own sessions, and none that the review\'s record lists as closing', async t => {
+  const settings = s => { s.debug.enabled = false; };
+  const f = await fixture(t, { files: ['/src/Main.java'], settings });
+  const review = reviewId(await f.command());
+  await f.cleanup();
+  // The record on disk is an older copy: it lists a session that a cleanup gave back since.
+  const store = await createReviewStore({ root: f.stateDirectory });
+  const [record] = (await store.load()).filter(item => item.id === review);
+  await store.save({ ...record, closingSessions: new Set(['ses_wc14_given_back']) });
+  const g = await fixture(t, { directory: f.directory, azure: f.azure, settings });
+  assert.match(await g.command('pr-comment', review), /\] PREVIEW; source review=/);
+  const planners = g.calls.filter(call => call.kind === 'prompt' && call.role === 'azpr-review-comment-plan').map(call => call.sessionID);
+  assert.ok(planners.length > 0, 'The comment run had a session of its own.');
+  assert.deepEqual(removedSessions(g).sort(), [...new Set(planners)].sort(), 'The cleanup of a comment run went by what the review\'s record lists as closing.');
+});

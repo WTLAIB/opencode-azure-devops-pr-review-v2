@@ -684,3 +684,21 @@ test('a claim given back does not replace a record of the run\'s name that was m
   assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json', claim].sort());
   assert.equal(JSON.parse(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8')).mode, 'check');
 });
+
+
+test('on a file system without hard links a run\'s record is created only where none of its name exists as well', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  let refused = 0;
+  replaced(t, fsPromises, 'link', () => async () => { refused++; throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' }); });
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa')), true);
+  const file = join(directory, 'runs', 'aaaaaaaa.json');
+  const first = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(first).mode, 'review');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const second = await store.runs.create(runRecord('aaaaaaaa', { mode: 'check' }));
+  assert.equal(await readFile(file, 'utf8'), first, 'Another run of that ID keeps its record.');
+  assert.equal(second, false, 'The run whose ID is taken is told so.');
+  assert.equal(refused, 2, 'Both were made without a hard link.');
+  assert.deepEqual(await readdir(join(directory, 'runs')), ['aaaaaaaa.json'], 'No temporary file is left.');
+});
