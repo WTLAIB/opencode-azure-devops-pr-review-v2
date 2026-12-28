@@ -4,11 +4,23 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import babel from '@babel/core';
 import { TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
 import { compiledView } from './view-compiled.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const pkg = JSON.parse(read('package.json'));
+
+/** The files under a directory of the repository, by their paths from its root. */
+const filesUnder = directory => readdirSync(new URL(`../${directory}`, import.meta.url), { withFileTypes: true })
+  .flatMap(entry => entry.isDirectory() ? filesUnder(`${directory}${entry.name}/`) : [directory + entry.name]);
+/** The repository's text files: those at its root and in its directories, without what .gitignore names there. */
+function publicFiles() {
+  const ignored = new Set(read('.gitignore').split('\n')), atRoot = readdirSync(new URL('../', import.meta.url), { withFileTypes: true });
+  return [...atRoot.filter(entry => entry.isFile() && !ignored.has(entry.name)).map(entry => entry.name), ...['.github/', 'config/', 'docs/', 'scripts/', 'src/', 'tests/'].flatMap(filesUnder)]
+    .filter(path => /\.(?:md|m?js|jsx|json|ya?ml|sh|py)$/.test(path));
+}
+const parsed = (path, text = read(path)) => babel.parseSync(text, { filename: path, sourceType: 'module', configFile: false, babelrc: false, parserOpts: { plugins: path.endsWith('.jsx') ? ['jsx'] : [] } });
 
 test('the npm package is publishable and carries the runtime entry', () => {
   assert.equal(pkg.name, 'opencode-azure-devops-pr-review');
@@ -51,6 +63,84 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
   }
 });
 
+/**
+ * The blocks of a file in which a statement about a release stands: of a page its paragraphs, list items and table
+ * rows, of any other file its comments, and each line of code by itself (`code`).
+ */
+function statements(path, text) {
+  const blocks = [];
+  let open = null;
+  for (const raw of text.split('\n')) {
+    const comment = path.endsWith('.md') ? null : /^\s*(?:\/\/|\/?\*+|#)(.*)$/.exec(raw);
+    const code = !path.endsWith('.md') && !comment;
+    const line = (comment ? comment[1] : raw).trim();
+    if (!line) { open = null; continue; }
+    if (code || !open || /^(?:[-*] |\||\d+\. )/.test(line)) blocks.push(open = { code, text: line });
+    else open.text += ` ${line}`;
+    if (code) open = null;
+  }
+  return blocks;
+}
+/**
+ * The statements of a file that name the release `version` of OpenCode as something else than what was measured on it
+ * or what changed with it. A measurement says so in its sentence, or its paragraph has a date.
+ */
+function namesTestedHost(path, text, version) {
+  const v = `v?${version.replaceAll('.', '\\.')}(?!\\.?\\d)`;
+  const named = new RegExp(`(?<![\\d.])${v}`);
+  const claimed = new RegExp(`\\btest(?:ed|s)?\\b(?:(?!\\b(?:measured|tried|seen)\\b).)*?(?<![\\d.])${v}`, 'i');
+  const measured = new RegExp(`\\b(?:measured|tried|seen) on\\b.*?(?<![\\d.])${v}`, 'i');
+  const changed = new RegExp(`\\b(?:from|through) (?:OpenCode )?${v}|(?<![\\d.])${v} (?:added|changed|dropped|fixed|introduced|removed|renamed)\\b`, 'i');
+  return statements(path, text).filter(block => named.test(block.text)).flatMap(block => block.code ? [block.text] : block.text.split(/(?<=[.;]\)?) /).filter(sentence =>
+    named.test(sentence) && (claimed.test(sentence) || !(measured.test(sentence) || changed.test(sentence) || /\b\d{4}-\d{2}-\d{2}\b/.test(block.text)))));
+}
+
+test('the tested OpenCode release is named nowhere but in its constant, the README\'s two places and dated records', () => {
+  // Dated records say what ran on which release: VALIDATION and its history, the changelog and the release notes.
+  const dated = /^(?:CHANGELOG\.md|docs\/VALIDATION(?:_HISTORY)?\.md|docs\/releases\/.+)$/;
+  // The places that have to name it (the test above holds the README's two), each a line as it begins.
+  const places = { 'src/host.mjs': ['export const TESTED_HOST_VERSION = '], 'README.md': ['[![Tested with OpenCode ', '| OpenCode | **OpenCode CLI '] };
+  for (const path of publicFiles()) {
+    // The lock file names the versions of npm packages.
+    if (dated.test(path) || path === 'package-lock.json') continue;
+    const text = read(path).split('\n').filter(line => !places[path]?.some(start => line.startsWith(start))).join('\n');
+    // A test's code compares versions; what its comments say is held like any other text.
+    const found = path.startsWith('tests/') ? statements(path, text).filter(block => !block.code).flatMap(block => namesTestedHost('comment.md', block.text, TESTED_HOST_VERSION)) : namesTestedHost(path, text, TESTED_HOST_VERSION);
+    assert.deepEqual(found, [], `${path} names the tested release: refer to TESTED_HOST_VERSION or link the README's Compatibility row, and say "measured on" of a measurement.`);
+  }
+  const found = (text, path = 'page.md') => namesTestedHost(path, text, '7.8.9').length;
+  for (const text of ['This guide was tested with OpenCode 7.8.9.', 'AZPR needs OpenCode\n7.8.9.', 'Tested on 2026-01-02 with v7.8.9.', 'The tested version (7.8.9) was measured on Linux.', '| Host | 7.8.9 |', 'Measured on 7.8.8. Install 7.8.9.']) assert.equal(found(text), 1, `found: ${text}`);
+  for (const text of ['Seen from 7.8.0 to the tested version, measured on 7.8.0\nand 7.8.9.', 'OpenCode 7.8.9 removed it.', 'Through 7.8.8 it waited; from 7.8.9 it goes on.', 'On 2026-01-02 both ran.\n7.8.9 served it.', 'OpenCode 17.8.9 and 7.8.90.']) assert.equal(found(text), 0, `let through: ${text}`);
+  assert.equal(found("const host = '7.8.9'; // measured on 7.8.9", 'src/x.mjs'), 1, 'A version in code is another selection, whatever its comment says.');
+});
+
+test('public pages, prompts and comments are in English: no Chinese, Japanese or Korean outside the samples listed here', () => {
+  // What AZPR writes in another language and a page or prompt quotes. The strings of the sources are its output.
+  const samples = {
+    'CHANGELOG.md': ['已達結案條件'],
+    'docs/COMMENTING.md': ['AI 審查，非人工審查或核准。審查方式：發現由審查者依原始碼自行查證，沒有另外的驗證。模型：…', '其他位置'],
+    'src/prompts/comment-plan.md': ['補充問題說明', '改善建議'],
+  };
+  const other = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  for (const path of publicFiles()) {
+    const source = read(path);
+    if (!other.test(source)) continue;
+    const parts = /\.(?:m?js|jsx)$/.test(path) ? parsed(path, source).comments.map(comment => comment.value) : [source];
+    const lines = parts.flatMap(text => (samples[path] ?? []).reduce((rest, sample) => rest.replaceAll(sample, ''), text).split('\n'));
+    assert.deepEqual(lines.filter(line => other.test(line)), [], `${path} is written in English; a sample of AZPR's own output is listed in this test.`);
+  }
+});
+
+/** The modules a source file loads: by an import, by an export from another module, or at run time. */
+function modulesLoaded(path, text = read(path)) {
+  const loaded = [];
+  babel.traverse(parsed(path, text), {
+    'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'({ node }) { if (node.source) loaded.push(node.source.value); },
+    'Import|ImportExpression'() { loaded.push('import()'); },
+  });
+  return loaded;
+}
+
 test('the terminal part is shipped as its JSX source and binds only what OpenCode provides', () => {
   assert.ok(existsSync(new URL('../src/tui-view.jsx', import.meta.url)), 'The package\'s terminal part is the view\'s source.');
   // What is checked is the view as the host's compiler leaves it, in the compiler's formatting: a check of the
@@ -68,9 +158,10 @@ test('the terminal part is shipped as its JSX source and binds only what OpenCod
   // Solid's control flow comes from solid-js: the compiler would otherwise expect it from the renderer.
   const solid = imports.filter(item => item.source === 'solid-js').flatMap(item => item.names);
   for (const name of ['For', 'Show']) assert.ok(solid.includes(name), `${name} is imported from solid-js`);
-  assert.doesNotMatch(read('src/tui-model.mjs'), /^import\b|\bimport\(/m, 'What the panel shows is worked out without any import.');
-  assert.doesNotMatch(read('src/tui-setup.mjs'), /^import\b|\bimport\(/m, 'What setup asks is worked out without any import.');
-  assert.doesNotMatch(read('src/tui-actions.mjs'), /^import\b|\bimport\(/m, 'What the panel\'s rows do is worked out without any import.');
+  assert.deepEqual(modulesLoaded('src/tui-model.mjs'), [], 'What the panel shows is worked out without any import.');
+  assert.deepEqual(modulesLoaded('src/tui-setup.mjs'), [], 'What setup asks is worked out without any import.');
+  assert.deepEqual(modulesLoaded('src/tui-actions.mjs'), [], 'What the panel\'s rows do is worked out without any import.');
+  for (const text of ["import './x.mjs';", "import { a } from './x.mjs';", "export { a } from './x.mjs';", "export * from './x.mjs';", "const a = await import('./x.mjs');"]) assert.equal(modulesLoaded('x.mjs', text).length, 1, `it loads a module: ${text}`);
   const parts = view + read('src/tui-model.mjs') + read('src/tui-setup.mjs') + read('src/tui-actions.mjs');
   assert.doesNotMatch(parts, /settings\.json|node:fs|process\.env/, 'The terminal part reads no file and no environment.');
   // Setup's dialogs talk to the server part only, over AZPR's own RPC, and nothing asks Azure DevOps anything.
@@ -92,6 +183,12 @@ test('the terminal part is shipped as its JSX source and binds only what OpenCod
   // (terminalPanel), which reaches it with the notices: it keeps no preference of its own.
   assert.deepEqual([...view.matchAll(/slash:\s*\{\s*name:\s*"([^"]+)"/g)].map(match => match[1]), ['pr-panel']);
   assert.doesNotMatch(view, /\.storage\b/, 'The terminal part stores nothing.');
+});
+
+test('the package ships the runtime\'s sources and prompts from src/ and nothing else', () => {
+  // `files` names src/ as a whole, so whatever lies there is published: a schema, a recording or a private file too.
+  const shipped = /^src\/(?:[\w-]+\.mjs|plugin\.js|tui-view\.jsx|prompts\/[\w-]+\.md)$/;
+  assert.deepEqual(filesUnder('src/').filter(path => !shipped.test(path)), [], 'src/ holds modules, the view and prompts alone, since npm publishes all of it.');
 });
 
 /** A step's script of a workflow as the runner gets it: the lines under its `run: |`, without their indentation. */
@@ -144,6 +241,13 @@ test('CI runs every host fixture, and the check that main requires passes only w
   const listed = fixtures(read('CONTRIBUTING.md'));
   assert.ok(listed.length > 0 && new Set(listed).size === listed.length, 'CONTRIBUTING lists each fixture run once.');
   assert.deepEqual(fixtures(workflow), listed, 'CI runs each fixture run that CONTRIBUTING lists, once.');
+  // The checks and the unit tests, each a step that nothing skips.
+  const steps = workflow.split(/^ {6}- /m).slice(1);
+  for (const command of ['npm run check', 'npm test']) {
+    const running = steps.filter(step => step.split('\n').some(line => line.trim() === `run: ${command}`));
+    assert.equal(running.length, 1, `CI runs \`${command}\` in one step.`);
+    assert.doesNotMatch(running[0], /^\s*if:/m, `CI runs \`${command}\` whatever the event.`);
+  }
   // The jobs run side by side. main's ruleset requires the check of one name, and a job that is skipped counts as
   // passed there: the job of that name waits for every other job, runs whatever became of them, and fails unless
   // every one of them passed. A job or step that may fail and pass would pass it a failure.
@@ -300,6 +404,56 @@ test('release notes and install instructions name the package version', () => {
       assert.equal(other, version, `${path} installs or removes only v${version}`);
     }
   }
+});
+
+/** The text of a page's section of level two, from its heading to the next. */
+const section = (text, heading) => text.split(/^(?=## )/m).find(part => part.startsWith(`## ${heading}`)) ?? '';
+/** The link targets that a page's reader is shown. */
+const linksOf = text => [...shownLines(text).join('\n').matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1]);
+const REPOSITORY = 'https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2';
+
+test('the newest changelog section is dated and links its release, and the changelog links notes where they stay', () => {
+  const text = read('CHANGELOG.md'), newest = section(text, '');
+  assert.match(newest.split('\n')[0], /^## \d+\.\d+\.\d+ — \d{4}-\d{2}-\d{2}$/, 'The newest changelog section carries its date.');
+  assert.ok(linksOf(newest).includes(`${REPOSITORY}/releases/tag/v${pkg.version}`), 'The newest changelog section links the GitHub Release of its version.');
+  // docs/releases/ keeps the current notes alone: a link to a file there on main, or by its path, breaks with the next release.
+  for (const target of linksOf(text).filter(link => link.includes('docs/releases/'))) {
+    const [, tag, file] = /\/blob\/(v[\d.]+)\/docs\/releases\/(v[\d.]+)\.md(?:#|$)/.exec(target) ?? [];
+    assert.ok(target.startsWith(`${REPOSITORY}/blob/`) && tag && tag === file, `The changelog links a version's notes in that version's tag: ${target}`);
+  }
+});
+
+test('docs/releases/ holds the notes of the current version alone, with the sections every release has', () => {
+  const name = `v${pkg.version}.md`;
+  assert.deepEqual(readdirSync(new URL('../docs/releases/', import.meta.url)), [name], 'A release removes the notes of the version before it.');
+  const text = read(`docs/releases/${name}`), headings = shownLines(text).filter(line => line.startsWith('## '));
+  for (const heading of ['Installation', 'Upgrading AZPR', 'Compatibility and validation']) {
+    assert.ok(headings.includes(`## ${heading}`), `The release notes have the section "${heading}".`);
+    for (const [link, version] of section(text, heading).matchAll(/\/blob\/v(\d+\.\d+\.\d+)\/[^)\s]*/g)) assert.equal(version, pkg.version, `"${heading}" links the pages of this version: ${link}`);
+  }
+});
+
+test('the README, the quickstart and INSTALLING link and pin the current version', () => {
+  const release = `${REPOSITORY}/releases/tag/v${pkg.version}`, archive = `${REPOSITORY}/archive/refs/tags/v${pkg.version}.tar.gz`;
+  for (const [path, wanted] of [['README.md', [release]], ['docs/QUICKSTART.md', [archive]], ['docs/INSTALLING.md', [archive, `releases/v${pkg.version}.md`, '../CHANGELOG.md']]]) {
+    const text = read(path), links = linksOf(text);
+    for (const target of wanted) assert.ok(links.includes(target), `${path} links ${target}`);
+    // Archives, release pages and notes by their address, and the package or tag that a command or a settings entry names.
+    for (const [found, version] of text.matchAll(/(?:archive\/refs\/tags\/v|releases\/(?:tag\/)?v|opencode-azure-devops-pr-review(?:@|-v2#v))(\d+\.\d+\.\d+)/g)) assert.equal(version, pkg.version, `${path} names the current version: ${found}`);
+  }
+});
+
+test('the README links the release, the package, the first steps and the community pages', () => {
+  const links = linksOf(read('README.md')).map(link => link.split('#')[0]);
+  for (const target of [`${REPOSITORY}/releases/tag/v${pkg.version}`, `https://www.npmjs.com/package/${pkg.name}`, 'docs/QUICKSTART.md', 'docs/DEMO.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md']) assert.ok(links.includes(target), `The README links ${target}`);
+});
+
+test('the table of dated host behaviour and the page on upgrading OpenCode name the tested release', () => {
+  const table = section(read('docs/VALIDATION.md'), 'Host behaviour that AZPR dates').split(/^\|/m);
+  assert.ok(table.length > 1, 'VALIDATION has the table of dated host behaviour.');
+  const version = TESTED_HOST_VERSION.replaceAll('.', '\\.');
+  assert.match(table[0], new RegExp(`\\bOpenCode\\s+${version}(?!\\.?\\d)`), 'The opening of the table names the tested release.');
+  assert.match(section(read('docs/UPGRADING_OPENCODE.md'), 'What was run'), new RegExp(`(?<![\\d.])${version}(?!\\.?\\d)`), '"What was run" names the tested release.');
 });
 
 test('release notes link only absolute URLs, since they become the GitHub Release body', () => {
