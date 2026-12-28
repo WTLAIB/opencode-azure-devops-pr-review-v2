@@ -3,10 +3,9 @@
 Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules
 that apply everywhere and lists the other areas' files: read it first.
 
-Read with it: [Publication](publication.md) for publication itself;
-[Authorization](authorization.md) for the conversation's current review, whose
-PR a command without a URL takes; [Terminal panel](terminal-panel.md) for the
-step that sends the next round's command.
+Read with it: [Publication](publication.md) for publication itself; [Terminal
+panel](terminal-panel.md) for the steps the panel may offer, the next round's
+among them.
 
 **A review made with `--since` builds on an earlier one; a command without it
 does what it did.**

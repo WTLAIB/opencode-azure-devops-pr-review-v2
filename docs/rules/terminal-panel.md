@@ -3,12 +3,9 @@
 Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules
 that apply everywhere and lists the other areas' files: read it first.
 
-Read with it: [Authorization](authorization.md) and [Persistence and
-privacy](persistence.md) for which review is a conversation's current one;
-[Publication](publication.md) for what the steps of a preview do; [Reviews
-made with `--since`](since.md) for the review that the step of the next round
-starts; [Setup](setup.md) for the setup dialogs, which run in the same
-terminal part.
+Read with it: [Reviews made with `--since`](since.md) for the review that the
+step of the next round starts; [Setup](setup.md) for the setup dialogs, which
+run in the same terminal part.
 
 **The terminal panel reads; it sends only the command a person picks.**
 - Add a step to the panel only for a command that a receipt or a STARTED notice

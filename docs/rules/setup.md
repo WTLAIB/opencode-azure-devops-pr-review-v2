@@ -3,9 +3,9 @@
 Design rules of AZPR for one area. [AGENTS.md](../../AGENTS.md) holds the rules
 that apply everywhere and lists the other areas' files: read it first.
 
-Read with it: [Authorization](authorization.md) (when settings are read and
-completed; settings of 0.4.x); in AGENTS.md, the rules on the PAT and the
-shared queue.
+Read with it: [Authorization](authorization.md) for when the settings are
+completed and what a first setup requires after its load; in AGENTS.md, the
+rule on the PAT.
 
 **Setup has one writer; its dialogs only ask.**
 - Give a setting people change a row (`ROWS` in `setup.mjs`); leave the rest to

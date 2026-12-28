@@ -546,7 +546,9 @@ and the model snapshot are those of any review, with one stage more, which
 checks what became of R's findings (`fix-check.mjs`); which files are reviewed
 and which findings are checked is decided by code before a session starts
 (`since.mjs`), and a command without the flag takes none of these paths. The
-conditions of all this are the [rules of these reviews](rules/since.md); this
+stated limits of all this are in the [rules of these reviews](rules/since.md),
+and what the program must do is stated by the tests of `since.mjs`, of
+`fix-check.mjs` and of the runtime (`tests/runtime-since.test.mjs`); this
 section says how it runs.
 
 1. **The snapshot** at Y is read as for any review. For a run with the flag,
@@ -679,7 +681,9 @@ can be done next](#what-can-be-done-next)).
 A person who reviews, fixes, pushes and reviews again wants to know after each
 round whether something is left to deal with. Every COMPLETE review says so,
 also one made without `--since`. The program counts it from the review's
-record; the conditions are the [rules of these reviews](rules/since.md).
+record; the limits of that answer are in the [rules of these
+reviews](rules/since.md), and the tests of `wrap-up.mjs` state how it is
+counted.
 
 - **What the run adds to the record.** `final.listWhole`: whether the list of
   the changed files is shown to be whole (`listedWhole` in `azure.mjs`, asked
