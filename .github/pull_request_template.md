@@ -5,10 +5,9 @@
 ## Verification
 
 <!-- List checks run and any limits. For behavioral changes, include a focused
-regression test. Hooks, sessions, tools, Azure access or publication changes
-also need the fresh, replacement, native and scale host fixtures from CONTRIBUTING.md.
-Distinguish fake services from live Azure/model runs. Documentation-only changes
-need link and example checks. -->
+regression test. CONTRIBUTING.md ("Work locally") says which host fixture runs
+a change needs. Distinguish fake services from live Azure/model runs.
+Documentation-only changes need example checks. -->
 
 ## Notes for reviewers
 

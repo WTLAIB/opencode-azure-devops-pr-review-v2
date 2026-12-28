@@ -9,6 +9,7 @@ import {
   commentData, commentStep, defaultAnswer, fixture, namesWritten, namingClosed, panelSource,
   renames, reportSession, reviewId, sleep, until, noFindings
 } from './runtime-fixture.mjs';
+import { azureError } from './fake-azure.mjs';
 
 const settled = async () => { for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve)); };
 const pause = sleep, written = namesWritten, closed = namingClosed;
@@ -555,4 +556,155 @@ test('the terminal panel reads what a review, its report and its preview tell th
   const checked = buildPanel(panelSource(f), 'ordinary');
   assert.deepEqual([checked.run, checked.status, checked.rows], [reviewId(check), 'READY', []]);
   assert.match(checked.markdown, /^## Source readiness\n[\s\S]*\n\| Check \| Result \| Detail \|\n/, 'The check\'s table is the document.');
+});
+
+
+// Goes on once `met()` holds, without a clock: the tests below hold the clock still.
+const untilMet = async (met, what) => { for (let turn = 0; !met(); turn++) { assert.ok(turn < 100000, what); await new Promise(resolve => setImmediate(resolve)); } };
+const renamedTo = (f, ...names) => { for (const title of names) f.publish({ type: 'session.renamed', data: { sessionID: 'ordinary', title } }); };
+/**
+ * A check whose conversation AZPR has named, on a clock that moves only by `pass(ms)`. The host reports nothing by
+ * itself. `slow` is how long it takes to answer AZPR's first write; the clock stands where that answer came.
+ */
+const namedCheck = async (t, { slow = 0, ...options } = {}) => {
+  let answer, answers = 0;
+  const first = new Promise(resolve => { answer = resolve; });
+  // Before the fixture's own clean-up, which waits on real timers.
+  t.after(() => t.mock.timers.reset());
+  const f = await fixture(t, { titles: new Map(), renames: false, updating: () => first, updated: () => { answers++; }, ...options });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const pass = async ms => { t.mock.timers.tick(ms); await settled(); };
+  await f.command('pr-check');
+  await untilMet(() => written(f).length === 1, 'AZPR writes its name.');
+  await pass(slow);
+  answer();
+  await untilMet(() => answers === 1, 'The host answers the write.');
+  await settled();
+  return { f, pass };
+};
+/** The fixture's feed as `change(feed)` makes it, for whoever subscribes from now on. */
+const withFeed = (f, change) => {
+  const { subscribe } = f.context.event;
+  f.context.event.subscribe = options => ({ [Symbol.asyncIterator]: () => change(() => subscribe(options)[Symbol.asyncIterator]()) });
+};
+
+test('a check names its conversation when it starts, before Azure DevOps has answered, and also where it fails', async t => {
+  const f = await fixture(t, { titles: new Map() });
+  let early;
+  f.azure.state.fail.pr = async () => {
+    // The PR is not answered before the conversation has its name, or a time in which it would have been given.
+    for (const end = Date.now() + 2000; !written(f).length && Date.now() < end;) await pause(5);
+    early ??= written(f);
+    return azureError(403, 'AccessDeniedException', 'TF401027: You need the permission to read.');
+  };
+  assert.match(await f.command('pr-check'), /\] NOT_READY/);
+  assert.deepEqual(early, [own], 'The name is given while the check still waits for the PR.');
+  await settled();
+  assert.deepEqual(written(f), [own]);
+});
+
+test('AZPR listens for renames before it reads the conversation, also where the feed listens only from its first read', async t => {
+  let f;
+  f = await fixture(t, { titles: new Map(), namingMs: 60, conversation: id => { renamed(f, id, 'Named meanwhile'); return { id, location: { directory: f.directory } }; } });
+  // The feed is opened by the first read: what the host reported before that is lost.
+  withFeed(f, open => { let feed; return { next: () => (feed ??= open()).next(), return: async () => feed?.return() }; });
+  await f.command('pr-check');
+  await closed(f);
+  assert.deepEqual(written(f), [], 'The name given during the read was heard, and nothing is written over it.');
+});
+
+test('the moment before a name is written back begins again with each further name of that conversation', async t => {
+  const { f, pass } = await namedCheck(t, { namingMs: 60000 });
+  // Longer than the moment (50 ms) in all, never between two names.
+  for (const name of ['Name 1', 'Name 2', 'Name 3']) {
+    renamedTo(f, name, own);
+    await settled();
+    await pass(40);
+    assert.deepEqual(written(f), [own], `Nothing is written back while the host goes on reporting names (${name}).`);
+  }
+  await pass(10);
+  assert.deepEqual(written(f), [own, 'Name 3'], 'The last name, once the moment has passed without another.');
+});
+
+test('the watch stays open for its while after the host answered a write, however long the answer took', async t => {
+  const { f, pass } = await namedCheck(t, { namingMs: 100, slow: 1000 });
+  await pass(40);
+  assert.equal(f.feeds.size, 1, 'The while begins with the answer, not with the write.');
+  renamedTo(f, 'A name', own);
+  await settled();
+  await pass(50);
+  assert.deepEqual(written(f), [own, 'A name']);
+});
+
+test('without a setting of its own the watch stays open for a real while after AZPR named the conversation', async t => {
+  const { f, pass } = await namedCheck(t);
+  await pass(1000);
+  assert.equal(f.feeds.size, 1, 'A second after the answer the watch is still open.');
+  renamedTo(f, 'A name', own);
+  await settled();
+  await pass(50);
+  assert.deepEqual(written(f), [own, 'A name']);
+});
+
+test('the watch is not closed while a name is due to be written back', async t => {
+  const { f, pass } = await namedCheck(t, { namingMs: 100 });
+  await pass(90);
+  renamedTo(f, 'A name', own);
+  await settled();
+  // The watch's while ends within the moment that AZPR waits before the write.
+  await pass(20);
+  assert.equal(f.feeds.size, 1, 'The watch is open while the write is due.');
+  await pass(30);
+  assert.deepEqual(written(f), [own, 'A name']);
+});
+
+test('no read of the feed is left without a handler, also one that fails as the watch ends at once', async t => {
+  const unhandled = [], note = reason => unhandled.push(String(reason));
+  process.on('unhandledRejection', note);
+  t.after(() => process.off('unhandledRejection', note));
+  let f, rejected = 0;
+  f = await fixture(t, { titles: new Map(), namingMs: 60, conversation: id => { renamed(f, id, 'Named meanwhile'); return { id, location: { directory: f.directory } }; } });
+  // Closing this feed fails the reads that still wait.
+  withFeed(f, open => {
+    const feed = open();
+    return { next: () => feed.next().then(result => { if (!result.done) return result; rejected++; throw new Error('A read of the feed was left without a handler'); }), return: () => feed.return() };
+  });
+  await f.command('pr-check');
+  await closed(f);
+  await settled();
+  assert.deepEqual([rejected, unhandled, written(f)], [1, [], []], 'The read that waited failed, and AZPR handled it.');
+});
+
+test('a feed that fails has ended: a conversation is not named where AZPR can no longer see a rename', async t => {
+  // The conversation is read at once, so nothing but the failed feed keeps AZPR from naming it.
+  const f = await fixture(t, { titles: new Map(), feedFailure: true, namingMs: 60 });
+  await f.command('pr-check');
+  await closed(f);
+  assert.deepEqual(written(f), []);
+});
+
+test('a name that could not be written back, or whose write the host did not report, is not on the run\'s record', async t => {
+  // The host reports a person's name and then AZPR's own, so the name is written back; that second write is
+  // refused, or taken without a report. The fixture's own reports are off: both cases say what the host reports.
+  const records = [];
+  for (const [ending, second] of [['failed', () => { throw new Error('fixture update failed'); }], ['unconfirmed', () => {}]]) {
+    let writes = 0;
+    const f = await fixture(t, { titles: new Map(), namingMs: 60, renames: false, updating: async ({ sessionID }) => {
+      if (++writes > 1) return second();
+      renamed(f, sessionID, 'Parser work');
+      renamed(f, sessionID, own);
+    } });
+    const receipt = await f.command('pr-check');
+    await closed(f);
+    assert.deepEqual(written(f), [own, 'Parser work'], ending);
+    const file = join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], 'conversation-name.json');
+    let record;
+    // Nothing waits for the record: it is read once it is there.
+    for (let attempt = 0; !record; attempt++) {
+      try { record = JSON.parse(await readFile(file, 'utf8')); }
+      catch (error) { if (attempt >= 500) throw error; await pause(20); }
+    }
+    records.push(record);
+  }
+  assert.deepEqual(records, [{ outcome: 'failed' }, { outcome: 'unconfirmed' }], 'Each record says how it ended and holds no name.');
 });

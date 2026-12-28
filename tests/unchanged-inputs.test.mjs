@@ -7,11 +7,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
+import { createReviewStore } from '../src/store.mjs';
 import { azureError } from './fake-azure.mjs';
-import { CORRECTED, FIRST_LINE, SINCE_HEAD, defaultAnswer, finding, fixture, laterReviewers, reviewId, savedReview } from './runtime-fixture.mjs';
+import { CORRECTED, FIRST_LINE, SINCE_HEAD, defaultAnswer, finding, fixture, laterReviewers, ownFinding, partialAnswer, reviewId, savedReview } from './runtime-fixture.mjs';
 
 const BASELINE = '0.8.0';
 const DIGESTS = {
@@ -148,4 +149,53 @@ test(`what the models are given, what is posted and what a review saves is what 
   assert.deepEqual(Object.entries(given).filter(([, texts]) => texts.some(text => text.includes(REASON))).map(([name]) => name), []);
   assert.deepEqual([notices.filter(({ metadata }) => metadata).length > 0, notices.filter(({ metadata }) => JSON.stringify(metadata ?? {}).includes(REASON))], [true, []]);
   assert.deepEqual(notices.filter(({ text }) => text.includes(REASON)).map(({ text }) => [/^# AZPR ([a-f0-9]{8}) — COMPLETE\n/.exec(text)?.[1], text.split(REASON).length - 1]), reviews.map(review => [review.id, facts(review).reasons.length]));
+});
+
+test('what a review records of the files each pass reviewed and of the gaps each session named reaches no later stage of it and no comment', async t => {
+  const files = ['/src/A.java', '/src/B.java'], GAP = 'The callers in the other module were not read';
+  const given = [], kept = [];
+  const options = {
+    // Every request of a stage after the reviewers, as it leaves AZPR's hook.
+    prepared({ role, frame: { system, messages } }) { if (ROLES[role].format !== 'initial') given.push({ format: ROLES[role].format, text: JSON.stringify([system, messages]) }); },
+    // And what lies in the files whose pages a stage may read of the review it plans the comments of.
+    async during({ role }) {
+      if (!ROLES[role].comment) return;
+      const data = join(f.stateDirectory, 'data');
+      for (const entry of await readdir(data, { recursive: true, withFileTypes: true })) if (entry.isFile()) kept.push(await readFile(join(entry.parentPath ?? entry.path, entry.name), 'utf8'));
+    },
+    // The second pass names a gap, also after its follow-up turn, so that the record holds an entry for it.
+    answer(input) {
+      if (ROLES[input.role].format !== 'initial') return undefined;
+      return ROLES[input.role].slot === 1 ? partialAnswer(input.packet, [ownFinding(input, files[1])], [GAP]) : undefined;
+    },
+  };
+  let f = await fixture(t, { files, ...options });
+  const id = reviewId(await f.command());
+  await f.command('pr-comment', '');
+  const { fileCoverage } = (await savedReview(f, id)).final;
+  assert.deepEqual([fileCoverage.passes.map(pass => pass.files), fileCoverage.gaps.map(({ pass, files: assigned, gaps }) => [pass, assigned, gaps])], [[files, files], [[2, files, [GAP]]]]);
+  const formats = () => [...new Set(given.map(request => request.format))].sort();
+  assert.deepEqual(formats(), ['comment-plan', 'rating']);
+  // Nothing says these words but the entry, and nothing the lists' own form but the lists.
+  const words = [GAP, ...[...fileCoverage.passes, ...fileCoverage.gaps].map(entry => JSON.stringify(entry)), 'fileCoverage'];
+  const holding = texts => words.filter(word => texts.some(text => text.includes(word) || text.includes(JSON.stringify(word).slice(1, -1))));
+  assert.deepEqual(holding(given.map(request => request.text)), [], 'No later stage is given any of it.');
+
+  // Then with a record that holds, there alone, what no other part of the review says.
+  await f.cleanup();
+  const MARK = 'only-in-the-record', store = await createReviewStore({ root: f.stateDirectory }), [review] = await store.load();
+  for (const pass of review.final.fileCoverage.passes) pass.files.push(`/src/${MARK}.java`);
+  review.final.fileCoverage.gaps.push({ pass: 1, session: `ses_${MARK}`, files: [`/src/${MARK}.java`], gaps: [`A gap ${MARK}`] });
+  await store.save(review);
+  given.length = 0; kept.length = 0;
+  f = await fixture(t, { directory: f.directory, azure: f.azure, files, ...options });
+  await f.command('pr-comment', '');
+  await f.command('pr-comment', '--publish');
+  assert.ok(JSON.stringify((await savedReview(f, id)).final.fileCoverage).includes(MARK), 'The comments were made of the review with that record.');
+  const posted = f.azure.callsTo('createThread').map(call => JSON.stringify(call.body));
+  assert.deepEqual([formats(), posted.length > 0, kept.length > 0], [['comment-plan'], true, true], 'Comments were planned and posted.');
+  for (const [where, texts] of Object.entries({ 'request of a stage': given.map(request => request.text), 'file a stage may read': kept, 'request to Azure DevOps': f.azure.state.calls.map(call => JSON.stringify(call)),
+    'preview or receipt': f.notices.map(notice => JSON.stringify(notice)) })) {
+    assert.equal(texts.filter(text => text.includes(MARK)).length, 0, `No ${where} holds anything of the record's file lists or gaps.`);
+  }
 });

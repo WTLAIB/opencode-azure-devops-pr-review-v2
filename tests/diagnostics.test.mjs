@@ -266,3 +266,14 @@ test('only the newest debug.keepRuns AZPR run directories are kept; active and f
   assert.match(await readFile(join(log.directory, 'run.json'), 'utf8'), /Only the newest 2 run directories are kept/);
   assert.deepEqual(await pruneDebugRuns(root, 0), [], '0 keeps everything.');
 });
+
+test('the record of an answer holds no headers of the provider\'s failed response, wherever the host\'s error carries them', () => {
+  const headers = { 'x-request-id': 'PRIVATE_HEADER' };
+  const result = diagnosticResponse({
+    info: { id: 'msg_fixture', model: { providerID: 'fixture', id: 'model' }, finish: 'error',
+      error: { type: 'api_error', message: 'Visible failure', status: 403, headers, responseHeaders: headers, response: { headers, body: 'PRIVATE_BODY' } } },
+    parts: [],
+  });
+  assert.deepEqual(result.error, { type: 'api_error', message: 'Visible failure', status: 403 }, 'Of an error only its type, message and status are recorded.');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
+});

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fsPromises, { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID, savePerformance } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 import { replaced } from './replaced.mjs';
+import { execFileSync } from 'node:child_process';
 
 async function root(t) {
   const directory = await mkdtemp(join(tmpdir(), 'azpr-store-'));
@@ -576,6 +577,31 @@ test('a claim is read as it is now and given back under the run\'s own name; wha
   await assert.rejects(store.owners(['ffffffff']), /cannot be read/);
 });
 
+test('a saved review that a recovery reads passes the same file checks as one that a load reads: a file others could write to, or a link, is no record', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  await store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z'));
+  await store.save(review('bbbbbbbb', '2026-01-02T00:00:00Z'));
+  const file = join(store.dirs.reviews, 'bbbbbbbb.json'), elsewhere = join(directory, 'elsewhere.json');
+  const refused = async why => {
+    assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa'], `A load reads no review from ${why}.`);
+    await assert.rejects(store.saved('bbbbbbbb'), { code: 'ENOTOWN' }, `A recovery reads no review from ${why}.`);
+    await assert.rejects(store.owners(['bbbbbbbb']), { code: 'ENOTOWN' }, `Nor does it take from ${why} what owns sessions.`);
+  };
+  for (const mode of [0o620, 0o602, 0o666]) {
+    await chmod(file, mode);
+    await refused(`a file of mode ${mode.toString(8)}`);
+  }
+  // The same bytes in a file of this user's own, reached through a link.
+  await chmod(file, 0o600);
+  await writeFile(elsewhere, await readFile(file), { mode: 0o600 });
+  await rm(file);
+  await symlink(elsewhere, file);
+  await refused('a symbolic link');
+  await rm(file);
+  await writeFile(file, await readFile(elsewhere), { mode: 0o600 });
+  assert.deepEqual([(await store.saved('bbbbbbbb')).id, (await store.load()).length], ['bbbbbbbb', 2], 'It was the file, not what it holds, that was refused.');
+});
+
 test('a directory of run records that is not AZPR\'s own is not used, and a file that is no file of AZPR\'s own is no record', async t => {
   const directory = await root(t), elsewhere = await root(t);
   await createReviewStore({ root: directory });
@@ -658,4 +684,192 @@ test('a claim given back does not replace a record of the run\'s name that was m
   await assert.rejects(store.runs.release(claim), { code: 'EEXIST' });
   assert.deepEqual((await readdir(join(directory, 'runs'))).sort(), ['aaaaaaaa.json', claim].sort());
   assert.equal(JSON.parse(await readFile(join(directory, 'runs', 'aaaaaaaa.json'), 'utf8')).mode, 'check');
+});
+
+
+test('on a file system without hard links a run\'s record is created only where none of its name exists as well', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  let refused = 0;
+  replaced(t, fsPromises, 'link', () => async () => { refused++; throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' }); });
+  assert.equal(await store.runs.create(runRecord('aaaaaaaa')), true);
+  const file = join(directory, 'runs', 'aaaaaaaa.json');
+  const first = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(first).mode, 'review');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const second = await store.runs.create(runRecord('aaaaaaaa', { mode: 'check' }));
+  assert.equal(await readFile(file, 'utf8'), first, 'Another run of that ID keeps its record.');
+  assert.equal(second, false, 'The run whose ID is taken is told so.');
+  assert.equal(refused, 2, 'Both were made without a hard link.');
+  assert.deepEqual(await readdir(join(directory, 'runs')), ['aaaaaaaa.json'], 'No temporary file is left.');
+});
+
+
+// What a path or an open file says of itself, but of another user: only root can give a file away.
+const ofAnotherUser = info => Object.assign(Object.create(Object.getPrototypeOf(info)), info, { uid: process.getuid() + 1 });
+
+test('the directories AZPR keeps in its state directory lose the permission of others to write to them', async t => {
+  const directory = await root(t), inner = ['attempts', 'data', 'metrics', 'receipts', 'reviews', 'runs', 'sessions'];
+  const open = async () => {
+    await createReviewStore({ root: directory });
+    await savePerformance(directory, { id: '1234abba', endedAt: new Date(1700000000000).toISOString() });
+  };
+  await open();
+  assert.deepEqual((await readdir(directory)).sort(), inner, 'These are all of them.');
+  for (const name of inner) await chmod(join(directory, name), 0o777);
+  await open();
+  const writable = [];
+  for (const name of inner) if ((await stat(join(directory, name))).mode & 0o022) writable.push(name);
+  assert.deepEqual(writable, [], 'No directory in it stays writable by others.');
+});
+
+test('a state directory of another user, or one in it, is not taken for AZPR\'s own', async t => {
+  const directory = await root(t);
+  await createReviewStore({ root: directory });
+  let foreign;
+  for (const method of ['stat', 'lstat']) replaced(t, fsPromises, method, original => async (path, ...rest) => {
+    const info = await original(path, ...rest);
+    return path === foreign ? ofAnotherUser(info) : info;
+  });
+  for (foreign of [directory, ...['reviews', 'data', 'receipts', 'sessions', 'attempts'].map(name => join(directory, name))]) {
+    await assert.rejects(createReviewStore({ root: directory }), { message: `${foreign} is not a directory of this user.` }, `${foreign} belongs to another user.`);
+  }
+  // Without the directory of run records the rest of the store works, and no record of a run is read or written.
+  foreign = join(directory, 'runs');
+  const store = await createReviewStore({ root: directory });
+  await assert.rejects(store.runs.list(), /not AZPR's own/);
+});
+
+test('a file of another user is no record of AZPR\'s: neither a run\'s, nor one of sessions, nor a saved review', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  await store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z'));
+  await store.runs.create(runRecord('bbbbbbbb'));
+  await store.retrySessions('cccccccc', ['ses_x']);
+  const restore = replaced(t, fsPromises, 'open', original => async (...args) => {
+    const handle = await original(...args), own = handle.stat.bind(handle);
+    handle.stat = async (...rest) => ofAnotherUser(await own(...rest));
+    return handle;
+  });
+  assert.equal((await store.runs.list())[0].record, null, 'A run\'s record of another user is none.');
+  await assert.rejects(store.owners([]), { code: 'ENOTOWN' }, 'Nor does a record of sessions of another user say what owns sessions.');
+  await assert.rejects(store.saved('aaaaaaaa'), { code: 'ENOTOWN' }, 'Nor is a review of another user read.');
+  assert.deepEqual(await store.load(), [], 'Nor loaded.');
+  restore();
+  assert.deepEqual([(await store.runs.list())[0].record?.run, (await store.owners([])).records[0].ids, (await store.load()).length], ['bbbbbbbb', ['ses_x'], 1],
+    'It was the owner, not what the files hold, that was refused.');
+});
+
+test('a pipe under the name of a record is no record: it is refused, not read as an empty one and removed', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  const pipe = path => execFileSync('mkfifo', ['-m', '600', path]);
+  await store.retrySessions('cccccccc', ['ses_x']);
+  const [name] = await readdir(store.dirs.sessions), file = join(store.dirs.sessions, name), review = join(store.dirs.reviews, 'aaaaaaaa.json');
+  await rm(file);
+  pipe(file);
+  pipe(review);
+  // A read that waits for a writer would never return, and the test with it. So each call has a writer on both pipes,
+  // which lets go once the call has answered, or after a moment: a waiting read then ends, and the answer is wrong.
+  const answer = async call => {
+    const held = [file, review].map(path => openSync(path, fsConstants.O_RDWR | fsConstants.O_NONBLOCK));
+    const release = () => { for (const descriptor of held.splice(0)) closeSync(descriptor); };
+    const timer = setTimeout(release, 500);
+    try { return await call(); } finally { clearTimeout(timer); release(); }
+  };
+  await assert.rejects(answer(() => store.owners([])), { code: 'ENOTOWN' }, 'A pipe says nothing of what owns sessions.');
+  await assert.rejects(answer(() => store.saved('aaaaaaaa')), { code: 'ENOTOWN' }, 'Nor is it a saved review.');
+  assert.deepEqual(await answer(() => store.expiredSessions()), []);
+  assert.deepEqual(await readdir(store.dirs.sessions), [name], 'It is left where it is.');
+});
+
+test('a claim that others could write to is not read by the recovery that holds it', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' }), file = join(store.dirs.runs, claim);
+  for (const mode of [0o620, 0o602, 0o666]) {
+    await chmod(file, mode);
+    await assert.rejects(store.runs.read(claim), { code: 'ENOTOWN' }, `A claim of mode ${mode.toString(8)} is refused.`);
+  }
+  await chmod(file, 0o600);
+  assert.equal((await store.runs.read(claim)).run, 'aaaaaaaa');
+});
+
+test('a record of sessions that others could write to names no session', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  await store.keepSessions('aaaaaaaa', ['ses_kept']);
+  await store.retrySessions('bbbbbbbb', ['ses_due']);
+  const modes = async mode => { for (const name of await readdir(store.dirs.sessions)) await chmod(join(store.dirs.sessions, name), mode); };
+  await modes(0o666);
+  assert.deepEqual(await store.recordedSessions(), { kept: [], due: [] }, 'What others could have written is not taken for AZPR\'s sessions.');
+  await modes(0o600);
+  assert.deepEqual(await store.recordedSessions(), { kept: ['ses_kept'], due: ['ses_due'] });
+});
+
+test('a record of a run names its conversation and the session of its receipt as text, or it is no record', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  const wrong = { aaaaaaaa: { conversation: undefined }, bbbbbbbb: { receiptSession: undefined }, cccccccc: { conversation: ['ses_origin'] },
+    dddddddd: { receiptSession: ['ses_origin'] }, eeeeeeee: { conversation: '' }, ffffffff: { receiptSession: '' } };
+  for (const [id, extra] of Object.entries(wrong)) await store.runs.create(runRecord(id, extra));
+  await store.runs.create(runRecord('99999999'));
+  assert.deepEqual((await store.runs.list()).filter(entry => entry.record !== null).map(entry => entry.id), ['99999999'],
+    'Only the record that names both as text is one.');
+});
+
+
+test('without a usable directory of run records reviews, records of sessions, publication attempts and receipts are written and read as before', async t => {
+  const directory = await root(t);
+  await writeFile(join(directory, 'runs'), 'not a directory');
+  const store = await createReviewStore({ root: directory, limit: 1 });
+  await assert.rejects(store.runs.list(), /not AZPR's own/, 'The arrangement: no record of a run can be read.');
+  assert.equal(await store.readable(), true, 'The saved reviews and the records of sessions can be read.');
+  await assert.doesNotReject(store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z')), 'A review is saved.');
+  await store.save(review('bbbbbbbb', '2026-01-02T00:00:00Z'));
+  assert.equal((await store.saved('aaaaaaaa')).id, 'aaaaaaaa');
+  await store.keepSessions('cccccccc', ['ses_kept']);
+  await store.retrySessions('dddddddd', ['ses_due']);
+  assert.deepEqual(await store.recordedSessions(), { kept: ['ses_kept'], due: ['ses_due'] });
+  assert.deepEqual(await store.expiredSessions(), [{ runId: 'dddddddd', sessionIDs: ['ses_due'], kept: false }]);
+  const { reviews, records } = await store.owners(['bbbbbbbb']);
+  assert.deepEqual([[...reviews.keys()], records.map(entry => entry.key).sort()], [['bbbbbbbb'], ['cccccccc', 'dddddddd']]);
+  await (await store.attempts('pr')).set('marker', { at: new Date().toISOString(), state: 'POSTED' });
+  assert.equal((await store.attempts('pr')).get('marker').state, 'POSTED');
+  assert.equal(await readFile(await store.writeReceipt('eeeeeeee', 'receipt'), 'utf8'), 'receipt');
+  assert.deepEqual(await store.enforceLimit(), ['aaaaaaaa']);
+  assert.deepEqual((await store.load()).map(item => item.id), ['bbbbbbbb']);
+});
+
+// Each action would succeed on the records behind the link: a run's own record (aaaaaaaa) and a claim (bbbbbbbb).
+for (const [whichAction, actThroughLink] of [
+  ['no record is replaced', runs => runs.write(runRecord('aaaaaaaa', { mode: 'check' }))],
+  ['no record is removed', runs => runs.remove('aaaaaaaa')],
+  ['no record is claimed', runs => runs.claim('aaaaaaaa.json', { pid: 2, host: 'machine' })],
+  ['no claim is read', (runs, claim) => runs.read(claim)],
+  ['no claim is given back', (runs, claim) => runs.release(claim)],
+]) {
+  test(`in a directory of run records that is not AZPR's own ${whichAction}`, async t => {
+    const directory = await root(t), elsewhere = await createReviewStore({ root: await root(t) });
+    for (const id of ['aaaaaaaa', 'bbbbbbbb']) await elsewhere.runs.create(runRecord(id));
+    const claim = await elsewhere.runs.claim('bbbbbbbb.json', { pid: 1, host: 'machine' });
+    const before = await elsewhere.runs.list();
+    assert.deepEqual(before.map(entry => [entry.name, entry.record?.run]), [['aaaaaaaa.json', 'aaaaaaaa'], [claim, 'bbbbbbbb']]);
+    await symlink(elsewhere.dirs.runs, join(directory, 'runs'));
+    const store = await createReviewStore({ root: directory });
+    await assert.rejects(async () => actThroughLink(store.runs, claim), /directory of run records is not AZPR's own/, `Through the link ${whichAction}.`);
+    assert.deepEqual(await elsewhere.runs.list(), before, 'The records behind the link are as they were.');
+  });
+}
+
+test('on a file system without hard links a claim is given back under the run\'s own name, and never over a record of that name', async t => {
+  const directory = await root(t);
+  const store = await createReviewStore({ root: directory });
+  let refused = 0;
+  replaced(t, fsPromises, 'link', () => async () => { refused++; throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' }); });
+  await store.runs.create(runRecord('aaaaaaaa'));
+  const claim = await store.runs.claim('aaaaaaaa.json', { pid: 1, host: 'machine' });
+  await store.runs.create(runRecord('aaaaaaaa', { mode: 'check', stages: [] }));
+  await assert.rejects(store.runs.release(claim), { code: 'EEXIST' }, 'The name is taken: the claim is not given back.');
+  assert.deepEqual((await store.runs.list()).map(entry => [entry.name, entry.record.mode]), [[claim, 'review'], ['aaaaaaaa.json', 'check']]);
+  await store.runs.remove('aaaaaaaa');
+  await store.runs.release(claim);
+  assert.deepEqual((await store.runs.list()).map(entry => [entry.name, entry.record.mode]), [['aaaaaaaa.json', 'review']], 'Where the name is free, it is.');
+  assert.equal(refused, 4, 'Two records were made and two releases tried without a hard link.');
 });

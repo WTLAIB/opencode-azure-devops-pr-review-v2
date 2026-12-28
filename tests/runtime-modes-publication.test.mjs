@@ -12,7 +12,7 @@ import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
   deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
-  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings
+  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings, garbled
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -722,6 +722,27 @@ test('only a COMPLETE review hands on: cancelled reviews make no comments', asyn
   await noCommentStep(f);
 });
 
+test('an unloading plugin starts nothing after a review: no comment step and no word of one, where the unload comes while the receipt is delivered', async t => {
+  // With findings the comment step would follow the receipt; without any, the notice that says it was skipped.
+  for (const [name, answer] of [['with findings'], ['without findings', noFindings]]) {
+    const hold = holdOnce(input => COMPLETE.test(input.text));
+    t.after(() => hold.release());
+    const f = await fixture(t, { answer, syntheticDelay: hold.hook });
+    hold.armed = true;
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${f.azure.prUrl()} --publish` }, delivery: 'steer' });
+    assert.equal(await within(hold.waiting.then(() => true)), true, 'The receipt of the COMPLETE review is on its way.');
+    const before = [f.sessions.size, f.prompts().length, f.azure.state.calls.length], notices = f.notices.length;
+    const unloaded = f.cleanup();
+    hold.release();
+    // The unload waits for the command, and so for whatever the command starts after its receipt.
+    await unloaded;
+    const said = f.notices.slice(notices).map(notice => notice.text);
+    assert.match(said[0], COMPLETE, name);
+    assert.deepEqual(said.slice(1), [], `Nothing follows the receipt of a review ${name} once the plugin unloads.`);
+    assert.deepEqual([f.sessions.size, f.prompts().length, f.azure.state.calls.length], before, `No session, model request or Azure DevOps request follows a review ${name} once the plugin unloads.`);
+  }
+});
+
 test('a review without findings to comment on gets one notice and no planning, model or publication', async t => {
   const f = await fixture(t, { answer: noFindings, settings: s => { quickSettings(s); s.afterReview = { review: 'preview' }; } });
   const receipt = await f.command();
@@ -1269,6 +1290,38 @@ test('a preview\'s receipt offers the preview it shows, also when that preview i
   assert.match(await f.command('pr-comment', publishCommand(offerOf(again)).text, own), /\] POSTED; source review=/);
 });
 
+test('a preview shown again offers the preview it shows, also when that preview is planned again while the choice of the review is saved', async t => {
+  const saving = holdOnce(), planning = holdOnce();
+  t.after(() => { saving.release(); planning.release(); });
+  const f = await fixture(t, { files: ['/src/Main.java'], during: ({ role }) => ROLES[role].format === 'comment-plan' ? planning.hook() : undefined });
+  const review = reviewId(await f.command());
+  const offerOf = text => f.notices.findLast(notice => notice.text === text).metadata?.azpr?.next;
+  const first = offerOf(await f.command('pr-comment', ''));
+  const { planCreatedAt } = await savedReview(f, review);
+  // --show makes the review the current one, and the save of that choice stalls.
+  replaced(t, fsPromises, 'writeFile', original => async (file, ...rest) => {
+    if (String(file).includes(`${review}.json`)) await saving.hook();
+    return original(file, ...rest);
+  });
+  saving.armed = true;
+  const showing = f.command('pr-comment', '--show');
+  assert.equal(await within(saving.waiting.then(() => true)), true, 'The save of the choice was reached.');
+  // Meanwhile the preview is planned again from the review's own session: once the planner is asked, the first
+  // preview is no longer the review's.
+  planning.armed = true;
+  const own = ratingSession(f, review), replanned = f.command('pr-comment', '', own);
+  assert.equal(await within(planning.waiting.then(() => true)), true, 'The second preview is being planned.');
+  saving.release();
+  const shown = await showing;
+  assert.ok(shown.startsWith(`[AZPR] Saved preview of review ${review}, planned ${planCreatedAt};`), 'The text shows the first preview.');
+  assert.deepEqual(offerOf(shown), first, 'What is offered under a preview shown again is that preview, as its own receipt offered it.');
+  planning.release();
+  assert.match(await replanned, /\] PREVIEW; source review=/);
+  // The step picked under it is refused, and nothing is posted unseen.
+  await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: publishCommand(offerOf(shown)).text }, delivery: 'steer' }), /is no longer as it was shown/);
+  assert.equal(f.azure.state.threads.length, 0);
+});
+
 test('a step of the panel that is refused for its word changes nothing: the current review stays as it is, also on disk', async t => {
   const { azure, url, posted } = twoPullRequests();
   const f = await fixture(t, { azure });
@@ -1323,4 +1376,90 @@ test('a preview that is held, or has nothing left to post, offers no publication
   assert.deepEqual([offered.review, offered.publish, offered.adjust, offered.findings.map(finding => finding.excluded)], [review, false, true, [true, true]]);
   assert.deepEqual(actionRows(nextOf({ azpr: { next: offered } }, review)).map(row => row.id), ['adjust', 'reset']);
   assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['adjust', 'reset', 'again']);
+});
+
+// What each admission hook says to a session that the host names an ordinary agent for.
+async function admissionAnswers(f, sessionID) {
+  const model = { providerID: 'fixture', id: 'review-a' }, said = {};
+  for (const [domain, name, event] of [
+    ['session', 'context', { model, tools: { read: {} }, system: [] }],
+    ['session', 'model.request', { model, kind: 'primary' }],
+    ['tool', 'execute.before', { messageID: 'msg_tool', id: 'call_ended', tool: 'read', input: {} }],
+  ]) said[name] = await f.emit(domain, name, { sessionID, agent: 'build', ...event }).then(() => 'admitted', error => error.message);
+  return said;
+}
+const EVERY_HOOK_REFUSED = { context: '[AZPR] No active command-scoped reviewer authorization.', 'model.request': '[AZPR] No active command-scoped reviewer authorization.', 'execute.before': '[AZPR] Review tool authorization expired.' };
+
+test('a session this process created stays private once its run has ended, whatever agent the host names', async t => {
+  const f = await fixture(t);
+  await f.command();
+  const created = [...f.sessions.keys()];
+  assert.ok(created.length > 1, 'The run left its sessions.');
+  for (const sessionID of created) assert.deepEqual(await admissionAnswers(f, sessionID), EVERY_HOOK_REFUSED, `${sessionID} was created by this process`);
+  assert.deepEqual(await admissionAnswers(f, 'ordinary'), { context: 'admitted', 'model.request': 'admitted', 'execute.before': 'admitted' });
+});
+
+test('the request hooks know a private session by its ID, not by the agent the host names', async t => {
+  const f = await fixture(t);
+  const id = reviewId(await f.command());
+  await f.cleanup();
+  const [kept] = (await savedReviews(f)).find(review => review.id === id).reportSessions;
+  // A new process, which knows the session from the saved review alone.
+  const g = await fixture(t, { directory: f.directory, azure: f.azure });
+  const said = await admissionAnswers(g, kept);
+  assert.equal(said.context, EVERY_HOOK_REFUSED.context, 'The context hook went by the agent.');
+  assert.equal(said['model.request'], EVERY_HOOK_REFUSED['model.request'], 'The model.request hook went by the agent.');
+});
+
+test('/pr-quick runs a pass for every entry of its list of reviewers, each with its own model', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.models.quick.reviewers = ['fixture/quick-a', 'fixture/quick-b', 'fixture/quick-a']; } });
+  assert.match(await f.command('pr-quick'), /\] COMPLETE;/);
+  const passes = [...f.sessions.values()].filter(session => ROLES[session.agent].format === 'initial').map(session => [session.agent, session.model.id]);
+  assert.deepEqual(passes.sort(), [['azpr-quick-reviewer', 'quick-a'], ['azpr-quick-reviewerb', 'quick-b'], ['azpr-quick-reviewerc', 'quick-a']], '/pr-quick left a reviewer pass out.');
+});
+
+test('a PARTIAL review hands nothing on: no comment step and no word of one follows its receipt, also with --publish', async t => {
+  const f = await fixture(t, { answer: garbled });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --publish`), /^\[AZPR [a-f0-9]{8}\] PARTIAL;/);
+  await noCommentStep(f);
+  assert.equal(f.azure.callsTo('createThread').length, 0);
+});
+
+test('a review that ends INCOMPLETE hands nothing on: no comment step and no word of one follows its receipt, also with --publish', async t => {
+  const f = await fixture(t);
+  f.context.model.list = async () => ({ data: [] });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --publish`), /^\[AZPR [a-f0-9]{8}\] INCOMPLETE; verification none\nReason \(workflow\): [^\n]+ is unavailable in the host catalog/);
+  await noCommentStep(f);
+  assert.equal(f.azure.callsTo('createThread').length, 0);
+});
+
+test('automatic publication of a COMPLETE review whose findings all need more information posts nothing, not even a summary', async t => {
+  const f = await fixture(t, { settings: quickSettings, answer: ({ role, packet }) => ROLES[role].format === 'initial' ? completeAnswer(packet, [finding('F-1', '/never/read.java')]) : undefined });
+  const receipt = await f.command('pr-quick', `${f.azure.prUrl()} --publish`);
+  assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/);
+  const [saved] = await savedReviews(f);
+  assert.deepEqual(saved.final.dispositions.map(row => row.status), ['NEEDS_INFO']);
+  const step = await commentStep(f, receipt);
+  assert.equal(f.azure.callsTo('createThread').length, 0, 'A review without a finding to comment on was published.');
+  assert.match(step.skipped, /\] Automatic publication skipped: the review has no findings to comment on/);
+  assert.ok(![...f.sessions.values()].some(session => /comment-plan$/.test(session.agent)), 'No comments were planned.');
+});
+
+test('a typed --publish that plans the preview itself posts the summary also where every finding is already discussed on the PR', async t => {
+  let discussed = null;
+  const f = await fixture(t, { answer({ role, packet }) {
+    if (ROLES[role].format !== 'comment-plan' || discussed === null) return undefined;
+    return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
+  } });
+  await f.command('pr-review', f.azure.prUrl());
+  assert.match(await f.command('pr-comment', '--publish'), /\] POSTED/);
+  assert.equal(f.azure.state.threads.length, 3);
+  discussed = f.azure.state.threads.find(thread => thread.threadContext).id;
+  const review = reviewId(await f.command('pr-review', f.azure.prUrl()));
+  const planned = f.sessionsFor('azpr-review-comment-plan').length;
+  const receipt = await f.command('pr-comment', `${review} --publish`);
+  assert.ok(f.sessionsFor('azpr-review-comment-plan').length > planned, 'No preview was saved: the command planned one itself.');
+  assert.match(receipt, new RegExp(`\\] POSTED; source review=${review}\\n`), 'A typed --publish was ended like the automatic one.');
+  assert.equal(f.azure.state.threads.length, 4, 'The repeated summary was not posted.');
+  assert.equal(f.azure.state.threads.at(-1).threadContext ?? null, null, 'What was posted is the summary.');
 });

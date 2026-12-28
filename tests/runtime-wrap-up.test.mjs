@@ -265,6 +265,39 @@ test('the panel\'s step runs that round: the command it sends reviews what was p
   }
 });
 
+test('AZPR does not look for new commits by itself: after a review, and after a restart, only a command asks Azure DevOps', async t => {
+  // The clock is the test's from before the review starts, so that a timer set at any moment of it is seen. What was
+  // under way (the delivery of the receipt, which has a time limit) ends before the clock moves, and what a timer
+  // starts gets its turns after each ten minutes.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const turns = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
+  const day = async () => {
+    await turns();
+    for (let step = 0; step < 6 * 24; step++) { t.mock.timers.tick(10 * 60 * 1000); await turns(); }
+  };
+  const { f, state, azure, push, url } = await rounds(t);
+  state.first = [at('/src/A.java', 5, 'high')];
+  const receipt = await f.command('pr-review', url);
+  assert.match(receipt, COMPLETE);
+  const requests = azure.state.calls.length, notices = f.notices.length, prompts = f.prompts().length;
+  push(SINCE_HEAD, '/src/A.java', 5);
+  await day();
+  // The conversation goes on without a command of AZPR's.
+  await f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text: 'I pushed the correction.' } });
+  await day();
+  assert.deepEqual(azure.state.calls.slice(requests).map(call => call.route), [], 'No request goes to Azure DevOps after the review ended, whatever was pushed since.');
+  assert.deepEqual([f.notices.slice(notices).map(notice => notice.text), f.prompts().length], [[], prompts], 'Nothing is said and no model is asked.');
+
+  // A process that finds the review saved, with a newer commit on the PR, does not look for it either.
+  const later = await rounds(t, { directory: f.directory, target: { head: SINCE_HEAD } });
+  await day();
+  assert.deepEqual([later.azure.state.calls.map(call => call.route), later.f.notices.map(notice => notice.text)], [[], []], 'Nothing is asked or said after a restart.');
+
+  // There was something to find: the command finds it.
+  assert.match(await f.command('pr-review', `${url} --since`), COMPLETE);
+  assert.ok(azure.state.calls.length > requests, 'The command asks Azure DevOps.');
+});
+
 test('where --since cannot build on a review no text names it and nothing offers it: the review of the whole PR is what goes on', async t => {
   // Azure DevOps gives no merge base for the PR.
   const { f, state, azure, url } = await rounds(t);

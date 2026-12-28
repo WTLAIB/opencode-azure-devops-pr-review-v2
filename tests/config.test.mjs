@@ -6,6 +6,7 @@ import {
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
   raterState, reviewerRoles, roleShell, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
+import { fixture, stageRecords } from './runtime-fixture.mjs';
 
 const example = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
 const schema = JSON.parse(await readFile(new URL('../config/settings.schema.json', import.meta.url), 'utf8'));
@@ -90,6 +91,18 @@ test('every setting with a default is in the example, the schema and the complet
   assert.deepEqual(SETTING_DEFAULTS.models.deep.reviewers, []);
   assert.deepEqual(withMissingSettings(chosen).settings.models.deep.reviewers, []);
   assert.throws(() => { SETTING_DEFAULTS.models.quick.reviewers.push('provider/x'); }, TypeError);
+});
+
+test('every setting has a default, except what a person must choose and what names the file\'s own layout', () => {
+  const chosen = ['models.review.reviewers', 'azure.organization'], layout = ['$schema', 'version'];
+  const group = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const leaves = (node, inner, at = []) => Object.entries(inner(node)).flatMap(([key, value]) => inner(value) ? leaves(value, inner, [...at, key]) : [[...at, key].join('.')]);
+  const defaults = leaves(SETTING_DEFAULTS, value => group(value) ? value : undefined);
+  const described = leaves(schema, node => node.properties);
+  assert.deepEqual(described.filter(path => !defaults.includes(path)).sort(), [...layout, ...chosen].sort(), 'A setting of settings.schema.json has a default in SETTING_DEFAULTS.');
+  // Nor does validation know a setting that the defaults do not name, whether or not the schema describes it.
+  const least = { version: 3, models: { review: { reviewers: ['provider/a'] } }, azure: { organization: 'org', pat: PAT } };
+  assert.deepEqual(leaves(validateSettings(least), value => group(value) ? value : undefined).filter(path => !defaults.includes(path)).sort(), [...chosen].sort(), 'A setting that validation returns has a default in SETTING_DEFAULTS.');
 });
 
 test('completing a settings file changes nothing about how it behaves, keeps what is there and is done once', () => {
@@ -546,5 +559,43 @@ test('azure.patFile: an absolute path in place of azure.pat, never both; PAT pro
   for (const [value, problem] of [['short', /20 to 1024/], ['two tokens with spaces here', /one token/], ['YOUR_PERSONAL_ACCESS_TOKEN_0123456789', /placeholder/], [42, /one token/]]) {
     assert.match(patProblem(value), problem);
     if (typeof value === 'string') assert.ok(!patProblem(value).includes(value), 'The problem never contains the value.');
+  }
+});
+
+test('a run without runTimeoutSeconds has no limit of the runtime\'s own: each of its stages starts and ends without a deadline', async t => {
+  const left = async seconds => {
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.runTimeoutSeconds = seconds; } });
+    return (await stageRecords(await f.command())).map(stage => [stage.remainingRunMsAtStart, stage.remainingRunMsAtEnd]);
+  };
+  const unlimited = await left(null);
+  assert.ok(unlimited.length >= 2, 'The run had stages to look at.');
+  assert.deepEqual(unlimited, unlimited.map(() => [null, null]), 'A stage of a run without the setting has a time by which the run ends.');
+  // The record is where a limit shows: with the setting, every stage names what is left of it.
+  for (const [start, end] of await left(7200)) assert.ok(start > 0 && start <= 7200000 && end > 0 && end <= start, `${start} ${end}`);
+});
+
+test('the schema states the default of every setting that has one, except the two places of the token', () => {
+  const group = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const paths = (node, at = []) => Object.entries(node).flatMap(([key, value]) => group(value) ? paths(value, [...at, key]) : [[...at, key]]);
+  const unstated = paths(SETTING_DEFAULTS).filter(path => !Object.hasOwn(path.reduce((node, key) => node.properties[key], schema), 'default')).map(path => path.join('.'));
+  assert.deepEqual(unstated.sort(), ['azure.pat', 'azure.patFile'], 'These settings have a default that settings.schema.json does not state.');
+});
+
+test('the prompts under shell "inherit" are locked by their hashes too, in every mode and pass', async () => {
+  const { createHash } = await import('node:crypto');
+  // As with the other hashes: changing a review prompt is a deliberate change.
+  const golden = {
+    'fix-check': '92a59e06c680c948979308aa56008f97a4e70b194ff74659bb1284199c3b1e4d',
+    reviewer: '9df0f460a4b5e6c60213a4b29d68b5427a2c42e42d024aae2b2abe715e09e599',
+    dedupe: '0a264b566ecbda929255b71468fa044f19f455b166bd8d262047d7b572d5ffb9',
+    rating: '0b152c92fe1fdd67a809a85a2dee2064f30ff31c0744b7d4bb11f828c4c7cda5',
+    'comment-plan': '0d43e218713de58afd8b9876676943d8b3c02a872f075fd41799d1166159c844',
+  };
+  const group = { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'], rater: 'p/x' };
+  const agents = buildAgents(validateSettings({ ...input(), models: { review: group, deep: group, quick: group }, shell: 'inherit', outputLanguage: 'en' }), prompts);
+  assert.deepEqual(Object.keys(agents).sort(), Object.keys(ROLES).sort());
+  for (const [role, agent] of Object.entries(agents)) {
+    const stage = role.replace(/^azpr-(?:review|deep|quick)-/, '').replace(/^reviewer[bcd]$/, 'reviewer');
+    assert.equal(createHash('sha256').update(agent.system).digest('hex'), golden[stage], role);
   }
 });

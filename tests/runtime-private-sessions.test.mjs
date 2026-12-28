@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import cryptoModule from 'node:crypto';
 import { join } from 'node:path';
-import { COMMAND_NAMES } from '../src/config.mjs';
+import { COMMAND_NAMES, COMMANDS } from '../src/config.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
+import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure } from './fake-azure.mjs';
 import {
-  COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, fixture, instructionLoad,
-  ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, unplacedAnswer
+  COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, deferred, fixture, instructionLoad, interruptedReceipts, leftRun,
+  ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, unplacedAnswer, partialAnswer
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -181,6 +182,84 @@ test('a place of a request that cannot be written, or a list in it that cannot b
   // names no source, and counts that request beside its own.
   const other = (await stageRecords(receipt)).find(stage => stage.sessionID === second).requestObservations;
   assert.deepEqual([other.placeInstructions, other.placeInstructionsNotToldApart], [undefined, 2]);
+});
+
+test('what the host wrote of instructions counts as taken out of a request only once the messages without it were written', async t => {
+  const load = instructionLoad(), update = { id: 'msg_update', type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED RULES', metadata: { notice: 'instructions' } };
+  const written = {
+    'a place that can be written': [event => event, true],
+    'a place that cannot be written': [event => Object.defineProperty(event, 'messages', { value: event.messages, enumerable: true, writable: false, configurable: true }), false],
+    // An object of a module's exports says that its places can be written, and takes no value.
+    'a place that only says it can be written': [async event => {
+      globalThis.azprTestMessages = event;
+      try { return await import('data:text/javascript,const frame = globalThis.azprTestMessages; export const sessionID = frame.sessionID, agent = frame.agent, model = frame.model, system = frame.system, messages = frame.messages, tools = frame.tools;'); }
+      finally { delete globalThis.azprTestMessages; }
+    }, false],
+  };
+  for (const [name, [made, taken]] of Object.entries(written)) {
+    let held;
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: quickSettings, async during({ session, role, turn, emit, invoke }) {
+      if (role !== 'azpr-quick-reviewer' || turn) return;
+      await invoke(session, 'read', { path: 'sub/note.txt' });
+      session.history.push(clone(load), clone(update));
+      // The only request of this session that holds them: its own went out before they were there.
+      const event = await made({ sessionID: session.id, agent: role, model: clone(session.model), system: placeSystem(), messages: f.project(session.history), tools: { read: {} } });
+      await emit('session', 'context', event);
+      held = ['NESTED RULES', 'CHANGED RULES'].filter(text => JSON.stringify(event.messages).includes(text)).length;
+    } });
+    const receipt = await f.command('pr-quick');
+    assert.match(receipt, /\] COMPLETE; coverage complete; /, name);
+    const record = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-quick-reviewer').requestObservations;
+    assert.equal(held, taken ? 0 : 2, `${name}: what the request holds of them`);
+    assert.deepEqual([record.instructionLoads, record.instructionUpdates], taken ? [1, 1] : [undefined, undefined], `${name}: the record counts as taken out what the request lost, and nothing it still holds`);
+  }
+});
+
+test('the context hook changes a request in its system parts, messages, tools and the Claude provider\'s option, and nowhere else', async t => {
+  // What a request holds as OpenCode hands it over, and the same with further fields, plain and nested.
+  const tool = name => ({ description: `The tool ${name}`, inputSchema: { type: 'object', properties: {} } });
+  const given = `${PLACE_SOURCES[0].text}\n\n${PLACE_SOURCES[1].text}`;
+  const further = () => ({ temperature: 1, topP: 0.9, topK: 40, maxOutputTokens: 32000, toolChoice: 'auto', headers: { 'x-fixture': 'one' }, metadata: { nested: { list: [1, 2] } }, request: { settings: { effort: 'high' }, body: { stop: ['x'] } } });
+  const options = () => ({ maxTokens: 1, claudeCodeAgent: 'ROLE', claudeCodeInstructions: given, thinking: { type: 'enabled', budget: 1000 } });
+  const looked = [];
+  const look = async (name, emit, base) => {
+    for (const [form, extra] of [['as OpenCode hands it over', {}], ['with further fields', further()]]) {
+      const event = { ...base(), system: placeSystem(), tools: Object.fromEntries(['read', 'edit', 'azpr_read_file'].map(id => [id, tool(id)])), options: options(), ...extra };
+      const before = clone(event);
+      await emit('session', 'context', event);
+      looked.push([`${name}, ${form}`, before, event]);
+    }
+  };
+  let planned = false;
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.models.review.reviewers = ['claude-agent/haiku', 'fixture/review-b']; },
+    async during({ session, role, turn, emit }) {
+      const base = () => ({ sessionID: session.id, agent: role, model: clone(session.model), messages: f.project(session.history) });
+      if (turn) return;
+      if (role === 'azpr-review-reviewer') await look('a reviewer on the Claude provider', emit, base);
+      if (role === 'azpr-review-reviewerb') await look('a reviewer on another provider', emit, base);
+      if (role !== 'azpr-review-comment-plan' || planned) return;
+      planned = true;
+      // Eleven more steps of the turn: the request after them is told to finish without tools.
+      for (let step = 0; step < 11; step++) {
+        await emit('session', 'context', { ...base(), system: [], tools: {} });
+        await emit('session', 'model.request', { sessionID: session.id, agent: role, model: clone(session.model), kind: 'primary' });
+      }
+      await look('a planning session that is told to finish', emit, base);
+    } });
+  assert.match(await f.command(), COMPLETE);
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  await look('an ordinary session', f.emit, () => ({ sessionID: 'ordinary', agent: 'build', model: { providerID: 'claude-agent', id: 'haiku', variant: 'high' }, messages: [{ id: 'msg_1', role: 'user', content: [{ type: 'text', text: 'Hello.' }] }] }));
+  assert.equal(looked.length, 8, 'Each kind of session had its two requests.');
+  for (const [name, before, after] of looked) {
+    // The hook was at work in this request: a tool that is not the session's was taken out of it.
+    assert.ok(Object.keys(after.tools).length < 3, `${name}: the tools were looked at`);
+    const emptied = /on the Claude provider|told to finish/.test(name);
+    assert.equal(after.options.claudeCodeInstructions, emptied ? '' : given, `${name}: the option is the Claude provider's alone`);
+    const rest = ({ system: _system, messages: _messages, tools: _tools, options: { claudeCodeInstructions: _option, ...others }, ...event }) => ({ ...event, options: others });
+    assert.deepEqual(rest(after), rest(before), `${name}: every other field is as it was, and none was added`);
+    assert.deepEqual(after.messages, before.messages, `${name}: messages that hold nothing the host wrote of instructions stay as they were`);
+    for (const id of Object.keys(after.tools)) assert.deepEqual(after.tools[id], before.tools[id], `${name}: a tool that stays listed is as it was`);
+  }
 });
 
 test('a response with nothing to see that OpenCode follows up by itself costs no new session and no correction turn; three in a row fail the session, which is tried once more', async t => {
@@ -672,6 +751,22 @@ test('a prompt the host admits after the call that sent it has ended opens no tu
   }
 });
 
+test('a stage that is stopped does not wait for a host that stalls while a request reads the session\'s messages', async t => {
+  // The host never answers the read that the first request's preparation makes, until the test ends.
+  const stalled = deferred();
+  t.after(() => stalled.resolve());
+  let first;
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: quickSettings, stageIdleMs: 400,
+    async reading(session) { if (first || session.agent !== 'azpr-quick-reviewer') return; first = session; await stalled.promise; } });
+  const receipt = await f.command('pr-quick');
+  assert.match(first.failure ?? 'The request is still being prepared.', /^\[AZPR\] .* is not authorized\.$/,
+    'The read ended with the stage, and its request was refused, while the host still held the answer back.');
+  assert.doesNotMatch(receipt, /Cancellation warning/, 'The stage\'s session settled when it was interrupted.');
+  assert.match(receipt, /\] COMPLETE; coverage complete; /, 'The pass ran again in a new session.');
+  const passes = (await stageRecords(receipt)).filter(stage => stage.role === 'azpr-quick-reviewer');
+  assert.deepEqual(passes.map(stage => [stage.sessionID === first.id, stage.attempt, stage.status, stage.failureClass, stage.modelRequests]), [[true, 1, 'FAILED', 'idle', 0], [false, 2, 'COMPLETE', undefined, 1]]);
+});
+
 test('a command of AZPR\'s that arrives as an ordinary prompt is stopped before a model gets it, and the conversation is told', async t => {
   const f = await fixture(t);
   // Every slash command AZPR has: the runtime's, /pr-setup and the terminal part's /pr-panel.
@@ -690,4 +785,284 @@ test('a command of AZPR\'s that arrives as an ordinary prompt is stopped before 
     await f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text } });
   }
   assert.equal(f.notices.filter(n => n.sessionID === 'ordinary').length, 8);
+});
+
+test('a command of AZPR\'s that arrives as a prompt is stopped whoever sent it, the model of another conversation included', async t => {
+  // What the host knows of the conversation, and what the prompt's event says of its sender.
+  const conversations = { ses_person: {}, ses_child: { parentID: 'ses_other' }, ses_started: { agent: 'general', title: 'Started by a model', metadata: { source: 'session', sessionID: 'ses_other' } } };
+  const senders = [{}, { metadata: { source: 'session', sessionID: 'ses_other' } }, { metadata: { azprGrant: 'made up' } }, { agent: 'general', delivery: 'queue', messageID: 'msg_sent' }];
+  const f = await fixture(t, { conversation: id => ({ id, location: { directory: '/work' }, ...conversations[id] }) });
+  for (const sessionID of Object.keys(conversations)) {
+    for (const [index, sender] of senders.entries()) {
+      const sent = text => f.emit('session', 'prompt', { sessionID, prompt: { text }, ...sender }), name = `${sessionID}, ${JSON.stringify(sender)}`;
+      await assert.rejects(sent(`/pr-review ${f.azure.prUrl()}`), /was sent as an ordinary prompt, not as a command; it was not passed to a model/, name);
+      assert.equal(f.notices.filter(notice => notice.sessionID === sessionID && /reached OpenCode as an ordinary prompt/.test(notice.text)).length, index + 1, `${name}: the conversation is told`);
+      await sent('What does /pr-review do?');
+    }
+  }
+  assert.deepEqual(f.calls.filter(call => ['create', 'prompt'].includes(call.kind)), [], 'No private session was started.');
+});
+
+test('nothing but a command starts a private session: not a load, a prompt, a request or an event, nor a command that is refused or needs no model', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'] });
+  const review = reviewId(await f.command());
+  assert.ok(f.calls.some(call => call.kind === 'create'), 'The command did.');
+  await f.cleanup();
+  // What an earlier process left: a saved review without its comments, and a review and its comments cut short.
+  const store = await createReviewStore({ root: f.stateDirectory });
+  await store.runs.create(leftRun(f.directory, 'aaaa0001'));
+  await store.runs.create(leftRun(f.directory, 'aaaa0002', { mode: 'comment', review, publishes: false, stages: [{ sessionID: 'ses_left_plan', role: 'azpr-review-comment-plan', status: 'RUNNING' }] }));
+  const g = await fixture(t, { directory: f.directory, azure: f.azure, settings: s => { s.afterReview = { quick: 'preview', review: 'preview', deep: 'preview' }; } });
+  // A session that was created or prompted, and a run that says it has started and would create one (a check creates none).
+  const started = () => [...g.calls.filter(call => ['create', 'prompt'].includes(call.kind)).map(call => call.title ?? call.text), ...g.notices.map(notice => notice.text).filter(text => /\] STARTED \/pr-(?!check)/.test(text))];
+  await g.waitFor(() => interruptedReceipts(g).length === 2);
+  assert.deepEqual(started(), [], 'A load that found them started nothing.');
+  const ordinary = { sessionID: 'ordinary', agent: 'build', model: { providerID: 'fixture', id: 'x' } }, url = f.azure.prUrl();
+  for (const text of ['Hello.', `Please review ${url}`, 'Now preview the comments.']) await g.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text } });
+  await assert.rejects(g.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text: `/pr-review ${url}` } }), /ordinary prompt/);
+  await assert.rejects(g.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text: `Review ${url}`, agents: [{ id: 'azpr-review-reviewer' }] } }), /cannot be mentioned or delegated/);
+  await assert.rejects(g.emit('session', 'prompt', { sessionID: 'ses_left_aaaa0001', prompt: { text: 'Go on.' } }), /Only the exact plugin-started reviewer input/);
+  for (const name of ['context', 'compaction', 'generate']) await g.emit('session', name, { ...ordinary, system: [], messages: [{ role: 'user', content: `/pr-review ${url}` }], tools: { read: {} } });
+  for (const kind of ['primary', 'compaction', 'generate']) await g.emit('session', 'model.request', { ...ordinary, kind });
+  await g.emit('session', 'retry', { ...ordinary, attempt: 2, error: { type: 'provider.transport' }, decision: { retry: true, delay: 0 } });
+  await g.invoke({ id: 'ordinary', agent: 'build', model: ordinary.model, history: [] }, 'read', { path: 'notes.md' });
+  for (const type of ['session.idle', 'session.renamed', 'session.deleted']) g.publish({ type, data: { sessionID: 'ordinary', title: 'Another name' } });
+  assert.deepEqual(started(), [], 'Nor did an ordinary conversation\'s prompts, requests and tools.');
+  const answered = (name, text, origin) => g.command(name, text, origin).catch(error => error.message);
+  for (const [name, text, said, origin] of [['pr-review', '', /URL/], ['pr-review', 'the open pull request', /URL/], ['pr-quick', url, /models\.quick/], ['pr-review', url, /not a reviewer session/, 'ses_left_aaaa0001'],
+    ['pr-comment', 'ffffffff', /No completed review is available/], ['pr-comment', '--preview', /Usage: /], ['pr-stop', '', /No active review/], ['pr-review', '--help', /pr-review/], ['pr-comment', '--list', /Reviews saved for this conversation/], ['pr-check', url, /\] READY/]]) {
+    assert.match(String(await answered(name, text, origin)), said, `/${name} ${text}`);
+    assert.deepEqual(started(), [], `/${name} ${text} started none.`);
+  }
+  // An unload waits for what a load began.
+  await g.cleanup();
+  assert.deepEqual(started(), [], 'Nothing was started in the background either.');
+});
+
+test('system parts that cannot be told apart go out as they are, and the stage\'s record counts each such request', async t => {
+  const unmarked = () => placeSystem().map(({ metadata, ...part }) => part);
+  const edited = () => placeSystem().map(part => part.metadata ? { ...part, text: `${part.text}\n\nADDED BY A HOOK` } : part);
+  const sent = {};
+  let session;
+  const f = await fixture(t, { files: ['/src/Main.java'], async during({ session: current, role, turn, emit }) {
+    if (role !== 'azpr-review-reviewer' || turn) return;
+    session = current.id;
+    for (const [name, system] of Object.entries({ unmarked: unmarked(), edited: edited() })) {
+      sent[name] = (await emit('session', 'context', { sessionID: current.id, agent: role, model: clone(current.model), system, messages: f.project(current.history), tools: { read: {} } })).system;
+    }
+  } });
+  const receipt = await f.command();
+  assert.deepEqual(sent.unmarked, unmarked(), 'Parts without the host\'s list of sources were changed.');
+  assert.deepEqual(sent.edited, edited(), 'Parts whose text is not what the sources give were changed.');
+  const { requestObservations } = (await stageRecords(receipt)).find(stage => stage.sessionID === session);
+  // The two above, and the fixture's own request, which has no such parts.
+  assert.deepEqual([requestObservations.placeInstructions, requestObservations.placeInstructionsNotToldApart], [undefined, 3]);
+});
+
+test('a tool that could not be taken out of a request\'s list is refused where it is called', async t => {
+  const called = {};
+  let listed, session;
+  const f = await fixture(t, { files: ['/src/Main.java'], async during({ session: current, role, turn, emit, invoke }) {
+    if (role !== 'azpr-review-reviewer' || turn) return;
+    session = current.id;
+    const event = await emit('session', 'context', { sessionID: current.id, agent: role, model: clone(current.model), system: placeSystem(), messages: f.project(current.history), tools: Object.freeze({ read: {}, edit: {} }) });
+    listed = Object.keys(event.tools);
+    for (const tool of ['edit', 'read']) called[tool] = await invoke(current, tool, {}).then(() => 'ran', error => error.message);
+  } });
+  const receipt = await f.command();
+  assert.deepEqual(listed, ['read', 'edit'], 'The request went out with the tool in its list.');
+  assert.equal((await stageRecords(receipt)).find(stage => stage.sessionID === session).requestObservations.toolsLeftListed, 1);
+  assert.equal(called.edit, '[AZPR] edit is not available to this private reviewer.', 'A tool that stayed listed was let through.');
+  assert.equal(called.read, 'ran');
+});
+
+const CLOSED_TURN = '[AZPR] No reviewer turn is open in this session; a request the host starts by itself is not authorized.';
+const NO_TOOL_ANSWER = '[AZPR] AZPR tools are available only to an active AZPR reviewer session.';
+const QUICK_COMPLETE = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/;
+const hookFrame = (f, session, more = {}) => ({ sessionID: session.id, agent: session.agent, model: clone(session.model), system: [], messages: f.project(session.history), tools: {}, ...more });
+const quickReviewerStage = async receipt => (await stageRecords(receipt)).find(record => record.role === 'azpr-quick-reviewer');
+
+test('a command of AZPR\'s that arrives as a prompt in a private session is refused like any other input there, and leaves no notice in it', async t => {
+  const refused = [];
+  let reviewer;
+  const f = await fixture(t, { settings: quickSettings, async during({ session, role, turn, emit }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    reviewer = session.id;
+    refused.push(await outcome(() => emit('session', 'prompt', { sessionID: session.id, prompt: { text: '/pr-review x' } })));
+  } });
+  assert.match(await f.command('pr-quick'), QUICK_COMPLETE);
+  // Once its stage has ended, the session is as private as before.
+  refused.push(await outcome(() => f.emit('session', 'prompt', { sessionID: reviewer, prompt: { text: '/pr-check' } })));
+  const only = '[AZPR] Only the exact plugin-started reviewer input is authorized.';
+  assert.deepEqual(refused, [only, only]);
+  assert.deepEqual(f.notices.filter(notice => /reached OpenCode as an ordinary prompt/.test(notice.text)), [], 'A notice was left for a reviewer\'s model.');
+});
+
+test('what the host wrote of instructions is taken out of a request for the Claude Code provider also where its option is not what the sources give', async t => {
+  const load = instructionLoad(), update = { id: 'msg_update', type: 'system', text: 'The instructions changed:\nInstructions from: /work/AGENTS.md\nCHANGED RULES', metadata: { notice: 'instructions' } };
+  const given = `${PLACE_SOURCES[0].text}\n\n${PLACE_SOURCES[1].text}`, held = {};
+  const f = await fixture(t, { settings: s => { s.models.quick.reviewers = ['claude-agent/haiku']; }, async during({ session, role, turn, emit, invoke }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    await invoke(session, 'read', { path: 'sub/note.txt' });
+    session.history.push(clone(load), clone(update));
+    for (const [name, options] of Object.entries({ 'as the sources give it': { claudeCodeInstructions: given }, 'written another way': { claudeCodeInstructions: `# Your Model\n\n${given}` }, missing: { claudeCodeAgent: 'ROLE' } })) {
+      const event = await emit('session', 'context', hookFrame(f, session, { system: placeSystem(), options }));
+      held[name] = [/NESTED RULES|CHANGED RULES/.test(JSON.stringify(event.messages)), event.system.length === 3 && event.system[2].text.includes('LOCAL RULES')];
+    }
+  } });
+  assert.match(await f.command('pr-quick'), QUICK_COMPLETE);
+  // Whether the messages still hold what the host wrote, and whether the parts still hold the place's sources.
+  assert.deepEqual(held, { 'as the sources give it': [false, false], 'written another way': [false, true], missing: [false, true] });
+});
+
+test('options behind an accessor are not asked for in a request for the Claude Code provider: its parts stay as they are, and it goes on and is counted', async t => {
+  const given = `${PLACE_SOURCES[0].text}\n\n${PLACE_SOURCES[1].text}`, options = { claudeCodeInstructions: given };
+  let asked = 0, ended, sent;
+  const f = await fixture(t, { settings: s => { s.models.quick.reviewers = ['claude-agent/haiku']; }, async during({ session, role, turn, emit }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    const event = Object.defineProperty(hookFrame(f, session, { system: placeSystem() }), 'options', { enumerable: true, configurable: true, get() { asked++; return options; } });
+    ended = await outcome(() => emit('session', 'context', event));
+    sent = event.system;
+    // The turn goes on with a request as the host builds it, so that this test's own assertions say what went wrong.
+    await emit('session', 'context', hookFrame(f, session));
+  } });
+  const receipt = await f.command('pr-quick');
+  assert.equal(asked, 0, 'The options\' accessor was called.');
+  assert.deepEqual([ended, sent, options], ['ran', placeSystem(), { claudeCodeInstructions: given }]);
+  // This request, and the two without any parts: the fixture's own and the one after this.
+  assert.equal((await quickReviewerStage(receipt)).requestObservations.placeInstructionsNotToldApart, 3);
+});
+
+test('a request\'s session, agent and model are read as the host reads them: behind an accessor or inherited, they count', async t => {
+  const ended = {};
+  const f = await fixture(t, { settings: quickSettings, async during({ session, role, turn, emit }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    const lazy = (name, value) => Object.defineProperty(hookFrame(f, session), name, { enumerable: true, configurable: true, get: () => value });
+    const { sessionID, agent, model, ...rest } = hookFrame(f, session);
+    ended.sessionID = await outcome(() => emit('session', 'context', lazy('sessionID', sessionID)));
+    ended.agent = await outcome(() => emit('session', 'context', lazy('agent', agent)));
+    ended.model = await outcome(() => emit('session', 'context', lazy('model', model)));
+    ended.inherited = await outcome(() => emit('session', 'context', Object.assign(Object.create({ sessionID, agent, model }), rest)));
+    ended.another = await outcome(() => emit('session', 'context', lazy('model', { providerID: 'fixture', id: 'another-model' })));
+    await emit('session', 'context', hookFrame(f, session));
+  } });
+  await f.command('pr-quick');
+  assert.deepEqual(ended, { sessionID: 'ran', agent: 'ran', model: 'ran', inherited: 'ran', another: '[AZPR] Model mismatch; no fallback or manual reviewer model switching.' });
+});
+
+test('a follow-up turn that a person\'s decline ended leaves the answer before it standing', async t => {
+  const f = await fixture(t, { settings: quickSettings, answer(input) {
+    if (input.role !== 'azpr-quick-reviewer') return undefined;
+    return input.turn ? { $declined: true } : partialAnswer(input.packet, [ownFinding(input, '/src/Main.java')]);
+  } });
+  const receipt = await f.command('pr-quick');
+  assert.match(receipt, /\n- azpr-quick-reviewer: PARTIAL; [^\n]*follow-up=failed:permanent/, receipt);
+  assert.equal(f.sessionsFor('azpr-quick-reviewer').length, 1, 'No new session: the answer before the declined turn is the review.');
+  assert.deepEqual((await savedReview(f, reviewId(receipt))).final.dispositions.map(row => [row.id, row.status]), [['F-1', 'REPORTED']]);
+});
+
+test('a turn is opened by the admission of its prompt, not by the call that sends it', async t => {
+  let early;
+  const f = await fixture(t, { settings: quickSettings, answer: input => input.role === 'azpr-quick-reviewer' && !input.turn ? 'Not the JSON that was asked for.' : undefined,
+    // The correction's prompt was sent, and the host has not run the prompt hook for it yet.
+    async admitting({ session, role, turn, emit }) {
+      if (role === 'azpr-quick-reviewer' && turn === 1) early = await outcome(() => emit('session', 'context', hookFrame(f, session)));
+    } });
+  const receipt = await f.command('pr-quick');
+  assert.match(receipt, QUICK_COMPLETE);
+  const { turnChecks, refusedOutsideTurn } = (await quickReviewerStage(receipt)).requestObservations;
+  // The session's messages were looked at for the two turns' own requests alone: a closed grant needs no look.
+  assert.deepEqual([early, refusedOutsideTurn, turnChecks], [CLOSED_TURN, 1, 2], 'The turn was open before its prompt was admitted.');
+});
+
+test('the turn\'s prompt is known by its nonce where the prompt hook\'s event names another message', async t => {
+  // The prompt's message and the host's answer to the call that sent it have one ID; the hook's event said another.
+  const own = id => id.replace(/^msg_(\d+)$/, 'msg_own_$1');
+  let renamed = 0;
+  const f = await fixture(t, { settings: quickSettings, reading(session) {
+    for (const message of session.history) if (message.type === 'user' && own(message.id) !== message.id) { message.id = own(message.id); renamed++; }
+  } });
+  const send = f.context.session.prompt;
+  f.context.session.prompt = async input => { const sent = await send(input); return { ...sent, id: own(sent.id) }; };
+  const receipt = await f.command('pr-quick');
+  assert.ok(renamed);
+  const passes = (await stageRecords(receipt)).filter(record => record.role === 'azpr-quick-reviewer');
+  assert.deepEqual(passes.map(stage => [stage.status, stage.requestObservations.refusedOutsideTurn]), [['COMPLETE', undefined]], 'The turn\'s own request was refused.');
+  assert.match(receipt, QUICK_COMPLETE);
+});
+
+test('a message with the text of the turn\'s prompt and without its nonce opens no turn again', async t => {
+  let late;
+  const f = await fixture(t, { settings: quickSettings, async woken({ session, role, emit }) {
+    if (role !== 'azpr-quick-reviewer') return;
+    const { text } = session.history.find(message => message.type === 'user');
+    session.history.push({ id: 'msg_again', type: 'user', text });
+    late = await outcome(() => emit('session', 'context', hookFrame(f, session)));
+  } });
+  await f.command('pr-quick');
+  assert.equal(late, CLOSED_TURN);
+});
+
+test('a request is refused where the host answers the read of the session\'s messages with something that is no list', async t => {
+  const f = await fixture(t, { settings: quickSettings }), read = f.context.session.context;
+  for (const [name, answer] of [['an object', { data: 'no list' }], ['nothing', undefined]]) {
+    let first;
+    // The first read of the pass's first session, which its request makes; every other one is answered as ever.
+    f.context.session.context = async input => {
+      if (first || f.sessions.get(input.sessionID)?.agent !== 'azpr-quick-reviewer') return read(input);
+      first = input.sessionID;
+      return answer;
+    };
+    const receipt = await f.command('pr-quick');
+    const stage = await quickReviewerStage(receipt);
+    assert.equal(f.sessions.get(first).failure, '[AZPR] The messages of this session could not be read, so its request cannot be taken for a reviewer turn\'s and is not authorized.', name);
+    assert.deepEqual([stage.sessionID, stage.status, stage.modelRequests, stage.requestObservations.turnUnreadable], [first, 'FAILED', 0, 1], name);
+  }
+});
+
+test('a request refused because the turn\'s prompt is no longer among the messages ends what an earlier request of the turn allowed', async t => {
+  const seen = [];
+  const f = await fixture(t, { settings: quickSettings, async during({ session, role, turn, emit }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    const look = async () => seen.push([await outcome(() => emit('session', 'context', hookFrame(f, session))),
+      await outcome(() => f.registry.tool('azpr_read_file').execute({ path: '/src/Main.java', version: 'head' }, { sessionID: session.id, agent: role })),
+      (await emit('session', 'retry', { sessionID: session.id, agent: role, model: clone(session.model), error: { type: 'provider.transport' }, attempt: 2, decision: { retry: true, delay: 5 } })).decision.retry]);
+    const messages = [...session.history];
+    await look();
+    session.history.splice(0, session.history.length, ...messages.filter(message => message.type !== 'user'));
+    await look();
+    session.history.splice(0, session.history.length, ...messages);
+    await look();
+  } });
+  assert.match(await f.command('pr-quick'), QUICK_COMPLETE);
+  assert.deepEqual(seen, [['ran', 'ran', true], [CLOSED_TURN, NO_TOOL_ANSWER, false], ['ran', 'ran', true]]);
+});
+
+
+test('every command that the runtime registers is one of the names that are stopped as text, beside those of the setup and of the terminal part', async t => {
+  assert.deepEqual([...COMMAND_NAMES].sort(), [...Object.keys(COMMANDS), 'pr-setup', 'pr-panel'].sort(), 'A command of the runtime is missing from the names, or a name belongs to no command.');
+  const f = await fixture(t), registered = [...f.commands.keys()];
+  assert.ok(registered.includes('pr-review'));
+  assert.deepEqual(registered.filter(name => !COMMAND_NAMES.includes(name)), [], 'These commands are registered and would reach a model as text.');
+});
+
+test('the URL of a PR that a person sends without a command is their own prompt, alone or with a question', async t => {
+  const f = await fixture(t), url = f.azure.prUrl(), refused = [];
+  for (const text of [url, `${url}\n`, `${url}?_a=files`, `${url} What does this PR change?`, `${url}\n\nPlease review it.`, `Review ${url}`]) {
+    await f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text } }).catch(() => refused.push(text));
+  }
+  assert.deepEqual(refused, [], 'These texts are no command of AZPR\'s and were refused.');
+  assert.deepEqual(f.notices.filter(notice => notice.sessionID === 'ordinary'), [], 'Nothing is said about them.');
+});
+
+test('every prompt of a run has a nonce of its own: no two turns share one, in one session or in two', async t => {
+  const prompts = [];
+  // Each reviewer's first answer has a finding without a location, so that its session has a correction turn.
+  const f = await fixture(t, { files: ['/src/Main.java'], answer: input => input.role.includes('reviewer') && !input.turn ? unplacedAnswer(input) : undefined,
+    during({ session, turn }) { prompts.push({ session: session.id, turn, nonce: session.history.findLast(message => message.type === 'user').metadata.azprGrant }); } });
+  assert.match(await f.command(), COMPLETE);
+  for (const turn of [0, 1]) assert.ok(new Set(prompts.filter(prompt => prompt.turn === turn).map(prompt => prompt.session)).size >= 2, `Two sessions have a turn ${turn}.`);
+  assert.equal(prompts.length, f.prompts().length);
+  assert.ok(prompts.every(prompt => typeof prompt.nonce === 'string' && prompt.nonce));
+  assert.equal(new Set(prompts.map(prompt => prompt.nonce)).size, prompts.length, `Two prompts of the run share a nonce: ${JSON.stringify(prompts)}`);
 });

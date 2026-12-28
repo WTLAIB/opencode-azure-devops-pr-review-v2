@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, retryEvidence } from '../src/session.mjs';
 import { HOST_CONTINUE_TEXT, USED_UP_LIMITS } from '../src/host.mjs';
+import { readFile, readdir } from 'node:fs/promises';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';
@@ -1088,4 +1089,75 @@ test('a shell notice the session did not start, a second one for a shell, and an
     const { context } = host({ context: async () => history });
     assert.deepEqual((await requestReview(context, { sessionID, text: input, since: 'msg_earlier' })).parts, [{ type: 'text', text: '{"answer":"second turn"}' }]);
   }
+});
+
+test('the answer after a retried step counts only from the granted model', async () => {
+  const [broken, answered, end] = retriedTurn();
+  const run = final => requestReview(host({ context: async () => [prompt, broken, final, end] }).context, { sessionID, text: input, retriedFailures: new Set([retryEvidence(broken)]) });
+  assert.equal((await run(answered)).retriedSteps, 1);
+  for (const other of [{ ...model, id: 'other/model' }, { ...model, providerID: 'other' }]) {
+    await assert.rejects(run({ ...answered, model: other }), /agent or model binding changed/, `the retried answer came from ${other.providerID}/${other.id}`);
+  }
+});
+
+test('an instruction file the host loaded after the turn before had ended is no one else\'s input to the next prompt', async () => {
+  const reading = assistant({ id: 'msg_read', finish: 'tool-calls', content: [{ type: 'tool', id: 'call_read', name: 'read', state: { status: 'completed' } }] });
+  const load = { id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/AGENTS.md\nNESTED RULES', description: 'Loaded sub/AGENTS.md', metadata: { instruction: { paths: ['/work/sub/AGENTS.md'] } } };
+  const between = message => requestReview(host({ context: async () => [{ id: 'msg_first', type: 'user', text: 'first prompt' }, reading, assistant({ id: 'msg_first_answer' }), { ...idle(), id: 'msg_idle_1' },
+    message, prompt, assistant(), idle()] }).context, { sessionID, text: input, since: 'msg_first' });
+  const outcome = await between(load).then(answer => answer.info.id, error => error.message);
+  assert.equal(outcome, 'msg_answer', 'a load between two turns was taken for someone else\'s message');
+  // The place excuses nothing: without the host's list of paths the same message is someone else's.
+  await assert.rejects(between({ ...load, metadata: undefined }), /another message during this turn/);
+});
+
+test('a switched location, a command a person ran and a skill are someone else\'s messages, in the turn and before its prompt', async () => {
+  for (const type of ['location-switched', 'shell', 'skill']) {
+    const foreign = { id: 'msg_foreign', type };
+    for (const [place, messages] of [['in the turn', [prompt, foreign, assistant(), idle()]], ['before the prompt', [foreign, prompt, assistant(), idle()]]]) {
+      const outcome = await requestReview(host({ context: async () => messages }).context, { sessionID, text: input }).then(() => 'accepted', error => error.message);
+      assert.match(outcome, /another message during this turn/, `a ${type} message ${place}`);
+    }
+  }
+});
+
+test('a turn that failed by its own marker is tried again, also where a later execution of the session was interrupted', async () => {
+  const { context } = host({ context: async () => [prompt, assistant(), { ...idle(), outcome: 'failed' }], get: async () => ({ id: sessionID, outcome: 'interrupted', agent: 'azpr-review-functional', model }) });
+  await assert.rejects(requestReview(context, { sessionID, text: input }), error => {
+    assert.deepEqual([error.execution?.sessionOutcome, error.execution?.terminalOutcome, error.execution?.interrupted, classifyFailure(error)], ['interrupted', 'failed', false, 'transient'],
+      'the later execution\'s interrupt was taken for the turn\'s');
+    return true;
+  });
+});
+
+test('neither the messages nor the tokens of an execution after the turn are the turn\'s', async () => {
+  const tokens = input => ({ input, output: 1, reasoning: 0, cache: { read: 0, write: 0 } });
+  const { context } = host({ context: async () => [prompt, assistant({ id: 'msg_first', tokens: tokens(10) }), idle(), assistant({ id: 'msg_later', tokens: tokens(500) }), { ...idle(), id: 'msg_idle2' }] });
+  const used = [];
+  const answer = await requestReview(context, { sessionID, text: input, onUsage: rows => used.push(rows.map(row => row.input)) });
+  assert.deepEqual(answer.assistants, ['msg_first'], 'a later execution\'s message was handed over as the turn\'s');
+  assert.deepEqual(used, [[10]], 'a later execution\'s tokens were counted as the turn\'s');
+});
+
+test('a complete answer that stands before the step the host interrupted is not taken', async () => {
+  const step = assistant({ id: 'msg_step', finish: 'error', error: { type: 'aborted', message: 'Step interrupted' }, content: [] });
+  const given = assistant({ id: 'msg_given', ...said('{"answer":"before the interrupt"}') });
+  // The notice of the session's own command had the model go on after its answer, and that step was interrupted.
+  for (const [name, messages] of [['no marker', [prompt, shellCall(), given, shellNotice(), step]], ['a stop', [prompt, shellCall(), given, shellNotice(), step, { ...idle(), outcome: 'interrupted' }]]]) {
+    const outcome = await requestReview(host({ context: async () => messages }).context, { sessionID, text: input }).then(answer => ({ taken: answer.info.id }), error => error);
+    assert.equal(outcome.taken, undefined, `${name}: the answer before the interrupted step was taken`);
+    assert.deepEqual([outcome.execution?.interrupted, outcome.response?.info.id, classifyFailure(outcome)], [true, 'msg_step', 'permanent'], name);
+  }
+});
+
+test('a host response is taken out of its `data` in host.mjs alone: no other source falls back from `data` to the value itself', async () => {
+  // `value?.data ?? value`, and the same choice made by a check of what `data` is.
+  const unwraps = /\b\w+\??\.data\s*(?:\?\?|\|\|)|\b(?:isArray|isRecord|record)\((?:\w+\??\.)*\w+\??\.data\)/g;
+  const directory = new URL('../src/', import.meta.url), found = [];
+  for (const file of (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name)).sort()) {
+    for (const [text] of (await readFile(new URL(file, directory), 'utf8')).matchAll(unwraps)) found.push(`${file}: ${text}`);
+  }
+  assert.deepEqual(found.filter(entry => entry.startsWith('host.mjs: ')), ['host.mjs: isArray(value?.data)', 'host.mjs: isRecord(value?.data)']);
+  // The terminal panel's model imports nothing of the host's: it reads the lists of the TUI's client by itself.
+  assert.deepEqual(found.filter(entry => !entry.startsWith('host.mjs: ')), ['tui-model.mjs: isArray(result?.data)'], 'A source unwraps a host response by itself.');
 });

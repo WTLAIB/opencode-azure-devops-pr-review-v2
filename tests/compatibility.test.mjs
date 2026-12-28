@@ -659,6 +659,21 @@ test('a request loses what the host wrote of instructions where it is as the hos
   }
 });
 
+test('an update of the instructions is kept from the model whatever source it is of: the date, the environment and another plugin\'s source like an instruction file', () => {
+  const user = { id: 'msg_prompt', type: 'user', text: 'PROMPT' }, prompt = { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] };
+  const updateOf = (instructionSources, index) => ({ id: `msg_update_${index}`, type: 'system', text: `What ${instructionSources.join(' and ')} says now.`,
+    description: `Instructions updated: ${instructionSources.join(', ')}`, metadata: { notice: 'instructions', instructionSources } });
+  const updates = [...HOST_FACT_SOURCES.map(key => [key]), [...HOST_FACT_SOURCES], ['core/instructions'], ['core/mcp-guidance'], ['other.plugin/notes'], ['core/date', 'other.plugin/notes'], ['a source of a later host']].map(updateOf);
+  const sent = update => ({ role: 'system', content: [{ type: 'text', text: update.text }] });
+  for (const update of updates) {
+    const of = update.metadata.instructionSources.join(', ');
+    assert.equal(isInstructionUpdate(update), true, `An update of ${of} is an update.`);
+    assert.deepEqual(hostInstructions([user, update]), { loads: [], updates: [update] }, `The host wrote the update of ${of}.`);
+    assert.deepEqual(withoutHostMessages([prompt, sent(update)], [user, update]), { messages: [prompt], loads: [], updates: [update.id], changed: false }, `A request loses the update of ${of}.`);
+  }
+  assert.deepEqual(withoutHostMessages([prompt, ...updates.map(sent)], [user, ...updates]).messages, [prompt], 'All of them go from one request.');
+});
+
 test('an execution ends at the idle marker it leaves or at a step the host ended by an interrupt, and at nothing else', () => {
   // OpenCode 2.3.0 to the tested version give a step they interrupted the error "Step interrupted" (type aborted),
   // and that step ends its execution; through 2.4.4 no other error of an assistant message is of that type, and from
@@ -727,4 +742,136 @@ test('what the Claude Code provider keeps for a request is its instruction sourc
   const lean = withoutPlaceInstructions(system);
   assert.equal(claudeInstructions(lean.removed), 'MCP SAYS\n\nLOCAL RULES\n\nA second paragraph.');
   assert.equal(claudeInstructions([]), '', 'Nothing to leave out: the option of such a request is empty.');
+});
+
+async function everySource() {
+  const directory = new URL('../src/', import.meta.url);
+  const names = (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name));
+  assert.ok(names.includes('azure.mjs') && names.includes('runtime.mjs') && names.includes('tui-view.jsx'));
+  return Promise.all(names.map(async name => [name, await readFile(new URL(name, directory), 'utf8')]));
+}
+
+test('what AZPR knows of a PR and writes to it goes through azure.mjs: no other source sends a request, and none starts a program', async () => {
+  const taken = modules => new RegExp(`(?:\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*['"\`](?:node:)?(?:${modules})['"\`]`);
+  for (const [name, source] of await everySource()) {
+    assert.doesNotMatch(source, taken('child_process'), `${name} starts a program`);
+    assert.doesNotMatch(source, /\bBun\s*\.\s*(?:spawn|spawnSync|\$)/, `${name} starts a program`);
+    if (name === 'azure.mjs') continue;
+    assert.doesNotMatch(source, taken('https?|http2|net|tls|undici'), `${name} opens a connection`);
+    assert.doesNotMatch(source, /\bfetch\s*\(|\bglobalThis\s*\.\s*fetch\b/, `${name} sends a request`);
+  }
+});
+
+test('no source but azure.mjs names the api-version parameter, in an address or as a parameter of its own', async () => {
+  const named = /api-version=|['"`]api-version['"`]/;
+  for (const [name, source] of await everySource()) assert.equal(named.test(source), name === 'azure.mjs', name);
+});
+
+test('no source writes to the console, which would reach the host\'s log', async () => {
+  for (const [name, source] of await everySource()) assert.doesNotMatch(source, /\bconsole(?:\??\.\w|\[)|\bprocess\??\.(?:stdout|stderr)\b/, name);
+});
+
+test('instructions in a part without the host\'s list of sources are not told apart by their text', () => {
+  const text = 'Today\'s date: Wed Nov 25 2026\n\nInstructions from: /work/AGENTS.md\nLOCAL RULES';
+  for (const [name, part] of Object.entries({
+    'no metadata': { type: 'text', text },
+    'metadata without a value': { type: 'text', text, metadata: undefined },
+    'empty metadata': { type: 'text', text, metadata: {} },
+    'metadata without the list': { type: 'text', text, metadata: { experimental: {} } },
+  })) assert.equal(withoutPlaceInstructions([{ type: 'text', text: 'AZPR ROLE' }, part]), null, name);
+});
+
+test('what a request\'s message inherits says nothing of it: it is taken out by its own properties, and nothing inherited is called', () => {
+  let asked = 0;
+  class HostMessage {}
+  Object.defineProperties(HostMessage.prototype, {
+    metadata: { value: { plugin: 'other' }, enumerable: true, writable: true },
+    name: { enumerable: true, get() { asked++; return 'of the class'; } },
+  });
+  const text = 'The instructions changed:\nCHANGED';
+  const stored = [{ id: 'msg_prompt', type: 'user', text: 'PROMPT' }, { id: 'msg_update', type: 'system', text, metadata: { notice: 'instructions' } }];
+  const prompt = { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] };
+  const update = Object.assign(new HostMessage(), { role: 'system', content: [{ type: 'text', text }] });
+  assert.deepEqual(withoutHostMessages([prompt, update], stored), { messages: [prompt], loads: [], updates: ['msg_update'], changed: false });
+  assert.equal(asked, 0);
+});
+
+// A session that holds a load after its native read and an update, and what OpenCode makes of its messages in a request.
+function sessionWithSources(metadata = { instruction: { paths: ['/work/sub/CLAUDE.md'] } }) {
+  const stored = [{ id: 'msg_prompt', type: 'user', text: 'PROMPT' }, { id: 'msg_step', type: 'assistant', content: [{ type: 'tool', id: 'call_read', name: 'read', state: { status: 'completed' } }] },
+    { id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED', metadata }, { id: 'msg_update', type: 'system', text: 'The instructions changed:\nCHANGED', metadata: { notice: 'instructions' } }];
+  return { stored, prompt: { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] },
+    load: { id: 'msg_load', role: 'user', content: [{ type: 'text', text: stored[2].text }] }, update: { role: 'system', content: [{ type: 'text', text: stored[3].text }] } };
+}
+// Every object within a value, with its class, whether it takes new properties, and its own properties as they are
+// described: nothing in the value is called, and a later change to any of these objects shows.
+function heldIn(value, seen = new Map()) {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return [...seen.values()];
+  const own = Object.getOwnPropertyDescriptors(value);
+  seen.set(value, [Object.getPrototypeOf(value), Object.isExtensible(value), own]);
+  for (const key of Reflect.ownKeys(own)) heldIn(own[key].value, seen);
+  return [...seen.values()];
+}
+
+test('an update is a system message: a message of another role that holds exactly its text stays in the request', () => {
+  const { stored, prompt, update } = sessionWithSources();
+  for (const role of ['user', 'assistant', 'tool']) {
+    const messages = [prompt, { ...update, role }];
+    assert.deepEqual(withoutHostMessages(messages, stored), { messages, loads: [], updates: [], changed: false }, `a message of the role ${role}`);
+  }
+});
+
+test('looking for the host\'s messages in a request writes nothing to any message, also not to a load that a hook changed', () => {
+  const { stored, prompt, load, update } = sessionWithSources();
+  const metadata = { instruction: { paths: ['/work/sub/CLAUDE.md'] } };
+  for (const [name, message] of Object.entries({
+    'the load as built': { ...load, metadata }, 'the update as built': update, 'another message': { role: 'user', content: 'added by a hook' },
+    'a load with a hook\'s field': { ...load, metadata, name: 'of a hook' }, 'a load with other metadata': { ...load, metadata: { ...metadata, cache: 'ephemeral' } },
+    'a load with its text as a string': { ...load, content: stored[2].text }, 'an update with a hook\'s field': { ...update, name: 'of a hook' },
+  })) {
+    const messages = [prompt, message], before = heldIn([messages, stored]);
+    withoutHostMessages(messages, stored);
+    assert.deepEqual(heldIn([messages, stored]), before, `${name} was written to`);
+  }
+});
+
+test('no property of a request\'s message is asked for its value where it would work it out: not the role, the content, the metadata or a part\'s text', () => {
+  const { stored, prompt, load, update } = sessionWithSources();
+  let asked = [];
+  const lazy = (fields, name) => Object.defineProperty({ ...fields }, name, { enumerable: true, configurable: true, get() { asked.push(name); return fields[name]; } });
+  for (const [kind, message, changed] of [['under the load\'s ID', { ...load, metadata: stored[2].metadata }, true], ['without an ID', { ...update, metadata: {} }, false]]) {
+    for (const name of ['role', 'content', 'metadata', 'text']) {
+      asked = [];
+      const messages = [prompt, name === 'text' ? { ...message, content: [lazy(message.content[0], name)] } : lazy(message, name)];
+      const result = withoutHostMessages(messages, stored);
+      assert.deepEqual(asked, [], `the ${name} of a message ${kind} was asked for`);
+      assert.deepEqual([result.messages === messages, result.loads, result.updates, result.changed], [true, [], [], changed], `${name}, ${kind}`);
+    }
+  }
+});
+
+test('a load whose metadata differs only at its far end is not the host\'s, however much of the same data comes before', () => {
+  const nested = end => { let value = { end }; for (let level = 0; level < 200000; level++) value = { level, inner: value }; return value; };
+  const lists = end => { let value = [end]; for (let level = 0; level < 200000; level++) value = [value, level]; return value; };
+  const wide = (first, last) => [first, ...Array(200000).fill('same'), last];
+  const paths = ['/work/sub/CLAUDE.md'];
+  for (const [name, mine, theirs] of [['nested objects', nested('stored'), nested('of a hook')], ['nested lists', lists('stored'), lists('of a hook')],
+    ['the first of many items', wide('stored', 'same'), wide('of a hook', 'same')], ['the last of many items', wide('same', 'stored'), wide('same', 'of a hook')]]) {
+    const { stored, prompt, load } = sessionWithSources({ instruction: { paths, within: mine } });
+    const messages = [prompt, { ...load, metadata: { instruction: { paths, within: theirs } } }];
+    const result = withoutHostMessages(messages, stored);
+    assert.deepEqual([result.messages === messages, result.loads, result.changed], [true, [], true], `${name}: the load was taken out with what the hook changed`);
+  }
+});
+
+test('what host.mjs exports is declared there alone: no other source has a constant or a helper of the same name', async () => {
+  const names = Object.keys(await import('../src/host.mjs')), copies = [];
+  assert.ok(names.includes('OUTPUT_LIMIT_FINISH'));
+  const directory = new URL('../src/', import.meta.url);
+  for (const file of (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name) && name !== 'host.mjs').sort()) {
+    const source = await readFile(new URL(file, directory), 'utf8');
+    for (const [, name] of source.matchAll(/^\s*(?:export\s+)?(?:const|let|var|class|(?:async\s+)?function)\s+(\w+)/gm)) if (names.includes(name)) copies.push(`${file}: ${name}`);
+  }
+  // The terminal panel's model imports nothing of the host's: it reads the lists of the TUI's client by itself.
+  assert.deepEqual(copies, ['tui-model.mjs: listOf'], 'A name of host.mjs is declared a second time.');
 });
