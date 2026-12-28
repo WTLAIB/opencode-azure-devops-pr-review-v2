@@ -1377,3 +1377,36 @@ test('a preview that is held, or has nothing left to post, offers no publication
   assert.deepEqual(actionRows(nextOf({ azpr: { next: offered } }, review)).map(row => row.id), ['adjust', 'reset']);
   assert.deepEqual(actionRows(buildPanel(panelSource(f), 'ordinary').next).map(row => row.id), ['adjust', 'reset', 'again']);
 });
+
+// What each admission hook says to a session that the host names an ordinary agent for.
+async function admissionAnswers(f, sessionID) {
+  const model = { providerID: 'fixture', id: 'review-a' }, said = {};
+  for (const [domain, name, event] of [
+    ['session', 'context', { model, tools: { read: {} }, system: [] }],
+    ['session', 'model.request', { model, kind: 'primary' }],
+    ['tool', 'execute.before', { messageID: 'msg_tool', id: 'call_ended', tool: 'read', input: {} }],
+  ]) said[name] = await f.emit(domain, name, { sessionID, agent: 'build', ...event }).then(() => 'admitted', error => error.message);
+  return said;
+}
+const EVERY_HOOK_REFUSED = { context: '[AZPR] No active command-scoped reviewer authorization.', 'model.request': '[AZPR] No active command-scoped reviewer authorization.', 'execute.before': '[AZPR] Review tool authorization expired.' };
+
+test('a session this process created stays private once its run has ended, whatever agent the host names', async t => {
+  const f = await fixture(t);
+  await f.command();
+  const created = [...f.sessions.keys()];
+  assert.ok(created.length > 1, 'The run left its sessions.');
+  for (const sessionID of created) assert.deepEqual(await admissionAnswers(f, sessionID), EVERY_HOOK_REFUSED, `${sessionID} was created by this process`);
+  assert.deepEqual(await admissionAnswers(f, 'ordinary'), { context: 'admitted', 'model.request': 'admitted', 'execute.before': 'admitted' });
+});
+
+test('the request hooks know a private session by its ID, not by the agent the host names', async t => {
+  const f = await fixture(t);
+  const id = reviewId(await f.command());
+  await f.cleanup();
+  const [kept] = (await savedReviews(f)).find(review => review.id === id).reportSessions;
+  // A new process, which knows the session from the saved review alone.
+  const g = await fixture(t, { directory: f.directory, azure: f.azure });
+  const said = await admissionAnswers(g, kept);
+  assert.equal(said.context, EVERY_HOOK_REFUSED.context, 'The context hook went by the agent.');
+  assert.equal(said['model.request'], EVERY_HOOK_REFUSED['model.request'], 'The model.request hook went by the agent.');
+});

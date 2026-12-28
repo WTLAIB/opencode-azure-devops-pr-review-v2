@@ -1263,3 +1263,28 @@ test('a recovery that keeps sessions while debugging is followed by a pass that 
   await g.cleanup();
   assert.equal(g.calls.filter(call => call.kind === 'remove' && /^ses_kept_/.test(call.sessionID)).length, 1);
 });
+
+test('a session that only a session record or the record of a run names makes no request and runs no tool, under an ordinary agent either', async t => {
+  // The run is one of a process that is still there, so its record stays as it is.
+  const { first, store } = await leave(t, directory => [leftRun(directory, 'aaaa0010', { process: processIdentity() })]);
+  await store.keepSessions('aaaa0011', ['ses_wc10_kept']);
+  await store.retrySessions('aaaa0012', ['ses_wc10_due']);
+  const g = await fixture(t, { directory: first.directory, azure: first.azure });
+  const model = { providerID: 'fixture', id: 'review-a' };
+  // What each hook says to a session that runs under the agent `build`.
+  const answers = async sessionID => {
+    const said = {};
+    for (const [domain, name, event] of [
+      ['session', 'context', { model, tools: { read: {} }, system: [] }],
+      ['session', 'model.request', { model, kind: 'primary' }],
+      ['tool', 'execute.before', { messageID: 'msg_tool', id: 'call_recorded', tool: 'read', input: {} }],
+    ]) said[name] = await g.emit(domain, name, { sessionID, agent: 'build', ...event }).then(() => 'admitted', error => error.message);
+    return said;
+  };
+  const refused = { context: '[AZPR] No active command-scoped reviewer authorization.', 'model.request': '[AZPR] No active command-scoped reviewer authorization.', 'execute.before': '[AZPR] Review tool authorization expired.' };
+  const named = { 'a kept session record': 'ses_wc10_kept', 'a record of sessions to delete': 'ses_wc10_due', 'the record of a run': 'ses_left_aaaa0010' };
+  const said = {};
+  for (const [record, sessionID] of Object.entries(named)) said[record] = await answers(sessionID);
+  assert.deepEqual(said, Object.fromEntries(Object.keys(named).map(record => [record, refused])), 'The hooks refuse every session that a record names.');
+  assert.deepEqual(await answers('ordinary'), { context: 'admitted', 'model.request': 'admitted', 'execute.before': 'admitted' }, 'A session that no record names runs as it always did.');
+});

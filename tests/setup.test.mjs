@@ -2349,3 +2349,29 @@ test('a token pasted where a model goes is named, never returned: also not in a 
   const listed = await now.rpc.handlers.status({});
   assert.deepEqual({ outdated: echoed(offered), current: echoed(listed) }, { outdated: [], current: [] }, 'Rows of the status answer hold the token.');
 });
+
+test('a settings file of another user is not replaced when AZPR loads', async t => {
+  const f = await fixture(t), minimal = JSON.stringify(minimalSettings(f)), user = process.getuid();
+  await writeSettingsFile(f, minimal);
+  const mocked = t.mock.method(process, 'getuid', () => user + 1);
+  const foreign = await addMissingSettings(f.path);
+  mocked.mock.restore();
+  // The directory is another user's here as well, which has a message of its own: this one is the file's.
+  assert.deepEqual([foreign.added, foreign.problem], [[], 'Setup requires a regular settings file owned by you, without hard links.'], 'The file\'s owner was not looked at.');
+  assert.equal(await readFile(f.path, 'utf8'), minimal);
+  assert.ok((await addMissingSettings(f.path)).added.length > 0, 'The same file is completed for the user who owns it.');
+});
+
+test('the settings file is replaced as a whole, by a load and by /pr-setup: who has it open still reads the old text', async t => {
+  const f = await fixture(t), minimal = JSON.stringify(minimalSettings(f));
+  await writeSettingsFile(f, minimal);
+  const writers = { 'a load': () => addMissingSettings(f.path), '/pr-setup': () => saveSetup(f.context, f.path, { ...f.args, '--replace': true, '--organization': 'changed' }) };
+  for (const [writer, write] of Object.entries(writers)) {
+    const before = await readFile(f.path, 'utf8'), reader = await fsPromises.open(f.path, 'r');
+    try {
+      await write();
+      assert.notEqual(await readFile(f.path, 'utf8'), before, `${writer} wrote the file`);
+      assert.equal(await reader.readFile('utf8'), before, `${writer} wrote into the file that was there instead of putting a whole one in its place`);
+    } finally { await reader.close(); }
+  }
+});

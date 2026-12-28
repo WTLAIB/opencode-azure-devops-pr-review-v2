@@ -6,6 +6,8 @@ import {
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
   raterState, reviewerRoles, roleShell, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
+import { fixture } from './runtime-fixture.mjs';
+import { stageRecords } from './runtime-fixture.mjs';
 
 const example = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
 const schema = JSON.parse(await readFile(new URL('../config/settings.schema.json', import.meta.url), 'utf8'));
@@ -559,4 +561,23 @@ test('azure.patFile: an absolute path in place of azure.pat, never both; PAT pro
     assert.match(patProblem(value), problem);
     if (typeof value === 'string') assert.ok(!patProblem(value).includes(value), 'The problem never contains the value.');
   }
+});
+
+test('a run without runTimeoutSeconds has no limit of the runtime\'s own: each of its stages starts and ends without a deadline', async t => {
+  const left = async seconds => {
+    const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.runTimeoutSeconds = seconds; } });
+    return (await stageRecords(await f.command())).map(stage => [stage.remainingRunMsAtStart, stage.remainingRunMsAtEnd]);
+  };
+  const unlimited = await left(null);
+  assert.ok(unlimited.length >= 2, 'The run had stages to look at.');
+  assert.deepEqual(unlimited, unlimited.map(() => [null, null]), 'A stage of a run without the setting has a time by which the run ends.');
+  // The record is where a limit shows: with the setting, every stage names what is left of it.
+  for (const [start, end] of await left(7200)) assert.ok(start > 0 && start <= 7200000 && end > 0 && end <= start, `${start} ${end}`);
+});
+
+test('the schema states the default of every setting that has one, except the two places of the token', () => {
+  const group = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const paths = (node, at = []) => Object.entries(node).flatMap(([key, value]) => group(value) ? paths(value, [...at, key]) : [[...at, key]]);
+  const unstated = paths(SETTING_DEFAULTS).filter(path => !Object.hasOwn(path.reduce((node, key) => node.properties[key], schema), 'default')).map(path => path.join('.'));
+  assert.deepEqual(unstated.sort(), ['azure.pat', 'azure.patFile'], 'These settings have a default that settings.schema.json does not state.');
 });
