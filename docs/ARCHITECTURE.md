@@ -456,7 +456,9 @@ never whether a defect is real.
 A review states its status, its coverage and its method separately:
 
 - **Status.** COMPLETE needs at least one reviewer session with a usable
-  answer. When sessions answered but none was usable, the review is PARTIAL
+  answer; a review made with `--since` that had no file left to review is
+  COMPLETE without one. When sessions answered but none was usable, the review
+  is PARTIAL
   and cannot be commented on. A head that moved meanwhile changes neither
   (versions before 0.5.6 ended such a review STALE). When every reviewer
   session failed, the run ends INCOMPLETE. A pass
@@ -484,9 +486,11 @@ A review states its status, its coverage and its method separately:
   neither does an answer that a follow-up turn replaced or one that was not
   usable. So an empty list does not say that every session finished its files;
   which files count for a pass is what that pass's list says. Of that record
-  the review which holds it uses one thing: its report names, under the
+  the review which holds it makes one thing: its report names, under the
   coverage line, the files that the two numbers leave out, at most 20 a row
-  (`renderLeftOut`); no stage and no comment of it is made of them. A later
+  (`renderLeftOut`). What it says of going on asks the lists only whether
+  `--since` could build on the review (`unfit`), and no stage and no comment
+  of it is made of them. A later
   review made with `--since` reads it: for the files it carries, the coverage
   it counts for those and the gaps it names for them (below). A review saved by
   an earlier version has none.
@@ -522,9 +526,9 @@ A review states its status, its coverage and its method separately:
   (`duplicateCheck`), and of the rating its state (`first`, `named` or `off`),
   its model, that it could read the source (`basis`), its sessions (a batch
   that was split counts its halves) and how many findings it rated or left
-  (`rating`). A
-  result that does not state both is not saved as a review. The report, the
-  receipt and the disclosure line of comments are written from this record,
+  (`rating`). `runReview` states both in every result; a saved record without
+  them is of no known kind ([below](#the-kind-of-a-saved-review)). The report,
+  the receipt and the disclosure line of comments are written from this record,
   and none of them says that a finding was verified.
 
 A location on a changed HEAD file may carry an inline comment; a BASE location
@@ -594,7 +598,9 @@ section says how it runs.
    became of R's findings: no reviewer, duplicate-check or rating session
    runs.
 5. **Where the earlier findings stand** (`carryFindings`). Every REPORTED
-   finding of R is kept. It says which review it was carried from (`carried`)
+   finding of R is kept, but one whose record holds no location that can be
+   read, which is retired (`location`). It says which review it was carried
+   from (`carried`)
    and where a reviewer last reported it (`origin`, whose commit is O below),
    and its lines at Y are known (`placed`) where they are shown to be the same
    lines: by its file's fingerprint, or by publication's mapper (`rangeMapper`
@@ -711,8 +717,10 @@ record; the conditions are the [rules of these reviews](rules/since.md).
 ### The kind of a saved review
 
 `reviewMethod` (`comments.mjs`) is the one place that tells from the record
-alone how a saved review's findings were produced, and every reader of a
-saved review goes through it:
+alone how a saved review's findings were produced: nothing else judges by a
+method's kind or a review's `verification`, which `npm run check` holds
+(`sinceRecord` in `attribution.mjs` is given a method without its review and
+reads the kind to say what a `--since` review builds on):
 
 | Kind | The record | Findings that may become comments | Disclosure line of its comments |
 | --- | --- | --- | --- |
@@ -1047,7 +1055,8 @@ an `adjustments` field only while some are active. Two states matter:
 Private roles are hidden primary agents with explicit models (and variants,
 when configured): `azpr-<mode>-reviewer`, `-reviewerb`, `-reviewerc` and
 `-reviewerd`, one per entry of the mode's list; `-dedupe`; `-rating` unless
-`rater` is `false`; and `-comment-plan`. A role is registered only where its
+`rater` is `false`; `-fix-check`; and `-comment-plan`. A role is registered
+only where its
 mode has reviewers and the role has a model. The names of roles that no
 longer exist (`RETIRED_ROLES` in `config.mjs`:
 `azpr-<review|deep>-functional|risk|verifier|comment-plan-verified`) stay
@@ -1159,9 +1168,11 @@ no session is forgotten and none is taken from a command that needs it:
   a record of its own as still to be deleted (`sessions/…-retry<id>u.json`),
   which the pass below tries again until OpenCode says it is gone; where that
   record cannot be written, the run's own record stays, marked as ended, and
-  a later load deletes what the run chose to delete (see below). Nothing else
-  goes by what a review's record lists as closing but the review's eviction,
-  which takes all its sessions: every process saves the whole review from its
+  a later load deletes what the run chose to delete (see below). No pass
+  deletes a session for being listed as closing in a review's record: beyond
+  the refusal of commands, the list is read by the recovery of an interrupted
+  run, for that run's own sessions, and by the review's eviction, which takes
+  all its sessions. Every process saves the whole review from its
   own copy, so the record on disk can be an older copy that names a session a
   cleanup gave back since. Such a session that a version before 0.5.5 left
   waits for its review's eviction.
@@ -1316,12 +1327,12 @@ sessions the recovery goes by; records of AZPR's own that someone renamed
 while the state directory could be written by others, before 0.5.5 made it
 private; a loader that ends between the two steps of giving a claim back,
 after which the run can be dealt with, and reported, twice; a run whose
-record could not be removed after its receipt (the state directory refused
+record could not be removed (the state directory refused
 it), which a later load takes for one that OpenCode's end interrupted and
 reports again; a file system that limits a file's name to fewer bytes than
 a claim's name takes (eCryptfs allows 143), where a run waits unclaimed; and
-a place whose AZPR never loads again. Their titles (`[AZPR <id>] …`) and `metadata.azpr`
-identify such sessions.
+a place whose AZPR never loads again. The sessions that such a case leaves
+are known by their titles (`[AZPR <id>] …`) and their `metadata.azpr`.
 
 ### The grant, and the hooks that enforce it
 
@@ -1454,8 +1465,8 @@ OpenCode's own Claude Code provider (`claude-agent`) does not send the system
 parts. Its hook, which runs before any plugin's and before the built-in hooks
 that add parts of their own, has already made one text of the instructions
 part and kept it in the request's options, and the model is handed that. On
-OpenCode 2.3.0 and 2.4.1 that text is the sources but the date and the
-environment, joined by a blank line (`claudeInstructions`). For a request to
+OpenCode 2.3.0 to the tested version that text is the sources but the date and
+the environment, joined by a blank line (`claudeInstructions`). For a request to
 that provider the sources are left out only where the option holds exactly
 that, and the option is emptied with them; where it holds anything else, or
 is missing, the parts and the option both stay and the request is counted.
@@ -1603,11 +1614,11 @@ after its prompt (`endsExecution` in `host.mjs`): the idle marker of that
 execution, or a step the host ended by an interrupt. Such a step's message
 carries the host's error of type `aborted`, or, where another error came
 first in that step (a finish reason the host does not know, say), the call a
-person declined carries the host's decline. Through 2.4.4 the host gives
-that type to such a step alone ("Step interrupted"). From 2.4.5 an assistant
-message it finds unfinished when an execution starts (one that a process
-left when it ended) or ends (at its marker) can carry it too; such a message
-ends an execution all the same, and a turn that it ends fails as
+person declined carries the host's decline. An assistant
+message that the host finds unfinished when an execution starts (one that a
+process left when it ended) or ends (at its marker) can carry that type too
+(OpenCode 2.4.5 to the tested version); such a message ends an execution
+all the same, and a turn that it ends fails as
 interrupted: no answer the host left unfinished is taken. So the first such
 end after the prompt ends the turn, also where the model never answered (the
 turn was interrupted or failed), and what another execution wrote after it
@@ -1621,17 +1632,15 @@ early, which fails it; one that ended an execution with neither a marker nor
 such a signal would leave the turn open until a later marker. The decline
 fixture holds these forms on the tested host.
 
-The host leaves no marker for an end it records as a shutdown. Its own
-shutdown ends the run with the process. Through 2.4.4 the other is the end
-of a step that a person ended by declining one of its tool calls without a
+The host leaves no marker for an end it records as a shutdown: its own
+shutdown, which ends the run with the process. A step that a person ended by
+declining one of its tool calls without a
 message (with `shell: "ask"`, and with `"inherit"` where OpenCode's own
 rules ask, a shell request can ask a person; OpenCode's full-screen terminal
 UI and its desktop app decline in AZPR's sessions without a message,
-`opencode mini` asks for one). The host interrupts that step and runs on:
-where something woke the session meanwhile (the notice of a background
-command that ended, say), it starts another execution at once. From 2.4.5
-such a decline ends the execution as a person's stop does, with the marker
-of an interrupt, and withdraws the wakes the session had then: a notice that
+`opencode mini` asks for one) ends the execution as a person's stop does,
+with the marker of an interrupt, and withdraws the wakes the session had then
+(OpenCode 2.4.5 to the tested version): a notice that
 waited stays in the session's inbox, and starts no execution until something
 else wakes the session. Where the step's response had failed first (a stream
 that broke off, say), the execution ends as that failure instead (OpenCode
@@ -1744,7 +1753,8 @@ screen. Every answer goes to the server part over the plugin's RPC
 (`azpr.setup`, registered with `ctx.rpc.register`), the way OpenCode's own
 `/goal` talks to its server part. The terminal part reads and writes no file,
 contacts neither Azure DevOps nor a model, runs no command and stores nothing;
-the token is passed on once and is in no toast, dialog text or log. Each
+the token goes to the server part alone, with each check of it and with the
+save, and is in no toast, dialog text or log. Each
 project directory has a server part of its own: the dialogs of one setup
 talk to the one of the session that was on screen when they opened, also
 when another session comes on screen before they end. When the terminal
@@ -1847,7 +1857,8 @@ A process that found no usable settings
 registered only `/pr-setup` and the commands that answer `SETUP REQUIRED`.
 The command list describes each of them as not ready here and names
 `/pr-setup`: words that also hold when the settings were saved elsewhere
-since and wait for a restart, which `/pr-setup` then says.
+since and wait for a restart, which the dialogs of `/pr-setup` then say (its
+text guide still names the problem found at load).
 Once a save of its own setup (the dialogs' or the command's) makes the
 settings usable (the text it replaced could not be used, it wrote
 something, and they can be used after it), `setupPlugin` removes those
@@ -1902,7 +1913,9 @@ The panel is a reader first. It sends no prompt, calls no Azure DevOps API
 and reads no settings file (the dialogs of [setup](#setup), which the same
 terminal part brings, are a separate piece with rules of their own). The one
 thing it sends is the command of a step a person picked: `/pr-comment` for
-what a review or a preview offers, `/pr-stop` for a run under way (see
+what a review or a preview offers, the review's own command with `--since`
+for the next round, which the runtime wrote, and `/pr-stop` for a run under
+way (see
 [what can be done next](#what-can-be-done-next)). What it shows comes from
 three things the runtime already produced:
 
@@ -2030,9 +2043,7 @@ report, a check's table), which is what happened last and offers nothing.
   (`disclose`): a finding that quotes the tag, in a review of code that
   handles such notices, is shown with the tag, as it is posted. Every block
   is written through `enclose`; a test takes texts of all these forms there
-  and back. A notice that 0.4.1 or earlier wrote, still in a conversation
-  after an upgrade, has the tag in the same form but left a text's own
-  entity form as it was, so there such a form is read as the tag.
+  and back.
 
 `src/tui-view.jsx` is the view and the wiring to the host. What the host does
 decided several things in it:
@@ -2066,9 +2077,7 @@ decided several things in it:
   what lies under the pointer, so until 0.5.7 a drag from a step to `close`
   closed the panel and one from a row to another opened both sessions. A
   press counts only where the pointer is on what it presses, and a row's only
-  where the scroll area shows that row: OpenTUI 0.8 (OpenCode 2.3.x) can send
-  a press made while a drag is held, also one whose release was lost long
-  ago, to the element the drag began on, and the wheel can move a row out of
+  where the scroll area shows that row: the wheel can move a row out of
   sight while the button is held. A left press that does not count is
   stopped all the same, so that a press made on the bar or the conversation
   does not give the panel the keyboard. A drag that begins in the panel and
@@ -2080,11 +2089,12 @@ decided several things in it:
   under the pointer in the frame it drew last, and a step that was made anew
   since is not in it, so a press or a release in that moment went nowhere and
   the click was lost (0.4.4 drew them from objects made anew each time). A panel that
-  opened by itself and cannot hand the keyboard back closes again and shows a
-  toast instead: in a terminal too narrow for two panes, where the host shows
-  the panel alone, and while a dialog is open. Nor does it open by itself
-  while another plugin's panel is open in that session, since the host shows
-  one panel at a time.
+  opened by itself and cannot hand the keyboard back closes again: in a
+  terminal too narrow for two panes, where the host shows the panel alone.
+  While a dialog is open it does not open by itself at all, nor while another
+  plugin's panel is open in that session, since the host shows one panel at a
+  time. Where a notice would have opened it, a toast says so instead; a return
+  to a session that had the panel shows none.
 - **Tables.** A table wider than the panel is fitted with OpenTUI's balanced
   column fitter (`tableOptions.columnFitter`): a column narrower than an even
   share of the width keeps its width, and only the wider ones are narrowed.
@@ -2369,8 +2379,8 @@ offer also carries one word for the review's comments as they are
 was planned, or none, and the adjustments; the record holds all of it, so the
 word is the same after a restart), and every `/pr-comment` command the panel
 sends hands the word back as `--seen`. The runtime compares it when the
-command arrives, before the review becomes the conversation's current one, and
-again under the comment lock, and refuses a command whose review is no longer
+command arrives, before the review becomes the conversation's current one,
+and refuses a command whose review is no longer
 as it was shown, before anything is planned, saved or posted: a step refused
 when it arrives changes nothing, also not which review a command without an ID
 acts on next. Posting does not change the word, since what was shown can be
