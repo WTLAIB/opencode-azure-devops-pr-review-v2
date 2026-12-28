@@ -2633,3 +2633,26 @@ test('an incomplete review keeps an unconfirmed draft and leaves no completed re
   assert.ok(saved.final.reviewWarnings.includes('The review session (reviewer 2 of 2) returned no usable review (no structured answer); its 1 file(s) count as not reviewed in this pass.'), saved.final.reviewWarnings.join('\n'));
   assert.match(g.notices.find(n => /^# AZPR [a-f0-9]{8} — COMPLETE/.test(n.text)).text, /## Review observations \(reference only, not final conclusions\)\n\n### Reviewer 2 of 2\n\nI could not decide anything in JSON\./);
 });
+
+
+test('a run stopped during a follow-up or a correction turn keeps no earlier answer of that session, and names no failed turn', async t => {
+  // The first answer is usable, and what it leaves open makes the runtime ask the same session once more: to go on
+  // with named unfinished work, or to place a finding. The run is stopped while that second turn is under way.
+  for (const [kind, first] of [['follow-up', input => partialAnswer(input.packet, [ownFinding(input, input.packet.assignment.files[0])])], ['correction', unplacedAnswer]]) {
+    const second = deferred(), release = deferred();
+    const f = await fixture(t, { settings: quickSettings, answer: input => ROLES[input.role].format === 'initial' ? first(input) : undefined,
+      interrupting() { release.resolve(); },
+      async during({ turn }) { if (turn) { second.resolve(); await release.promise; } } });
+    const running = f.command('pr-quick');
+    let receipt;
+    try {
+      await Promise.race([second.promise, running]);
+      assert.match(await f.command('pr-stop', ''), /cancellation requested/, kind);
+    } finally { release.resolve(); receipt = await running; }
+    assert.match(receipt, /^\[AZPR [a-f0-9]{8}\] CANCELLED/, kind);
+    const stages = await stageRecords(receipt);
+    assert.deepEqual(stages.map(stage => [stage.status, stage.failureClass, stage.result]), [['FAILED', 'cancelled', undefined]], `${kind}: the usable answer before the stop does not stand.`);
+    assert.deepEqual(stages.map(stage => [stage.followUp, stage.repairFailure]), [[undefined, undefined]], `${kind}: the turn that the stop interrupted is not named as a failed one.`);
+    assert.doesNotMatch(receipt, /follow-up=|repair=failed/, kind);
+  }
+});
