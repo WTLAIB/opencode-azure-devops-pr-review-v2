@@ -21,7 +21,9 @@ reads the review when it starts.
 - Never evict a review, or an unfinished run's record of kept sessions, before
   the command working on it has ended: its run, a comment run's last steps,
   and after a review its cleanup, its receipt and the start of the comment
-  step it hands on. A save of an evicted review must not bring its record back.
+  step it hands on. That holds for the commands of one process: processes that
+  share a state directory know nothing of each other's reviews, and the
+  eviction of one can remove a review that another still holds.
   The conditions: [A run's sessions, and their
   deletion](../ARCHITECTURE.md#a-runs-sessions-and-their-deletion).
 - The record of a run whose command failed unexpectedly stays, marked as
