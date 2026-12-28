@@ -576,6 +576,31 @@ test('a claim is read as it is now and given back under the run\'s own name; wha
   await assert.rejects(store.owners(['ffffffff']), /cannot be read/);
 });
 
+test('a saved review that a recovery reads passes the same file checks as one that a load reads: a file others could write to, or a link, is no record', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory });
+  await store.save(review('aaaaaaaa', '2026-01-01T00:00:00Z'));
+  await store.save(review('bbbbbbbb', '2026-01-02T00:00:00Z'));
+  const file = join(store.dirs.reviews, 'bbbbbbbb.json'), elsewhere = join(directory, 'elsewhere.json');
+  const refused = async why => {
+    assert.deepEqual((await store.load()).map(item => item.id), ['aaaaaaaa'], `A load reads no review from ${why}.`);
+    await assert.rejects(store.saved('bbbbbbbb'), { code: 'ENOTOWN' }, `A recovery reads no review from ${why}.`);
+    await assert.rejects(store.owners(['bbbbbbbb']), { code: 'ENOTOWN' }, `Nor does it take from ${why} what owns sessions.`);
+  };
+  for (const mode of [0o620, 0o602, 0o666]) {
+    await chmod(file, mode);
+    await refused(`a file of mode ${mode.toString(8)}`);
+  }
+  // The same bytes in a file of this user's own, reached through a link.
+  await chmod(file, 0o600);
+  await writeFile(elsewhere, await readFile(file), { mode: 0o600 });
+  await rm(file);
+  await symlink(elsewhere, file);
+  await refused('a symbolic link');
+  await rm(file);
+  await writeFile(file, await readFile(elsewhere), { mode: 0o600 });
+  assert.deepEqual([(await store.saved('bbbbbbbb')).id, (await store.load()).length], ['bbbbbbbb', 2], 'It was the file, not what it holds, that was refused.');
+});
+
 test('a directory of run records that is not AZPR\'s own is not used, and a file that is no file of AZPR\'s own is no record', async t => {
   const directory = await root(t), elsewhere = await root(t);
   await createReviewStore({ root: directory });
