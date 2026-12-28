@@ -8,6 +8,7 @@ import {
 } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
 import { fakeAzure, azureError, blobId, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
+import { replaced } from './replaced.mjs';
 
 const target = { organization: 'org', project: 'proj', repository: 'repo', pullRequestId: 123 };
 const H = 'A'.repeat(40), M = 'B'.repeat(40), T = 'C'.repeat(40);
@@ -94,6 +95,18 @@ test('a marker is the thread\'s whose opening comment holds it, whatever order t
     assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f', '1', '2'].map(id => found.get(marker(id))), [7, 8, 9, 11, 10, 12, 13, 15]);
     assert.deepEqual(['b', 'd', '1', '2'].map(id => texts.get(marker(id))), [`quoted ${marker('b')}`, `opener ${marker('d')}`, `opener ${marker('1')}`, `opener ${marker('2')}`]);
     assert.equal(found.size, 8);
+  }
+});
+
+test('where the opening comments of two threads hold one marker, the thread listed first is the marker\'s, with its text', () => {
+  // AZPR's comment, and a thread that someone opened with a quote of it, hidden marker and all: with the numbers
+  // Azure DevOps gives comments, and without them.
+  for (const own of [{ id: 1, parentCommentId: 0 }, {}]) {
+    const posted = { id: 21, comments: [{ ...own, content: `posted ${marker('a')}` }] }, copied = { id: 22, comments: [{ ...own, content: `copied ${marker('a')}` }] };
+    for (const [listed, first] of [[[posted, copied], posted], [[copied, posted], copied]]) {
+      assert.deepEqual([...markersInThreads(listed)], [[marker('a'), first.id]], 'The first of two opening comments with one marker decides its thread.');
+      assert.deepEqual([...markerTexts(listed)], [[marker('a'), first.comments[0].content]], 'The first of two opening comments with one marker decides its text.');
+    }
   }
 });
 
@@ -282,6 +295,36 @@ test('client errors: a rejected PAT and not-found are permanent; 5xx, throttling
   assert.equal((await d.threads(r, snapshot)).length, 0);
   failures = 0;
   await assert.rejects(d.createThread(r, snapshot, { kind: 'summary', content: 'x' }), error => error.kind === 'network' && error.uncertain === true);
+});
+
+test('a read that is tried again waits longer the second time, and at least as long as Retry-After asks', async t => {
+  // Every wait is recorded and ends at once. Without a per-call timeout the queue sets no timer, so each is a pause.
+  const waits = [];
+  replaced(t, globalThis, 'setTimeout', original => (done, ms, ...rest) => { waits.push(ms); return original(done, 0, ...rest); });
+  const azure = fakeAzure(), snapshot = await client(azure).snapshot(run(), target);
+  const c = createAzureClient({ organization: 'org', pat: FAKE_PAT, queue: createToolQueue({ timeoutMs: 0 }), retryDelayMs: 100, fetch: azure.fetch });
+  const waited = async (status, retryAfter) => {
+    waits.length = 0;
+    let refusals = 0;
+    azure.state.fail.threads = () => {
+      if (++refusals > 2) return undefined;
+      const answer = azureError(status, 'RequestBlockedException', 'Slow down.');
+      return retryAfter === undefined ? answer : { ...answer, headers: { ...answer.headers, 'retry-after': retryAfter } };
+    };
+    await c.threads(run(), snapshot);
+    assert.equal(waits.length, 2, 'There is one wait before each of the two retries.');
+    return [...waits];
+  };
+  for (const status of [429, 503]) {
+    const [first, second] = await waited(status);
+    assert.ok(first >= 100 && second > first, `HTTP ${status} without Retry-After: the waits grow from retryDelayMs, not ${first} and ${second} ms.`);
+  }
+  const asked = await waited(429, '7');
+  assert.ok(asked.every(ms => ms >= 7000), `Retry-After: 7 asks for at least 7000 ms before each retry, not ${asked.join(' and ')} ms.`);
+  // The header can also name the time. It counts whole seconds.
+  const until = await waited(429, new Date(Date.now() + 40_000).toUTCString());
+  assert.ok(until.every(ms => ms > 20_000 && ms <= 40_000), `A Retry-After that names a time asks for the wait until then, not ${until.join(' and ')} ms.`);
+  assert.deepEqual(await waited(429, '3600'), [60_000, 60_000], 'Retry-After is honoured up to 60 seconds.');
 });
 
 test('access: one small read says whether the PAT is accepted for the organization, and is never repeated', async () => {
@@ -481,6 +524,55 @@ test('client sends every request with the proxy and TLS options and without the 
   assert.ok(inits.every(init => init.proxy === transport.proxy && init.tls === transport.tls));
   // Bun would end a silent call after five to six minutes; azure.callTimeoutSeconds decides instead.
   assert.ok(inits.every(init => init.timeout === false && init.signal instanceof AbortSignal));
+});
+
+test('the PAT goes to the organization\'s own addresses only, whatever address an answer names, and follows no redirect', async () => {
+  const elsewhere = 'https://elsewhere.example/org/_apis/next';
+  const file = '/src/Main.java';
+  // Every call the client offers: a new one gets its row here.
+  const calls = {
+    access: c => c.access(run()),
+    snapshot: c => c.snapshot(run(), target),
+    changesBetween: (c, s) => c.changesBetween(run(), s, 1, 2),
+    iterationList: (c, s) => c.iterationList(run(), s, 1),
+    commitsCompared: (c, s) => c.commitsCompared(run(), s, s.head, s.head),
+    versions: (c, s) => c.versions(run(), s),
+    readFile: (c, s) => c.readFile(run(), s, file, s.head),
+    fileBytes: (c, s) => c.fileBytes(run(), s, file, s.head),
+    fileContent: (c, s) => c.fileContent(run(), s, file, s.head),
+    listItems: (c, s) => c.listItems(run(), s, '/', s.head),
+    archive: (c, s) => c.archive(run(), s, s.head),
+    threads: (c, s) => c.threads(run(), s),
+    createThread: (c, s) => c.createThread(run(), s, { kind: 'summary', content: 'x' }),
+  };
+  const azure = fakeAzure();
+  assert.deepEqual(Object.keys(client(azure)).sort(), Object.keys(calls).sort(), 'Every call of the client is asked here where it sends the PAT.');
+  const snapshot = await client(azure).snapshot(run(), target);
+  // Azure DevOps' answers name addresses in many of their objects; here each of them leads elsewhere.
+  const links = Object.fromEntries(['self', 'next', 'repository', 'iterations', 'commits', 'changes', 'threads', 'items'].map(name => [name, { href: elsewhere }]));
+  const naming = async response => {
+    const headers = new Headers(response.headers);
+    for (const [name, value] of [['location', elsewhere], ['content-location', elsewhere], ['link', `<${elsewhere}>; rel="next"`]]) headers.set(name, value);
+    const body = /json/.test(headers.get('content-type')) ? JSON.stringify(JSON.parse(await response.text(), (_key, value) =>
+      (value && typeof value === 'object' && !Array.isArray(value) ? { ...value, url: elsewhere, remoteUrl: elsewhere, nextLink: elsewhere, _links: links } : value))) : await response.arrayBuffer();
+    return new Response(body, { status: response.status, headers });
+  };
+  // What is sent on to the other address is answered there, by the fixture's 404.
+  const redirecting = status => async (url, init) => (String(url) === elsewhere ? azure.fetch(url, init) : new Response(null, { status, headers: { ...AZURE_HEADERS, location: elsewhere } }));
+  const answers = { 'an answer that names other addresses': async (url, init) => naming(await azure.fetch(url, init)), ...Object.fromEntries([301, 302, 307, 308].map(status => [`HTTP ${status}`, redirecting(status)])) };
+  for (const [kind, answer] of Object.entries(answers)) for (const [name, call] of Object.entries(calls)) {
+    const sent = [];
+    const c = client(azure, { fetch: async (url, init) => { sent.push({ url: new URL(url), init }); return answer(url, init); } });
+    const failure = await call(c, snapshot).then(() => null, error => error);
+    assert.ok(sent.length > 0);
+    for (const { url, init } of sent) {
+      assert.ok(url.origin === 'https://dev.azure.com' && url.pathname.startsWith('/org/'), `${name}, ${kind}: the PAT goes to the organization's addresses only, not to ${url.href}.`);
+      // fetch follows a redirect by itself unless it is told otherwise.
+      assert.ok(['manual', 'error'].includes(init.redirect), `${name}: fetch is told to follow no redirect with the PAT, not ${init.redirect ?? 'nothing'}.`);
+    }
+    if (kind.startsWith('HTTP')) assert.equal(failure?.kind, 'auth', `${name}: ${kind} is a refusal.`);
+    else assert.equal(failure, null, `${name}: ${kind} is used as always.`);
+  }
 });
 
 test('proxy, TLS and connection failures are classified with what to change', async () => {

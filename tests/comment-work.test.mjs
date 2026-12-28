@@ -662,6 +662,36 @@ test('a publication of some items sends them in that order too, the summary last
   assert.deepEqual(sentIds(summaryHeld.azure), ['F-5', 'F-8', 'F-7', 'F-6', 'F-2', 'F-1', 'summary'], 'The person\'s publication sends the summary alone.');
 });
 
+test('what became of each comment is saved before anything is done for the next one', async t => {
+  const { review, azure } = await orderedReview(t);
+  const { api, run, attempts } = publisher(azure);
+  // The ledger as the last save kept it: a process that ends now has no more than this.
+  let saved = new Map();
+  const persist = async () => { saved = new Map([...review.publication].map(([marker, entry]) => [marker, { ...entry }])); };
+  // What became of each create, noted as it is answered, and every later step that began before it was saved.
+  const became = new Map(), unsaved = [];
+  const step = what => {
+    for (const [marker, [id, ...expected]] of became) {
+      const entry = saved.get(marker), kept = [entry?.state, entry?.threadId];
+      if (JSON.stringify(kept) !== JSON.stringify(expected)) unsaved.push(`${what}: ${id} is saved as ${kept[0]}, and is ${expected[0]}`);
+    }
+  };
+  // Created, refused, and created or not (the answer names no thread), in turn.
+  azure.state.fail.createThread = call => {
+    const item = publicationItems(review.plan).find(entry => entry.content === call.body.comments[0].content), id = item.findingId ?? 'summary';
+    step(`the create of ${id}`);
+    const turn = became.size % 3;
+    became.set(item.marker, [id, ...(turn === 0 ? ['POSTED', azure.state.nextThread] : [turn === 1 ? 'FAILED' : 'UNCERTAIN', undefined])]);
+    return turn === 0 ? undefined : turn === 1 ? azureError(400, 'InvalidArgumentValueException', 'No.') : { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{}' };
+  };
+  azure.state.fail.threads = () => { step('a thread list'); };
+  const set = attempts.set.bind(attempts);
+  attempts.set = async (marker, entry) => { if (entry.state === 'SENDING') step('the attempt of the next item'); return set(marker, entry); };
+  const result = await publishPlan({ run, review, azure: api, attempts, persist });
+  assert.deepEqual([result.status, result.counts], ['PARTIALLY_POSTED', { VERIFIED: 3, FAILED: 2, UNCERTAIN: 2 }]);
+  assert.deepEqual(unsaved, [], 'Each result is saved right after its create, before the next item or the read-back.');
+});
+
 test('a publication halted after a create sends no summary, and the next one sends what is left, the summary last', async t => {
   const { review, azure } = await orderedReview(t);
   const { api, run, attempts } = publisher(azure);
@@ -1756,6 +1786,45 @@ test('publication knows a comment for several places by its own marker: it is sk
   const alone = await plan(async (payload, turn, evaluation) => { if (turn) issues.push(...evaluation.issues); return groupwise({ ...payload, repeatCandidates: [] }); }, { discussions: discussionDigest(threads), posted: markersInThreads(threads) });
   assert.match(issues.join('\n'), /comment for F-1: the PR already has a comment of AZPR's on these quoted lines \(thread 51\), and a second one is not put on them\. Skip F-1 with cause existing-thread when that thread covers it, or quote other lines\./);
   assert.deepEqual([alone.comments.map(c => c.findingId), alone.skipped.map(s => s.findingId)], [['F-2', 'F-3'], ['F-1']]);
+});
+
+test('publication posts a comment at a place that a comment on the PR lists or stands at: only its own marker says that it is there', async t => {
+  const findings = [placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'C')];
+  for (const options of [{}, { compare: true }, { automatic: true }]) {
+    const { review, store, azure } = await placedSetup(t, findings);
+    const { api, run, attempts } = publisher(azure);
+    const plan = answer => prepareComments(review, store, stages(answer).invoke, { fetchSource: sourceOf });
+    const shared = await plan(async payload => groupwise(payload)), separate = await plan(async payload => groupwise({ ...payload, repeatCandidates: [] }));
+    const publish = comments => publishPlan({ run, review: { ...review, publication: new Map(), plan: { summary: null, skipped: [], comments } }, azure: api, attempts, ...options });
+    await publish(shared.comments);
+    // The PR has one comment, which stands at F-1's place and lists those of F-2 and F-3.
+    const [thread] = discussionDigest(azure.state.threads);
+    assert.deepEqual([azure.state.threads.length, thread.path, thread.line, thread.alsoAt], [1, '/src/A.java', 2, ['/src/B.java:2', '/src/C.java:2']]);
+    const result = await publish(separate.comments);
+    assert.deepEqual([result.status, result.counts], ['POSTED', { VERIFIED: 3 }], 'A place that another comment lists or stands at skips nothing.');
+    assert.deepEqual(azure.callsTo('createThread').slice(1).map(call => call.body.comments[0].content).sort(), separate.comments.map(item => item.content).sort(), 'Each comment is sent as it was planned.');
+  }
+});
+
+test('publication does not go by the marker of the quoted lines: a comment for several places is posted beside another one on the same lines', async t => {
+  const findings = [placed('F-1', 'A'), placed('F-2', 'B'), placed('F-3', 'C')];
+  const { review, store, azure } = await placedSetup(t, findings);
+  const { api, run, attempts } = publisher(azure);
+  const all = (await prepareComments(review, store, stages(async payload => groupwise(payload)).invoke, { fetchSource: sourceOf })).comments;
+  const two = await placedSetup(t, findings.slice(0, 2));
+  const fewer = (await prepareComments(two.review, two.store, stages(async payload => groupwise(payload)).invoke, { fetchSource: sourceOf })).comments;
+  assert.deepEqual([all, fewer].map(comments => comments.map(item => item.otherPlaces.map(other => other.place))), [[['/src/B.java:2', '/src/C.java:2']], [['/src/B.java:2']]]);
+  assert.equal(all[0].linesMarker, fewer[0].linesMarker, 'Both quote the same lines.');
+  const publish = (comments, known = attempts) => publishPlan({ run, review: { ...review, publication: new Map(), plan: { summary: null, skipped: [], comments } }, azure: api, attempts: known });
+  await publish(fewer);
+  assert.equal(markersInThreads(azure.state.threads).has(all[0].linesMarker), true, 'The marker of those lines is on the PR.');
+  const beside = await publish(all);
+  assert.deepEqual([beside.status, beside.counts, azure.callsTo('createThread').length], ['POSTED', { VERIFIED: 1 }, 2], 'The marker of the quoted lines stands for no comment: the other one is posted.');
+  // The same text without the comment's own marker is not that comment either, for a publication that has no record of it.
+  const posted = azure.state.threads.at(-1).comments[0];
+  posted.content = posted.content.replace(all[0].marker, '').trimEnd();
+  const again = await publish(all, memoryAttempts());
+  assert.deepEqual([again.counts, azure.callsTo('createThread').length], [{ VERIFIED: 1 }, 3], 'A comment is known by its own marker, not by its text.');
 });
 
 test('a page continued in a new session still offers what is open of a group, while two of its findings are', async t => {

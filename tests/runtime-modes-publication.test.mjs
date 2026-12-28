@@ -722,6 +722,27 @@ test('only a COMPLETE review hands on: cancelled reviews make no comments', asyn
   await noCommentStep(f);
 });
 
+test('an unloading plugin starts nothing after a review: no comment step and no word of one, where the unload comes while the receipt is delivered', async t => {
+  // With findings the comment step would follow the receipt; without any, the notice that says it was skipped.
+  for (const [name, answer] of [['with findings'], ['without findings', noFindings]]) {
+    const hold = holdOnce(input => COMPLETE.test(input.text));
+    t.after(() => hold.release());
+    const f = await fixture(t, { answer, syntheticDelay: hold.hook });
+    hold.armed = true;
+    await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: `${f.azure.prUrl()} --publish` }, delivery: 'steer' });
+    assert.equal(await within(hold.waiting.then(() => true)), true, 'The receipt of the COMPLETE review is on its way.');
+    const before = [f.sessions.size, f.prompts().length, f.azure.state.calls.length], notices = f.notices.length;
+    const unloaded = f.cleanup();
+    hold.release();
+    // The unload waits for the command, and so for whatever the command starts after its receipt.
+    await unloaded;
+    const said = f.notices.slice(notices).map(notice => notice.text);
+    assert.match(said[0], COMPLETE, name);
+    assert.deepEqual(said.slice(1), [], `Nothing follows the receipt of a review ${name} once the plugin unloads.`);
+    assert.deepEqual([f.sessions.size, f.prompts().length, f.azure.state.calls.length], before, `No session, model request or Azure DevOps request follows a review ${name} once the plugin unloads.`);
+  }
+});
+
 test('a review without findings to comment on gets one notice and no planning, model or publication', async t => {
   const f = await fixture(t, { answer: noFindings, settings: s => { quickSettings(s); s.afterReview = { review: 'preview' }; } });
   const receipt = await f.command();
@@ -1267,6 +1288,38 @@ test('a preview\'s receipt offers the preview it shows, also when that preview i
   assert.equal(f.azure.state.threads.length, threads);
   // The receipt of the second preview offers what is saved, and its step is taken.
   assert.match(await f.command('pr-comment', publishCommand(offerOf(again)).text, own), /\] POSTED; source review=/);
+});
+
+test('a preview shown again offers the preview it shows, also when that preview is planned again while the choice of the review is saved', async t => {
+  const saving = holdOnce(), planning = holdOnce();
+  t.after(() => { saving.release(); planning.release(); });
+  const f = await fixture(t, { files: ['/src/Main.java'], during: ({ role }) => ROLES[role].format === 'comment-plan' ? planning.hook() : undefined });
+  const review = reviewId(await f.command());
+  const offerOf = text => f.notices.findLast(notice => notice.text === text).metadata?.azpr?.next;
+  const first = offerOf(await f.command('pr-comment', ''));
+  const { planCreatedAt } = await savedReview(f, review);
+  // --show makes the review the current one, and the save of that choice stalls.
+  replaced(t, fsPromises, 'writeFile', original => async (file, ...rest) => {
+    if (String(file).includes(`${review}.json`)) await saving.hook();
+    return original(file, ...rest);
+  });
+  saving.armed = true;
+  const showing = f.command('pr-comment', '--show');
+  assert.equal(await within(saving.waiting.then(() => true)), true, 'The save of the choice was reached.');
+  // Meanwhile the preview is planned again from the review's own session: once the planner is asked, the first
+  // preview is no longer the review's.
+  planning.armed = true;
+  const own = ratingSession(f, review), replanned = f.command('pr-comment', '', own);
+  assert.equal(await within(planning.waiting.then(() => true)), true, 'The second preview is being planned.');
+  saving.release();
+  const shown = await showing;
+  assert.ok(shown.startsWith(`[AZPR] Saved preview of review ${review}, planned ${planCreatedAt};`), 'The text shows the first preview.');
+  assert.deepEqual(offerOf(shown), first, 'What is offered under a preview shown again is that preview, as its own receipt offered it.');
+  planning.release();
+  assert.match(await replanned, /\] PREVIEW; source review=/);
+  // The step picked under it is refused, and nothing is posted unseen.
+  await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'ordinary', prompt: { text: publishCommand(offerOf(shown)).text }, delivery: 'steer' }), /is no longer as it was shown/);
+  assert.equal(f.azure.state.threads.length, 0);
 });
 
 test('a step of the panel that is refused for its word changes nothing: the current review stays as it is, also on disk', async t => {
