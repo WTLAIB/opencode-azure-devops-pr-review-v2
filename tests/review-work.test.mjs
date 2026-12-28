@@ -172,6 +172,26 @@ test('several passes: every pass reviews every shard in a session of its own, wi
     'Review finished: 6 reported finding(s), 0 need more information; 5/5 file(s) reviewed, 5/5 by every reviewer.']);
 });
 
+test('a pass that starts after another one ended is given what that one was given, and nothing of what it found', async t => {
+  const given = [], ended = [];
+  const f = await context(t, { files: ['/a.ts', '/b.ts'], workflow: { shardFiles: 1, parallelSessions: 1 }, models: { reviewers: ['p/a', 'p/a', 'p/b'] },
+    behave: async ({ payload, pass, read }) => {
+      const { shard, files } = payload.assignment;
+      // As it is when the session starts: what a later change made of the same object would not show afterwards.
+      given.push({ shard, pass, input: JSON.stringify(payload), after: ended.filter(entry => entry.shard === shard).length });
+      read(files[0]);
+      ended.push({ shard, pass });
+      return answer(payload, [finding('F-1', `head:${files[0]}:1`, `Defect that pass ${pass + 1} found`)], { report: `Report of pass ${pass + 1}` });
+    } });
+  const final = await runReview(f.ctx, f.run, f.request);
+  assert.equal(final.dispositions.filter(row => row.status === 'REPORTED').length, 6);
+  for (const shard of ['1/2', '2/2']) {
+    const sessions = given.filter(entry => entry.shard === shard);
+    assert.deepEqual(sessions.map(entry => [entry.pass, entry.after]), [[0, 0], [1, 1], [2, 2]], 'Each pass starts once the one before it has ended with a finding.');
+    for (const later of sessions.slice(1)) assert.equal(later.input, sessions[0].input, `Pass ${later.pass + 1} of part ${shard} must be given the input of pass 1, whatever pass 1 found.`);
+  }
+});
+
 test('the session limit holds for the whole review, not per pass; four passes of one model are four independent sessions per shard', async t => {
   let active = 0, peak = 0;
   const f = await context(t, { files: ['/a.ts', '/b.ts', '/c.ts'], workflow: { shardFiles: 1, parallelSessions: 2 }, models: { reviewers: ['p/a', 'p/a', 'p/a', 'p/a'], rater: false },
@@ -958,6 +978,18 @@ test('severity rating degrades per finding: an unrated finding and a failed sess
   const empty = await runReview(none.ctx, none.run, none.request);
   assert.equal(none.of('rating').length, 0);
   assert.deepEqual([empty.shards.ratings, empty.method.rating], [0, { state: 'first', model: 'p/a', basis: 'source', sessions: 0, failed: 0, rated: 0, kept: 0 }]);
+});
+
+test('severity rating: whatever else a rating says of a finding, only the level changes: every other field stays as its reviewer wrote it', async t => {
+  const texts = { summary: 'Rewritten summary', location: 'head:/src/b.ts:9', evidence: 'Rewritten evidence', counterevidence: 'Rewritten counterevidence', suggestion: 'Rewritten suggestion' };
+  const f = await context(t, rated(async ({ payload }) => JSON.stringify({ status: 'COMPLETE', report: '',
+    ratings: payload.assignment.findingIds.map(id => ({ id, severity: 'medium', reason: 'Another reading of it.', ...texts, finding: texts })) })));
+  const final = await runReview(f.ctx, f.run, f.request);
+  const { id: _id, ...first } = finding('F-1', 'head:/src/a.ts:1', 'A core path fails'), { id: _second, ...second } = finding('F-2', 'head:/src/b.ts:1', 'A label is misspelled'), { id: _third, ...third } = finding('F-1', 'head:/src/b.ts:2', 'Stored data is lost');
+  assert.deepEqual(final.dispositions.map(row => [row.id, row.status, row.ratedSeverity, row.finding]), [['F-1', 'REPORTED', 'medium', first], ['F-2', 'REPORTED', 'medium', second], ['F-3', 'REPORTED', 'medium', third]],
+    'The rating must change no field of a finding but its severity.');
+  // The answers' findings on record are the reviewers' own, their level included.
+  assert.deepEqual(final.findings.map(({ id, origin: _origin, ...filed }) => [id, filed]), [['F-1', { ...first, severity: 'low' }], ['F-2', { ...second, severity: 'low' }], ['F-3', { ...third, severity: 'high' }]]);
 });
 
 // One reviewer that files `count` findings on lines of their own of one file.
@@ -2111,6 +2143,26 @@ test('--since: an ID names one finding along a chain of reviews, also where the 
     assert.deepEqual([since(next).findings, since(next).check], [became({ open: 1, new: 1 }), { findings: 1, sessions: 1, failed: 0, undecided: 0 }]);
     assert.ok(g.notices.includes(`Since review 1234abcd of ${full.snapshot.head.slice(0, 10)}: 1 file(s) are reviewed now and 2 are carried. 1 earlier finding(s) are checked in 1 session(s), to say which are fixed.`), g.notices.join('\n'));
   }
+});
+
+test('--since: a finding that was fixed and is broken again comes back under a new ID, also where it is reported in the same words at the same place', async t => {
+  const file = lines(20), broken = finding('F-1', '/src/a.ts:3', 'The guard is dropped'), script = { find: () => [broken] };
+  const f = await context(t, { files: ['/src/a.ts'], models: { reviewers: ['p/a'] }, sources: { '/src/a.ts': file }, behave: reviewer(() => script.find()),
+    check: checking(() => ({ state: 'fixed', reason: 'It is corrected.', evidence: ['head:/src/a.ts:3'] })) });
+  const first = await runReview(f.ctx, f.run, f.request);
+  assert.deepEqual(rows(first), ['F-1:REPORTED']);
+  // The guard comes back: the finding is fixed.
+  f.azure.push({ head: NEXT, sources: { '/src/a.ts': file.replace('line 3\n', 'line 3 guarded\n') } });
+  script.find = () => [];
+  const second = await sinceRun(f, savedAs(reloaded(first), { id: '1111abcd', models: ['p/a'] }));
+  assert.deepEqual([rows(second), second.method.since.retired.map(row => [row.id, row.reason])], [[], [['F-1', 'fixed']]]);
+  // The file is as it was at first, and the reviewer files the record it filed then.
+  f.azure.push({ head: LATER, sources: { '/src/a.ts': file } });
+  script.find = () => [broken];
+  const third = await sinceRun(f, savedAs(reloaded(second), { id: '2222abcd', models: ['p/a'] }));
+  assert.deepEqual(rows(third), ['F-2:REPORTED'], 'A finding that is broken again must take the next number of the chain, not the ID of the fixed one.');
+  assert.deepEqual([third.dispositions[0].finding.summary, third.dispositions[0].carried, third.dispositions[0].origin], [broken.summary, undefined, undefined], 'It is a finding of this review.');
+  assert.deepEqual([third.method.since.retired, third.method.since.lastId, third.method.since.findings], [second.method.since.retired, 2, became({ new: 1 })], 'The fixed one must stay on record as it was.');
 });
 
 test('--since: a carried finding stands for the session whose record repeats it; a record that needs information is no report, and two carried findings alike as written match no record', async t => {

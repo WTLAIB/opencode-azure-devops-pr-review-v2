@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chmod, readFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
-import { reviewMethod } from '../src/comments.mjs';
+import { excludedReferences, retiredReferences, reviewMethod } from '../src/comments.mjs';
 import { deserializeReview } from '../src/store.mjs';
 import { planCommand, publishCommand } from '../src/tui-actions.mjs';
 import { azureError } from './fake-azure.mjs';
@@ -272,6 +272,27 @@ test('a --since review goes on after a rebase and after a file left the PR, as a
   const again = await round({ head: '5'.repeat(40), files: [D] });
   assert.deepEqual([again.saved.method.since.review, again.saved.method.since.round, again.saved.method.since.files, again.reviewers], [kept, 5, { reviewed: 1, carried: 0 }, [[D], [D]]]);
   assert.deepEqual([again.checked.map(packet => packet.assignment.findings.map(item => item.id)), again.saved.final.dispositions.map(row => row.id)], [[['F-1']], ['F-1']]);
+});
+
+test('why every file is reviewed again after a file left the PR is said by the progress line alone: the record has no more to it than that of any other --since review', async t => {
+  const [A, B, C] = ['/src/A.java', '/src/B.java', '/src/C.java'], state = {};
+  const f = await fixture(t, { files: [A, B, C], answer: laterReviewers(state) }), url = f.azure.prUrl();
+  await f.command();
+  state.later = 'none';
+  const round = async push => {
+    const from = f.notices.length;
+    f.azure.push(push);
+    const receipt = await f.command('pr-review', `${url} --since`);
+    assert.match(receipt, COMPLETE);
+    return { saved: await savedReview(f, reviewId(receipt)), said: f.notices.slice(from).filter(notice => / of that review's files left the PR, so every file is reviewed again\./.test(notice.text)).length };
+  };
+  const any = await round({ head: SINCE_HEAD, sources: { [C]: 'a changed first line\n' } });
+  const left = await round({ head: '9'.repeat(40), files: [A, C], sources: { [`${'9'.repeat(40)}:${B}`]: 'as it was before the PR\n' } });
+  assert.deepEqual([any.said, left.said], [0, 1]);
+  assert.deepEqual([any.saved.method.since.files, left.saved.method.since.files], [{ reviewed: 1, carried: 2 }, { reviewed: 2, carried: 0 }]);
+  const named = ({ saved }) => Object.fromEntries(Object.entries({ review: saved, final: saved.final, method: saved.method, since: saved.method.since, coverage: saved.final.coverageSummary }).map(([part, value]) => [part, Object.keys(value).sort()]));
+  assert.deepEqual(named(left), named(any), 'The record must not say why every file was reviewed again.');
+  assert.deepEqual(left.saved.final.reviewWarnings, any.saved.final.reviewWarnings, 'Nor may a warning, which comment planning is given.');
 });
 
 test('--since after a push that changed no file of the PR runs only the check, whose session holds the report; where that failed the receipt encloses it, and the panel shows it with a review\'s steps; a source that moved while a --since review ran is said first, as for any review', async t => {
@@ -586,6 +607,67 @@ test('--since takes over a person\'s adjustments of the earlier review for the f
   assert.equal(saved.adjustments, undefined);
   assert.doesNotMatch(receipt, /carries a person's adjustments/);
   assert.match(await f.command('pr-comment', '--list'), new RegExp(`\\n- review ${N} \\(/pr-review\\) of PR #123 in proj/repo; completed [^;]+; builds on review ${R} \\(--since\\); no preview yet; current\\n`));
+});
+
+// A run with --since after a push to B.java, held at its first request after it chose the review it builds on. It is
+// another conversation's, so that the conversation of the earlier review can use that review meanwhile.
+const heldSince = async (t, f) => {
+  const hold = holdOnce();
+  hold.armed = true;
+  t.after(() => hold.release());
+  f.azure.state.fail.compare = () => hold.hook();
+  f.azure.push({ head: SINCE_HEAD, sources: { '/src/B.java': 'a changed first line\n' } });
+  const running = f.command('pr-review', `${f.azure.prUrl()} --since`, 'second');
+  assert.equal(await Promise.race([hold.waiting.then(() => 'held'), running]), 'held');
+  return { ended: () => { hold.release(); return running; } };
+};
+
+test('a --since run takes the earlier review as it was when it was chosen: what a person adjusts or posts of it while the run is under way is not in the new review', async t => {
+  for (const [typed, status] of [['--exclude F-1 --severity F-2=low', 'PREVIEW'], ['--publish', 'POSTED']]) {
+    const { f, state } = await sinceFixture(t), R = reviewId(await f.command());
+    state.later = 'none';
+    const { ended } = await heldSince(t, f);
+    assert.match(await f.command('pr-comment', typed), new RegExp(`\\] ${status}; source review=${R}\\n`));
+    const receipt = await ended();
+    assert.match(receipt, COMPLETE);
+    const N = await savedReview(f, reviewId(receipt)), earlier = await savedReview(f, R);
+    // The earlier review has what the person did, and the new one, which builds on it, was made without.
+    assert.deepEqual([earlier.adjustments?.excluded ?? null, earlier.publication.length > 0], status === 'PREVIEW' ? [['F-1'], false] : [null, true]);
+    assert.equal(N.method.since.review, R);
+    assert.deepEqual([N.adjustments ?? null, N.method.since.comments], [null, []], `The run must work from the copy it took when it chose the review, before /pr-comment ${typed}.`);
+  }
+});
+
+test('a --since run shares no object with the earlier review it builds on: a change inside that review\'s record does not reach the run, and the run writes nothing into it', async t => {
+  const first = await sinceFixture(t), R = reviewId(await first.f.command());
+  assert.match(await first.f.command('pr-comment', '--exclude F-1'), new RegExp(`\\] PREVIEW; source review=${R}\\n`));
+  await first.f.cleanup();
+  // A new process reads the review from the disk; the test holds the very objects it goes on with.
+  const parse = JSON.parse, held = [], read = [];
+  t.mock.method(JSON, 'parse', (...args) => {
+    const value = parse(...args);
+    if (value?.id === R && value.final && value.snapshot) { held.push(value); read.push(structuredClone(value)); }
+    return value;
+  });
+  const f = await fixture(t, { directory: first.f.directory, azure: first.f.azure, answer: laterReviewers({ later: 'none' }) }), { ended } = await heldSince(t, f);
+  assert.ok(held.length > 0, 'The process read the record of the earlier review.');
+  assert.deepEqual(held, read, 'Choosing the earlier review must write nothing into it.');
+  for (const review of held) {
+    for (const row of review.final.dispositions) row.finding.summary = 'Changed meanwhile';
+    for (const pass of review.final.fileCoverage.passes) pass.files.length = 0;
+    review.final.coverageSummary.complete = false;
+    review.adjustments.excluded.push('F-2');
+    review.method.requested.push('fixture/later');
+    review.snapshot.head = '7'.repeat(40);
+    review.snapshot.files.length = review.snapshot.changes.length = 0;
+  }
+  const changed = structuredClone(held), receipt = await ended();
+  assert.match(receipt, COMPLETE, 'The run must go on from its own copy of the earlier review.');
+  const N = await savedReview(f, reviewId(receipt));
+  assert.deepEqual([N.method.since.review, N.method.since.commit, N.method.since.files], [R, 'b'.repeat(40), { reviewed: 1, carried: 1 }], 'The run must go by its own copy of the commit, the files and the coverage.');
+  assert.deepEqual(N.final.dispositions.map(row => [row.id, row.finding.summary]), [['F-1', defect()], ['F-2', defect(2)]], 'The run must carry its own copy of the findings.');
+  assert.deepEqual(N.adjustments, { excluded: ['F-1'], severity: {}, carried: R, changes: [] }, 'The run must carry its own copy of the adjustments.');
+  assert.deepEqual(held.slice(0, changed.length), changed, 'The run must write nothing into the earlier review.');
 });
 
 test('the comments of a --since review are planned around those the earlier review posted: such a finding goes to no planner, a new one on its line takes another marker, and only what is new is posted', async t => {
@@ -1335,6 +1417,20 @@ test('a --since review that was given rows of comments plans nothing where the P
   assert.match(planned, /\nInline comments prepared: 4\n/);
 });
 
+test('a finding ID at the beginning of a longer name counts as that finding: text that holds one holds publication, for a retired finding as for an excluded one', () => {
+  const retired = [{ id: 'F-7', review: '1234abcd', status: 'REPORTED', reason: 'fixed' }];
+  const review = (content, more) => ({ profile: 'review', verification: 'none', final: { dispositions: [] }, plan: { comments: [{ kind: 'inline', findingId: 'F-2', path: '/src/a.ts', startLine: 2, marker: 'm', content }] },
+    method: { kind: 'reviewers', version: 3, since: { review: '1234abcd', commit: 'b'.repeat(40), retired: [] } }, ...more });
+  const reads = content => {
+    const base = review(content);
+    return [retiredReferences({ ...base, method: { ...base.method, since: { ...base.method.since, retired } } }), excludedReferences({ ...base, adjustments: { excluded: ['F-7'], severity: {} } })];
+  };
+  const names = ['the comment of F-2 at /src/a.ts:2 names F-7'];
+  for (const name of ['F-7', 'F-7b', 'F-7-old', 'F-7_old', 'F-7.patch']) assert.deepEqual(reads(`The guard of ${name} went.`), [names, names], `${name} must hold the preview: a false alarm is preferred.`);
+  // The number is read whole: another finding's ID is no longer name of this one.
+  assert.deepEqual(reads('The guard of F-70 went.'), [[], []]);
+});
+
 test('text that names a finding a carried adjustment excludes, or one the review no longer holds, holds the preview of a --since review: its step posts nothing and names no command that posts it', async t => {
   const POSTS = /\/pr-comment(?: [a-f0-9]{8})? --publish/;
   // A held preview. In R, F-3's summary names F-2, and a person left F-2 out: R's preview is held. N carries all
@@ -1570,4 +1666,42 @@ test('the step of a review made without --since is as it was: adjusted by a comm
     `the comment for F-3 (/src/B.java:1) contains an image. Nothing was posted; after reading the preview, post it with /pr-comment ${id} --publish\n`);
   assert.ok(document.document.endsWith(`\n\nSkipped findings:\n- None.\n\nNothing was posted. To post this exact preview: /pr-comment ${id} --publish`), document.document);
   assert.deepEqual([plannedSince(g, asked), g.azure.state.threads.length, panelOf(g)], [[], 0, [second.run, 'PREVIEW', ['Adjust findings…', 'Reset adjustments…', 'Review new commits…']]]);
+});
+
+test('what the rating session read counts for no finding\'s source and is not kept for comment planning: the review holds what its reviewers read', async t => {
+  const MAIN = '/src/Main.java', OTHER = '/src/Other.java', read = [];
+  const f = await fixture(t, {
+    async during({ session, role, invoke }) {
+      if (ROLES[role].format !== 'rating') return;
+      for (const path of [MAIN, OTHER]) read.push((await invoke(session, 'azpr_read_file', { path, version: 'head' })).output);
+    },
+    // The first pass also reports a defect in a file of the repository that it did not read, and insists on it.
+    answer: input => (input.role !== 'azpr-review-reviewer' ? undefined : { ...defaultAnswer(input), findings: [finding('F-1', MAIN), finding('F-2', OTHER, 'high', 'Not read')] }) });
+  f.azure.state.sources[OTHER] = 'other code\n';
+  const saved = await savedReview(f, reviewId(await f.command()));
+  assert.deepEqual(read.map(text => text.split(' ')[0]), [MAIN, OTHER], 'The rating session read both files.');
+  const unread = saved.final.dispositions.filter(row => (row.finding ?? row.partialFinding).summary === 'Not read');
+  assert.deepEqual(unread.map(row => row.status), ['NEEDS_INFO'], 'A read of the rating session must not count for the source of a reviewer\'s finding.');
+  assert.match(unread[0].reason, /this session did not read \/src\/Other\.java at HEAD/);
+  assert.deepEqual(saved.toolText.map(entry => [entry.tool, entry.input.path]), [['azpr_read_file', MAIN]], 'Only what the reviewers read may be kept for comment planning.');
+});
+
+test('the request of a pass that starts after another one ended is that one\'s request: OpenCode is handed nothing of which pass it is or of what was found, also in a review made with --since', async t => {
+  const requests = [], ended = [];
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], settings: settings => { settings.workflow.parallelSessions = 1; },
+    async prepared({ session, role, turn, frame }) {
+      if (ROLES[role].format !== 'initial') return;
+      requests.push({ role, turn, after: ended.length, sent: JSON.stringify({ system: frame.system, tools: Object.keys(frame.tools), messages: frame.messages.map(({ role: from, content }) => ({ from, content })) }) });
+    },
+    answer: input => { if (ROLES[input.role].format === 'initial') ended.push(input.role); return undefined; } });
+  const alike = () => {
+    assert.deepEqual(requests.map(({ role, turn, after }) => [role, turn, after]), [['azpr-review-reviewer', 0, 0], ['azpr-review-reviewerb', 0, 1]], 'The second pass starts once the first has answered.');
+    assert.equal(requests[1].sent, requests[0].sent, 'The second pass must be sent what the first was sent.');
+  };
+  assert.match(await f.command(), COMPLETE);
+  alike();
+  requests.length = ended.length = 0;
+  f.azure.push({ head: SINCE_HEAD, sources: { '/src/B.java': 'a changed first line\n' } });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --since`), COMPLETE);
+  alike();
 });
