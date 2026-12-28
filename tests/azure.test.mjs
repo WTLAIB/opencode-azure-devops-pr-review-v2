@@ -378,6 +378,26 @@ test('a create that Azure DevOps answered with success is uncertain where the an
   await assert.rejects(client(azure).threads(run(), snapshot), error => error.kind === 'network' && error.uncertain === false);
 });
 
+test('a read answered with a page instead of JSON fails as that page says, also where the page breaks off, and is not asked for again', async () => {
+  const azure = fakeAzure(), snapshot = await client(azure).snapshot(run(), target);
+  const breaking = () => new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('<html><body>Sign in')); },
+    pull(controller) { controller.error(Object.assign(new TypeError('terminated'), { cause: { code: 'ECONNRESET' } })); },
+  });
+  // Azure DevOps' own page is its sign-in page: the token was not accepted. A page without its headers is a proxy's.
+  for (const [headers, expected] of [[AZURE_HEADERS, ['auth', 203]], [{}, ['proxy', 200]]]) {
+    for (const body of [() => '<html><body>Sign in</body></html>', breaking]) {
+      azure.state.fail.threads = () => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', ...headers }, body: body() });
+      const before = azure.callsTo('threads').length;
+      await assert.rejects(client(azure).threads(run(), snapshot), error => {
+        assert.deepEqual([error.name, error.kind, error.status, Boolean(error.transient), Boolean(error.uncertain)], ['AzureError', ...expected, false, false]);
+        return true;
+      });
+      assert.equal(azure.callsTo('threads').length, before + 1, 'A page that is no JSON is no failure of the connection: the read is not tried again.');
+    }
+  }
+});
+
 test('client timeouts abort the request, retry reads and mark writes uncertain', async () => {
   const azure = fakeAzure();
   const c = client(azure, { timeoutMs: 30 });
