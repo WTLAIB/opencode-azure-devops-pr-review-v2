@@ -2656,3 +2656,55 @@ test('a run stopped during a follow-up or a correction turn keeps no earlier ans
     assert.doesNotMatch(receipt, /follow-up=|repair=failed/, kind);
   }
 });
+
+
+test('no mode is given an instruction of its own: /pr-review, /pr-deep and /pr-quick send their reviewers the same input, and the stages after them too', async t => {
+  const sent = {};
+  for (const mode of ['review', 'deep', 'quick']) {
+    const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'], settings: quickSettings });
+    assert.match(await f.command(`pr-${mode}`), /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete[;,]/, mode);
+    const stages = [...f.sessions.values()].filter(session => session.packet);
+    sent[mode] = { reviewers: stages.filter(session => ROLES[session.agent].format === 'initial').map(session => session.packet), later: stages.filter(session => ROLES[session.agent].format !== 'initial').map(session => session.packet) };
+  }
+  const [input] = sent.review.reviewers;
+  assert.deepEqual(input.assignment.files, ['/src/Main.java', '/src/Util.java'], 'What is compared is a reviewer\'s input.');
+  for (const [mode, passes] of [['review', 2], ['deep', 2], ['quick', 1]]) assert.deepEqual(sent[mode].reviewers, Array(passes).fill(input), `/pr-${mode} gives each reviewer what /pr-review gives.`);
+  assert.ok(sent.review.later.length > 0, 'Stages follow the reviewers.');
+  assert.deepEqual(sent.deep.later, sent.review.later, '/pr-deep gives the later stages what /pr-review gives.');
+});
+
+test('an OpenCode release before the earliest supported one refuses no /pr-comment: a preview, --show and --publish run as on any other', async t => {
+  const f = await fixture(t, { version: '2.4.6' });
+  assert.match(await f.command('pr-check'), /\| OpenCode \| WARNING \| OpenCode 2\.4\.6 is earlier than /, 'The host is an earlier release.');
+  const review = reviewId(await f.command());
+  const run = status => new RegExp(`^\\[AZPR [a-f0-9]{8}\\] ${status}; source review=${review}\\n`);
+  for (const [args, answer] of [['', run('PREVIEW')], ['--show', new RegExp(`^\\[AZPR\\] Saved preview of review ${review}, `)], ['--publish', run('POSTED')]]) {
+    assert.match(await f.command('pr-comment', args).catch(error => error.message), answer, `/pr-comment ${args}`);
+  }
+  assert.ok(f.azure.state.threads.length > 0, 'The comments are on the PR.');
+});
+
+test('a dispatch refused for the session\'s agent or model ends what the request before it allowed: no retry and no tool until a request is prepared again', async t => {
+  const seen = {};
+  const f = await fixture(t, { settings: quickSettings, async during({ session, role, turn, emit }) {
+    if (ROLES[role].format !== 'initial' || turn) return;
+    const base = { sessionID: session.id, agent: role, model: clone(session.model) };
+    const prepared = () => emit('session', 'context', { ...base, system: [], messages: f.project(session.history), tools: {} });
+    const dispatch = other => emit('session', 'model.request', { ...base, ...other, kind: 'primary' }).then(() => 'sent', error => error.message);
+    const allowed = async () => [(await emit('session', 'retry', { ...base, attempt: 2, error: { type: 'provider.api', status: 503 }, decision: { retry: true, delay: 10 } })).decision.retry,
+      await f.registry.tool('azpr_read_file').execute({ path: '/src/Main.java', version: 'head' }, { sessionID: session.id, agent: role }).then(() => 'ran', error => error.message)];
+    for (const [what, other] of [['agent', { agent: 'build' }], ['model', { model: { ...base.model, id: 'another-model' } }]]) {
+      await prepared();
+      seen[what] = { before: await allowed(), refused: await dispatch(other), after: await allowed() };
+    }
+    await prepared();
+    await dispatch({});
+  } });
+  assert.match(await f.command('pr-quick'), /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete;/);
+  for (const what of ['agent', 'model']) {
+    assert.deepEqual(seen[what].before, [true, 'ran'], `${what}: the prepared request allows a retry and its tools.`);
+    assert.match(seen[what].refused, /^\[AZPR\] /, `${what}: the dispatch is refused.`);
+    assert.doesNotMatch(seen[what].refused, /no authorized primary context/, `${what}: it is refused for the ${what}, not for want of a prepared request.`);
+    assert.deepEqual(seen[what].after, [false, '[AZPR] AZPR tools are available only to an active AZPR reviewer session.'], `${what}: the refusal ended both.`);
+  }
+});

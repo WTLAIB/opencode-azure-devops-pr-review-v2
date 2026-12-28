@@ -581,3 +581,22 @@ test('the schema states the default of every setting that has one, except the tw
   const unstated = paths(SETTING_DEFAULTS).filter(path => !Object.hasOwn(path.reduce((node, key) => node.properties[key], schema), 'default')).map(path => path.join('.'));
   assert.deepEqual(unstated.sort(), ['azure.pat', 'azure.patFile'], 'These settings have a default that settings.schema.json does not state.');
 });
+
+test('the prompts under shell "inherit" are locked by their hashes too, in every mode and pass', async () => {
+  const { createHash } = await import('node:crypto');
+  // As with the other hashes: changing a review prompt is a deliberate change.
+  const golden = {
+    'fix-check': '92a59e06c680c948979308aa56008f97a4e70b194ff74659bb1284199c3b1e4d',
+    reviewer: '9df0f460a4b5e6c60213a4b29d68b5427a2c42e42d024aae2b2abe715e09e599',
+    dedupe: '0a264b566ecbda929255b71468fa044f19f455b166bd8d262047d7b572d5ffb9',
+    rating: '0b152c92fe1fdd67a809a85a2dee2064f30ff31c0744b7d4bb11f828c4c7cda5',
+    'comment-plan': '0d43e218713de58afd8b9876676943d8b3c02a872f075fd41799d1166159c844',
+  };
+  const group = { reviewers: ['p/a', 'p/b', 'p/c', 'p/d'], rater: 'p/x' };
+  const agents = buildAgents(validateSettings({ ...input(), models: { review: group, deep: group, quick: group }, shell: 'inherit', outputLanguage: 'en' }), prompts);
+  assert.deepEqual(Object.keys(agents).sort(), Object.keys(ROLES).sort());
+  for (const [role, agent] of Object.entries(agents)) {
+    const stage = role.replace(/^azpr-(?:review|deep|quick)-/, '').replace(/^reviewer[bcd]$/, 'reviewer');
+    assert.equal(createHash('sha256').update(agent.system).digest('hex'), golden[stage], role);
+  }
+});
