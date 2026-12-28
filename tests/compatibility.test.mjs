@@ -659,6 +659,21 @@ test('a request loses what the host wrote of instructions where it is as the hos
   }
 });
 
+test('an update of the instructions is kept from the model whatever source it is of: the date, the environment and another plugin\'s source like an instruction file', () => {
+  const user = { id: 'msg_prompt', type: 'user', text: 'PROMPT' }, prompt = { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] };
+  const updateOf = (instructionSources, index) => ({ id: `msg_update_${index}`, type: 'system', text: `What ${instructionSources.join(' and ')} says now.`,
+    description: `Instructions updated: ${instructionSources.join(', ')}`, metadata: { notice: 'instructions', instructionSources } });
+  const updates = [...HOST_FACT_SOURCES.map(key => [key]), [...HOST_FACT_SOURCES], ['core/instructions'], ['core/mcp-guidance'], ['other.plugin/notes'], ['core/date', 'other.plugin/notes'], ['a source of a later host']].map(updateOf);
+  const sent = update => ({ role: 'system', content: [{ type: 'text', text: update.text }] });
+  for (const update of updates) {
+    const of = update.metadata.instructionSources.join(', ');
+    assert.equal(isInstructionUpdate(update), true, `An update of ${of} is an update.`);
+    assert.deepEqual(hostInstructions([user, update]), { loads: [], updates: [update] }, `The host wrote the update of ${of}.`);
+    assert.deepEqual(withoutHostMessages([prompt, sent(update)], [user, update]), { messages: [prompt], loads: [], updates: [update.id], changed: false }, `A request loses the update of ${of}.`);
+  }
+  assert.deepEqual(withoutHostMessages([prompt, ...updates.map(sent)], [user, ...updates]).messages, [prompt], 'All of them go from one request.');
+});
+
 test('an execution ends at the idle marker it leaves or at a step the host ended by an interrupt, and at nothing else', () => {
   // OpenCode 2.3.0 to the tested version give a step they interrupted the error "Step interrupted" (type aborted),
   // and that step ends its execution; through 2.4.4 no other error of an assistant message is of that type, and from

@@ -1,10 +1,11 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: comment planning, and a run's sessions and their deletion.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
+import { COMMENT_TURN_CHARACTERS, PAGE_CHARACTERS } from '../src/comment-data.mjs';
 import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
@@ -135,6 +136,25 @@ test('when a planning page fails, the page already running finishes before the c
     const record = (await stageRecords(planned)).find(stage => stage.stage === 'comment-plan' && stage.commentWork.kind === 'plan' && stage.commentWork.page === 1);
     assert.deepEqual([turns, record.repairs?.length, held], fails === true ? [[0], undefined, true] : [[0, 1], 1, fails ? true : undefined], String(fails));
     release.resolve();
+  }
+});
+
+test('what a planning turn\'s tools returned stays recorded with its page when that turn fails: a declined step, also of a correction turn, and a failed correction turn', async t => {
+  for (const [name, failing, ending] of [['a first turn that a decline ended', 0, { $declined: true }], ['a correction turn that a decline ended', 1, { $declined: true }], ['a correction turn that the provider refused', 1, { $provider: 401 }]]) {
+    const azure = fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Read.java': 'read before the turn failed\n' } });
+    const f = await fixture(t, { azure,
+      answer: input => input.role !== 'azpr-review-comment-plan' ? undefined : input.turn === failing ? ending : 'This is no JSON.',
+      async during({ session, role, turn, invoke }) {
+        if (role === 'azpr-review-comment-plan' && turn === failing) await invoke(session, 'azpr_read_file', { path: '/src/Read.java', version: 'head' });
+      } });
+    const id = reviewId(await f.command());
+    assert.match(await f.command('pr-comment', ''), /\] INCOMPLETE/, `${name}: the planning failed.`);
+    const planners = f.sessionsFor('azpr-review-comment-plan');
+    assert.deepEqual(planners.map(session => session.turns), [failing + 1], `${name}: it was the last turn of the only planning session.`);
+    const { plan, commentEvidence } = await savedReview(f, id);
+    assert.equal(plan, null, name);
+    assert.deepEqual(commentEvidence.map(item => [item.sessionID, item.page, item.tool, item.input.path]), [[planners[0].id, 1, 'azpr_read_file', '/src/Read.java']], `${name}: the saved review keeps the tool result of the failed turn, with its page.`);
+    assert.match(JSON.parse(await readFile(commentEvidence[0].result.file, 'utf8')).output, /read before the turn failed/, `${name}: the result itself is saved.`);
   }
 });
 
@@ -325,6 +345,100 @@ test('a grouping pass that takes many steps is told to finish in its own words: 
   assert.equal(frames.group.system.length, 1);
   assert.equal(frames.group.system[0].text, 'Finish the grouping now; tools are unavailable for this response. Return exactly one JSON object: {"status": "READY", "groups": [...]} with the groups you are sure of from the findings in your input, and [] when there is none. This pass has no continuation.');
   assert.match(frames.plan.system[0].text, /^Finish this work page now; tools are unavailable for this response\.[\s\S]*Otherwise return CONTINUE with completed comments\/skips and a "continuation" note/);
+});
+
+test('a planning page that read too much gets no tools in its next request and is told to finish, however few requests it made', async t => {
+  // Each result is short enough to reach the model whole; together they are more than a planning turn may read.
+  const azure = fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Long.java': 'a line of the source\n'.repeat(160) } });
+  const frames = [];
+  let read = 0, requests = 1, refused;
+  const f = await fixture(t, { azure, async during({ session, role, turn, emit, invoke }) {
+    if (role !== 'azpr-review-comment-plan' || turn) return;
+    const model = structuredClone(session.model);
+    const step = async () => {
+      const frame = { sessionID: session.id, agent: role, model, system: [], messages: f.project(session.history), tools: { azpr_read_file: {}, read: {} } };
+      await emit('session', 'context', frame);
+      await emit('session', 'model.request', { sessionID: session.id, agent: role, model, kind: 'primary' });
+      requests++;
+      frames.push(frame);
+    };
+    // One result a request, well below the number of requests after which a turn is told to finish anyway.
+    while (read < COMMENT_TURN_CHARACTERS && requests < 10) {
+      const characters = JSON.stringify(await invoke(session, 'azpr_read_file', { path: '/src/Long.java' })).length;
+      assert.ok(characters < PAGE_CHARACTERS, 'The fixture\'s results are not paged.');
+      read += characters;
+      await step();
+    }
+    refused = await invoke(session, 'azpr_read_file', { path: '/src/Long.java' }).then(() => 'ran', error => error.message);
+  } });
+  await f.command();
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  assert.ok(read >= COMMENT_TURN_CHARACTERS, 'The fixture read more than a planning turn may.');
+  assert.deepEqual([Object.keys(frames[0].tools), frames[0].system], [['azpr_read_file', 'read'], []], 'A page that has read little keeps its tools.');
+  assert.deepEqual(frames.at(-1).tools, {}, 'A page that read too much gets no tools.');
+  assert.match(frames.at(-1).system[0]?.text ?? '', /tools are unavailable for this response\.[\s\S]*CONTINUE/, 'It is told to finish or to hand on what is left.');
+  assert.equal(refused, '[AZPR] Tools are unavailable for this response.', 'A tool it calls all the same is not run.');
+});
+
+test('a large tool result of a planning session is saved whole in private pages and the model gets their place; a small one, and a reviewer\'s, stays as it is', async t => {
+  const azure = fakeAzure({ files: ['/src/Main.java'], sources: { '/src/Large.java': 'a "quoted" line of the source\n'.repeat(900), '/src/Small.java': 'small source\n' } });
+  const returned = {}, visible = {};
+  const f = await fixture(t, { azure, async during({ session, role, turn, invoke }) {
+    if (turn || !['azpr-review-reviewer', 'azpr-review-comment-plan'].includes(role)) return;
+    for (const path of ['/src/Large.java', '/src/Small.java']) returned[`${role} ${path}`] = structuredClone(await invoke(session, 'azpr_read_file', { path }));
+  } });
+  // A hook after AZPR's sees the result as the model gets it.
+  await f.context.tool.hook('execute.after', event => { visible[`${event.agent} ${event.input.path}`] = event.result; });
+  const id = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  const large = 'azpr-review-comment-plan /src/Large.java', whole = returned[large];
+  assert.ok(JSON.stringify(whole).length > PAGE_CHARACTERS, 'The fixture\'s result is a large one.');
+  for (const key of ['azpr-review-comment-plan /src/Small.java', 'azpr-review-reviewer /src/Large.java', 'azpr-review-reviewer /src/Small.java']) {
+    assert.deepEqual(visible[key], returned[key], `${key}: the result reaches the model as it is.`);
+  }
+  const { commentEvidence } = await savedReview(f, id);
+  const { result } = commentEvidence.find(item => item.input.path === '/src/Large.java');
+  assert.ok(JSON.stringify(visible[large]).length < PAGE_CHARACTERS, 'A large result does not reach the model itself.');
+  assert.deepEqual(visible[large].content, [{ type: 'text', text: visible[large].output }], 'Both forms of the result say the same.');
+  assert.ok(visible[large].output.includes(JSON.stringify(result.pages)), 'The model is given the place of the saved pages.');
+  const saved = await readFile(result.file, 'utf8'), rows = (await readFile(result.pages, 'utf8')).trimEnd().split('\n').map(row => JSON.parse(row));
+  assert.deepEqual(JSON.parse(saved), whole, 'The result is saved whole.');
+  assert.ok(rows.length > 1, 'It is saved in pages.');
+  assert.equal(rows.map(row => row.text).join(''), saved, 'The pages hold all of it.');
+  for (const file of [result.file, result.pages]) {
+    assert.ok(file.startsWith(f.stateDirectory + '/'), 'It is kept in the private state directory.');
+    assert.equal((await stat(file)).mode & 0o777, 0o600, 'Only its owner can read it.');
+  }
+});
+
+test('failed tool calls, errors a tool reported and truncated results are counted for the session they belong to, a reviewer\'s and a planner\'s', async t => {
+  const roles = ['azpr-review-reviewerb', 'azpr-review-comment-plan'];
+  const f = await fixture(t, { async during({ session, role, turn, emit }) {
+    if (turn || !roles.includes(role)) return;
+    // The outcomes as the host hands them to its hooks: one call that failed, two results that say they are an
+    // error, each in one of the two places, and three that the host cut.
+    const cut = { output: 'a part', metadata: { truncated: true } };
+    const outcomes = [{ status: 'error', error: new Error('Fixture tool failure') }, { status: 'completed', result: { output: 'no', metadata: { isError: true } } },
+      { status: 'completed', result: { output: 'no', isError: true } }, ...Array.from({ length: 3 }, () => ({ status: 'completed', result: structuredClone(cut) }))];
+    for (const [index, outcome] of outcomes.entries()) {
+      const call = { sessionID: session.id, agent: role, messageID: `outcome_step_${index}`, id: `outcome_${index}`, tool: 'read', input: {} };
+      await emit('tool', 'execute.before', call);
+      await emit('tool', 'execute.after', { ...call, ...outcome });
+    }
+  } });
+  const receipts = [await f.command(), await f.command('pr-comment', '')];
+  assert.match(receipts[0], COMPLETE);
+  assert.match(receipts[1], /\] PREVIEW/);
+  for (const [index, role] of roles.entries()) {
+    const stage = (await stageRecords(receipts[index])).find(item => item.role === role);
+    const { hostErrors, reportedErrors, truncated, observedErrors, withoutOutcome } = stage.toolObservations;
+    assert.deepEqual({ hostErrors, reportedErrors, truncated, observedErrors, withoutOutcome }, { hostErrors: 1, reportedErrors: 2, truncated: 3, observedErrors: 3, withoutOutcome: 0 }, `${role}: the stage's record counts each kind of outcome.`);
+    // The reviewer's fixture also reads its one assigned file, which is the only call that went well.
+    assert.equal(stage.completedTools, index ? 0 : 1, `${role}: none of them counts as a completed call.`);
+    assert.match(receipts[index], /^Tool error notice: 1 tool call\(s\) failed\./m, `${role}: the receipt says that a call failed.`);
+  }
+  // A preview's receipt lists no sessions; a review's does.
+  assert.match(receipts[0], /^- azpr-review-reviewerb \[reviewer 2 of 2\]: COMPLETE; [^\n]*; observed-tool-errors=1; truncated-tool-results=3$/m, 'The session\'s row names its failed calls and its truncated results.');
 });
 
 test('a grouping pass that fails costs only the grouping; /pr-stop during it starts no page', async t => {
@@ -644,6 +758,45 @@ test('a tool call the host stops ends at once: the request only it waits for is 
   const secondPass = (await stageRecords(receipt)).find(stage => stage.role === 'azpr-review-reviewerb');
   assert.equal(secondPass.toolTimeouts, 0);
   assert.equal(secondPass.sessionReads, 2, 'Only reads whose content the session saw count: the assigned file and the shared one, once.');
+});
+
+test('a stopped tool call leaves the recursive listing and the archive download that the run\'s sessions share running, and a later call gets the same one', async t => {
+  const azure = fakeAzure({ files: ['/src/Main.java', '/lib/Other.java'] });
+  // Each Azure DevOps request with the signal it was sent with.
+  const requests = [], send = azure.fetch;
+  azure.fetch = (url, init = {}) => { requests.push({ query: new URL(url).searchParams, signal: init.signal }); return send(url, init); };
+  const listing = scope => query => query.get('scopePath') === scope && query.get('recursionLevel') === 'Full' && query.get('$format') !== 'zip';
+  const shared = [
+    ['the recursive listing of azpr_find_files', 'azpr_find_files', { pattern: '*.java' }, listing('/'), /Main\.java/],
+    ['the recursive listing of azpr_list_files', 'azpr_list_files', { path: '/lib', recursive: true }, listing('/lib'), /Other\.java/],
+    ['the repository archive', 'azpr_search_code', { query: 'fixture code' }, query => query.get('$format') === 'zip', /Main\.java:1/],
+  ];
+  const outcomes = [];
+  const f = await fixture(t, { azure, async during({ session, role, turn, invoke }) {
+    if (turn || role !== 'azpr-review-reviewerb') return;
+    for (const [, tool, input, matches] of shared) {
+      const arrived = deferred(), release = deferred(), controller = new AbortController();
+      // The answer is held back until the call that asked first was stopped and another one asks.
+      azure.state.fail.items = async call => { if (matches(new URLSearchParams(call.query))) { arrived.resolve(); await release.promise; } };
+      const stopped = invoke(session, tool, input, { signal: controller.signal }).then(() => 'returned', error => error.message);
+      await within(arrived.promise);
+      const request = requests.findLast(item => matches(item.query));
+      controller.abort(new Error('Fixture: the host stopped the call'));
+      const outcome = { stopped: await within(stopped, 1000), aborted: request?.signal.aborted };
+      const again = invoke(session, tool, input);
+      release.resolve();
+      outcomes.push({ ...outcome, again: (await again).output, requests: requests.filter(item => matches(item.query)).length });
+    }
+    delete azure.state.fail.items;
+  } });
+  assert.match(await f.command(), COMPLETE);
+  for (const [index, [name, , , , found]] of shared.entries()) {
+    const outcome = outcomes[index];
+    assert.match(String(outcome.stopped), /the host stopped the call/, `${name}: the stopped call ends at once.`);
+    assert.equal(outcome.aborted, false, `${name}: the request other sessions may be waiting for goes on.`);
+    assert.match(outcome.again, found, `${name}: a later call gets its result.`);
+    assert.equal(outcome.requests, 1, `${name}: the later call asked for nothing again.`);
+  }
 });
 
 test('the receipt lists the passes in their order and the report goes to the last of them, whichever session OpenCode creates first', async t => {
