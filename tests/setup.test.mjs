@@ -2407,3 +2407,133 @@ test('a process without usable settings registers no hook for tools or permissio
   assert.match(await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`), /AZPR has loaded them/);
   assert.ok(admission().includes('tool:execute.before') && admission().includes('permission:evaluate'), 'The runtime brings them.');
 });
+
+
+test('every notice of the runtime is steered and wakes no session: STARTED, progress, reports and receipts', async t => {
+  // The runtime's own fixture: it keeps each notice as the host was given it.
+  const { fixture: runtimeFixture } = await import('./runtime-fixture.mjs');
+  const f = await runtimeFixture(t, { settings(s) { s.progressNotices = true; } });
+  assert.match(await f.command('pr-check'), /\] READY/);
+  const receipt = await f.command();
+  assert.match(receipt, /\] COMPLETE/);
+  assert.match(await f.command('pr-comment', /^\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1]), /\] PREVIEW/);
+  for (const kind of [/\] STARTED/, /\] PROGRESS/, /\] READY/, /\] COMPLETE/, /\] PREVIEW/]) assert.ok(f.notices.some(notice => kind.test(notice.text)), `No notice of the kind ${kind}.`);
+  const first = text => text.split('\n')[0];
+  assert.deepEqual(f.notices.filter(notice => notice.resume !== false).map(notice => first(notice.text)), [], 'A notice of the runtime wakes the session it is left in.');
+  assert.deepEqual(f.notices.filter(notice => notice.delivery !== 'steer').map(notice => first(notice.text)), [], 'A notice of the runtime is queued: a turn of the session\'s model for each.');
+});
+
+// Settings that are complete, but name a token file that is not there: another writer puts it there right after the
+// first look at it. Returns whether that happened, once `work` is done.
+async function tokenArrives(t, f, work) {
+  const awaited = join(f.root, 'token that arrives');
+  await writeSettingsFile(f, settingsText(withMissingSettings({ ...minimalSettings(f), azure: { organization: 'fixture', pat: '', patFile: awaited } }).settings));
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  let arrived = false;
+  const restore = replaced(t, fsPromises, 'open', open => async (file, ...rest) => {
+    if (String(file) !== awaited || arrived) return open(file, ...rest);
+    try { return await open(file, ...rest); }
+    finally { arrived = true; await writeFile(awaited, FAKE_PAT, { mode: 0o600 }); }
+  });
+  try { await work(); } finally { restore(); }
+  return arrived;
+}
+
+test('a save that writes nothing makes no settings its own, also where they become usable during it', async t => {
+  const f = await fixture(t);
+  let saved, before;
+  assert.equal(await tokenArrives(t, f, async () => { before = await readFile(f.path, 'utf8'); saved = await f.rpc.handlers.save({ changes: {} }); }), true);
+  assert.equal(await readFile(f.path, 'utf8'), before, 'The save wrote nothing.');
+  assert.deepEqual([saved.ok, saved.status.state, f.agents.size], [true, 'restart', 0], 'A save that wrote nothing loaded settings that another writer made usable.');
+});
+
+test('/pr-setup with options says from one look at the token file whether the settings could be used and which token they had', async t => {
+  const f = await fixture(t);
+  let receipt;
+  assert.equal(await tokenArrives(t, f, async () => { receipt = await f.invoke('pr-setup', '--language ja'); }), true);
+  assert.match(receipt, /\nChanged: Output language\nTo load them, restart the OpenCode service /, 'A token that arrived after the look counted as this setup\'s own.');
+  assert.equal(f.agents.size, 0);
+});
+
+// Another writer replaces the settings text the moment a setup has put its own in place.
+function settingsReplaced(t, f) {
+  const seen = { replaced: false };
+  seen.restore = replaced(t, fsPromises, 'link', link => async (from, to) => {
+    await link(from, to);
+    if (String(to) !== f.path) return;
+    seen.replaced = true;
+    await writeFile(f.path, settingsText({ ...JSON.parse(await readFile(f.path, 'utf8')), shell: 'ask' }), { mode: 0o600 });
+  });
+  return seen;
+}
+
+test('a first save goes by the settings text it wrote, not by what the file holds after it, whichever way it comes in', async t => {
+  const ways = {
+    'the dialogs\' save': f => f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }),
+    '/pr-setup with options': f => f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`),
+  };
+  for (const [way, save] of Object.entries(ways)) {
+    const f = await fixture(t);
+    t.after(await f.setup({ environment: environmentOf(f) }));
+    const other = settingsReplaced(t, f);
+    try { await save(f); } finally { other.restore(); }
+    assert.deepEqual([other.replaced, JSON.parse(await readFile(f.path, 'utf8')).shell], [true, 'ask'], way);
+    assert.deepEqual([f.agents.size, (await f.rpc.handlers.status({})).state], [0, 'restart'], `${way} took another writer's settings for its own.`);
+  }
+});
+
+test('settings or a token that took the place of the saved ones before the load are not loaded even for a moment', async t => {
+  const token = environment => join(environment.XDG_CONFIG_HOME, 'azpr', 'pat-fixture');
+  for (const what of ['settings', 'token']) {
+    const f = await fixture(t), environment = environmentOf(f), transform = f.context.agent.transform;
+    let loads = 0;
+    f.context.agent.transform = async callback => { loads++; return transform(callback); };
+    t.after(await f.setup({ environment, ...(what === 'token' ? { settingsPrepared: () => writeFile(token(environment), NEW_TOKEN, { mode: 0o600 }) } : {}) }));
+    const other = what === 'settings' ? settingsReplaced(t, f) : undefined;
+    let saved;
+    try { saved = await f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }); } finally { other?.restore(); }
+    assert.deepEqual([saved.ok, saved.status.state], [true, 'restart'], what);
+    if (what === 'token') assert.equal(await readFile(token(environment), 'utf8'), NEW_TOKEN);
+    assert.equal(loads, 0, `Another writer's ${what} were loaded before they were compared.`);
+  }
+});
+
+test('/pr-setup with options keeps its turn until the load that follows it has ended', async t => {
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  const list = f.context.command.list;
+  let reached, release;
+  const loading = new Promise(resolve => { reached = resolve; }), held = new Promise(resolve => { release = resolve; });
+  f.context.command.list = async () => { reached('loading'); await held; return list(); };
+  const first = f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`);
+  assert.equal(await Promise.race([loading, first]), 'loading');
+  const text = await readFile(f.path, 'utf8');
+  // A save that is refused ends at once. One that got the turn would wait for the held load: it is let go then, so
+  // that this fails by what is asserted.
+  const letGo = setTimeout(release, 2000);
+  const second = await f.rpc.handlers.save({ changes: { language: 'ja' } });
+  const third = await f.invoke('pr-setup', '--language ja');
+  const during = await readFile(f.path, 'utf8');
+  clearTimeout(letGo);
+  release();
+  const receipt = await first;
+  assert.deepEqual([second, third], [{ ok: false, problem: 'Another setup is being saved.' }, '[AZPR] Another setup is active.'], 'Another save had the turn during the load.');
+  assert.equal(during, text, 'What is being loaded was changed.');
+  assert.match(receipt, /\nAZPR has loaded them: run \/pr-check <PR URL>\./);
+});
+
+test('a load of the plugin waits for the one that writes the settings file, and completes it afterwards', async t => {
+  const f = await fixture(t), lock = `${f.path}.setup.lock`;
+  await writeSettingsFile(f, JSON.stringify(minimalSettings(f)));
+  await writeFile(lock, '');
+  // The other writer is done right after this load found its lock.
+  let found = 0;
+  const restore = replaced(t, fsPromises, 'open', open => async (file, ...rest) => {
+    if (String(file) !== lock || found) return open(file, ...rest);
+    try { return await open(file, ...rest); } finally { found++; await rm(lock); }
+  });
+  try { t.after(await f.setup()); } finally { restore(); }
+  assert.equal(found, 1);
+  assert.deepEqual(withMissingSettings(JSON.parse(await readFile(f.path, 'utf8'))).added, [], 'The load gave way at once to the one that wrote.');
+  assert.match(await checkReport(f), /\| Settings \| ok \| \d+ setting\(s\) the settings file left out were added to it when AZPR loaded/);
+});
