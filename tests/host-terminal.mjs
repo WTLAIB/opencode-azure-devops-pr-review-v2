@@ -15,8 +15,23 @@ export const sleep = ms => new Promise(done => setTimeout(done, ms));
 const BREAK = '[^\\n]*\\n[^\\n]{0,140}?';
 export const wrapped = text => new RegExp(text.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[/-](?=.)/g, `$&(?:${BREAK})?`)).join(`(?: |${BREAK})`));
 
+/** The earliest tmux the terminal fixtures work with. */
+const TMUX_NEEDED = [3, 2];
+/**
+ * Refuse a tmux older than the fixtures need, by what `tmux -V` prints ("tmux 3.2a", "tmux next-3.4"). A build that
+ * names no version of tmux's own ("tmux master", "tmux openbsd-7.6") is let through: nothing says that it is older.
+ */
+export function assertTmuxVersion(printed) {
+  const needed = TMUX_NEEDED.join('.'), shown = String(printed ?? '').trim();
+  assert.match(shown, /^tmux \S/, `tmux ${needed} or later is required; \`tmux -V\` printed "${shown}".`);
+  const [, major, minor] = (/^tmux (?:next-)?(\d+)\.(\d+)/.exec(shown) ?? []).map(Number);
+  const older = major < TMUX_NEEDED[0] || (major === TMUX_NEEDED[0] && minor < TMUX_NEEDED[1]);
+  assert.ok(!older, `tmux ${needed} or later is required; this is ${shown}.`);
+}
+
 /** The terminal of a fixture that drives the real TUI (tests/host-v2-tui-*.mjs), in tmux. `onScreen` is given every screen that is read. */
 export async function terminalIn({ fixture, env, binary, work, onScreen = () => {} }) {
+  assertTmuxVersion(spawnSync('tmux', ['-V'], { encoding: 'utf8', env, timeout: 15000, killSignal: 'SIGKILL' }).stdout);
   // A Unix socket's path is limited to about a hundred bytes, which a checkout in a long directory exceeds
   // (as on a CI runner), and a long TMPDIR too.
   const socketRoot = [tmpdir(), '/tmp'].find(directory => Buffer.byteLength(join(directory, 'azpr-tui-XXXXXX', 's')) < 100);

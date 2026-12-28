@@ -912,6 +912,16 @@ test('shards sort by number, and sessions of another conversation or another run
   assert.deepEqual(panel.rows.map(row => row.label), ['Initial R shard 1/12', 'Initial R shard 2/12', 'Initial R shard 10/12']);
 });
 
+test('a session that a receipt names is not listed when its own metadata names another conversation, also under the same run ID', () => {
+  const elsewhere = id => ({ ...privateSession(id, 'Verification', 'azpr-review-verifier'), metadata: { azpr: { run: RUN, role: 'azpr-review-verifier', conversation: 'ses_someoneelse000000000000001' } } });
+  // One is named by a stage line alone, the other also as the session that holds the report.
+  const sessions = [elsewhere(R1), elsewhere(V), privateSession(F1, 'Initial F shard 1/2', 'azpr-review-functional')];
+  const receipt = reviewReceipt({ stages: [['azpr-review-functional', F1], ['azpr-review-risk', R1], ['azpr-review-verifier', V]] });
+  const panel = buildPanel(host({ notices: [started(RUN, 'pr-review'), receipt], sessions, inboxes: { [V]: [queuedReport()] } }), CONVERSATION);
+  assert.deepEqual(panel.rows.map(row => row.id), [F1], 'Only the session that says it is this conversation\'s is a row.');
+  assert.deepEqual([panel.markdown, panel.inbox, panel.needs], ['', undefined, []], 'And no report is read from the other conversation\'s session.');
+});
+
 test('sessions named by reviewer and part are listed by those numbers, under the names the runtime gave them', () => {
   const names = ['reviewer 2 of 2, part 1 of 12', 'reviewer 1 of 2, part 10 of 12', 'reviewer 1 of 2, part 2 of 12', 'reviewer 1 of 2, part 2a of 12'];
   const sessions = names.map((name, index) => privateSession(`ses_part0000000000000000000${index}`, `Review (${name})`, 'azpr-review-reviewer'));

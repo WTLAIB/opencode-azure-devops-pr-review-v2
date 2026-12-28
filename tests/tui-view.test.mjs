@@ -218,6 +218,21 @@ test('on a host without the dialogs or the RPC the setup part stays out of the w
   }
 });
 
+test('on a host without a place for the panel the panel part stays out of the way', () => {
+  for (const missing of ['ui.slot', 'ui.panel.open', 'ui.router.navigate', 'keymap.layer', 'data.listen', 'data.session.pending.list']) {
+    const { context, stop } = panelTui([]);
+    stop();
+    const claimed = [];
+    context.ui.slot = claim => { claimed.push(`slot ${claim.append}`); };
+    context.keymap.layer = () => { claimed.push('keys'); };
+    context.data.listen = () => { claimed.push('events'); return () => {}; };
+    const parts = missing.split('.'), last = parts.pop();
+    delete parts.reduce((object, part) => object[part], context)[last];
+    plugin.setup(context)();
+    assert.deepEqual(claimed, [], `Without ${missing} the panel part must claim nothing of the host.`);
+  }
+});
+
 /** The token field as it would be mounted: its keys and pastes, and every text it shows at this moment. */
 function mount(created) {
   globalThis.azprMounted = [];
@@ -391,8 +406,9 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
   // offered it when this was built.
   const rows = rowLists.flatMap(list => list.each.map(entry => list.draw(entry)).filter(created => created?.props && 'item' in created.props)
     .map(created => ({ item: created.props.item, element: created.component(created.props) })));
-  // What the panel registered for the moment it is no longer drawn, and what it does whenever what it reads changes.
-  const cleanups = globalThis.azprCleanups, effects = globalThis.azprEffects;
+  // What the panel registered for the moment it is no longer drawn, and what it does whenever what it reads changes;
+  // and what it does once the host has mounted it, which a test runs itself (`mount`).
+  const cleanups = globalThis.azprCleanups, effects = globalThis.azprEffects, mounted = globalThis.azprMounted;
   // A session's row, drawn for an ID as the list of sessions draws it: that list is under a <Show> that shows
   // nothing while no session is known, so what it would show is looked through here.
   const sessionRow = id => {
@@ -404,7 +420,7 @@ function panelTui(notices, answers = [], { without, focused = true, theme, sessi
     return drawn?.component(drawn.props);
   };
   const happens = (type, data) => { for (const handler of listening) handler({ details: { type, data } }); };
-  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), left: () => queue.length };
+  return { context, log, stop, command, rows, sessionRow, arrive, tell, told, happens, screen, root, all: [...all, ...sections], changed: () => effects.forEach(run => run()), undraw: () => cleanups.forEach(run => run()), mount: () => mounted.forEach(run => run()), slots, left: () => queue.length };
 }
 
 const event = () => ({ button: 0, stopPropagation() {} });
@@ -1225,4 +1241,213 @@ test('a session\'s row and `close` are clicked like a step: pressed and let go o
   twice.row.props.onMouseUp(on(rowPlace));
   await settle();
   assert.deepEqual(outcome(twice.ui), { ...nothing, opened: ['ses_one'] });
+});
+
+test('a theme that lacks the newer tokens still gives everything the panel and the token field draw a colour it has', async t => {
+  // Every colour of what is drawn, by the property that holds it; what is under a <Show> or a <For> is read as the
+  // screen would read it, and each row of a list is drawn.
+  const coloursOf = root => {
+    const found = [];
+    (function walk(node) {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      // A property without a value is not set at all: a text and a border are asked for theirs.
+      if (node.tag === 'text') found.push(['fg', node.props.fg]);
+      if (node.props?.border) found.push(['borderColor', node.props.borderColor]);
+      for (const [name, value] of Object.entries(node.tag ? node.props : {})) {
+        if (name === 'style') found.push(['style.fg', value.fg]);
+        else if (name === 'verticalScrollbarOptions') found.push(['thumb', value.trackOptions.foregroundColor]);
+        else if (name === 'syntaxStyle') for (const [style, { fg }] of Object.entries((typeof value === 'function' ? value() : value).styles)) found.push([style, fg]);
+      }
+      if (node.component && Array.isArray(node.props.each)) for (const entry of node.props.each) { const row = node.props.children(entry); walk(row.component(row.props)); }
+      else if (node.component && node.props.when) walk(node.props.children);
+      else if (node.component && 'fallback' in node.props) walk(node.props.fallback);
+      for (const child of node.children ?? []) walk(typeof child.shows === 'function' ? child.shows() : child.shows ?? child);
+    })(root);
+    return found;
+  };
+  const running = { id: 'ses_pageatwork00000000000001', title: `[AZPR ${STARTED_RUN}] Comment plan`, metadata: { azpr: { run: STARTED_RUN, role: 'azpr-comment-plan', conversation: CONVERSATION } } };
+  for (const [name, theme, muted, rule] of [
+    ['the names of earlier releases', { text: { default: 'default', subdued: 'subdued' }, border: { default: 'line' } }, 'subdued', 'line'],
+    ['no border', { text: { default: 'default', subdued: 'subdued' } }, 'subdued', 'subdued'],
+    ['the text\'s colour alone', { text: { default: 'default' } }, 'default', 'default'],
+    ['the text\'s colour alone, by its newer name', { text: { base: 'default' } }, 'default', 'default'],
+  ]) {
+    // A preview with its steps, a review whose sessions ended both ways, and a run at work: a session's row in every tone.
+    for (const [shown, notices, options] of [
+      ['a preview', [previewNotice], {}],
+      ['a review', [reviewNotice], { sessions: reviewSessions }],
+      ['a run under way', [startedNotice], { sessions: [running], statuses: { [running.id]: 'running' } }],
+    ]) {
+      const ui = panelTui(notices, [], { theme, ...options });
+      t.after(ui.stop);
+      const colours = coloursOf(ui.root);
+      assert.deepEqual(colours.filter(([, colour]) => !['default', muted, rule].includes(colour)), [], `${shown}, ${name}: every colour drawn must be one the theme has.`);
+      assert.ok(colours.some(([, colour]) => colour === 'default'), `${shown}, ${name}: the text has its colour.`);
+      assert.deepEqual(colours.find(([property]) => property === 'thumb'), ['thumb', muted], `${shown}, ${name}: what is dim takes the dim text's colour, or the text's.`);
+      assert.deepEqual(colours.find(([property]) => property === 'borderColor'), ['borderColor', rule], `${shown}, ${name}: the line over the steps takes the border's colour, or the dim text's.`);
+      if (shown === 'a preview') assert.ok(colours.some(([property]) => property === 'markup.heading.1'), 'The document\'s own colours were looked at.');
+      for (const { id } of options.sessions ?? []) assert.ok(ui.sessionRow(id), `The row of ${id} is drawn.`);
+    }
+    let field;
+    const setup = tui(['token', created => { field = created.component(created.props); return ITSELF; }, undefined]);
+    setup.context.theme = theme;
+    t.after(plugin.setup(setup.context));
+    setup.handlers.command.run();
+    await settle();
+    const colours = coloursOf(field);
+    assert.ok(colours.length >= 4, 'The token field is drawn.');
+    assert.deepEqual(colours.filter(([, colour]) => !['default', muted].includes(colour)), [], `The token field, ${name}: every colour drawn must be one the theme has.`);
+  }
+});
+
+/**
+ * The panel's terminal with no panel on screen yet, and a host that shows the one it is told to open: `opened` holds
+ * their names, `dispatched` the commands the panel gave the host.
+ */
+function closedPanel(options) {
+  const ui = panelTui([], [], options);
+  const opened = [], dispatched = [];
+  ui.screen.panel = undefined;
+  ui.context.ui.panel.open = name => { opened.push(name); ui.screen.panel = { name, sessionID: CONVERSATION }; return true; };
+  ui.context.ui.panel.close = () => { ui.screen.panel = undefined; };
+  ui.context.keymap.dispatch = name => dispatched.push(name);
+  return { ...ui, opened, dispatched, said: () => ui.log.toasts.map(toast => toast.message) };
+}
+const SAYS_READY = ['AZPR: report or preview ready. /pr-panel shows it.'];
+/** Enough time for every step the panel takes later: a timer that is set by another one runs at the next tick of the mocked clock. */
+const pass = t => { for (const time of [1, 1000, 1000]) t.mock.timers.tick(time); };
+
+test('a step the panel takes a moment after it mounted acts only while that panel is the one open in its session, and no timer outlives it', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // A panel that opened by itself and has the keyboard, which takes both steps: it hands the keyboard back, and
+  // closes again where it kept it.
+  const open = () => { const ui = closedPanel({ focused: true }); t.after(ui.stop); ui.tell(startedNotice); ui.mount(); return ui; };
+  const did = ui => ({ handedBack: ui.dispatched, closed: ui.log.closed, said: ui.said() });
+  const still = open();
+  assert.deepEqual(did(still), { handedBack: [], closed: 0, said: [] }, 'Neither step is taken while the panel mounts.');
+  t.mock.timers.tick(1);
+  assert.deepEqual(did(still), { handedBack: ['pane.focus.left'], closed: 0, said: [] }, 'A moment later the keyboard goes back to the prompt.');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(did(still), { handedBack: ['pane.focus.left'], closed: 1, said: SAYS_READY }, 'A panel that kept the keyboard closes again.');
+  for (const [name, change] of Object.entries({
+    'another plugin\'s panel took the place': ui => { ui.screen.panel = { name: 'other.panel', sessionID: CONVERSATION }; },
+    'the panel of another session is shown': ui => { ui.screen.panel = { name: 'azpr.panel', sessionID: 'ses_another00000000000000001' }; },
+    'the panel was closed': ui => { ui.screen.panel = undefined; },
+    // The host still shows a panel of AZPR's there, a newer one: the timers of the one before it are gone.
+    'the panel is no longer drawn': ui => ui.undraw(),
+  })) {
+    const before = open();
+    change(before);
+    pass(t);
+    assert.deepEqual(did(before), { handedBack: [], closed: 0, said: [] }, `${name} before the first step: neither step may act.`);
+    const between = open();
+    t.mock.timers.tick(1);
+    change(between);
+    t.mock.timers.tick(1000);
+    assert.deepEqual(did(between), { handedBack: ['pane.focus.left'], closed: 0, said: [] }, `${name} between the steps: the second one may not act.`);
+  }
+});
+
+test('a panel never opens by itself over another plugin\'s panel or a dialog: it says that something is ready, and /pr-panel still opens it', t => {
+  const occupy = ui => { ui.screen.panel = { name: 'other.panel', sessionID: CONVERSATION }; ui.slots['session.panel']({ name: 'other.panel', sessionID: CONVERSATION }); };
+  for (const [name, taken, free] of [
+    ['another plugin\'s panel', occupy, ui => { ui.screen.panel = undefined; ui.undraw(); }],
+    ['a dialog', ui => { ui.context.keymap.mode.current = () => 'modal'; }, ui => { ui.context.keymap.mode.current = () => 'base'; }],
+  ]) {
+    const ui = closedPanel();
+    t.after(ui.stop);
+    taken(ui);
+    ui.tell(startedNotice);
+    assert.deepEqual(ui.opened, [], `A notice may not open the panel over ${name}.`);
+    assert.deepEqual(ui.said(), SAYS_READY, `Where ${name} is open, a toast must say that something is ready.`);
+    // Once the place is free the next notice opens it, and says nothing.
+    free(ui);
+    ui.tell(previewNotice);
+    assert.deepEqual([ui.opened, ui.said()], [['azpr.panel'], SAYS_READY], `After ${name} is gone, a notice opens the panel.`);
+    // A person who asks for the panel gets it.
+    const asked = closedPanel();
+    t.after(asked.stop);
+    taken(asked);
+    asked.command('azpr.panel').run();
+    assert.deepEqual([asked.opened, asked.said()], [['azpr.panel'], []], `/pr-panel opens the panel over ${name}.`);
+  }
+});
+
+test('a panel that opened by itself closes again and says so where it would take the whole screen or keep the keyboard; one that was asked for stays', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [name, options, closes] of [
+    ['full screen', { presentation: 'fullscreen' }, true],
+    ['beside the conversation, with the keyboard still in it', { focused: true }, true],
+    ['beside the conversation, the keyboard handed back', { focused: false }, false],
+  ]) {
+    const byItself = closedPanel(options);
+    t.after(byItself.stop);
+    byItself.tell(startedNotice);
+    byItself.mount();
+    pass(t);
+    assert.deepEqual([byItself.log.closed, byItself.said()], closes ? [1, SAYS_READY] : [0, []], `Opened by itself, ${name}.`);
+    const asked = closedPanel(options);
+    t.after(asked.stop);
+    asked.command('azpr.panel').run();
+    asked.mount();
+    pass(t);
+    assert.deepEqual([asked.log.closed, asked.said()], [0, []], `Asked for, ${name}.`);
+  }
+});
+
+test('the panel opens again when the screen returns to a session in which it was open, and stays closed where the person closed it', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ELSEWHERE = 'ses_another00000000000000001';
+  // The host closes a panel when the screen leaves its session, and no longer draws it.
+  const begin = () => {
+    const ui = closedPanel({ focused: false });
+    t.after(ui.stop);
+    let on = CONVERSATION;
+    ui.context.ui.router.current = () => ({ type: 'session', sessionID: on });
+    ui.slots.app();
+    const go = sessionID => { on = sessionID; ui.changed(); };
+    const leave = () => { ui.undraw(); ui.screen.panel = undefined; go(ELSEWHERE); pass(t); };
+    const back = () => { go(CONVERSATION); pass(t); };
+    return { ...ui, go, leave, back };
+  };
+  for (const [how, open] of [['by itself', ui => ui.tell(startedNotice)], ['with /pr-panel', ui => ui.command('azpr.panel').run()]]) {
+    const ui = begin();
+    open(ui);
+    assert.equal(ui.opened.length, 1, `It opens ${how}.`);
+    ui.leave();
+    assert.equal(ui.opened.length, 1, 'It does not open in the other session, where it was not open.');
+    ui.back();
+    assert.equal(ui.opened.length, 2, `Opened ${how}, it opens again on return.`);
+    ui.leave();
+    ui.back();
+    assert.equal(ui.opened.length, 3, `Opened ${how}, it opens again on every return.`);
+  }
+  for (const [how, close] of Object.entries({
+    'with its key': ui => { ui.command('azpr.panel.close').run(); ui.screen.panel = undefined; },
+    'with a click on `close`': ui => {
+      const word = ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close'));
+      word.props.onMouseDown(event());
+      word.props.onMouseUp(event());
+      ui.screen.panel = undefined;
+    },
+    'with /pr-panel': ui => ui.command('azpr.panel').run(),
+  })) {
+    const ui = begin();
+    ui.tell(startedNotice);
+    close(ui);
+    assert.equal(ui.screen.panel, undefined, `It closes ${how}.`);
+    ui.leave();
+    ui.back();
+    assert.equal(ui.opened.length, 1, `Closed ${how}, the panel must stay closed on return.`);
+    // Asked for again, it is one that was open there.
+    ui.command('azpr.panel').run();
+    ui.leave();
+    ui.back();
+    assert.equal(ui.opened.length, 3, `Closed ${how} and opened again since, it opens on return.`);
+  }
+  const never = begin();
+  never.leave();
+  never.back();
+  assert.equal(never.opened.length, 0, 'Where it was not open, a return opens nothing.');
 });
