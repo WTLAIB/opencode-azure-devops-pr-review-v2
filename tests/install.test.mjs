@@ -686,3 +686,78 @@ test('a closed output pipe never leaves a lock or a staged copy of private setti
   clean(s);
   assert.ok(!existsSync(installed(s, 'runtime.mjs')), 'The package was archived.');
 });
+
+// A configuration directory with modes of its own, whatever the umask of the test run: open, group-writable and
+// private entries, so that a mode that is narrowed shows as well as one that is widened.
+function modesOf(s) {
+  mkdirSync(join(s.root, 'skills/mine'), { recursive: true });
+  writeFileSync(join(s.root, 'skills/mine/SKILL.md'), 'Original skill\n');
+  writeFileSync(join(s.root, 'auth.json'), 'Private to the person\n');
+  for (const [rel, mode] of [['', 0o755], ['opencode.json', 0o644], ['plugins', 0o775], ['plugins/another.js', 0o664], ['commands', 0o755],
+    ['commands/my-command.md', 0o755], ['skills', 0o755], ['skills/mine', 0o700], ['skills/mine/SKILL.md', 0o644], ['auth.json', 0o600]]) chmodSync(join(s.root, rel), mode);
+}
+// Every entry that is not AZPR's own, with its mode and its content; the directory itself is the first.
+function unrelatedFiles(s) {
+  const own = name => name.startsWith(`${destination}/`) || name.startsWith('azpr-v2-backups/');
+  return { './': statSync(s.root).mode & 0o777, ...Object.fromEntries(Object.entries(tree(s.root)).filter(([name]) => !own(name))) };
+}
+
+test('an installation and a replacement leave every unrelated file and directory its mode and its content', () => {
+  const s = setup(); modesOf(s);
+  const before = unrelatedFiles(s);
+  for (const args of [[], ['--replace']]) {
+    ok(install(s, args));
+    assert.ok(existsSync(installed(s, 'runtime.mjs')));
+    assert.deepEqual(unrelatedFiles(s), before, `${args[0] ?? 'first installation'}: the installer changed an unrelated entry.`);
+  }
+});
+
+test('an uninstall leaves every unrelated file and directory its mode and its content', () => {
+  const s = setup(); ok(install(s)); modesOf(s);
+  const before = unrelatedFiles(s);
+  ok(uninstall(s, ['--apply']));
+  assert.ok(!existsSync(installed(s, '')), 'The package was archived.');
+  assert.deepEqual(unrelatedFiles(s), before, 'The uninstaller changed an unrelated entry.');
+});
+
+for (const [rel, message] of [['plugin/azpr/settings.json', /Conflicting integration path/], ['agent/azpr-review.md', /Conflicting agent file/]]) {
+  test(`an old integration in a singular directory is a conflict and is preserved even with --replace: ${rel}`, () => {
+    const s = setup(), file = join(s.root, rel); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, 'EXISTING_PRIVATE_CONTENT');
+    const result = install(s, ['--replace']);
+    assert.notEqual(result.status, 0, `${rel} did not stop the installer.`);
+    assert.match(result.stderr, message); assert.doesNotMatch(result.stdout + result.stderr, /EXISTING_PRIVATE_CONTENT/);
+    assert.equal(readFileSync(file, 'utf8'), 'EXISTING_PRIVATE_CONTENT');
+    assert.ok(!existsSync(installed(s, ''))); original(s); clean(s);
+  });
+}
+
+// The agent key stands in a file that another test shows is read, and config.json holds a command key that another
+// test shows is reserved: each row fails for its own side alone.
+for (const [side, rel, value] of [
+  ['an agent key azpr-*', 'opencode.jsonc', { agent: { 'azpr-review-reviewer': { model: 'EXISTING_PRIVATE_CONTENT' } } }],
+  ['a reserved key in config.json', 'config.json', { command: { 'pr-review': { template: 'EXISTING_PRIVATE_CONTENT' } } }],
+]) test(`${side} stops installation without editing the configuration`, () => {
+  const s = setup(), file = join(s.root, rel), content = `${JSON.stringify(value)}\n`; writeFileSync(file, content);
+  const result = install(s, ['--replace']);
+  assert.notEqual(result.status, 0, `${side} did not stop the installer.`);
+  assert.match(result.stderr, /Reserved command\/agent keys/); assert.doesNotMatch(result.stdout + result.stderr, /EXISTING_PRIVATE_CONTENT/);
+  assert.equal(readFileSync(file, 'utf8'), content);
+  assert.ok(!existsSync(installed(s, ''))); original(s); clean(s);
+});
+
+for (const rel of ['commands', 'command', 'plugin']) test(`a symbolic link at an integration directory stops installation and stays as it is: ${rel}`, () => {
+  const s = setup(), external = join(s.temp, 'external'), link = join(s.root, rel); mkdirSync(external);
+  rmSync(link, { recursive: true, force: true }); symlinkSync(external, link);
+  const result = install(s, ['--replace']);
+  assert.notEqual(result.status, 0, `A linked ${rel} did not stop the installer.`);
+  assert.match(result.stderr, /Symlinked integration directory/);
+  assert.equal(readlinkSync(link), external); assert.deepEqual(readdirSync(external), []);
+  assert.ok(!existsSync(installed(s, ''))); clean(s);
+});
+
+test('the number of files that the manual-copy section states is the number it lists', () => {
+  const text = readFileSync(join(pkg, 'docs', 'INSTALLING.md'), 'utf8');
+  const section = text.slice(text.indexOf('### Manual copying without Git'));
+  const stated = /These \*\*(\d+) files\*\*/.exec(section)?.[1], listed = /```text\n([\s\S]*?)\n```/.exec(section)[1].trim().split('\n');
+  assert.equal(Number(stated), listed.length, 'The stated number is not the number of listed files.');
+});

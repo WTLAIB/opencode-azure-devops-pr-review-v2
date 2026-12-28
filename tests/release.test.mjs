@@ -585,3 +585,31 @@ test('no condition decides whether a pushed release tag publishes: neither the j
   const conditions = read('.github/workflows/publish.yml').split('\n').filter(line => /^\s*(?:- +)?(["']?)if\1\s*:/.test(line));
   assert.deepEqual(conditions, [], 'A condition can keep a pushed tag from publishing, or skip a step on the way.');
 });
+
+
+/** The jobs of a workflow by their IDs, each with its lines. */
+const ciJobs = workflow => workflow.slice(workflow.indexOf('\njobs:\n') + 1).split(/^(?=  [\w-]+:$)/m).slice(1).map(block => ({ id: /^ {2}([\w-]+):$/m.exec(block)[1], block }));
+
+test('every job of CI and of the publication runs on Ubuntu 22.04', () => {
+  for (const path of filesUnder('.github/workflows/')) {
+    const jobs = ciJobs(read(path));
+    assert.ok(jobs.length > 0, `${path} has jobs.`);
+    assert.deepEqual(jobs.map(job => [job.id, [...job.block.matchAll(/^\s*runs-on:\s*(.*)$/gm)].map(match => match[1])]), jobs.map(job => [job.id, ['ubuntu-22.04']]), `${path}: each job names the runner that AZPR targets.`);
+  }
+});
+
+test('CI\'s jobs run side by side: only the job that waits for all the others waits for any', () => {
+  const jobs = ciJobs(read('.github/workflows/ci.yml'));
+  const waiting = jobs.filter(job => /^ {4}(["']?)needs\1\s*:/m.test(job.block)).map(job => job.id);
+  assert.ok(jobs.length > 2, 'CI has jobs to run side by side.');
+  assert.deepEqual(waiting, [jobs.find(job => /^ {4}name: .*Ubuntu 22\.04 \/ Node 22/m.test(job.block)).id], 'No other job waits for one.');
+});
+
+test('every host fixture under tests/ is run by CONTRIBUTING\'s list and by a job of CI', () => {
+  const files = filesUnder('tests/').filter(path => /^tests\/host-v2-[^/]+\.mjs$/.test(path)).sort();
+  assert.ok(files.length > 0, 'There are host fixtures.');
+  for (const path of ['CONTRIBUTING.md', '.github/workflows/ci.yml']) {
+    const run = new Set([...read(path).matchAll(/^\s*(?:run: )?node (tests\/host-v2-[\w-]+\.mjs) "\$/gm)].map(match => match[1]));
+    assert.deepEqual(files.filter(file => !run.has(file)), [], `${path} runs every host fixture that is there.`);
+  }
+});
