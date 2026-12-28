@@ -92,6 +92,18 @@ test('every setting with a default is in the example, the schema and the complet
   assert.throws(() => { SETTING_DEFAULTS.models.quick.reviewers.push('provider/x'); }, TypeError);
 });
 
+test('every setting has a default, except what a person must choose and what names the file\'s own layout', () => {
+  const chosen = ['models.review.reviewers', 'azure.organization'], layout = ['$schema', 'version'];
+  const group = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const leaves = (node, inner, at = []) => Object.entries(inner(node)).flatMap(([key, value]) => inner(value) ? leaves(value, inner, [...at, key]) : [[...at, key].join('.')]);
+  const defaults = leaves(SETTING_DEFAULTS, value => group(value) ? value : undefined);
+  const described = leaves(schema, node => node.properties);
+  assert.deepEqual(described.filter(path => !defaults.includes(path)).sort(), [...layout, ...chosen].sort(), 'A setting of settings.schema.json has a default in SETTING_DEFAULTS.');
+  // Nor does validation know a setting that the defaults do not name, whether or not the schema describes it.
+  const least = { version: 3, models: { review: { reviewers: ['provider/a'] } }, azure: { organization: 'org', pat: PAT } };
+  assert.deepEqual(leaves(validateSettings(least), value => group(value) ? value : undefined).filter(path => !defaults.includes(path)).sort(), [...chosen].sort(), 'A setting that validation returns has a default in SETTING_DEFAULTS.');
+});
+
 test('completing a settings file changes nothing about how it behaves, keeps what is there and is done once', () => {
   const files = [
     { version: 3, models: { review: { reviewers: ['provider/a', 'provider/b'] }, quick: { reviewers: ['provider/q'] } }, azure: { organization: 'org', pat: PAT } },

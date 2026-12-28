@@ -2,13 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, writeFile, cp, rm, readdir, symlink } from 'node:fs/promises';
+import fsPromises from 'node:fs/promises';
 import { closeSync, constants as fsConstants, openSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setupAzurePrReview } from '../src/runtime.mjs';
+import { readPatFile, setupAzurePrReview } from '../src/runtime.mjs';
 import { CONTEXT_LIMITS } from '../src/attribution.mjs';
 import { ROLES } from '../src/config.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
@@ -2047,6 +2048,77 @@ test('/pr-stop only cancels runs from the same conversation', async t => {
   assert.match(await running, /\] CANCELLED/);
 });
 
+test('/pr-stop typed in a session of a run reaches that run and no other: a stage session while the run is under way, the session of the report for a comment run', async t => {
+  const { entered, release, pause } = gate(t), planning = gate(t), azure = twoPullRequests();
+  let held = 'initial';
+  const f = await fixture(t, { azure: azure.azure, abortTimeoutMs: UNSETTLED_ABORT_MS,
+    // A session of the host whose parent is the conversation: the host's session tree ties nothing to a run.
+    conversation: id => ({ id, location: { directory: '/fixture' }, title: 'Named', ...(id === 'child' ? { parentID: 'origin-a' } : {}) }),
+    async during({ role }) {
+      if (held === 'initial' && ROLES[role].format === 'initial') await pause();
+      if (held === 'plan' && ROLES[role].format === 'comment-plan') await planning.pause();
+    } });
+  const started = (origin, command) => f.waitFor(notices => notices.find(n => n.sessionID === origin && n.text.includes(`] STARTED /${command}`))).then(notice => reviewId(notice.text));
+  const none = /No active review in this conversation/;
+  const first = f.command('pr-review', azure.url(1), 'origin-a');
+  await entered.promise;
+  const [stage] = f.sessionsFor('azpr-review-reviewer').map(session => session.id);
+  const second = f.command('pr-review', azure.url(2), 'origin-b');
+  const runs = { a: await started('origin-a', 'pr-review'), b: await started('origin-b', 'pr-review') };
+  assert.match(await f.command('pr-stop', runs.b, stage), none, 'A session of one conversation\'s run stops no run of another conversation.');
+  assert.match(await f.command('pr-stop', '', 'child'), none, 'A child session of the conversation is no session of its run.');
+  const stopped = await f.command('pr-stop', '', stage);
+  assert.ok(stopped.startsWith(`[AZPR ${runs.a}] `) && /cancellation requested/.test(stopped), `/pr-stop typed in a stage session must reach the run under way that the session works for: ${stopped}`);
+  held = 'plan';
+  release.resolve();
+  assert.match(await first, /\] CANCELLED/);
+  const reviewed = await second;
+  assert.match(reviewed, COMPLETE, 'The other conversation\'s run goes on.');
+  // The saved review keeps the session of its report, which belongs to the conversation from then on.
+  const preview = f.command('pr-comment', '', 'origin-b');
+  await planning.entered.promise;
+  const comment = await started('origin-b', 'pr-comment');
+  const ended = await f.command('pr-stop', comment, reportSession(reviewed));
+  assert.ok(ended.startsWith(`[AZPR ${comment}] `) && /cancellation requested/.test(ended), `/pr-stop typed in the session of a review's report must reach the comment run of that review: ${ended}`);
+  planning.release.resolve();
+  assert.match(await preview, /\] CANCELLED/);
+});
+
+test('of the conversation AZPR changes nothing but the name nobody gave it: beyond that it only leaves notices there', async t => {
+  const { entered, release, pause } = gate(t);
+  let hold = false;
+  const f = await fixture(t, { titles: new Map(), abortTimeoutMs: UNSETTLED_ABORT_MS, settings(s) { s.afterReview.review = 'preview'; },
+    async during({ role }) { if (hold && ROLES[role].format === 'initial') await pause(); } });
+  // Every call of the host's session API that names the conversation, also of a method this fixture does not have.
+  // The metadata of a session of AZPR's own names it too, which changes nothing of the conversation.
+  const asked = [], host = f.context.session;
+  f.context.session = new Proxy(host, { get(target, name) {
+    const method = Reflect.get(target, name);
+    if (typeof name !== 'string' || (method !== undefined && typeof method !== 'function')) return method;
+    return (...args) => {
+      const [{ metadata, ...input } = {}] = args;
+      if (JSON.stringify([input, ...args.slice(1)]).includes('"ordinary"')) asked.push({ name, input });
+      return method?.apply(target, args);
+    };
+  } });
+  assert.match(await f.command('pr-check'), /\] READY/);
+  const review = reviewId(await f.command());
+  await f.waitFor(notices => notices.find(n => /\] PREVIEW; source review=/.test(n.text)));
+  assert.match(await f.command('pr-comment', `${review} --publish`), /\] POSTED/);
+  await assert.rejects(f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text: `/pr-review ${f.azure.prUrl()}` } }));
+  hold = true;
+  const running = f.command();
+  await entered.promise;
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  release.resolve();
+  assert.match(await running, /\] CANCELLED/);
+  // Unloading ends what is under way, the naming too.
+  await f.cleanup();
+  const changes = asked.filter(call => !['get', 'context'].includes(call.name));
+  assert.deepEqual([...new Set(changes.map(call => call.name))].sort(), ['synthetic', 'update'], 'The conversation gets notices and a name: no other call of the host may act on it.');
+  assert.deepEqual(changes.filter(call => call.name === 'update').map(call => call.input), [{ sessionID: 'ordinary', title: 'AZPR: PR #123 (repo)' }], 'An update of the conversation carries its name and nothing else.');
+});
+
 test('a changed settings file blocks new runs only', async t => {
   const { entered, release, pause } = gate(t);
   const f = await fixture(t, { async during({ role }) { if (role === 'azpr-review-rating') { await pause(); } } });
@@ -2084,6 +2156,16 @@ test('private sessions accept only the exact runtime prompt and primary requests
   assert.match(await f.command(), /\] COMPLETE; coverage complete, 1\/1 file\(s\) in every pass;/);
   const mentioned = '[AZPR] Private reviewers cannot be mentioned or delegated.';
   assert.deepEqual(seen, ['[AZPR] Only the exact plugin-started reviewer input is authorized.', '[AZPR] Auxiliary model requests are not authorized for private reviewers.', mentioned, mentioned]);
+});
+
+test('an ordinary session cannot delegate to a private agent through the subagent tool, also not to a role of 0.4.x', async t => {
+  const f = await fixture(t);
+  const delegate = agent => f.emit('tool', 'execute.before', { sessionID: 'ordinary', agent: 'build', messageID: 'msg_tool', id: 'call_delegate', tool: 'subagent', input: { agent, description: 'Review', prompt: 'Review this.' } });
+  for (const agent of [...Object.keys(ROLES), 'azpr-review-verifier', 'azpr-deep-functional']) {
+    await assert.rejects(delegate(agent), /Private reviewers cannot be delegated/, `${agent} is a private agent: a call of the subagent tool that names it must be refused.`);
+  }
+  // The conversation's own delegation is the person's.
+  await delegate('explore');
 });
 
 test('a configured model variant is bound to its reviewer sessions; an unknown variant is refused', async t => {
@@ -2263,6 +2345,40 @@ test('/pr-check warns where the saved reviews are kept in the temporary director
   assert.deepEqual(await readdir(join(kept, 'reviews')), [`${review}.json`]);
   // Where the state directory can be used there is no such row.
   assert.doesNotMatch(await (await fixture(t)).command('pr-check'), /Saved reviews/);
+});
+
+test('a fallback state directory of the predictable name that is not this user\'s own gives way to a private one of the process', async t => {
+  const name = `azpr-v2-state-${process.getuid()}`, before = process.env.TMPDIR;
+  const putBack = () => { if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before; };
+  t.after(putBack);
+  for (const planted of ['a link', 'a directory of another user']) {
+    // A file stands where the state directory should be; the directory for temporary files is this test's own.
+    const directory = await temporary(t), place = await temporary(t, 'azpr-v2-tmp-'), behind = await temporary(t, 'azpr-v2-behind-');
+    await writeFile(join(directory, 'state'), 'not a directory');
+    const predictable = join(place, name);
+    let restore = () => {};
+    if (planted === 'a link') await symlink(behind, predictable);
+    else {
+      await mkdir(predictable, { mode: 0o700 });
+      // Only root can give a directory away, so the host's answer names another owner for this one.
+      const foreign = original => async (path, ...rest) => {
+        const info = await original(path, ...rest);
+        return path === predictable ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, { uid: process.getuid() + 1 }) : info;
+      };
+      const undo = ['lstat', 'stat'].map(method => replaced(t, fsPromises, method, foreign));
+      restore = () => undo.forEach(put => put());
+    }
+    process.env.TMPDIR = place;
+    const f = await fixture(t, { directory }).catch(error => assert.fail(`${planted} at the predictable name must not keep AZPR from loading: ${error.message}`));
+    const review = reviewId(await f.command());
+    restore();
+    putBack();
+    const own = (await readdir(place)).filter(entry => entry !== name && entry.startsWith('azpr-v2-state-'));
+    assert.equal(own.length, 1, `${planted}: the state is kept in a new directory of this process.`);
+    assert.deepEqual(await readdir(join(place, own[0], 'reviews')), [`${review}.json`], `${planted}: the review is saved in that directory.`);
+    assert.equal((await fsPromises.stat(join(place, own[0]))).mode & 0o077, 0, `${planted}: that directory is private.`);
+    assert.deepEqual(await readdir(planted === 'a link' ? behind : predictable), [], `${planted}: nothing is written into what someone else put there.`);
+  }
 });
 
 test('azure.proxy, azure.caFile and azure.verifyTls reach every Azure DevOps request; /pr-check shows them without credentials', async t => {
@@ -2474,6 +2590,20 @@ test('an unusable azure.patFile stops loading and never shows its content', asyn
   }
   // A good file passes; loading then stops only because this bare context offers no host APIs.
   await assert.rejects(load(await file('good', `  ${FAKE_PAT}  \n`)), /AZPR registration is unavailable/);
+});
+
+test('an azure.patFile owned by another user is refused, also where only its owner may read it', async t => {
+  const patFile = join(await temporary(t, 'azpr-v2-patfile-'), 'pat');
+  await writeFile(patFile, `${FAKE_PAT}\n`, { mode: 0o600 });
+  assert.equal(await readPatFile(patFile), FAKE_PAT);
+  // Only root can give a file away, so this process is another user than the file's owner.
+  const user = process.getuid();
+  t.mock.method(process, 'getuid', () => user + 1);
+  await assert.rejects(readPatFile(patFile), error => {
+    assert.match(error.message, /azure\.patFile could not be used \(owned by another user\)/);
+    assert.ok(!error.message.includes(FAKE_PAT), 'The error never contains the content.');
+    return true;
+  }, 'A PAT file of another user must be refused.');
 });
 
 test('an incomplete review keeps an unconfirmed draft and leaves no completed review', async t => {
