@@ -1445,3 +1445,22 @@ test('automatic publication of a COMPLETE review whose findings all need more in
   assert.match(step.skipped, /\] Automatic publication skipped: the review has no findings to comment on/);
   assert.ok(![...f.sessions.values()].some(session => /comment-plan$/.test(session.agent)), 'No comments were planned.');
 });
+
+test('a typed --publish that plans the preview itself posts the summary also where every finding is already discussed on the PR', async t => {
+  let discussed = null;
+  const f = await fixture(t, { answer({ role, packet }) {
+    if (ROLES[role].format !== 'comment-plan' || discussed === null) return undefined;
+    return { status: 'READY', comments: [], skipped: packet.findings.map(item => ({ findingId: item.id, cause: 'existing-thread', threadId: discussed, reason: `Thread ${discussed} already discusses it.` })) };
+  } });
+  await f.command('pr-review', f.azure.prUrl());
+  assert.match(await f.command('pr-comment', '--publish'), /\] POSTED/);
+  assert.equal(f.azure.state.threads.length, 3);
+  discussed = f.azure.state.threads.find(thread => thread.threadContext).id;
+  const review = reviewId(await f.command('pr-review', f.azure.prUrl()));
+  const planned = f.sessionsFor('azpr-review-comment-plan').length;
+  const receipt = await f.command('pr-comment', `${review} --publish`);
+  assert.ok(f.sessionsFor('azpr-review-comment-plan').length > planned, 'No preview was saved: the command planned one itself.');
+  assert.match(receipt, new RegExp(`\\] POSTED; source review=${review}\\n`), 'A typed --publish was ended like the automatic one.');
+  assert.equal(f.azure.state.threads.length, 4, 'The repeated summary was not posted.');
+  assert.equal(f.azure.state.threads.at(-1).threadContext ?? null, null, 'What was posted is the summary.');
+});

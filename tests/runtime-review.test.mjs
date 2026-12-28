@@ -21,6 +21,7 @@ import {
   twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
+import { eventually } from './runtime-fixture.mjs';
 
 test('completion and /pr-stop release the rendered pages of a live review', async t => {
   for (const stop of [false, true]) {
@@ -2707,4 +2708,173 @@ test('a dispatch refused for the session\'s agent or model ends what the request
     assert.doesNotMatch(seen[what].refused, /no authorized primary context/, `${what}: it is refused for the ${what}, not for want of a prepared request.`);
     assert.deepEqual(seen[what].after, [false, '[AZPR] AZPR tools are available only to an active AZPR reviewer session.'], `${what}: the refusal ended both.`);
   }
+});
+
+// What a comment command answers, or what refuses it.
+const commentAnswer = (f, args) => f.command('pr-comment', args).catch(error => error.message);
+
+test('azure.proxy and azure.verifyTls shape AZPR\'s own requests and leave the environment of the OpenCode process as it was', async t => {
+  // An environment of this test's own, without what another load could have left in it.
+  const before = process.env;
+  t.after(() => { process.env = before; });
+  for (const [what, change] of [['azure.proxy', { proxy: 'http://corp:other-word@127.0.0.1:3129' }], ['azure.verifyTls: false', { verifyTls: false }]]) {
+    process.env = Object.fromEntries(Object.entries(before).filter(([name]) => !/proxy|^NODE_(?:TLS|EXTRA)_/i.test(name)));
+    const found = { ...process.env };
+    const f = await fixture(t, { settings(s) { Object.assign(s.azure, change); } });
+    assert.match(await f.command('pr-check'), /\] READY/, what);
+    assert.deepEqual({ ...process.env }, found, `${what} changes no environment variable: every other connection of the process, and its shells, would follow it.`);
+  }
+});
+
+test('a review whose PR moved posts every comment of its preview, also those of findings in files that changed since', async t => {
+  const f = await fixture(t);
+  f.azure.state.delta = ['/src/Main.java'];
+  f.azure.state.afterVersions = { head: 'c'.repeat(40) };
+  const review = reviewId(await f.command());
+  assert.deepEqual((await savedReview(f, review)).final.sourceMoved.findings, ['F-1', 'F-2'], 'Both findings are in a file that Azure DevOps lists as changed.');
+  const posted = await f.command('pr-comment', '--publish');
+  assert.match(posted, /\] POSTED/);
+  assert.equal(f.azure.state.threads.length, 3, 'The summary and the comment of each finding are posted: the list of changed files leaves none out.');
+});
+
+test('two reviews that run at once share one queue: together they make no more Azure DevOps calls at a time than azure.concurrency', async t => {
+  const azure = fakeAzure(), { fetch } = azure, second = deferred();
+  let active = 0, most = 0, held = false;
+  azure.fetch = async (...call) => {
+    most = Math.max(most, ++active);
+    if (active > 1) second.resolve();
+    // The first call stays open until another one is made beside it; with one queue none is, and it goes on.
+    if (!held) { held = true; await within(second.promise, 300); }
+    try { return await fetch(...call); } finally { active--; }
+  };
+  const f = await fixture(t, { azure, settings: s => { s.azure.concurrency = 1; } });
+  const receipts = await Promise.all(['origin-a', 'origin-b'].map(origin => f.command('pr-review', azure.prUrl(), origin)));
+  for (const receipt of receipts) assert.match(receipt, COMPLETE);
+  assert.equal(most, 1, 'No call of one review overlaps a call of the other.');
+});
+
+test('a prompt that mentions a private agent is refused whichever field of the mention names it', async t => {
+  const f = await fixture(t);
+  const mention = agent => f.emit('session', 'prompt', { sessionID: 'ordinary', prompt: { text: 'hi', agents: [agent] }, metadata: {} });
+  for (const field of ['id', 'name', 'agent']) {
+    await assert.rejects(mention({ [field]: 'azpr-review-reviewer' }), /Private reviewers cannot be mentioned or delegated/, `A mention that names the agent as its ${field} is refused.`);
+    await mention({ [field]: 'explore' });
+  }
+});
+
+test('a settings file that changes while the reviewers work refuses no later stage of that run', async t => {
+  let changed = false;
+  const f = await fixture(t, { async during({ role }) {
+    if (changed || ROLES[role].format !== 'initial') return;
+    changed = true;
+    await writeFile(join(f.directory, 'settings.json'), JSON.stringify(f.settings) + '\n');
+  } });
+  const receipt = await f.command();
+  assert.match(receipt, COMPLETE, `No session of the run is refused for the change: ${receipt}`);
+  for (const stage of ['dedupe', 'rating']) assert.match(receipt, new RegExp(`\\n- azpr-review-${stage}: COMPLETE; `), `The ${stage} stage starts after the change and still runs.`);
+  assert.match(await f.command(), /settings\.json changed since OpenCode loaded it/, 'The change is one that blocks a new run.');
+});
+
+test('a changed settings file does not block the comment commands that start no run: --show and --list answer', async t => {
+  const f = await fixture(t);
+  const review = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  await writeFile(join(f.directory, 'settings.json'), JSON.stringify(f.settings) + '\n');
+  assert.match(await commentAnswer(f, ''), /settings\.json changed since OpenCode loaded it/, 'The change is one that blocks a new run.');
+  assert.match(await commentAnswer(f, '--show'), new RegExp(`^\\[AZPR\\] Saved preview of review ${review}`), '--show still answers.');
+  assert.match(await commentAnswer(f, '--list'), new RegExp(`^\\[AZPR\\] Reviews saved for this conversation \\(1\\)[\\s\\S]*- review ${review} `), '--list still answers.');
+});
+
+test('a comment command that an adjusted review refuses still saves the choice of that review', async t => {
+  let failPlanning = false;
+  const { azure, url } = twoPullRequests();
+  const f = await fixture(t, { azure, answer: ({ role }) => failPlanning && ROLES[role].format === 'comment-plan' ? { $provider: 401 } : undefined });
+  const a = reviewId(await f.command('pr-review', url(123)));
+  const [first] = previewIds(await f.command('pr-comment', ''));
+  const b = reviewId(await f.command('pr-review', url(456)));
+  const refused = async (args, reason) => {
+    await f.command('pr-comment', `${b} --show`);
+    assert.ok((await savedReview(f, b)).usedAt > (await savedReview(f, a)).usedAt, 'The other review is the current one before.');
+    assert.match(await commentAnswer(f, args), reason);
+    await eventually(async () => (await savedReview(f, a)).usedAt > (await savedReview(f, b)).usedAt, `The choice made by "/pr-comment ${args}" is not saved with the review.`);
+  };
+  failPlanning = true;
+  assert.match(await f.command('pr-comment', `${a} --exclude ${first}`), /\] INCOMPLETE/);
+  await refused(`${a} --publish`, /was adjusted and has no preview planned since/);
+  failPlanning = false;
+  assert.match(await f.command('pr-comment', a), /\] PREVIEW/);
+  assert.match(await f.command('pr-comment', `${a} --publish`), /\] POSTED/);
+  await refused(a, /adjusted preview has started, so it is not planned again/);
+  // After a restart a command without an ID acts on it.
+  await f.cleanup();
+  const g = await fixture(t, { directory: f.directory, azure });
+  assert.match(await g.command('pr-comment', '--list'), new RegExp(`- review ${a} \\(/pr-review\\) of PR #123 [^\\n]*; current\\n`));
+});
+
+test('a PR that was abandoned before its review is checked and reviewed like an active one', async t => {
+  const f = await fixture(t);
+  f.azure.state.status = 'abandoned';
+  const check = await f.command('pr-check');
+  assert.match(check, /\| PR metadata \| WARNING \| PR #123 is abandoned; head bbbbbbbbbbbb, base aaaaaaaaaaaa\. Reviews and comments work on it as on an active PR \|/, 'The check names the status as a warning, not as a failure.');
+  assert.match(check, /\] READY/, 'The check calls an abandoned PR ready.');
+  assert.match(await f.command(), COMPLETE, 'An abandoned PR is reviewed.');
+});
+
+test('an adjustment and the preview it drops are one save: no record on disk has the adjustment beside the earlier preview', async t => {
+  const records = [];
+  let watching = null;
+  // Before each save of the review, what the save before it left on disk.
+  const f = await fixture(t, { files: ['/src/Main.java'], async reviewSaveHook(id) { if (id === watching) records.push(await savedReview(f, id)); } });
+  const review = reviewId(await f.command());
+  const [first] = previewIds(await f.command('pr-comment', ''));
+  const places = record => (record.plan?.comments ?? []).flatMap(comment => comment.findingIds ?? [comment.findingId]);
+  assert.ok(places(await savedReview(f, review)).includes(first), 'The preview before the adjustment has a comment for the finding.');
+  watching = review;
+  assert.match(await f.command('pr-comment', `${review} --exclude ${first}`), /\] PREVIEW/);
+  records.push(await savedReview(f, review));
+  const adjusted = records.filter(record => record.adjustments?.excluded.includes(first));
+  assert.ok(adjusted.some(record => record.plan === null), 'The adjustment was on disk before its new preview was.');
+  assert.deepEqual(adjusted.filter(record => places(record).includes(first)), [], 'No saved record has the finding excluded and still a comment for it.');
+});
+
+test('the empty preview of a review whose findings are all excluded is dropped as well where it cannot be saved', async t => {
+  let saves = null;
+  const f = await fixture(t, { files: ['/src/Main.java'], reviewSaveHook() { if (saves !== null && ++saves > 1) throw new Error('Fixture save refused'); } });
+  const review = reviewId(await f.command());
+  const ids = previewIds(await f.command('pr-comment', ''));
+  // The adjustment is the first save of the command; the preview that follows it, and every later save, is refused.
+  saves = 0;
+  const prompts = f.prompts().length, failed = await f.command('pr-comment', `${review} --exclude ${ids.join(',')}`);
+  assert.match(failed, /\] INCOMPLETE/, 'A preview that could not be saved is no result.');
+  assert.ok(failed.includes(`The new preview of review ${review} could not be saved (Fixture save refused); it was dropped, so nothing can be posted from it.`), failed);
+  assert.equal(f.prompts().length, prompts, 'No model was asked: every finding is excluded.');
+  assert.match(await f.command('pr-comment', `${review} --show`), /has no saved preview/);
+  saves = null;
+  const saved = await savedReview(f, review);
+  assert.deepEqual([saved.adjustments.excluded, saved.plan], [ids, null], 'The saved state is the adjustment without a preview.');
+});
+
+test('a comment on the PR whose text differs from the preview\'s is never changed there, whether or not a person adjusted the review', async t => {
+  let reworded = false;
+  const f = await fixture(t, { files: ['/src/Main.java'], answer(input) {
+    if (!reworded || ROLES[input.role].format !== 'comment-plan') return undefined;
+    const plan = defaultAnswer(input);
+    return { ...plan, comments: plan.comments.map(comment => ({ ...comment, body: `${comment.body}\n\nSaid in other words.` })) };
+  } });
+  assert.match(await f.command('pr-comment', `${reviewId(await f.command())} --publish`), /\] POSTED/);
+  const posted = clone(f.azure.state.threads), sent = f.azure.state.calls.length;
+  assert.ok(posted.length > 1, 'Inline comments and the summary are on the PR.');
+  const untouched = what => {
+    assert.deepEqual(f.azure.state.calls.slice(sent).filter(call => call.method !== 'GET').map(call => [call.method, call.path]), [], `${what}: nothing is written to the PR.`);
+    assert.deepEqual(f.azure.state.threads, posted, `${what}: the posted comments are as they were.`);
+  };
+  reworded = true;
+  const plain = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', plain), /Said in other words\./, 'The new preview has another text.');
+  assert.match(await f.command('pr-comment', `${plain} --publish`), /ALREADY_PRESENT/);
+  untouched('A review nobody adjusted');
+  const adjusted = reviewId(await f.command()), [first] = previewIds(await f.command('pr-comment', ''));
+  assert.match(await f.command('pr-comment', `${adjusted} --severity ${first}=medium`), /\] PREVIEW/);
+  assert.match(await f.command('pr-comment', `${adjusted} --publish`), /Already on the PR with earlier text/);
+  untouched('An adjusted review');
 });
