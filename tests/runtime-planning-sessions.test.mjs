@@ -11,13 +11,11 @@ import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
   COMPLETE, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, findingPerFile,
   fixture, garbled, oldReviews, quickSettings, repeating, reportSession, reviewId,
-  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, within, gate, unplacedAnswer, unansweredDeletion, temporary
+  runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, within, gate, unplacedAnswer, unansweredDeletion, temporary,
+  instructionLoad, placeSystem
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
-import { renderOtherPlaces } from '../src/attribution.mjs';
-import { commentAttribution } from '../src/attribution.mjs';
-import { instructionLoad } from './runtime-fixture.mjs';
-import { placeSystem } from './runtime-fixture.mjs';
+import { renderOtherPlaces, commentAttribution } from '../src/attribution.mjs';
 
 test('planning gets runtime-read discussions and source; transient thread reads are retried and logged', async t => {
   const f = await fixture(t);

@@ -12,10 +12,9 @@ import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
   deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
-  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings
+  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings, garbled
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
-import { garbled } from './runtime-fixture.mjs';
 
 test('/pr-quick is the same review with its own models: one pass per shard, the rating, and comments in the same format', async t => {
   const f = await fixture(t, { files: ['/src/Main.java', '/src/Util.java'], settings: s => { quickSettings(s); s.workflow.shardFiles = 1; } });

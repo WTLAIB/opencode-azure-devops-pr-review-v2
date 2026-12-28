@@ -6,8 +6,7 @@ import {
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
   raterState, reviewerRoles, roleShell, MAX_REVIEWERS, EARLIER_SETTINGS, MODES, SETTING_DEFAULTS, withMissingSettings,
 } from '../src/config.mjs';
-import { fixture } from './runtime-fixture.mjs';
-import { stageRecords } from './runtime-fixture.mjs';
+import { fixture, stageRecords } from './runtime-fixture.mjs';
 
 const example = JSON.parse(await readFile(new URL('../config/settings.example.json', import.meta.url), 'utf8'));
 const schema = JSON.parse(await readFile(new URL('../config/settings.schema.json', import.meta.url), 'utf8'));

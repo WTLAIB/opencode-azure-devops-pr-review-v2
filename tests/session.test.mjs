@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, retryEvidence } from '../src/session.mjs';
 import { HOST_CONTINUE_TEXT, USED_UP_LIMITS } from '../src/host.mjs';
-import { readFile } from 'node:fs/promises';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';

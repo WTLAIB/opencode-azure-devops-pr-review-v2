@@ -4,17 +4,15 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import cryptoModule from 'node:crypto';
 import { join } from 'node:path';
-import { COMMAND_NAMES } from '../src/config.mjs';
+import { COMMAND_NAMES, COMMANDS } from '../src/config.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure } from './fake-azure.mjs';
 import {
   COMPLETE, LEAN_SYSTEM, PLACE_SOURCES, clone, defaultAnswer, deferred, fixture, instructionLoad, interruptedReceipts, leftRun,
-  ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, unplacedAnswer
+  ownFinding, placeSystem, quickSettings, reviewId, savedReview, stageRecords, unplacedAnswer, partialAnswer
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
-import { partialAnswer } from './runtime-fixture.mjs';
-import { COMMANDS } from '../src/config.mjs';
 
 test('a private role gets AZPR\'s instructions and the host\'s date and environment; what the host collects for the conversation\'s place stays out, and its own load of instruction files ends no turn', async t => {
   const load = instructionLoad();

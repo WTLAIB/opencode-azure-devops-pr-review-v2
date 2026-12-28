@@ -1,8 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: a review from its command to its receipt: stages, retries, the watchdog, adjustments, /pr-stop, /pr-check and the commands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, writeFile, cp, rm, readdir, symlink } from 'node:fs/promises';
-import fsPromises from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, mkdtemp, readFile, writeFile, cp, rm, readdir, symlink } from 'node:fs/promises';
 import { closeSync, constants as fsConstants, openSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -18,10 +17,9 @@ import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
   defect, deferred, draftSession, finding, fixture, garbled, nextIn, ownFinding, partialAnswer,
   previewIds, quickSettings, receiptParts, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
-  twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers
+  twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers, eventually
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
-import { eventually } from './runtime-fixture.mjs';
 
 test('completion and /pr-stop release the rendered pages of a live review', async t => {
   for (const stop of [false, true]) {

@@ -6,13 +6,12 @@ import {
   automaticPublicationProblems, automaticPublicationRepeats,
   INLINE_SOFT_LIMIT, INLINE_HARD_LIMIT, commentFindings, adjustmentInput, describeAdjustments, hasAdjustments, resolveAdjustments, ownFile,
   everyFindingExcluded, publicationStarted, describeEarlierText, excludedReferences, adjustExamples, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
-  sinceOf, givenRows, postedRows, postedCover, retiredReferences, automaticPublicationNothingNew, everAdjusted, adjustedByCommand,
+  sinceOf, givenRows, postedRows, postedCover, retiredReferences, automaticPublicationNothingNew, everAdjusted, adjustedByCommand, planRepairPrompt,
 } from '../src/comments.mjs';
 import { commentAttribution } from '../src/attribution.mjs';
 import { parsePullRequestUrl } from '../src/azure.mjs';
 import { parseCommentRequest } from '../src/output.mjs';
 import { readable } from '../src/tui-model.mjs';
-import { planRepairPrompt } from '../src/comments.mjs';
 
 const target = parsePullRequestUrl('https://dev.azure.com/org/proj/_git/repo/pullrequest/7');
 const head = 'b'.repeat(40);

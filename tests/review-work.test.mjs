@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runReview, shardFiles, runPool, duplicateGroups, checkLocation, evaluateReview, usableAnswer, renameReferences, REPORTED_REASON } from '../src/review-work.mjs';
-import { locationPath } from '../src/output.mjs';
+import { locationPath, FINDING_FIELDS } from '../src/output.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 import { runReviewTool } from '../src/review-tools.mjs';
 import { createAzureClient, parsePullRequestUrl, listingOf } from '../src/azure.mjs';
@@ -13,7 +13,6 @@ import { ROLES, reviewerRoles, validateSettings } from '../src/config.mjs';
 import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { movedLimitation, renderFinalReport } from '../src/attribution.mjs';
 import { earlierCopy, SinceRefusal } from '../src/since.mjs';
-import { FINDING_FIELDS } from '../src/output.mjs';
 
 test('shard helpers keep directories together', () => {
   assert.deepEqual(shardFiles(['/b/2', '/a/1', '/b/1', '/a/2', '/c'], 2), [['/a/1', '/a/2'], ['/b/1', '/b/2'], ['/c']]);
