@@ -427,6 +427,20 @@ for (const raw of ['{"private":"DO_NOT_PRINT",}', '{"version":2,"version":2}', '
   });
 }
 
+test('a profile takes the place of installed settings that cannot be read, as it does of any others', () => {
+  const s = setup(); ok(install(s)); const file = installed(s, 'settings.json'), chosen = profile(s), text = readFileSync(chosen);
+  for (const [name, content] of [['no JSON', '{"private":"DO_NOT_PRINT",}'], ['a name twice', '{"version":2,"version":2}'], ['a number that is not finite', '{"version":2,"value":1e999}'],
+    ['no object', '[]'], ['nothing', ''], ['no UTF-8', Buffer.from([0x7b, 0xff, 0xfe, 0x7d])], ['a version nobody knows', '{"version":4}']]) {
+    writeFileSync(file, content);
+    const result = install(s, ['--replace', '--settings', chosen]);
+    assert.equal(result.status, 0, `Installed settings with ${name} do not stop a profile: ${result.stderr}`);
+    assert.doesNotMatch(result.stdout + result.stderr, /DO_NOT_PRINT/);
+    assert.deepEqual(readFileSync(file), text, `The profile stands in the place of installed settings with ${name}.`);
+  }
+  assert.deepEqual(readFileSync(chosen), text, 'The profile itself is not changed.');
+  original(s); clean(s);
+});
+
 for (const invalid of [
   { version: 1 }, { version: 4 }, { version: true }, { version: '2' }, { version: '3' }, { version: 2.5 }, { version: null },
   { models: { freeA: 'private/old' } }, { version: 3, models: { freeB: 'private/old' } },

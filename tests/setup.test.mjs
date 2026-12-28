@@ -1453,6 +1453,56 @@ test('another organization\'s token gets a file of its own, and the settings swi
   for (const text of [JSON.stringify([both, rotated, back]), JSON.stringify(f.notices), await readFile(f.path, 'utf8')]) assert.ok(!text.includes(NEW_TOKEN) && !text.includes(FAKE_PAT));
 });
 
+test('the settings are compared once more under the lock, before the token is written: what changed while the answers were checked keeps both files as they are', async t => {
+  const f = await fixture(t), environment = environmentOf(f);
+  await saveSetup(f.context, f.path, f.args);
+  t.after(await f.setup({ environment }));
+  const edited = `${await readFile(f.path, 'utf8')}\n`, models = f.context.model.list;
+  // An editor saves the settings while setup asks OpenCode for its models: after setup read them, before the lock.
+  f.context.model.list = async () => { await writeFile(f.path, edited); return models(); };
+  const { ino } = await lstat(f.pat);
+  assert.deepEqual(await f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture', changes: { reviewModel: 'fixture/model#high' } }),
+    { ok: false, fix: '', problem: 'Settings changed during setup; retry after reviewing the file.' }, 'The save stops before it writes anything.');
+  assert.equal(await readFile(f.path, 'utf8'), edited, 'What the editor saved is not overwritten.');
+  assert.deepEqual([await readFile(f.pat, 'utf8'), (await lstat(f.pat)).ino], [FAKE_PAT, ino], 'The token file was not written: the settings that name it were no longer the ones that were checked.');
+});
+
+test('the name of a new token file is taken in one step: a file that appears under it right before is left as it is, and the next number is taken', async t => {
+  const f = await fixture(t), environment = environmentOf(f), directory = join(environment.XDG_CONFIG_HOME, 'azpr'), name = join(directory, 'pat-fixture');
+  t.after(await f.setup({ environment }));
+  // Another setup makes its file in the last moment before this one's call that gives its own file that name.
+  const theirs = `${NEW_TOKEN}-of-another-setup`;
+  let appeared = 0;
+  const racing = call => async (from, to, ...rest) => {
+    if (String(to) === name && !appeared++) await writeFile(name, theirs, { mode: 0o600, flag: 'wx' });
+    return call(from, to, ...rest);
+  };
+  const restore = ['link', 'rename', 'copyFile'].map(call => replaced(t, fsPromises, call, racing));
+  let result;
+  try { result = await f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }); } finally { restore.forEach(put => put()); }
+  assert.ok(appeared, 'The other file appeared right before the name was taken.');
+  assert.equal(await readFile(name, 'utf8'), theirs, 'The other setup\'s token file was not overwritten.');
+  assert.equal(result.ok, true);
+  const { patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure;
+  assert.deepEqual([patFile, await readFile(patFile, 'utf8'), await mode(patFile)], [`${name}-2`, FAKE_PAT, 0o600]);
+  assert.deepEqual((await readdir(directory)).sort(), ['pat-fixture', 'pat-fixture-2']);
+});
+
+test('a host without a method that AZPR registers with leaves AZPR unregistered, with an error that names the method', async t => {
+  const setups = ['command.list', 'command.transform'], runtimes = ['agent.transform', 'agent.get', 'session.hook', 'tool.hook', 'tool.transform'];
+  // Setup needs its two before a first setup and with usable settings; the runtime needs the others once settings are usable.
+  for (const [usable, methods, purpose] of [[false, setups, 'AZPR setup'], [true, setups, 'AZPR setup'], [true, runtimes, 'AZPR registration']]) {
+    for (const method of methods) {
+      const f = await fixture(t), [domain, name] = method.split('.'), at = `${method}, ${usable ? 'usable settings' : 'no settings'}`;
+      if (usable) await saveSetup(f.context, f.path, f.args);
+      delete f.context[domain][name];
+      const outcome = await f.setup({ environment: environmentOf(f) }).then(cleanup => { t.after(cleanup); return 'registered'; }, error => error.message);
+      assert.equal(outcome, `[AZPR] OpenCode does not provide ${method}; ${purpose} is unavailable.`, at);
+      assert.deepEqual([[...f.commands.keys()], [...f.agents.keys()], f.hooks.length, (await f.context.tool.list()).length ?? 0, f.rpc.handlers], [[], [], 0, 0, null], `Nothing of AZPR's is registered: ${at}`);
+    }
+  }
+});
+
 test('settings that name an organization but no token have none, whatever the default PAT file holds', async t => {
   const f = await fixture(t), environment = environmentOf(f), common = join(environment.XDG_CONFIG_HOME, 'azpr', 'pat');
   // The default PAT file may be the token of other settings, for another organization.
