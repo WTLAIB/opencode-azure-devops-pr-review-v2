@@ -863,3 +863,15 @@ test('a load whose metadata differs only at its far end is not the host\'s, howe
     assert.deepEqual([result.messages === messages, result.loads, result.changed], [true, [], true], `${name}: the load was taken out with what the hook changed`);
   }
 });
+
+test('what host.mjs exports is declared there alone: no other source has a constant or a helper of the same name', async () => {
+  const names = Object.keys(await import('../src/host.mjs')), copies = [];
+  assert.ok(names.includes('OUTPUT_LIMIT_FINISH'));
+  const directory = new URL('../src/', import.meta.url);
+  for (const file of (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name) && name !== 'host.mjs').sort()) {
+    const source = await readFile(new URL(file, directory), 'utf8');
+    for (const [, name] of source.matchAll(/^\s*(?:export\s+)?(?:const|let|var|class|(?:async\s+)?function)\s+(\w+)/gm)) if (names.includes(name)) copies.push(`${file}: ${name}`);
+  }
+  // The terminal panel's model imports nothing of the host's: it reads the lists of the TUI's client by itself.
+  assert.deepEqual(copies, ['tui-model.mjs: listOf'], 'A name of host.mjs is declared a second time.');
+});

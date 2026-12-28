@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, resolveVersion, diffView, pathMatcher, renderFile, renderListing, renderThreads, runReviewTool, READ_LINES } from '../src/review-tools.mjs';
 import { zipFiles } from './fake-azure.mjs';
+import { readFile } from 'node:fs/promises';
 
 const snapshot = { head: 'b'.repeat(40), base: 'a'.repeat(40), baseKind: 'merge-base' };
 const file = (text, extra = {}) => ({ path: '/src/a.ts', version: snapshot.head, text, size: text.length, ...extra });
@@ -561,4 +562,25 @@ test('a tool call counts as a read only for the versions whose source it showed'
   assert.equal(context.run.renderCache.pages.size, beforeCut);
   // The observation used for comment anchors is the file read itself, whatever the answer showed.
   assert.equal((await runReviewTool('azpr_read_file', { path: '/src/a.ts', startLine: 99 }, context)).observation.text, sources[`${snapshot.head}:/src/a.ts`]);
+});
+
+test('no tool writes to Azure DevOps: whatever arguments a call brings, declared or not, only methods that read are asked of the client', async () => {
+  const reading = ['archive', 'listItems', 'readFile', 'threads'], asked = new Set();
+  const answers = { archive: async () => ({ bytes: zipFiles([['src/a.ts', 'const a = 1;\n']]) }), listItems: async () => [{ path: '/src/a.ts' }],
+    readFile: async (_run, _snapshot, path, version) => ({ path, version, text: 'const a = 1;\n', size: 13 }), threads: async () => [] };
+  const azure = new Proxy(answers, { get: (methods, name) => { asked.add(String(name)); return methods[name] ?? (async () => ({})); } });
+  // Every argument name that the tools' code reads, so that one a definition does not declare is given as well.
+  const source = await readFile(new URL('../src/review-tools.mjs', import.meta.url), 'utf8');
+  const names = [...new Set([...source.matchAll(/\bargs\??\.(\w+)/g)].map(match => match[1]))];
+  assert.ok(names.includes('threadId') && names.includes('path'), 'The argument names were not found in the source.');
+  const required = { path: '/src/a.ts', query: 'const', pattern: '*.ts' };
+  for (const { name, input } of reviewToolDefinitions()) {
+    const undeclared = Object.fromEntries(names.filter(key => !Object.hasOwn(input.properties, key)).map(key => [key, 'Text of a model.']));
+    const given = Object.fromEntries(Object.entries(required).filter(([key]) => input.required?.includes(key)));
+    await runReviewTool(name, { ...undeclared, ...given }, { azure, run: {}, snapshot: { ...snapshot, changes: [{ path: '/src/a.ts', changeType: ['edit'] }] } });
+    assert.deepEqual([...asked].filter(method => !reading.includes(method)), [], `${name} asked the client for more than a read`);
+  }
+  assert.deepEqual([...asked].sort(), reading, 'Every tool ran as far as its read.');
+  // A write behind a condition that no call above meets is still named in the source.
+  assert.deepEqual([...new Set([...source.matchAll(/\bazure\??\.(\w+)\(/g)].map(match => match[1]))].filter(method => !reading.includes(method)), []);
 });

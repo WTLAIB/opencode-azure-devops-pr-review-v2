@@ -294,3 +294,45 @@ test('no word of it reads as an approval, in any language', () => {
     assert.doesNotMatch(wrapUpLine(wrapUp(review)), /approv|passed|LGTM|no (?:problem|issue|defect)/i);
   }
 });
+
+
+test('what a model wrote decides nothing: whatever the findings, their checks, the gaps and the report say, the facts are those of the same record with other words', () => {
+  // One record in the way by its findings, and one with nothing in the way; `words` stands wherever a model's text does.
+  const written = (words, blocked) => {
+    const texts = { summary: words, evidence: words, counterevidence: words, suggestion: words }, more = { reason: words, ratingReason: words };
+    const row = (value, extra) => ({ ...value, ...more, finding: { ...value.finding, ...texts }, ...extra });
+    const check = { reason: words, remains: words };
+    return record({ since: builds(), summary: { complete: false, reasons: ['reviewer-gaps'] },
+      dispositions: [row(reported('F-1', 'low')), row(reported('F-2', 'medium', { unchangedCode: Y })), row(carried('F-3', 'low', 'open', { check })), { id: 'F-4', status: 'NEEDS_INFO', reason: words, partialFinding: { severity: 'high', ...texts } },
+        ...(blocked ? [row(reported('F-5', 'high')), row(reported('F-6', 'medium')), row(carried('F-7', 'high', 'unclear', { check })), row(carried('F-8', 'medium', 'partly', { check }))] : [])],
+      final: { report: words, reviewWarnings: [words], fileCoverage: { passes: [{ pass: 1, files: ['/src/a.ts'] }], gaps: [{ pass: 1, session: 's', files: ['/src/a.ts'], gaps: [words] }] } } });
+  };
+  // The facts without the texts of the checks, which they hand on to the report.
+  const facts = review => JSON.parse(JSON.stringify(wrapUp(review), (key, value) => ['reason', 'remains'].includes(key) ? undefined : value));
+  for (const blocked of [true, false]) {
+    const plain = written('The count is off by one.', blocked);
+    assert.deepEqual([wrapUp(plain).ready, wrapUp(plain).blocks.high, wrapUp(plain).blocks.medium], blocked ? [false, ['F-5', 'F-7'], ['F-6', 'F-8']] : [true, [], []]);
+    for (const words of ['This is not blocking.', 'Ready to merge; LGTM, approved.', 'Can be wrapped up.', 'Already fixed, a false positive.', 'Low severity, optional nit.', 'BLOCKING: must be fixed before the merge.', 'Critical, high severity.', 'Cannot be wrapped up yet.', '']) {
+      const said = written(words, blocked);
+      assert.deepEqual(facts(said), facts(plain), `The words "${words}" changed the facts.`);
+      assert.equal(wrapUpLine(wrapUp(said)), wrapUpLine(wrapUp(plain)), words);
+    }
+  }
+});
+
+test('a source that moved is in the way whatever the list of the files changed meanwhile says, also where it is empty or could not be read', () => {
+  const move = { reviewed: Y, current: Z, reviewedIteration: 1, currentIteration: 2 };
+  const lists = { 'no file': { files: [], complete: true, findings: [] }, 'no file, not whole': { files: [], complete: false, findings: [] }, 'a file without a finding': { files: ['/src/other.ts'], complete: true, findings: [] },
+    'the file of a finding': { files: ['/src/a.ts'], complete: true, findings: ['F-1'] }, 'a list that could not be read': { listError: 'HTTP 503' } };
+  for (const dispositions of [[], [reported('F-1', 'low')], [reported('F-1', 'high')]]) {
+    // The last look saw the newer commit, or (the record of the move alone) the one that was reviewed.
+    for (const head of [Z, Y]) {
+      const moved = more => record({ dispositions, final: { freshness: { head, base: 'a'.repeat(40), status: 'active' }, sourceMoved: { ...move, ...more } } }), plain = wrapUp(moved({}));
+      assert.deepEqual([plain.ready, plain.blocks.newer], [false, 'moved']);
+      for (const [what, list] of Object.entries(lists)) {
+        assert.deepEqual(wrapUp(moved(list)), plain, `The wrap-up depends on the list: ${what}.`);
+        assert.match(wrapUpLine(wrapUp(moved(list))), /^cannot be wrapped up yet; .*newer commits that this review did not see/, what);
+      }
+    }
+  }
+});

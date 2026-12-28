@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
 import { PROMPTS } from '../src/config.mjs';
 import { fakeAzure, toolRegistry, FAKE_PAT } from './fake-azure.mjs';
+import { REVIEW_TOOL_NAMES } from '../src/review-tools.mjs';
 
 const copy = value => structuredClone(value);
 async function fixture(t, existingCommands = []) {
@@ -214,4 +215,28 @@ test('every private role is compared with its registration before the first pin,
     if (!(await f.invoke('pr-check')).includes(`Host configuration changed private agent ${role};`)) pinned.push(role);
   }
   assert.deepEqual(pinned, [], 'An altered definition of these roles was pinned as the right one.');
+});
+
+
+test('AZPR\'s tools only read: no call of one writes to Azure DevOps, also not with an argument that its definition does not name', async t => {
+  const { fixture: runtimeFixture, quickSettings } = await import('./runtime-fixture.mjs');
+  // Every argument that the tools' code looks at, whether a definition names it or not.
+  const source = await readFile(new URL('../src/review-tools.mjs', import.meta.url), 'utf8');
+  const looked = [...new Set([...source.matchAll(/\bargs\.(\w+)/g)].map(match => match[1]))];
+  const given = { azpr_read_diff: { path: '/src/Main.java' }, azpr_read_file: { path: '/src/Main.java' }, azpr_search_code: { query: 'fixture' }, azpr_find_files: { pattern: '*.java' }, azpr_list_files: { path: '/' }, azpr_pr_threads: {} };
+  assert.deepEqual(Object.keys(given).sort(), [...REVIEW_TOOL_NAMES].sort());
+  const answered = [];
+  const f = await runtimeFixture(t, { files: ['/src/Main.java'], settings: quickSettings, async during({ session, role, turn, invoke }) {
+    if (role !== 'azpr-quick-reviewer' || turn) return;
+    for (const [name, args] of Object.entries(given)) {
+      const declared = Object.keys(f.registry.tool(name).input.properties), others = looked.filter(key => !declared.includes(key));
+      for (const more of [{}, Object.fromEntries(others.map(key => [key, 'text of a model']))]) {
+        if ((await invoke(session, name, { ...args, ...more })).output) answered.push(name);
+      }
+    }
+  } });
+  await f.command('pr-quick');
+  assert.deepEqual(answered, Object.keys(given).flatMap(name => [name, name]), 'Every call returned its answer.');
+  assert.deepEqual(f.azure.state.calls.filter(call => call.method !== 'GET').map(call => `${call.method} ${call.path}`), [], 'A tool wrote to Azure DevOps.');
+  assert.deepEqual(f.azure.state.threads, []);
 });

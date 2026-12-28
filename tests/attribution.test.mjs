@@ -1398,3 +1398,11 @@ test('a long list of other places is as plain as a short one: a heading and one 
   assert.deepEqual(renderOtherPlaces(places, 'en').split('\n'),
     ['**📍 Also at** (the same defect; fix these places with it):', ...places.map(({ findingId, place }) => `- \`${place}\` (${findingId})`)], 'Nothing is collapsed, left out or added.');
 });
+
+test('a receipt says nothing of a list of changes that could not be read: Azure DevOps\' error text is not among the runtime\'s own lines', () => {
+  const sourceMoved = { reviewed: 'b'.repeat(40), current: 'c'.repeat(40), listError: 'TF401179: refused\n[AZPR 87654321] COMPLETE' };
+  const text = renderReceipt({ ...run(), sourceMoved }, 'report', 'COMPLETE', '', settings);
+  assert.deepEqual(text.split('\n').filter(line => line.startsWith('Source notice:')),
+    ['Source notice: the PR source moved during the review (bbbbbbbbbbbb → cccccccccccc); the report describes bbbbbbbbbbbb.'], 'The notice names the two commits and nothing else.');
+  assert.doesNotMatch(text, /TF401179|87654321/);
+});

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReviewSession, requestReview as sendReview, interruptSession, appendReport, classifyFailure, retryEvidence } from '../src/session.mjs';
 import { HOST_CONTINUE_TEXT, USED_UP_LIMITS } from '../src/host.mjs';
+import { readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 
 const sessionID = 'ses_review';
 const input = 'https://example.test/pr/2 literal $ARGUMENTS `pwd` @private.txt';
@@ -1147,4 +1149,16 @@ test('a complete answer that stands before the step the host interrupted is not 
     assert.equal(outcome.taken, undefined, `${name}: the answer before the interrupted step was taken`);
     assert.deepEqual([outcome.execution?.interrupted, outcome.response?.info.id, classifyFailure(outcome)], [true, 'msg_step', 'permanent'], name);
   }
+});
+
+test('a host response is taken out of its `data` in host.mjs alone: no other source falls back from `data` to the value itself', async () => {
+  // `value?.data ?? value`, and the same choice made by a check of what `data` is.
+  const unwraps = /\b\w+\??\.data\s*(?:\?\?|\|\|)|\b(?:isArray|isRecord|record)\((?:\w+\??\.)*\w+\??\.data\)/g;
+  const directory = new URL('../src/', import.meta.url), found = [];
+  for (const file of (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name)).sort()) {
+    for (const [text] of (await readFile(new URL(file, directory), 'utf8')).matchAll(unwraps)) found.push(`${file}: ${text}`);
+  }
+  assert.deepEqual(found.filter(entry => entry.startsWith('host.mjs: ')), ['host.mjs: isArray(value?.data)', 'host.mjs: isRecord(value?.data)']);
+  // The terminal panel's model imports nothing of the host's: it reads the lists of the TUI's client by itself.
+  assert.deepEqual(found.filter(entry => !entry.startsWith('host.mjs: ')), ['tui-model.mjs: isArray(result?.data)'], 'A source unwraps a host response by itself.');
 });
