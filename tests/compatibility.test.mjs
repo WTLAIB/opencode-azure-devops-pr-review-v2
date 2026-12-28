@@ -795,3 +795,71 @@ test('what a request\'s message inherits says nothing of it: it is taken out by 
   assert.deepEqual(withoutHostMessages([prompt, update], stored), { messages: [prompt], loads: [], updates: ['msg_update'], changed: false });
   assert.equal(asked, 0);
 });
+
+// A session that holds a load after its native read and an update, and what OpenCode makes of its messages in a request.
+function sessionWithSources(metadata = { instruction: { paths: ['/work/sub/CLAUDE.md'] } }) {
+  const stored = [{ id: 'msg_prompt', type: 'user', text: 'PROMPT' }, { id: 'msg_step', type: 'assistant', content: [{ type: 'tool', id: 'call_read', name: 'read', state: { status: 'completed' } }] },
+    { id: 'msg_load', type: 'synthetic', text: 'Instructions from: /work/sub/CLAUDE.md\nNESTED', metadata }, { id: 'msg_update', type: 'system', text: 'The instructions changed:\nCHANGED', metadata: { notice: 'instructions' } }];
+  return { stored, prompt: { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] },
+    load: { id: 'msg_load', role: 'user', content: [{ type: 'text', text: stored[2].text }] }, update: { role: 'system', content: [{ type: 'text', text: stored[3].text }] } };
+}
+// Every object within a value, with its class, whether it takes new properties, and its own properties as they are
+// described: nothing in the value is called, and a later change to any of these objects shows.
+function heldIn(value, seen = new Map()) {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return [...seen.values()];
+  const own = Object.getOwnPropertyDescriptors(value);
+  seen.set(value, [Object.getPrototypeOf(value), Object.isExtensible(value), own]);
+  for (const key of Reflect.ownKeys(own)) heldIn(own[key].value, seen);
+  return [...seen.values()];
+}
+
+test('an update is a system message: a message of another role that holds exactly its text stays in the request', () => {
+  const { stored, prompt, update } = sessionWithSources();
+  for (const role of ['user', 'assistant', 'tool']) {
+    const messages = [prompt, { ...update, role }];
+    assert.deepEqual(withoutHostMessages(messages, stored), { messages, loads: [], updates: [], changed: false }, `a message of the role ${role}`);
+  }
+});
+
+test('looking for the host\'s messages in a request writes nothing to any message, also not to a load that a hook changed', () => {
+  const { stored, prompt, load, update } = sessionWithSources();
+  const metadata = { instruction: { paths: ['/work/sub/CLAUDE.md'] } };
+  for (const [name, message] of Object.entries({
+    'the load as built': { ...load, metadata }, 'the update as built': update, 'another message': { role: 'user', content: 'added by a hook' },
+    'a load with a hook\'s field': { ...load, metadata, name: 'of a hook' }, 'a load with other metadata': { ...load, metadata: { ...metadata, cache: 'ephemeral' } },
+    'a load with its text as a string': { ...load, content: stored[2].text }, 'an update with a hook\'s field': { ...update, name: 'of a hook' },
+  })) {
+    const messages = [prompt, message], before = heldIn([messages, stored]);
+    withoutHostMessages(messages, stored);
+    assert.deepEqual(heldIn([messages, stored]), before, `${name} was written to`);
+  }
+});
+
+test('no property of a request\'s message is asked for its value where it would work it out: not the role, the content, the metadata or a part\'s text', () => {
+  const { stored, prompt, load, update } = sessionWithSources();
+  let asked = [];
+  const lazy = (fields, name) => Object.defineProperty({ ...fields }, name, { enumerable: true, configurable: true, get() { asked.push(name); return fields[name]; } });
+  for (const [kind, message, changed] of [['under the load\'s ID', { ...load, metadata: stored[2].metadata }, true], ['without an ID', { ...update, metadata: {} }, false]]) {
+    for (const name of ['role', 'content', 'metadata', 'text']) {
+      asked = [];
+      const messages = [prompt, name === 'text' ? { ...message, content: [lazy(message.content[0], name)] } : lazy(message, name)];
+      const result = withoutHostMessages(messages, stored);
+      assert.deepEqual(asked, [], `the ${name} of a message ${kind} was asked for`);
+      assert.deepEqual([result.messages === messages, result.loads, result.updates, result.changed], [true, [], [], changed], `${name}, ${kind}`);
+    }
+  }
+});
+
+test('a load whose metadata differs only at its far end is not the host\'s, however much of the same data comes before', () => {
+  const nested = end => { let value = { end }; for (let level = 0; level < 200000; level++) value = { level, inner: value }; return value; };
+  const lists = end => { let value = [end]; for (let level = 0; level < 200000; level++) value = [value, level]; return value; };
+  const wide = (first, last) => [first, ...Array(200000).fill('same'), last];
+  const paths = ['/work/sub/CLAUDE.md'];
+  for (const [name, mine, theirs] of [['nested objects', nested('stored'), nested('of a hook')], ['nested lists', lists('stored'), lists('of a hook')],
+    ['the first of many items', wide('stored', 'same'), wide('of a hook', 'same')], ['the last of many items', wide('same', 'stored'), wide('same', 'of a hook')]]) {
+    const { stored, prompt, load } = sessionWithSources({ instruction: { paths, within: mine } });
+    const messages = [prompt, { ...load, metadata: { instruction: { paths, within: theirs } } }];
+    const result = withoutHostMessages(messages, stored);
+    assert.deepEqual([result.messages === messages, result.loads, result.changed], [true, [], true], `${name}: the load was taken out with what the hook changed`);
+  }
+});

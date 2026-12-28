@@ -1557,3 +1557,22 @@ test('planning is told which other places a comment on the PR covers', async t =
   const { existingDiscussions } = f.sessionsFor('azpr-review-comment-plan')[0].packet;
   assert.deepEqual(existingDiscussions.map(item => [item.threadId, item.path, item.alsoAt]), [[7, '/src/First.java', ['/src/Second.java:30-34', '/src/Third.java:12']]]);
 });
+
+test('a start cleans data that no review names and that is stale; fresh data stays', async t => {
+  const directory = await temporary(t), data = join(directory, 'state', 'data');
+  const stale = join(data, 'aaaaaaaa-stale'), fresh = join(data, 'bbbbbbbb-fresh'), twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  for (const path of [stale, fresh]) await mkdir(path, { recursive: true, mode: 0o700 });
+  await fsPromises.utimes(stale, twoDaysAgo, twoDaysAgo);
+  await fixture(t, { directory });
+  await eventually(async () => !(await readdir(data)).includes('aaaaaaaa-stale'), 'Stale data that no review names was still there after a start.');
+  assert.deepEqual(await readdir(data), ['bbbbbbbb-fresh'], 'Data that may belong to a run under way stays.');
+});
+
+test('the hooks of a summary and a generation call no accessor that stands in the place of the tools', async t => {
+  const f = await fixture(t);
+  for (const kind of ['compaction', 'generate']) {
+    let asked = 0;
+    await f.emit('session', kind, { sessionID: 'ordinary', agent: 'build', system: [], messages: [], get tools() { asked++; return { read: {}, azpr_read_file: {} }; } });
+    assert.equal(asked, 0, `${kind}: the event's tools were read as a property.`);
+  }
+});
