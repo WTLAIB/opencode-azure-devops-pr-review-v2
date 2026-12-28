@@ -838,3 +838,40 @@ test('nothing but a command starts a private session: not a load, a prompt, a re
   await g.cleanup();
   assert.deepEqual(started(), [], 'Nothing was started in the background either.');
 });
+
+test('system parts that cannot be told apart go out as they are, and the stage\'s record counts each such request', async t => {
+  const unmarked = () => placeSystem().map(({ metadata, ...part }) => part);
+  const edited = () => placeSystem().map(part => part.metadata ? { ...part, text: `${part.text}\n\nADDED BY A HOOK` } : part);
+  const sent = {};
+  let session;
+  const f = await fixture(t, { files: ['/src/Main.java'], async during({ session: current, role, turn, emit }) {
+    if (role !== 'azpr-review-reviewer' || turn) return;
+    session = current.id;
+    for (const [name, system] of Object.entries({ unmarked: unmarked(), edited: edited() })) {
+      sent[name] = (await emit('session', 'context', { sessionID: current.id, agent: role, model: clone(current.model), system, messages: f.project(current.history), tools: { read: {} } })).system;
+    }
+  } });
+  const receipt = await f.command();
+  assert.deepEqual(sent.unmarked, unmarked(), 'Parts without the host\'s list of sources were changed.');
+  assert.deepEqual(sent.edited, edited(), 'Parts whose text is not what the sources give were changed.');
+  const { requestObservations } = (await stageRecords(receipt)).find(stage => stage.sessionID === session);
+  // The two above, and the fixture's own request, which has no such parts.
+  assert.deepEqual([requestObservations.placeInstructions, requestObservations.placeInstructionsNotToldApart], [undefined, 3]);
+});
+
+test('a tool that could not be taken out of a request\'s list is refused where it is called', async t => {
+  const called = {};
+  let listed, session;
+  const f = await fixture(t, { files: ['/src/Main.java'], async during({ session: current, role, turn, emit, invoke }) {
+    if (role !== 'azpr-review-reviewer' || turn) return;
+    session = current.id;
+    const event = await emit('session', 'context', { sessionID: current.id, agent: role, model: clone(current.model), system: placeSystem(), messages: f.project(current.history), tools: Object.freeze({ read: {}, edit: {} }) });
+    listed = Object.keys(event.tools);
+    for (const tool of ['edit', 'read']) called[tool] = await invoke(current, tool, {}).then(() => 'ran', error => error.message);
+  } });
+  const receipt = await f.command();
+  assert.deepEqual(listed, ['read', 'edit'], 'The request went out with the tool in its list.');
+  assert.equal((await stageRecords(receipt)).find(stage => stage.sessionID === session).requestObservations.toolsLeftListed, 1);
+  assert.equal(called.edit, '[AZPR] edit is not available to this private reviewer.', 'A tool that stayed listed was let through.');
+  assert.equal(called.read, 'ran');
+});

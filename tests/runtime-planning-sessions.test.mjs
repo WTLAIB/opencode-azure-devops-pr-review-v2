@@ -14,6 +14,8 @@ import {
   runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, within, gate, unplacedAnswer, unansweredDeletion, temporary
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
+import { renderOtherPlaces } from '../src/attribution.mjs';
+import { commentAttribution } from '../src/attribution.mjs';
 
 test('planning gets runtime-read discussions and source; transient thread reads are retried and logged', async t => {
   const f = await fixture(t);
@@ -1479,4 +1481,79 @@ test('a PR from another organization is refused before any Azure call; a rejecte
   const receipt = await f.command('pr-check');
   assert.match(receipt, /\] NOT_READY[\s\S]*Azure DevOps rejected the PAT for organization "org" \(HTTP 203\)/);
   assert.equal(f.azure.callsTo('pr').length, 1, 'An authentication failure is not retried.');
+});
+
+test('a private session may send as many requests as its turn needs: none is refused for their number, and its tools stay', async t => {
+  const STEPS = 400;
+  let sent = 0, refusal, listed;
+  const f = await fixture(t, { async during({ session, role, turn, emit }) {
+    if (role !== 'azpr-review-reviewer' || turn) return;
+    const model = structuredClone(session.model);
+    try {
+      for (; sent < STEPS; sent++) {
+        const frame = { sessionID: session.id, agent: role, model, system: [], messages: f.project(session.history), tools: { azpr_read_file: {} } };
+        await emit('session', 'context', frame);
+        await emit('session', 'model.request', { sessionID: session.id, agent: role, model, kind: 'primary' });
+        listed = [Object.keys(frame.tools), frame.system];
+      }
+    } catch (error) { refusal = error.message; }
+  } });
+  const receipt = await f.command();
+  assert.deepEqual([refusal, sent, listed], [undefined, STEPS, [['azpr_read_file'], []]], 'Every request passed, and the last one like the first.');
+  assert.match(receipt, COMPLETE);
+});
+
+test('a planning session told to finish: a list of tools that cannot be emptied or looked at stays and is counted, and the note never changes the list of parts that was handed over', async t => {
+  const seen = {};
+  const f = await fixture(t, { async during({ session, role, packet, turn, emit }) {
+    if (role !== 'azpr-review-comment-plan' || turn || packet.commentWork.kind !== 'plan' || seen.session) return;
+    seen.session = session.id;
+    const model = structuredClone(session.model);
+    const request = async places => {
+      const event = { sessionID: session.id, agent: role, model, system: [], messages: f.project(session.history), tools: {}, ...places };
+      await emit('session', 'context', event);
+      await emit('session', 'model.request', { sessionID: session.id, agent: role, model, kind: 'primary' });
+      return event;
+    };
+    // Eleven more steps: every request after them is told to finish.
+    for (let step = 0; step < 11; step++) await request({});
+    // A list that cannot be emptied, in a place that could be given another one.
+    seen.fixed = Object.freeze({ azpr_read_file: {}, read: {} });
+    seen.kept = (await request({ tools: seen.fixed })).tools;
+    // The parts as another hook still holds them, and a list of parts that is no ordinary one.
+    seen.parts = [{ type: 'text', text: 'AZPR ROLE' }];
+    seen.noted = (await request({ system: seen.parts })).system;
+    seen.marked = Object.assign([{ type: 'text', text: 'AZPR ROLE' }], { note: 'of a hook' });
+    seen.unnoted = (await request({ system: seen.marked })).system;
+    // A list of tools behind an accessor.
+    seen.asked = 0;
+    const lazy = { sessionID: session.id, agent: role, model, system: [], messages: f.project(session.history), get tools() { seen.asked++; return { read: {} }; } };
+    await emit('session', 'context', lazy);
+    seen.ended = true;
+  } });
+  await f.command();
+  const planned = await f.command('pr-comment', '');
+  assert.match(planned, /\] PREVIEW/);
+  assert.equal(seen.ended, true, 'Every request of the fixture passed.');
+  assert.equal(seen.kept, seen.fixed, 'The list that cannot be emptied stays the request\'s list.');
+  assert.deepEqual([seen.parts.length, seen.noted === seen.parts, seen.noted.length], [1, false, 2], 'The note is in a new list; the one that was handed over is as it was.');
+  assert.match(seen.noted[1].text, /^Finish this work page now;/);
+  assert.deepEqual([seen.unnoted === seen.marked, seen.marked.length, seen.marked.note], [true, 1, 'of a hook'], 'A list that is no ordinary one gets no note.');
+  const observed = (await stageRecords(planned)).find(stage => stage.sessionID === seen.session).requestObservations;
+  assert.deepEqual([seen.asked, observed.toolsLeftListed], [0, 2], 'Neither the list that stayed nor the one behind an accessor counts as emptied, and the accessor is not called.');
+  assert.equal(observed.notesNotAdded, 1);
+});
+
+test('planning is told which other places a comment on the PR covers', async t => {
+  const f = await fixture(t);
+  await f.command();
+  const marker = letter => `<!-- azpr-comment:${letter.repeat(32)} -->`;
+  const places = [{ findingId: 'F-8', place: '/src/Second.java:30-34' }, { findingId: 'F-9', place: '/src/Third.java:12' }];
+  const attribution = commentAttribution({ stages: [{ model: 'fixture/reviewer' }] }, 'en', 'fixture/planner');
+  const content = `One guard, dropped in each file.\n\n${renderOtherPlaces(places, 'en')}\n\n---\n${attribution}\n\n${marker('b')}\n\n${marker('d')}`;
+  f.azure.state.threads.push({ id: 7, status: 'active', comments: [{ id: 1, parentCommentId: 0, content, commentType: 'text', author: { displayName: 'AZPR fixture' } }],
+    threadContext: { filePath: '/src/First.java', rightFileStart: { line: 4 } } });
+  assert.match(await f.command('pr-comment', ''), /\] PREVIEW/);
+  const { existingDiscussions } = f.sessionsFor('azpr-review-comment-plan')[0].packet;
+  assert.deepEqual(existingDiscussions.map(item => [item.threadId, item.path, item.alsoAt]), [[7, '/src/First.java', ['/src/Second.java:30-34', '/src/Third.java:12']]]);
 });

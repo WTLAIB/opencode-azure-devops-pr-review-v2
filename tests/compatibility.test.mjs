@@ -743,3 +743,55 @@ test('what the Claude Code provider keeps for a request is its instruction sourc
   assert.equal(claudeInstructions(lean.removed), 'MCP SAYS\n\nLOCAL RULES\n\nA second paragraph.');
   assert.equal(claudeInstructions([]), '', 'Nothing to leave out: the option of such a request is empty.');
 });
+
+async function everySource() {
+  const directory = new URL('../src/', import.meta.url);
+  const names = (await readdir(directory)).filter(name => /\.(?:m?js|jsx)$/.test(name));
+  assert.ok(names.includes('azure.mjs') && names.includes('runtime.mjs') && names.includes('tui-view.jsx'));
+  return Promise.all(names.map(async name => [name, await readFile(new URL(name, directory), 'utf8')]));
+}
+
+test('what AZPR knows of a PR and writes to it goes through azure.mjs: no other source sends a request, and none starts a program', async () => {
+  const taken = modules => new RegExp(`(?:\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*['"\`](?:node:)?(?:${modules})['"\`]`);
+  for (const [name, source] of await everySource()) {
+    assert.doesNotMatch(source, taken('child_process'), `${name} starts a program`);
+    assert.doesNotMatch(source, /\bBun\s*\.\s*(?:spawn|spawnSync|\$)/, `${name} starts a program`);
+    if (name === 'azure.mjs') continue;
+    assert.doesNotMatch(source, taken('https?|http2|net|tls|undici'), `${name} opens a connection`);
+    assert.doesNotMatch(source, /\bfetch\s*\(|\bglobalThis\s*\.\s*fetch\b/, `${name} sends a request`);
+  }
+});
+
+test('no source but azure.mjs names the api-version parameter, in an address or as a parameter of its own', async () => {
+  const named = /api-version=|['"`]api-version['"`]/;
+  for (const [name, source] of await everySource()) assert.equal(named.test(source), name === 'azure.mjs', name);
+});
+
+test('no source writes to the console, which would reach the host\'s log', async () => {
+  for (const [name, source] of await everySource()) assert.doesNotMatch(source, /\bconsole(?:\??\.\w|\[)|\bprocess\??\.(?:stdout|stderr)\b/, name);
+});
+
+test('instructions in a part without the host\'s list of sources are not told apart by their text', () => {
+  const text = 'Today\'s date: Wed Nov 25 2026\n\nInstructions from: /work/AGENTS.md\nLOCAL RULES';
+  for (const [name, part] of Object.entries({
+    'no metadata': { type: 'text', text },
+    'metadata without a value': { type: 'text', text, metadata: undefined },
+    'empty metadata': { type: 'text', text, metadata: {} },
+    'metadata without the list': { type: 'text', text, metadata: { experimental: {} } },
+  })) assert.equal(withoutPlaceInstructions([{ type: 'text', text: 'AZPR ROLE' }, part]), null, name);
+});
+
+test('what a request\'s message inherits says nothing of it: it is taken out by its own properties, and nothing inherited is called', () => {
+  let asked = 0;
+  class HostMessage {}
+  Object.defineProperties(HostMessage.prototype, {
+    metadata: { value: { plugin: 'other' }, enumerable: true, writable: true },
+    name: { enumerable: true, get() { asked++; return 'of the class'; } },
+  });
+  const text = 'The instructions changed:\nCHANGED';
+  const stored = [{ id: 'msg_prompt', type: 'user', text: 'PROMPT' }, { id: 'msg_update', type: 'system', text, metadata: { notice: 'instructions' } }];
+  const prompt = { id: 'msg_prompt', role: 'user', content: [{ type: 'text', text: 'PROMPT' }] };
+  const update = Object.assign(new HostMessage(), { role: 'system', content: [{ type: 'text', text }] });
+  assert.deepEqual(withoutHostMessages([prompt, update], stored), { messages: [prompt], loads: [], updates: ['msg_update'], changed: false });
+  assert.equal(asked, 0);
+});
