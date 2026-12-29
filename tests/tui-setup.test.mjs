@@ -741,3 +741,76 @@ test('only one setup is open at a time, and the hint is given once and only when
   await late.setup.hint();
   assert.equal(late.toasts.length, 1);
 });
+
+/**
+ * A setup that is stopped while it waits for one answer, which arrives afterwards: `arrange` makes the setup and puts
+ * `held` where that answer is asked for. Returns the RPC calls and the dialogs until the stop and at the end.
+ */
+async function stoppedAt(arrange, answer) {
+  let release, reached;
+  const asked = new Promise(resolve => { reached = resolve; });
+  const h = arrange(() => new Promise(resolve => { release = resolve; reached(); }));
+  const opened = h.setup.open();
+  await Promise.race([asked, opened]);
+  assert.ok(release, 'The setup did not come to the step it is stopped at.');
+  const until = { calls: methods(h), titles: h.titles() };
+  h.setup.stop();
+  release(answer);
+  await opened;
+  return { until, end: { calls: methods(h), titles: h.titles() } };
+}
+const variantLists = h => h.shown.filter(item => item.title === 'Variant of fixture/strong').map(item => item.options.map(option => option.value));
+
+test('from the settings list a token that was entered and cannot be checked is saved unchecked where the person says so', async () => {
+  const h = host(ready({ checkAnswers: [{ ok: false, fix: '', problem: 'Azure DevOps answered with an error (HTTP 503).' }] }), ['token', TOKEN, 'unchecked', undefined]);
+  await h.setup.open();
+  assert.ok(h.shown.find(item => item.title === 'What now?').options.some(option => option.title === 'Save the token without checking it'));
+  assert.deepEqual(saves(h), [{ token: TOKEN, organization: 'fixture' }], 'The entered token was not saved.');
+  assert.ok(!h.said().includes(TOKEN));
+});
+
+test('the dialog of a further pass leaves out a variant that no session can run with, as that of the first model does', async () => {
+  const h = host(ready(), ['quickModel', 'fixture/strong', 'low', 'other', 'fixture/strong', 'high', 'done', undefined]);
+  await h.setup.open();
+  assert.deepEqual(variantLists(h), [['', 'low', 'high'], ['', 'low', 'high']]);
+});
+
+test('which variants the dialogs leave out is what the server part names, not a list of their own', async () => {
+  for (const [named, offered] of [[['low'], ['', 'persistent', 'high']], [['high', 'persistent'], ['', 'low']], [[], ['', 'low', 'persistent', 'high']]]) {
+    const fake = ready(), status = fake.status;
+    fake.status = async () => { const said = await status(); return { ...said, rows: said.rows.map(row => (row.kind === 'model' ? { ...row, unusableVariants: named } : row)) }; };
+    const h = host(fake, ['quickModel', 'fixture/strong', undefined, undefined]);
+    await h.setup.open();
+    assert.deepEqual(variantLists(h), [offered], `The server part named: ${named.join(', ') || 'none'}`);
+  }
+});
+
+test('a stopped setup asks nothing more of the server part, whatever answer arrives for the dialog that was open', async () => {
+  const unreachable = { ok: false, fix: '', problem: 'Azure DevOps could not be reached.' };
+  for (const [step, arrange, answer, last] of [
+    ['the organization', held => host(server(), [held]), 'fixture', 'prompt: Azure DevOps organization'],
+    ['the token', held => host(server(), ['fixture', '', held]), TOKEN, 'secret: Personal access token'],
+    ['the token, from the list', held => host(ready(), ['token', held]), TOKEN, 'secret: Personal access token'],
+    ['another try of the check', held => host(server({ checkAnswers: [unreachable] }), ['fixture', '', TOKEN, held]), 'again', 'select: What now?'],
+  ]) {
+    const { until, end } = await stoppedAt(arrange, answer);
+    assert.equal(until.titles.at(-1), last, step);
+    assert.deepEqual(end.calls, until.calls, `The server part was asked after the stop: ${step}`);
+  }
+});
+
+test('a stopped setup asks nothing more of the person, whatever answer arrives: no prompt, list, confirmation or token field opens', async () => {
+  const answering = (method, fake, answers) => held => { fake[method] = held; return host(fake, answers); };
+  for (const [next, arrange, answer] of [
+    ['the prompt again, after a refusal', answering('validate', server(), ['fixture']), { ok: false, problem: 'Use your organization name.' }],
+    ['the next prompt', answering('validate', server(), ['fixture']), { ok: true, values: { organization: 'fixture' }, shown: {} }],
+    ['the token field again, after a refusal', answering('check', server(), ['fixture', '', TOKEN]), { ok: false, fix: 'token', problem: 'Not accepted.' }],
+    ['the token field, from the list', held => host(ready(), [held]), 'token'],
+    ['the variants of the picked model', held => host(ready(), ['reviewModel', held]), 'fixture/strong'],
+    ['the passes, after the variant', held => host(ready(), ['reviewModel', 'fixture/strong', held]), 'low'],
+    ['the confirmation of a first setup', held => host(server(), ['fixture', '', TOKEN, 'fixture/strong', held]), 'low'],
+  ]) {
+    const { until, end } = await stoppedAt(arrange, answer);
+    assert.deepEqual(end.titles, until.titles, `A dialog opened after the stop: ${next}`);
+  }
+});
