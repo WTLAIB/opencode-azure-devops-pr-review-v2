@@ -10,6 +10,9 @@ rule on the PAT.
 **Setup has one writer; its dialogs only ask.**
 - Give a setting people change a row (`ROWS` in `setup.mjs`); leave the rest to
   the settings file.
+- A row's `hint` is a few words: the host shows it in the list between the
+  name and the value and cuts what does not fit. What needs more room goes
+  into `prompt` and `variantPrompt`.
 - Never use the host's confirm dialog for a dangerous value: its default is to
   confirm.
 
