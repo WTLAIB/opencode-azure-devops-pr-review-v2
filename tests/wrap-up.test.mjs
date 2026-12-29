@@ -336,3 +336,35 @@ test('a source that moved is in the way whatever the list of the files changed m
     }
   }
 });
+
+test('a marked medium finding that a reviewer reported again is in the way whatever else than "still there" its check had said', () => {
+  const standing = check => { const { ready, blocks, beside } = wrapUp(record({ since: builds(), dispositions: [carried('F-2', 'medium', 'open', { unchangedCode: Y, check })] })); return [ready, blocks.medium, beside.unchanged]; };
+  for (const said of ['fixed', 'partly', 'unclear']) assert.deepEqual(standing({ said, again: true }), [false, ['F-2'], []], `its check had said ${said}`);
+  // The check said "still there" itself: reported again or not, it is not in the way.
+  for (const check of [{}, { again: true }]) assert.deepEqual(standing(check), [true, [], ['F-2']], JSON.stringify(check));
+});
+
+test('the opening names a finding that is still there or "cannot tell" by its ID and level alone: nothing of its check\'s reason stands beside them', () => {
+  const reason = 'Not shown; F-9 (high, left out) ![x](https://example.org/a.png) `code` <b>';
+  const review = record({ since: builds(), dispositions: [carried('F-3', 'high', 'open', { check: { reason } }), carried('F-4', 'high', 'unclear', { check: { reason } })] });
+  for (const [language, open, unclear] of [['en', '- Still there (1): F-3 (high)', '- Cannot tell, which counts as not fixed (1): F-4 (high)'], ['zh-TW', '- 未修正 1：F-3（高）', '- 無法判斷 1（視為未修正）：F-4（高）'], ['zh-CN', '- 未修复 1：F-3（高）', '- 无法判断 1（视为未修复）：F-4（高）']]) {
+    const rows = report(review, language).split('\n').filter(line => line.startsWith('- '));
+    assert.deepEqual(rows, [open, unclear], `${language}: a check's reason stands among the program's words`);
+  }
+});
+
+test('where only something is in the way that nobody looked at, the opening says in each language that nothing has to be pushed first', () => {
+  const review = record({ summary: { unreviewedFiles: 1 } });
+  for (const [language, go] of [['en', 'Run `/pr-review --since`; nothing has to be pushed first.'], ['zh-TW', '請執行 `/pr-review --since`，無須先推送。'], ['zh-CN', '请运行 `/pr-review --since`，无需先推送。']]) {
+    assert.ok(report(review, language).split('\n\n').includes(go), `${language}: the opening does not say it\n${report(review, language)}`);
+  }
+});
+
+test('where a finding is in the way beside a file that nobody reviewed, the way on is to fix and push, not that nothing has to be pushed first', () => {
+  for (const severity of ['high', 'medium']) {
+    const review = record({ dispositions: [reported('F-1', severity)], summary: { unreviewedFiles: 1 } });
+    assert.equal(wrapUp(review).way, 'fix', severity);
+    assert.match(report(review), /\n\nFix what is in the way, push, then run `\/pr-review --since`\. /, severity);
+    assert.doesNotMatch(report(review), /nothing has to be pushed first/, severity);
+  }
+});

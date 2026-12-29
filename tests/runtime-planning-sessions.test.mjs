@@ -1692,3 +1692,14 @@ test('a grouping pass that is told to finish runs no tool either, where a list t
   assert.deepEqual(Object.keys(offered.tools), ['azpr_read_file', 'read'], 'The list still offers them.');
   assert.deepEqual(calls, Array(2).fill('[AZPR] Tools are unavailable for this response.'), 'Neither tool was run.');
 });
+
+test('a review made without --since is planned without the PR\'s threads where they cannot be read, and the receipt says so', async t => {
+  const f = await fixture(t);
+  const id = reviewId(await f.command());
+  f.azure.state.fail.threads = () => azureError(403, 'UnauthorizedRequestException', 'TF401027: You need the Git GenericRead permission.');
+  const receipt = await f.command('pr-comment', '');
+  assert.match(receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] PREVIEW; source review=${id}\\n`), 'The comments are planned all the same.');
+  assert.match(receipt, /\nDebug warning: Existing discussions could not be read before planning: [^\n]*HTTP 403/);
+  assert.ok((await savedReview(f, id)).plan.comments.length > 0, 'A comment is planned.');
+  assert.equal(f.sessionsFor('azpr-review-comment-plan')[0].packet.discussionsRead, false, 'The planner is told that they were not read.');
+});

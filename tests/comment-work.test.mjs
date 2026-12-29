@@ -3358,3 +3358,82 @@ test('after a grouping pass that failed no group is proposed, also where the fin
   assert.deepEqual(pagesOf(pages.payloads).map(p => [p.findings.map(f => f.id), p.repeatCandidates ?? null]), [[['F-1', 'F-2', 'F-3', 'F-4'], null], [['F-5'], null]], 'The runtime proposed a group by itself.');
   assert.deepEqual(plan.comments.map(c => c.findingIds ?? c.findingId), ['F-1', 'F-2', 'F-3', 'F-4', 'F-5']);
 });
+
+/** A review made with `--since` on several pages (so that a grouping pass runs), whose earlier finding F-1 is partly fixed. */
+async function partlyFixedReview(t) {
+  const first = { summary: 'open() and close() drop the guard.', evidence: 'Neither takes it.', suggestion: 'Take the guard in both.' };
+  const { review, store } = await placedSetup(t, ['A', 'B', 'C', 'D', 'E'].map((file, i) => placed(`F-${i + 1}`, file, 'high', i ? {} : first)));
+  builtOn(review, [], ['F-1']);
+  review.final.dispositions[0].check = { state: 'partly', reason: 'open() takes it now.', remains: 'close() still drops the guard.' };
+  const { invoke, payloads } = stages(async payload => noGroups(payload));
+  await prepareComments(review, store, invoke, { fetchSource: sourceOf });
+  return { review, first, payloads, pass: payloads.find(p => p.commentWork.kind === 'group'), pages: pagesOf(payloads) };
+}
+/** What the planner's sessions are handed for a review. */
+async function handedToPlanners(review, store) {
+  const { invoke, payloads } = stages(async payload => noGroups(payload));
+  await prepareComments(review, store, invoke, { fetchSource: sourceOf, parallel: 1 });
+  assert.deepEqual(payloads.map(p => p.commentWork.kind), ['group', 'plan', 'plan']);
+  return payloads;
+}
+const fivePlaced = () => ['A', 'B', 'C', 'D', 'E'].map((file, i) => placed(`F-${i + 1}`, file));
+
+test('a partly fixed finding is grouped and planned by what is left of it', async t => {
+  const { pass, pages } = await partlyFixedReview(t);
+  const left = { summary: 'close() still drops the guard.', evidence: 'open() takes it now.', suggestion: '' };
+  assert.deepEqual(pass.findings[0], { id: 'F-1', severity: 'high', location: 'head:/src/A.java:2', ...left }, 'The grouping pass was given another text than what is left.');
+  const { summary, evidence, suggestion } = pages[0].findings[0];
+  assert.deepEqual({ summary, evidence, suggestion }, left, 'The page was given another text than what is left.');
+});
+
+test('the planner is not given the first text of a partly fixed finding beside what is left', async t => {
+  const { review, first, payloads, pages } = await partlyFixedReview(t);
+  assert.deepEqual(pages[0].findings[0], publishableFindings(review)[0], 'The planner was given more of the finding than what comments are planned from.');
+  for (const payload of payloads) for (const text of Object.values(first)) assert.ok(!JSON.stringify(payload).includes(text), `Given to the ${payload.commentWork.kind} session: ${text}`);
+});
+
+test('the findings of a --since review are planned as for any review: the planner is given nothing more', async t => {
+  const { review, store } = await placedSetup(t, fivePlaced());
+  builtOn(review, [], ['F-1', 'F-3']);
+  const since = await handedToPlanners(review, store);
+  const plain = structuredClone(review.final.dispositions).map(({ carried: _carried, ...entry }) => entry);
+  const { since: _since, ...method } = review.method;
+  assert.deepEqual(since, await handedToPlanners({ ...review, method: { ...method, version: 1 }, final: { ...review.final, dispositions: plain } }, store),
+    'The planner was told something of the review it builds on.');
+});
+
+test('the planner is given no fact of the wrap-up, under any name', async t => {
+  const { review, store } = await placedSetup(t, fivePlaced());
+  builtOn(review, [], ['F-1']);
+  const bare = await handedToPlanners(review, store);
+  for (const openComments of [{ threads: [{ thread: 41, findings: ['F-8'] }] }, { error: 'The threads ended with HTTP 503.' }]) for (const listWhole of [true, false]) {
+    const final = { ...review.final, listWhole, openComments, dispositions: review.final.dispositions.map(entry => ({ ...entry, unchangedCode: head })) };
+    assert.deepEqual(JSON.parse(JSON.stringify(await handedToPlanners({ ...review, final }, store))), JSON.parse(JSON.stringify(bare)), 'The planner was given a fact of the wrap-up.');
+  }
+});
+
+test('the comment planner of a review made without --since is given these fields and no other', async t => {
+  const { review, store } = await placedSetup(t, fivePlaced());
+  const [, ...pages] = await handedToPlanners(review, store);
+  const fields = value => Object.keys(value).filter(key => value[key] !== undefined).sort();
+  for (const payload of pages) {
+    assert.deepEqual(fields(payload), ['commentWork', 'discussionsRead', 'dispositions', 'findings', 'outputLanguage', 'report', 'reviewId', 'reviewWarnings', 'snapshot', 'sourceExcerpts'],
+      'The planner was given another field.');
+    assert.deepEqual(fields(payload.snapshot), ['base', 'description', 'files', 'head', 'prId', 'projectId', 'repositoryId']);
+    assert.deepEqual(fields(payload.findings[0]), ['counterevidence', 'evidence', 'id', 'location', 'severity', 'shard', 'suggestion', 'summary']);
+  }
+});
+
+test('the planner is told no state of an earlier finding, neither in the findings nor beside them', async t => {
+  const { review, store } = await placedSetup(t, fivePlaced());
+  builtOn(review, [], ['F-1', 'F-2', 'F-3']);
+  // The same record with what its check said of the earlier findings, each check under its finding's ID.
+  const checkedAs = checks => ({ ...review, final: { ...review.final, dispositions: review.final.dispositions.map(entry => checks[entry.id] ? { ...entry, check: checks[entry.id] } : entry) } });
+  const unchecked = await handedToPlanners(review, store);
+  const open = { state: 'open', reason: 'The line is as it was.', evidence: ['head:/src/A.java:2'] }, unclear = { state: 'unclear', reason: 'The helper is not readable.' };
+  assert.deepEqual(await handedToPlanners(checkedAs({ 'F-1': open, 'F-2': unclear }), store), unchecked, 'The planner was told the state of an earlier finding.');
+  // Of a partly fixed one it is given what is left, as the finding's text; the rows beside the findings stay the same.
+  const partly = await handedToPlanners(checkedAs({ 'F-3': { state: 'partly', reason: 'open() takes it now.', remains: 'close() still drops the guard.' } }), store);
+  assert.equal(pagesOf(partly)[0].findings[2].summary, 'close() still drops the guard.');
+  assert.deepEqual(pagesOf(partly).map(p => p.dispositions), pagesOf(unchecked).map(p => p.dispositions), 'The rows beside the findings say that one is partly fixed.');
+});

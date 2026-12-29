@@ -1325,3 +1325,71 @@ test('whether a new finding stands on code that did not change is asked of the t
   assert.equal(await same('/c.js:12', { uncovered: { 2: ['/c.js'] } }), false);
   assert.equal(await same('/c.js:12', { uncovered: { 2: ['/c.js'] }, options: {} }), true);
 });
+
+test('a finding without lines is not shown to stand on unchanged code, also not on a file whose fingerprint is the earlier one', async () => {
+  const world = compared({ at: { X: {}, Y: {} }, y: [entry('/a.js')] });
+  assert.equal(await world.now('/a.js:8'), true);
+  for (const location of ['/a.js', 'head:/a.js']) {
+    for (const options of [{ reviewed: true }, {}]) assert.equal(await world.now(location, options), false, `${location} names no lines`);
+  }
+  assert.deepEqual(world.reads, []);
+});
+
+test('equal fingerprints do not undo the doubt about which file a path holds: code there is not shown to be as it was', async () => {
+  for (const [what, between] of [['renamed onto the path', [entry('/a.js', { type: 'rename', from: '/b.js' })]], ['renamed from the path', [entry('/b.js', { type: 'rename', from: '/a.js' })]]]) {
+    assert.equal(await compared({ at: { X: {}, Y: {} }, y: [entry('/a.js')], between }).now('/a.js:8'), false, what);
+  }
+});
+
+test('a rename that only the comparison of the iterations names is asked for unchanged code too', async () => {
+  const iterations = [first, second([A, BB, C])], between = [{ changeType: 'rename', item: { path: '/q.js' }, originalPath: '/a.js' }];
+  const { same } = await prepare(service(iterations, { between }), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first])) });
+  assert.equal(await same('/b.js:1', { reviewed: true }), true);
+  assert.equal(await same('/a.js:2', { reviewed: true }), false, 'the run did not hand on the rename that the comparison names');
+});
+
+test('a read that fails at the PR\'s present commit alone ends the run too: no finding loses its lines for it', async () => {
+  const iterations = [first, second()], text = lines(...numbered(3));
+  for (const failure of [new AzureError('Azure DevOps throttled the request.', { kind: 'throttled', transient: true }), new AzureError('Azure DevOps did not answer.', { kind: 'timeout', transient: true })]) {
+    const world = service(iterations, { at: { [X]: { '/c.js': text }, [Y]: { '/c.js': failure } } });
+    await assert.rejects(prepare(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) }), error => error === failure, failure.kind);
+  }
+});
+
+test('a PR without a merge base is refused for that, before its iterations are looked at', async () => {
+  const iterations = [{ ...first, source: commit('X2') }, second(undefined, { common: undefined, target: commit('T') })], world = service(iterations);
+  const error = await refusal(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first])) });
+  assert.deepEqual([error.since, world.calls], ['snapshot', []]);
+  assert.match(error.message, /Azure DevOps reports no merge base for the PR\./);
+});
+
+test('a list of the PR\'s files that gives a path twice is refused for that, before its iterations are looked at', async () => {
+  const iterations = [{ ...first, source: commit('X2') }, second([A, BB, C, entry('/q.js'), entry('/q.js', { type: 'rename', from: '/a.js' })])], world = service(iterations);
+  const error = await refusal(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first])) });
+  assert.deepEqual([error.since, world.calls], ['snapshot', []]);
+  assert.match(error.message, /Azure DevOps lists a path twice among the PR's changed files/);
+});
+
+test('an earlier iteration\'s list that is not complete now is refused before the comparison of the iterations is asked for', async () => {
+  const iterations = [first, second()], world = service(iterations, { lists: { 1: { plain: false } }, between: { complete: false } });
+  const error = await refusal(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first])) });
+  assert.deepEqual([error.since, world.calls], ['list', ['commits', 'list 1']]);
+});
+
+test('where the PR was at a commit with two bases, neither is taken for the base then: a finding reported at the merge base there is followed like any other', async () => {
+  const was = { ...second([A, C]), id: 1 }, rows = [reported('F-1', '/a.js:8', { origin: { review: '88888888', commit: Y, location: 'base:/a.js:2' } })];
+  // The PR's base now is each of the two in turn: the one of the later iteration at that commit, and that of the earlier one.
+  for (const bases of [[commit('B0'), B], [B, commit('B0')]]) {
+    const iterations = [{ ...was, common: bases[0] }, { ...was, id: 2, common: bases[1] }, { ...first, id: 3 }, { ...was, id: 4 }];
+    const result = await prepare(service(iterations), { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf(iterations.slice(0, 3)), { method: madeWith(3), rows }) });
+    assert.deepEqual(fatesNow(result), { 'F-1': 'carried /a.js:8' }, `the PR's base now is that of iteration ${bases.indexOf(B) + 1}`);
+  }
+});
+
+test('a finding that a reviewer reported again stays open without a check only until something is pushed: then it is checked anew', async () => {
+  const a = [entry('/a.js')], origin = { review: '88888888', commit: V, location: '/a.js:9' };
+  const rows = [reported('F-1', '/a.js:1', { origin, check: { state: 'open', again: 'F-9' } }), reported('F-2', '/a.js:2', { origin, check: { state: 'open', said: 'fixed', again: 'F-9' } })];
+  const states = async head => (await carry({ x: a, y: a, head, method: madeWith(3), rows })).rows.map(row => row.check);
+  assert.deepEqual(await states(X), rows.map(row => ({ ...row.check, review: 'aaaaaaaa' })));
+  assert.deepEqual(await states(Y), [undefined, undefined], 'after a push the earlier report settles nothing');
+});
