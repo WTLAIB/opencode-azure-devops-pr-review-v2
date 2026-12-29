@@ -21,6 +21,11 @@ does what it did.**
 - A changed line is a necessary condition, never a proof: every text that says
   "fixed" says that a model read the code, that nothing was run and that
   nothing verified it.
+- A stated limit of that condition: a file for which Azure DevOps' list of
+  changes gives no pair is compared with what stands at its path in the other
+  version, also where that is another file. A deleted file then shows less
+  than was removed, and one that was renamed onto that path, where there is
+  no list, more than was changed.
 - A stated limit: where no finding wrote the name of a retired finding that
   holds publication (a model's name in the disclosure, say), there may be
   nothing to exclude to lift the hold.
@@ -35,6 +40,10 @@ counts it, and it is no approval.**
 - A stated limit: where someone opened a thread with a copy of a comment, its
   hidden marker included, and the comment itself no longer carries it, AZPR can
   take the copy for its own.
+- The link to a comment on the PR's overview names the second the comment was
+  posted in, as that page does, only where no other comment of the PR has
+  that second: the page marks them all and stops at one, and a person could
+  close the wrong one.
 - A bare address after the colon of a Chinese report is no link in OpenCode's
   terminal: Markdown takes one for a link only after a space or one of a few
   signs. A stated limit: an address of more than 512 bytes is text to copy

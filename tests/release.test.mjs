@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import babel from '@babel/core';
 import { TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
+import { SETUP_RPC } from '../src/tui-setup.mjs';
 import { compiledView } from './view-compiled.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -623,4 +624,73 @@ test('npm run check runs each of its checks and stops at the first that fails; n
     'sh -n uninstall.sh',
   ]);
   assert.equal(pkg.scripts.test, 'node --test tests/*.test.mjs');
+});
+
+/** The four files of the terminal part. */
+const terminalFiles = ['src/tui-view.jsx', 'src/tui-model.mjs', 'src/tui-setup.mjs', 'src/tui-actions.mjs'];
+/** What a pattern of Babel's node types finds in a source, each as its text, read from the syntax: `pick` gives the node or nothing. */
+function findNodes(path, types, pick, text = read(path)) {
+  const found = [];
+  babel.traverse(parsed(path, text), { [types](at) { const node = pick(at.node, at); if (node) found.push(text.slice(node.start, node.end)); } });
+  return found;
+}
+/** The calls of a member of that name, however they are written: `a.name()`, `a?.name?.()`, `a['name']()`. */
+const callsOf = (path, name, text) => findNodes(path, 'CallExpression|OptionalCallExpression', node => {
+  const { property, computed } = node.callee;
+  return property && (computed ? property.value : property.name) === name && node;
+}, text);
+
+test('the panel looks for no new commit: the view asks the server part over setup\'s RPC alone, and repeats nothing on a timer', () => {
+  assert.deepEqual(callsOf('src/tui-view.jsx', 'rpc'), ['context.client.rpc(SETUP_RPC)'], 'The one RPC the view opens is setup\'s.');
+  assert.deepEqual(Object.keys(SETUP_RPC.methods).sort(), ['check', 'save', 'status', 'validate'], 'Setup\'s RPC has no method that looks at a PR.');
+  for (const path of terminalFiles) assert.deepEqual(findNodes(path, 'Identifier', node => node.name === 'setInterval' && node), [], `${path} repeats nothing on a timer.`);
+});
+
+test('the terminal part names no global that reaches a file or the environment', () => {
+  const globals = ['Bun', 'Deno', 'process', 'global', 'globalThis', 'require'];
+  const named = (path, text) => findNodes(path, 'Identifier', (node, at) => globals.includes(node.name) && at.isReferencedIdentifier() && node, text);
+  for (const path of terminalFiles) assert.deepEqual(named(path), [], `${path} reads no settings file, also not at the path that setup's status names.`);
+  assert.deepEqual(named('x.mjs', 'globalThis.Bun.file(a); Bun.file(a); a.process; ({ process: 1 });'), ['globalThis', 'Bun']);
+});
+
+test('the view sends a command in one place, however the call is written', () => {
+  assert.equal(callsOf('src/tui-view.jsx', 'command').length, 1, 'The view has one call that sends a command.');
+  for (const text of ['s.command({});', 's.command?.({});', 's?.command({});', "s['command']({});"]) assert.equal(callsOf('x.mjs', 'command', text).length, 1, `it sends a command: ${text}`);
+});
+
+test('the only command the view sends is the one of the step it was handed', () => {
+  const sent = callsOf('src/tui-view.jsx', 'command');
+  assert.deepEqual(sent.filter(call => !/\{ sessionID, name: command\.name, text: command\.text \}\)$/.test(call)), [], 'No call names a command of its own.');
+  assert.deepEqual(findNodes('src/tui-view.jsx', 'ObjectProperty', node => node.key.name === 'send' && node.value.type === 'ArrowFunctionExpression' && node.value), [`(sessionID, command) => ${sent[0]}`], 'The call is what the steps are given to send with.');
+});
+
+test('/pr-panel is the one slash command of the terminal part, however an entry is written', () => {
+  const entries = path => findNodes(path, 'ObjectProperty|ObjectMethod', node => (node.key.name ?? node.key.value) === 'slash' && (node.value ?? node));
+  assert.deepEqual(terminalFiles.flatMap(entries), ['{ name: "pr-panel" }'], 'No other command of the terminal part has a slash name.');
+});
+
+test('no compiled copy of the terminal view is kept anywhere in the repository', () => {
+  const ignored = new Set(read('.gitignore').split('\n').map(line => line.replace(/^\/|\/$/g, '')));
+  const sources = readdirSync(new URL('../', import.meta.url), { withFileTypes: true }).filter(entry => !entry.name.startsWith('.') && !ignored.has(entry.name))
+    .flatMap(entry => entry.isDirectory() ? filesUnder(`${entry.name}/`) : [entry.name]).filter(path => /\.(?:[cm]?js|jsx)$/.test(path));
+  assert.ok(sources.includes('src/tui-view.jsx') && sources.includes('server.js'), 'The sources are found.');
+  // The compiler adds imports of the renderer, which no source has.
+  assert.deepEqual(sources.filter(path => modulesLoaded(path).includes('@opentui/solid')), [], 'A file that imports the renderer is compiled output.');
+});
+
+test('the repository has no build and no lifecycle script: its scripts are the checks and the tests', () => {
+  assert.deepEqual(Object.keys(pkg.scripts).sort(), ['check', 'test']);
+});
+
+test('the panel and setup fixtures run from the package and from an installed directory, in CI and in CONTRIBUTING\'s list', () => {
+  const wanted = ['panel', 'setup'].flatMap(name => ['', ' --native'].map(option => `tests/host-v2-tui-${name}.mjs${option}`));
+  for (const path of ['CONTRIBUTING.md', '.github/workflows/ci.yml']) {
+    const run = [...read(path).matchAll(/^\s*(?:run: )?node (tests\/host-v2-tui-[\w-]+\.mjs) "\$[^"]+"((?: --[\w-]+)*)$/gm)].map(match => match[1] + match[2]);
+    assert.deepEqual(wanted.filter(item => !run.includes(item)), [], `${path} has both forms of installation of both fixtures.`);
+  }
+});
+
+test('no condition skips a job of CI or a step of one: only the job that waits for the others has one', () => {
+  const conditions = ciJobs(read('.github/workflows/ci.yml')).flatMap(job => job.block.split('\n').filter(line => /^\s*(?:- +)?(["']?)if\1\s*:/.test(line)).map(line => `${job.id}: ${line.trim()}`));
+  assert.deepEqual(conditions, ['all: if: always()'], 'A step that is skipped leaves its job passed, and the required check with it.');
 });

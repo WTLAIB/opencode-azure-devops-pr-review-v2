@@ -1799,3 +1799,162 @@ test('a run that OpenCode ended before its receipt ends with INTERRUPTED, which 
   const ended = buildPanel(host({ notices: [...reviewed, stoppable(COMMENT_RUN, 'pr-comment'), comment], sessions: [privateSession(V, 'Verification', 'azpr-review-verifier')] }), CONVERSATION);
   assert.deepEqual([ended.run, ended.status, Object.hasOwn(ended, 'next'), ended.markdown], [COMMENT_RUN, 'INTERRUPTED', false, shown.markdown]);
 });
+
+const noticesRead = { [`${CONVERSATION}:notices`]: true };
+const commentMarker = '<!-- azpr-comment:5397f777e1b991075943586db103cf5e -->';
+
+test('no report is read from a session without AZPR\'s metadata, whatever receipt names it', () => {
+  const foreign = 'ses_foreign000000000000000009';
+  const notices = [started(RUN, 'pr-review'), `[AZPR ${RUN}] INCOMPLETE\nReason: the provider refused the request.\n\nReport delivery: report queued to session=${foreign}.\n`];
+  // Its title and a text in it look like those of the run's own report session; its inbox was read, or was not yet.
+  for (const inbox of [[queuedReport()], []]) for (const metadata of [undefined, {}, { other: { run: RUN, conversation: CONVERSATION } }]) {
+    const panel = buildPanel(host({ notices, sessions: [{ id: foreign, title: `[AZPR ${RUN}] Verification`, metadata }], inboxes: { [foreign]: inbox } }), CONVERSATION, { read: noticesRead });
+    assert.deepEqual([panel.markdown, panel.inbox, panel.loading, panel.rows, panel.needs], ['', undefined, false, [], []], `${inbox.length} text(s), metadata ${JSON.stringify(metadata)}`);
+  }
+});
+
+test('a late REPLACED in the conversation takes nothing from the other command\'s preview in the review\'s own session, where it was answered', () => {
+  const publishing = '4a3415af';
+  const conversation = [started(RUN, 'pr-review'), reviewReceipt(), started(COMMENT_RUN, 'pr-comment')];
+  const replaced = { id: 'msg_000900', text: `[AZPR ${COMMENT_RUN}] REPLACED; source review=${RUN}\nActed on review ${RUN} (/pr-review) of PR #4 in Project/Repository.\nThis run's preview was replaced before its receipt.\nAll grants are revoked.` };
+  const inboxes = { [V]: [queuedReport(), { id: 'msg_000100', text: started(publishing, 'pr-comment') }, { id: 'msg_000101', text: previewReceipt('## The preview that counts', publishing), metadata: offer() }] };
+  const inSession = notices => buildPanel(host({ notices, sessions, inboxes }), V, { known, read: noticesRead });
+  const panel = inSession([...conversation, replaced]);
+  assert.deepEqual([panel.run, panel.status, panel.markdown, panel.next?.review, panel.next?.offer], [publishing, 'PREVIEW', '## The preview that counts', RUN, 'msg_000101']);
+  assert.deepEqual(panel, inSession(conversation));
+});
+
+test('in one of AZPR\'s own sessions the conversation\'s notices and the session\'s own are one list, by the time they were sent', () => {
+  const NEWER = '22222222';
+  const review = [{ id: 'msg_000001', text: started(RUN, 'pr-review') }, { id: 'msg_000002', text: reviewReceipt() }];
+  const inboxes = { [V]: [{ id: 'msg_000003', text: queuedReport() }, { id: 'msg_000100', text: started(COMMENT_RUN, 'pr-comment') }, { id: 'msg_000101', text: previewReceipt('## The preview'), metadata: offer() }] };
+  const startedAt = id => {
+    const panel = buildPanel(host({ notices: [...review, { id, ...stoppable(NEWER, 'pr-review') }], sessions, inboxes }), V, { known, read: noticesRead });
+    return [panel.run, panel.status, panel.markdown, panel.next?.offer];
+  };
+  assert.deepEqual(startedAt('msg_000200'), [NEWER, 'RUNNING', '', 'msg_000200'], 'The conversation started a run after what was answered in the session.');
+  assert.deepEqual(startedAt('msg_000050'), [COMMENT_RUN, 'PREVIEW', '## The preview', 'msg_000101'], 'The session was answered after the conversation started a run.');
+});
+
+test('only AZPR\'s own marker lines are left out: any other HTML comment is shown, also one alone between blank lines', () => {
+  for (const comment of ['<!-- a comment of the author -->', '<!-- azpr-comment:5397f777 -->', '<!-- azpr-comment:5397F777E1B991075943586DB103CF5E -->', '<!-- azpr-note:5397f777e1b991075943586db103cf5e -->', `${commentMarker} and more`]) {
+    assert.equal(readable(`a\n\n${comment}\n\nb`), `a\n\n${comment}\n\nb`);
+  }
+});
+
+test('every line outside the summary table is shown to its last character: spaces at its end are a line break in Markdown', () => {
+  for (const text of ['one  \ntwo', 'one \ntwo\t\n\nthree   ', '- a point  \n  its second line', 'a\n  \nb']) assert.equal(readable(text), text, JSON.stringify(text));
+});
+
+test('a marker in an indented code block is text, also alone between blank lines', () => {
+  for (const indent of ['    ', '\t', '      ']) assert.equal(readable(`a\n\n${indent}${commentMarker}\n\nb`), `a\n\n${indent}${commentMarker}\n\nb`, JSON.stringify(indent));
+});
+
+test('a whole summary table quoted in fenced code is text, also after a blank line and with its delimiter row', () => {
+  for (const fence of ['```', '~~~~']) {
+    const quoted = `${fence}\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| x | &#96;y&#96; | z |\n${fence}`;
+    assert.equal(readable(quoted), quoted);
+  }
+});
+
+test('a word in capitals that other text follows is no receipt, and does not end its run', () => {
+  const note = `[AZPR ${RUN}] PREVIEW skipped: nothing to do.`;
+  assert.deepEqual(noticesOf([{ id: 'a', text: note }]).map(notice => [notice.kind, notice.run, notice.status]), [['NOTE', RUN, '']]);
+  const panel = buildPanel(host({ notices: [started(RUN, 'pr-review'), progress(RUN, 'Initial review: 2 session(s).'), note] }), CONVERSATION);
+  assert.deepEqual([panel.run, panel.status, panel.progress], [RUN, 'RUNNING', 'Initial review: 2 session(s).']);
+});
+
+test('a stage\'s state is what the runtime\'s own line says, not what an enclosed report or preview quotes', () => {
+  const quote = `Evidence, quoted from a log:\n\n- azpr-review-verifier: FAILED; session=${V}; model=x/y`;
+  const reviewed = [started(RUN, 'pr-review'), reviewReceipt({ report: quote })];
+  const previewed = [started(RUN, 'pr-review'), reviewReceipt(), started(COMMENT_RUN, 'pr-comment'), previewReceipt(quote)];
+  for (const notices of [reviewed, previewed]) {
+    const panel = buildPanel(host({ notices, sessions }), CONVERSATION, { known });
+    assert.deepEqual([panel.markdown, panel.rows.map(row => [row.id, row.state])], [quote, [[V, 'complete']]]);
+  }
+});
+
+test('a run\'s status is read from the beginning of a notice only: a notice that a queued report quotes is text', () => {
+  const report = queuedReport(RUN, `## PR Review Summary\n\nQuoted from a log:\n\n${started('12345678', 'pr-review')}\n[AZPR 12345678] PROGRESS — Initial review`);
+  assert.deepEqual(noticesOf([{ id: 'a', text: report }]), []);
+  const panel = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()], sessions, inboxes: { [V]: [report] } }), V, { known, read: noticesRead });
+  assert.deepEqual([panel.run, panel.status, panel.markdown], [RUN, 'COMPLETE', report]);
+});
+
+test('a session that the host has not loaded is looked up, and counted as deleted only once the server said that it is gone', () => {
+  const seen = known => { const { needs, deleted } = buildPanel(host({ notices: [started(RUN, 'pr-review'), reviewReceipt()] }), CONVERSATION, { known }); return [needs.toSorted(), deleted]; };
+  assert.deepEqual(seen({}), [[F1, F2, R1, V].toSorted(), 0]);
+  assert.deepEqual(seen({ [F1]: 'missing' }), [[F2, R1, V].toSorted(), 1]);
+});
+
+test('the report of the session on screen is shown for its own review where the notices name no document', () => {
+  // Of the review's notices only the first is there: its receipt, which names the report's session, is not.
+  const shown = run => { const panel = buildPanel(host({ notices: [started(run, 'pr-review')], sessions, inboxes: { [V]: [queuedReport()] } }), V, { read: noticesRead }); return [panel.run, panel.status, panel.markdown, panel.documentHead]; };
+  assert.deepEqual(shown(RUN), [RUN, 'RUNNING', queuedReport(), '']);
+  assert.deepEqual(shown('22222222'), ['22222222', 'RUNNING', '', ''], 'Not under another review.');
+});
+
+test('a run that reports progress is what the panel is about, also after another run started or a saved preview was shown again', () => {
+  const OTHER = '33333333', text = 'Initial review: 2 session(s).';
+  const shown = `[AZPR] Saved preview of review ${RUN}, planned 2026-11-16T08:30:00.000Z; no model or Azure DevOps request was made.\nNot published.\n\n<azpr_comment_data>\n## Preview of ${RUN}\n</azpr_comment_data>`;
+  const before = [started(RUN, 'pr-review'), reviewReceipt(), started(OTHER, 'pr-quick')];
+  for (const [since, about] of [[shown, RUN], [started(COMMENT_RUN, 'pr-check'), COMMENT_RUN]]) {
+    assert.equal(buildPanel(host({ notices: [...before, since] }), CONVERSATION).run, about);
+    const panel = buildPanel(host({ notices: [...before, since, progress(OTHER, text)] }), CONVERSATION);
+    assert.deepEqual([panel.run, panel.status, panel.progress, panel.markdown], [OTHER, 'RUNNING', text, ''], 'The run that progressed last is the subject.');
+  }
+});
+
+test('the reader reads every page of a session\'s notices, with no limit on their number', async () => {
+  const FULL = 12, h = readerHost(), done = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  h.last('inbox').resolve([]);
+  for (let page = 0; page <= FULL; page++) {
+    await settle();
+    const count = page < FULL ? 200 : 1;
+    h.last('delivered').resolve({ data: Array.from({ length: count }, (_, index) => toldMessage(`msg_${String(9999 - page * 200 - index).padStart(4, '0')}`, 'a notice')), cursor: { next: `older-${page + 1}` } });
+  }
+  await done;
+  assert.deepEqual(h.calls.filter(call => call.kind === 'delivered').map(call => call.page.cursor), [undefined, ...Array.from({ length: FULL }, (_, index) => `older-${index + 1}`)], 'Every page was asked for.');
+  assert.equal(new Set(h.reader.entries(CONVERSATION).map(entry => entry.id)).size, FULL * 200 + 1);
+  assert.deepEqual(h.reader.read(), { [`${CONVERSATION}:notices`]: true });
+});
+
+test('a read from before a reconnection that is answered with "not found" says nothing about the session', async () => {
+  const h = readerHost(), stale = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  const before = h.last('inbox');
+  h.reader.reconnected();
+  const fresh = h.reader.readInbox(CONVERSATION, 'notices', false);
+  await settle();
+  before.reject(goneError());
+  await stale;
+  assert.deepEqual(h.reader.known(), {}, 'The session is not marked as missing for the new connection.');
+  h.last('inbox').resolve([pendingItem('msg_1', 'after the gap')]);
+  await settle();
+  h.last('delivered')?.resolve([]);
+  await fresh;
+  assert.deepEqual([h.reader.entries(CONVERSATION).map(entry => entry.id), h.reader.read()], [['msg_1'], { [`${CONVERSATION}:notices`]: true }]);
+});
+
+test('a list of sessions from before a reconnection that fails does not have the conversation asked for again', async () => {
+  const h = readerHost(), stale = h.reader.discover(CONVERSATION), lists = () => h.calls.filter(call => call.kind === 'list').length;
+  await settle();
+  const before = h.last('list');
+  h.reader.reconnected();
+  void h.reader.discover(CONVERSATION);
+  await settle();
+  assert.equal(lists(), 2);
+  before.reject(networkError());
+  await stale;
+  void h.reader.discover(CONVERSATION);
+  await settle();
+  assert.equal(lists(), 2, 'The list asked for since the reconnection stands.');
+});
+
+test('in one of AZPR\'s own sessions without a report it is not said that there is no run until the conversation\'s notices were read', () => {
+  const source = host({ sessions: [privateSession(V, 'Severity rating', 'azpr-review-rating')] });
+  const unread = buildPanel(source, V), read = buildPanel(source, V, { read: { [`${CONVERSATION}:notices`]: true } });
+  assert.deepEqual([unread.run, unread.markdown, unread.notices, unread.loading], [undefined, '', { sessionID: CONVERSATION, token: 'notices' }, true]);
+  assert.deepEqual([read.run, read.markdown, read.notices, read.loading], [undefined, '', undefined, false]);
+});

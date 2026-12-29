@@ -936,3 +936,18 @@ test('two commits are compared: the two ends Azure DevOps names, whether or not 
   azure.state.fail.compare = () => azureError(403, 'UnauthorizedRequestException', 'TF401027: You need the Git GenericRead permission.');
   await assert.rejects(c.commitsCompared(r, snapshot, first, third), error => error.kind !== 'not-found');
 });
+
+test('a thread that was answered is reached by the second of its opening comment, in whichever order its comments are listed', () => {
+  const opener = { id: 1, parentCommentId: 0, content: 'A comment.', publishedDate: '2026-12-26T04:19:58.833Z' }, reply = { id: 2, parentCommentId: 1, content: 'A reply.', publishedDate: '2026-12-26T05:20:07Z' };
+  for (const comments of [[opener, reply], [reply, opener]]) {
+    assert.deepEqual(threadPlaces([{ id: 1, status: 'active', threadContext: null, comments }], new Set())(1), { posted: Date.UTC(2026, 11, 26, 4, 19, 58) / 1000 }, `Listed as ${comments.map(comment => comment.id)}.`);
+  }
+});
+
+test('a file is read without its byte order mark, so that a version with one and a version without read the same', async () => {
+  const text = 'first line\nsecond line\n', azure = fakeAzure({ files: ['/marked.cs', '/plain.cs'], sources: { '/marked.cs': `\uFEFF${text}`, '/plain.cs': text } });
+  const c = client(azure), r = run(), snapshot = await c.snapshot(r, target);
+  // The mark is in the file as Azure DevOps has it.
+  assert.equal((await c.fileBytes(r, snapshot, '/marked.cs', snapshot.head)).latin1, `\xEF\xBB\xBF${text}`);
+  for (const path of ['/marked.cs', '/plain.cs']) assert.equal((await c.readFile(r, snapshot, path, snapshot.head)).text, text, `${path} is read without a byte order mark.`);
+});

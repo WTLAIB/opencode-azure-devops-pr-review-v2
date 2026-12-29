@@ -1,5 +1,6 @@
 // Fails where a file of src/ does what the design leaves to one place alone: who judges a saved review's method, who
-// writes a review's record, the settings or a comment, and what the setup dialogs may reach. Each rule below says what
+// writes a review's record, the settings or a comment, what the setup dialogs may reach, and where the terminal view
+// reads a session from the server. Each rule below says what
 // it holds, and names every exception with its reason. It reads the syntax tree, with the Babel that compiles the
 // terminal panel, so neither formatting nor an alias (`const { save } = store`) passes it. Used by `npm run check`;
 // tests/check-rules.test.mjs gives each rule sources that break it.
@@ -300,6 +301,34 @@ function setupDialogs(files, report) {
   }
 }
 
+/** The terminal view reads a session from the server only in the functions it hands to `createReader`. */
+function viewReads(files, report) {
+  const instead = 'the view reads a session from the server only in the functions it hands to createReader (src/tui-model.mjs), which orders their answers and whose tests hold their races';
+  // Of the host's client the view itself uses the command that a step sends and the RPC of the setup.
+  const own = ['session.command', 'rpc'];
+  for (const file of files) {
+    if (file.name !== 'src/tui-view.jsx') continue;
+    const say = (path, name) => {
+      if (!path.findParent(at => isCall(at) && at.get('callee').isIdentifier({ name: 'createReader' }))) report(file, path, `${name} is used outside createReader: ${instead}`);
+    };
+    const member = path => {
+      const name = nameOf(path.node.property, path.node.computed);
+      // The host's own reading of a session from the server; its models and providers are no part of a session.
+      if (name === 'sync' && chain(path.get('object')).includes('session')) say(path, 'session.sync');
+      if (name !== 'client') return;
+      // Taken as a whole, or as a part with several requests, it is not known what is asked: that counts as a reading.
+      const used = [];
+      for (let at = path; isMember(at.parentPath) && at.key === 'object'; at = at.parentPath) used.push(nameOf(at.parent.property, at.parent.computed));
+      if (!own.includes(used.join('.'))) say(path, ['client', ...used].join('.'));
+    };
+    babel.traverse(file.ast, { MemberExpression: member, OptionalMemberExpression: member,
+      ObjectProperty(path) {
+        const name = nameOf(path.node.key, path.node.computed);
+        if (path.parentPath.isObjectPattern() && ['client', 'sync'].includes(name)) say(path, `{ ${name} }`);
+      } });
+  }
+}
+
 /** The one request that changes something in Azure DevOps creates a thread: no comment on a PR is changed or answered. */
 function azureMethods(files, report) {
   const instead = 'AZPR creates threads and changes or answers no comment on a PR';
@@ -390,7 +419,7 @@ function noticeBlocks(files, report) {
   }
 }
 
-export const RULES = { methodKind, reviewWrites, setupWrites, setupDialogs, azureMethods, sinceCommand, noticeBlocks };
+export const RULES = { methodKind, reviewWrites, setupWrites, setupDialogs, viewReads, azureMethods, sinceCommand, noticeBlocks };
 
 const parsed = new Map();
 /** The syntax tree of a file, read once however many rules ask for it. */

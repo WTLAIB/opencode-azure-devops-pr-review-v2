@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import {
   evaluatePlanPage, assemblePlan, inlineMarker, summaryMarker, normalizeTitle, restoreAnchor, publicationItems,
   publishableFindings, reviewMethod, repeatProblems, placeOf, evaluateGrouping, groupingRepairPrompt,
@@ -1629,4 +1631,88 @@ test('separate comments of one listed group stay separate also where their texts
   { review: r, assigned: publishableFindings(r), repeats: [['F-1', 'F-2', 'F-3']], sources: shown });
   assert.deepEqual(issues, []);
   assert.deepEqual(result.comments.map(c => [c.findingId, c.findingIds, c.otherPlaces]), [['F-1', undefined, undefined], ['F-2', undefined, undefined], ['F-3', undefined, undefined]], 'The runtime combines nothing by itself.');
+});
+
+test('the word of a review\'s preview and adjustments is the same in another process: it is made of nothing but the review\'s record', () => {
+  const record = { ...review([finding('F-1'), finding('R-2', 'medium')]), plan: { summary: null, comments: [], skipped: [] }, planCreatedAt: '2026-11-19T01:02:03.004Z',
+    adjustments: { excluded: ['F-1'], severity: { 'R-2': 'low' } } };
+  const source = new URL('../src/comments.mjs', import.meta.url).href;
+  const code = `import { commentToken } from ${JSON.stringify(source)}; process.stdout.write(commentToken(${JSON.stringify(record)}));`;
+  // Another process, started later, in another directory and with nothing of this one's environment.
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', cwd: tmpdir(), env: {} });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, commentToken(record), 'the word of one record is the same after a restart');
+});
+
+test('a partly fixed finding is planned and listed at the place it has now, not where it was first reported', () => {
+  const r = sinceReview([finding('F-1')], { carried: ['F-1'], checks: { 'F-1': { state: 'partly', reason: 'One of two is corrected.', remains: 'close() still drops the guard.' } } });
+  r.final.dispositions[0].origin.location = 'head:/src/b.ts:9';
+  assert.equal(publishableFindings(r)[0].location, 'head:/src/a.ts:2', 'the place is that of the finding now');
+  const row = assemblePlan(r, []).summary.content.split('\n').find(line => line.includes('still drops the guard'));
+  assert.match(row, /\/src\/a\.ts:2/);
+  assert.doesNotMatch(row, /\/src\/b\.ts/);
+});
+
+test('a finding that cannot carry an inline comment stays in the summary that is posted', () => {
+  const r = sinceReview([finding('F-1'), finding('F-2', 'high', { location: 'head:/src/b.ts' })], { carried: ['F-2'], checks: { 'F-2': { state: 'partly', reason: 'One of two is corrected.', remains: 'close() still drops the guard.' } } });
+  r.final.dispositions[1].inline = false;
+  const { result, issues } = evaluatePlanPage(answer([comment(), comment({ findingId: 'F-2' })]), { review: r, assigned: publishableFindings(r) });
+  assert.deepEqual([issues, result.comments.map(c => c.findingId), result.skipped.map(s => s.findingId)], [[], ['F-1'], ['F-2']]);
+  const { content } = assemblePlan(r, [result]).summary;
+  assert.match(content, /Defect F-1/);
+  assert.match(content, /^\|.*close\(\) still drops the guard\..*\/src\/b\.ts.*\|$/m, 'the summary has a row for it');
+});
+
+/** A review whose summary row of F-2 names F-7, a finding that left before it, planned with the adjustments given. */
+const namingRetired = adjustments => {
+  const retired = [{ id: 'F-7', review: '1234abcd', status: 'REPORTED', reason: 'changed', severity: 'high', location: '/src/a.ts:9', summary: 'Gone.' }];
+  const r = { ...sinceReview([finding('F-1'), finding('F-2', 'low', { summary: 'Still open after the F-7 guard went' })], { carried: ['F-1', 'F-2'], since: { retired } }), adjustments };
+  return { ...r, plan: assemblePlan(r, [page()]) };
+};
+const heldForNaming = ['the PR summary names F-7 (in the summary row of F-2)'];
+
+test('excluding the finding whose text names a retired one lifts the hold, and the rest of the review can be posted', () => {
+  assert.deepEqual(retiredReferences(namingRetired({ excluded: [], severity: {} })), heldForNaming);
+  const without = namingRetired({ excluded: ['F-2'], severity: {} });
+  assert.match(without.plan.summary.content, /Defect F-1/);
+  assert.deepEqual(retiredReferences(without), [], 'the text went with its finding, and the hold with it');
+});
+
+test('a level that a person sets does not lift the hold of a text that names a retired finding', () => {
+  for (const severity of [{ 'F-2': 'high' }, { 'F-1': 'low' }]) assert.deepEqual(retiredReferences(namingRetired({ excluded: [], severity })), heldForNaming, `the hold lasts with ${JSON.stringify(severity)}`);
+});
+
+test('nothing of what the wrap-up knows is posted: the PR gets the same summary and comments whatever the record says of the list, the open comments and unchanged code', () => {
+  const findings = [finding('F-1'), finding('F-2', 'medium', { location: 'head:/src/a.ts:4' })];
+  const pages = [page({ comments: [comment(), comment({ findingId: 'F-2', severity: 'medium', startLine: 4, endLine: 4, anchor: 'line four', body: '🟡 medium: Other defect\n\nBody.' })] })];
+  for (const outputLanguage of ['en', 'zh-TW', 'zh-CN']) {
+    const plain = { ...sinceReview(findings, { carried: ['F-1'] }), outputLanguage }, bare = assemblePlan(plain, pages);
+    assert.equal(bare.comments.length, 2);
+    for (const openComments of [{ threads: [{ thread: 41, findings: ['F-8'] }, { thread: 42, findings: ['F-9'] }] }, { error: 'The threads ended with HTTP 503.' }]) for (const listWhole of [true, false]) {
+      const known = assemblePlan({ ...plain, final: { ...plain.final, listWhole, openComments, dispositions: plain.final.dispositions.map(one => ({ ...one, unchangedCode: head })) } }, pages);
+      assert.deepEqual(known.summary, bare.summary, 'The summary says something of the wrap-up, such as the comments that can be closed.');
+      assert.deepEqual(known.comments, bare.comments, 'A comment says something of the wrap-up, such as that its code is unchanged.');
+    }
+  }
+});
+
+test('the PR is told no state of an earlier finding: the summary and the comments are the same whether findings were found fixed, still there or not settled', () => {
+  const findings = [finding('F-1'), finding('F-2'), finding('F-3')], pages = [page({ comments: [comment()], summaryDetails: '### Details' })];
+  // Two findings that left as fixed, as the record keeps them.
+  const retired = ['F-8', 'F-9'].map(id => ({ id, review: '1234abcd', status: 'REPORTED', reason: 'fixed', severity: 'high', location: '/src/a.ts:9', summary: 'Gone.', check: { reason: 'The guard is back.', evidence: ['head:/src/a.ts:1'] } }));
+  const planned = (outputLanguage, state, fixed) => {
+    const checks = Object.fromEntries(['F-1', 'F-2'].map(id => [id, { state, reason: `Judged ${state}.` }]));
+    const r = sinceReview(findings, { carried: ['F-1', 'F-2'], checks, since: { retired: retired.slice(0, fixed),
+      findings: { open: state === 'open' ? 2 : 0, partly: 0, unclear: state === 'unclear' ? 2 : 0, fixed, new: 1 } } });
+    return assemblePlan({ ...r, outputLanguage }, pages);
+  };
+  for (const language of ['en', 'zh-TW', 'zh-CN']) {
+    const bare = planned(language, 'open', 0);
+    assert.equal(bare.comments.length, 1);
+    for (const [state, fixed] of [['open', 1], ['open', 2], ['unclear', 0], ['unclear', 2]]) {
+      const told = planned(language, state, fixed);
+      assert.equal(told.summary.content, bare.summary.content, `The PR summary says a finding's state (${language}, ${state}, ${fixed} fixed).`);
+      assert.deepEqual(told.comments, bare.comments, `A comment says a finding's state (${language}, ${state}, ${fixed} fixed).`);
+    }
+  }
 });

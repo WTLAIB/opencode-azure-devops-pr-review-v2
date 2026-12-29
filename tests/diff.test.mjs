@@ -311,3 +311,18 @@ test('a read that fails for another reason rejects, for every range of that file
   const plain = reader({ 'x /a': new Error('boom') });
   await assert.rejects(rangeMapper(plain.read, 'x', 'y')('/a', 1, 1), /boom/);
 });
+
+test('the comparison of two versions stops at the same number of edits as the diff a session is shown', () => {
+  // Every line differs but two in the middle, which changed places: a diff within its limit keeps one of the two and
+  // shows the other as moved; past the limit it shows the whole middle as replaced, and neither is known to have changed.
+  const long = (side, count, middle) => [...Array.from({ length: count }, (_, i) => `${side} ${i}`), ...middle, ...Array.from({ length: count }, (_, i) => `${side} ${i + count}`)];
+  const stopped = [];
+  for (const count of [400, 499, 500, 501, 750]) {
+    const before = long('old', count, ['guard', 'step']), after = long('new', count, ['step', 'guard']);
+    const whole = !diffLines(before, after).some(op => op.kind === '='), { removed, added } = changedLines(before, after);
+    const moved = [removed, added].map(lines => [count + 1, count + 2].filter(line => lines.has(line)).length);
+    assert.deepEqual(moved, whole ? [0, 0] : [1, 1], `${4 * count + 2} edits: the diff ${whole ? 'stopped' : 'did not stop'} at its limit.`);
+    stopped.push(whole);
+  }
+  assert.deepEqual([stopped[0], stopped.at(-1)], [false, true], 'The versions stand on both sides of the limit.');
+});

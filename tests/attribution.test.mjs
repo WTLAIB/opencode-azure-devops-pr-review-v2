@@ -1406,3 +1406,67 @@ test('a receipt says nothing of a list of changes that could not be read: Azure 
     ['Source notice: the PR source moved during the review (bbbbbbbbbbbb → cccccccccccc); the report describes bbbbbbbbbbbb.'], 'The notice names the two commits and nothing else.');
   assert.doesNotMatch(text, /TF401179|87654321/);
 });
+
+const sinceReport = (rows, { retired = [], language = 'en', ...extra } = {}) => renderFinalReport(final('COMPLETE', { method: sinceMethod({ retired }), dispositions: rows, ...extra }), language);
+/** One section of a report, from its heading to the next heading of its level; '' where the report has none. */
+const reportSection = (report, heading) => {
+  const from = report.indexOf(`\n## ${heading}\n`), to = report.indexOf('\n## ', from + 1);
+  return from < 0 ? '' : report.slice(from + 1, to < 0 ? undefined : to).trimEnd();
+};
+const unheldRows = report => reportSection(report, 'Other findings this review does not hold').split('\n').filter(line => line.startsWith('- '));
+const fixedRow = (id, review) => ({ id, review, status: 'REPORTED', reason: 'fixed', severity: 'low', location: 'head:/src/old.ts:4', summary: `Old defect ${id}`, check: { reason: `${id} is corrected.`, evidence: ['head:/src/a.ts:7'] } });
+/** An earlier finding in which a model wrote a state and an origin of its own, which are not its row's. */
+const claimingRow = (id, check) => {
+  const row = earlier(id, 'high', { check });
+  return { ...row, finding: { ...row.finding, check: { state: 'fixed', reason: 'The model says so.', evidence: ['base:/src/m.ts:1'] }, origin: { review: '9999ffff', commit: 'f'.repeat(40), location: 'head:/src/m.ts:1' } } };
+};
+const claimingRows = () => [claimingRow('F-1', { state: 'open', reason: 'Read as open.' }), claimingRow('F-2', { state: 'partly', reason: 'Read as partly.', remains: 'One caller.', evidence: ['base:/src/a.ts:2'] })];
+
+test('a finding that an earlier round found fixed is listed where the report names it: only the fixed ones of the section on earlier findings are left out', () => {
+  const report = sinceReport([reported('F-9')], { report: 'The same cause as F-30 and F-31.', retired: [fixedRow('F-30', '0000aaaa'), fixedRow('F-31', 'abcd1234')] });
+  assert.deepEqual(unheldRows(report), ['- **F-30** (low, `head:/src/old.ts:4`) — Old defect F-30: a check found it fixed (it left the findings before this review; a text of this review still names it)'], 'a finding fixed in an earlier round has its row');
+  assert.match(reportSection(report, 'Earlier findings'), /### Fixed: 1\n\n- \*\*F-31\*\*/, 'The other one is listed there.');
+});
+
+test('a retired finding that only the scope section of a report names is listed: by the title of the PR, by a changed file or by another path', () => {
+  const retired = [{ id: 'F-5', review: '0000aaaa', status: 'REPORTED', reason: 'gone', summary: 'Old defect' }], { snapshot } = final();
+  assert.deepEqual(unheldRows(sinceReport([reported('F-9')], { retired })), [], 'Nothing names it.');
+  for (const [name, extra] of [['the title', { snapshot: { ...snapshot, title: 'Corrects F-5' } }], ['a changed file', { snapshot: { ...snapshot, files: ['/src/a.ts', '/docs/F-5.md'] } }],
+    ['a path outside the list', { discoveredFiles: ['/docs/F-5.md'] }]]) {
+    assert.deepEqual(unheldRows(sinceReport([reported('F-9')], { retired, ...extra })).map(line => line.slice(0, 9)), ['- **F-5**'], `${name} names it`);
+  }
+});
+
+test('the section on earlier findings takes state, reason and origin from a finding\'s row, never from fields a model wrote in the finding', () => {
+  assert.deepEqual(reportSection(sinceReport(claimingRows()), 'Earlier findings').split('\n').slice(4), [
+    '### Still there: 1', '', '- **F-1** (high, `head:/src/a.ts:3`) — Defect F-1', '  - The check\'s reason: Read as open.', '',
+    '### Partly fixed: 1', '', '- **F-2** (high, `head:/src/a.ts:3`) — Defect F-2', '  - What is left: One caller.', '  - The check\'s reason: Read as partly.', '  - Corrected at: `/src/a.ts:2` (in `cccccccccccc`, gone now)',
+  ], 'the section says what the rows say');
+});
+
+test('the line under an earlier finding takes its state and origin from the finding\'s row, never from fields a model wrote in the finding', () => {
+  assert.deepEqual(sinceReport(claimingRows()).split('\n').filter(line => line.startsWith('**Earlier finding:**')), [
+    '**Earlier finding:** still there, reported in review abcd1234 of `cccccccccccc`.',
+    '**Earlier finding:** partly fixed, reported in review abcd1234 of `cccccccccccc`. What is left: One caller.',
+  ], 'the line says what the row says');
+});
+
+test('a field named check that a model wrote in a finding is printed like any other field, in a draft and in a report', () => {
+  const extra = { check: { state: 'fixed' } }, printed = `\n\n\`\`\`json\n${JSON.stringify(extra, null, 2)}\n\`\`\``;
+  const draft = renderIncompleteDraft([{ role: 'azpr-review-reviewer', status: 'COMPLETE', sessionID: 's1', model: 'p/a', label: 'pass 1/1 shard 1/1',
+    result: { report: 'r', coverage: { gaps: [] }, findings: [{ ...finding('F-1'), ...extra }] } }], 'Stopped.', 'en');
+  assert.ok(draft.endsWith(printed), 'the draft prints the field');
+  const row = reported('F-1');
+  assert.ok(renderFinalReport(final('COMPLETE', { dispositions: [{ ...row, finding: { ...row.finding, ...extra } }] }), 'en').includes(printed), 'the report prints the field');
+});
+
+test('the section on earlier findings says in Simplified Chinese too that a model judged, that nothing was run and that nothing verified it', () => {
+  const section = reportSection(sinceReport([earlier('F-1')], { retired: [fixedRow('F-31', 'abcd1234')], language: 'zh-CN' }), '先前的发现');
+  assert.equal(section.split('\n')[2], '这些状态为模型阅读代码后的判断：此项检查未运行代码，也没有另外的验证。对于修复，AZPR 仅确认其指出的行确实有变动。', 'the section begins with whose word the states are');
+});
+
+test('the section on earlier findings says whose word "fixed" is also where every earlier finding is fixed', () => {
+  const section = reportSection(sinceReport([reported('F-9')], { retired: [fixedRow('F-31', 'abcd1234')] }), 'Earlier findings');
+  assert.deepEqual(section.split('\n').filter(line => line.startsWith('###')), ['### Fixed: 1']);
+  assert.equal(section.split('\n')[2], 'These states are a model\'s reading of the code: the check ran no code, and nothing verified it. For a correction, AZPR confirmed only that lines the check names changed.', 'the section begins with whose word the states are');
+});

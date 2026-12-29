@@ -2537,3 +2537,430 @@ test('a load of the plugin waits for the one that writes the settings file, and 
   assert.deepEqual(withMissingSettings(JSON.parse(await readFile(f.path, 'utf8'))).added, [], 'The load gave way at once to the one that wrote.');
   assert.match(await checkReport(f), /\| Settings \| ok \| \d+ setting\(s\) the settings file left out were added to it when AZPR loaded/);
 });
+
+// Complete settings with these values under `azure`, in use from the start.
+async function loadedWith(t, f, azure) {
+  await writeSettingsFile(f, settingsText(withMissingSettings({ ...minimalSettings(f), azure: { organization: 'fixture', pat: '', patFile: '', ...azure } }).settings));
+  t.after(await f.setup({ environment: environmentOf(f) }));
+}
+
+test('/pr-setup with options never writes the PAT file: a first setup, a replacement and a single option leave it as the person made it', async t => {
+  const f = await fixture(t), environment = environmentOf(f);
+  // As an editor saves it: with a final newline, which the token is read without.
+  await writeFile(f.pat, `${FAKE_PAT}\n`, { mode: 0o600 });
+  const look = async () => { const { ino, mtimeNs } = await lstat(f.pat, { bigint: true }); return { text: await readFile(f.pat, 'utf8'), ino, mtimeNs }; };
+  const before = await look();
+  for (const [what, options] of [['a first setup', f.args], ['--replace that names the file', { ...f.args, '--replace': true }],
+    ['--replace that keeps the file', { '--organization': 'elsewhere', '--model': 'fixture/model', '--replace': true }], ['a single option', { '--language': 'ja' }]]) {
+    assert.equal((await saveSetup(f.context, f.path, options, environment)).patFile, f.pat, what);
+    assert.deepEqual(await look(), before, `${what} wrote the person's PAT file.`);
+  }
+});
+
+test('/pr-setup --replace with another --pat-file leaves the earlier PAT file where it is', async t => {
+  const f = await fixture(t), other = join(f.root, 'other pat file');
+  await writeFile(other, NEW_TOKEN, { mode: 0o600 });
+  await saveSetup(f.context, f.path, f.args);
+  await saveSetup(f.context, f.path, { ...f.args, '--pat-file': other, '--replace': true });
+  assert.equal(JSON.parse(await readFile(f.path, 'utf8')).azure.patFile, other);
+  assert.equal(await readFile(f.pat, 'utf8').catch(error => error.code), FAKE_PAT, 'The earlier PAT file was taken away or changed.');
+});
+
+test('a token that the settings hold themselves does not pass to another organization either', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { pat: FAKE_PAT });
+  const before = await readFile(f.path, 'utf8');
+  assert.deepEqual(await f.rpc.handlers.save({ changes: { organization: 'elsewhere' } }),
+    { ok: false, problem: 'The saved token was saved for the organization "fixture". Another organization needs a token of its own: enter it together with the organization.' });
+  assert.equal(await readFile(f.path, 'utf8'), before);
+});
+
+test('a token that comes with another organization is refused when it was checked for a different one', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { patFile: f.pat });
+  const before = await readFile(f.path, 'utf8'), files = await readdir(f.root);
+  assert.deepEqual(await f.rpc.handlers.save({ changes: { organization: 'elsewhere' }, token: NEW_TOKEN, organization: 'fixture' }),
+    { ok: false, problem: 'The token was checked for the organization "fixture", but the settings name "elsewhere" now. Nothing was saved; run /pr-setup again.' });
+  assert.deepEqual([await readFile(f.path, 'utf8'), await readFile(f.pat, 'utf8'), await readdir(f.root)], [before, FAKE_PAT, files], 'A refused token was written.');
+});
+
+test('a new token also replaces a token file that others may read, which is owner-only afterwards', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { patFile: f.pat });
+  await chmod(f.pat, 0o644);
+  assert.equal((await f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture' })).ok, true);
+  assert.deepEqual([JSON.parse(await readFile(f.path, 'utf8')).azure.patFile, await readFile(f.pat, 'utf8'), await mode(f.pat)], [f.pat, NEW_TOKEN, 0o600],
+    'The exposed token file was left as it was.');
+});
+
+test('/pr-setup alone is marked for the dialogs also while usable settings are loaded', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { patFile: f.pat });
+  assert.equal((await f.rpc.handlers.status({})).state, 'ready');
+  await f.invoke('pr-setup', '');
+  assert.deepEqual(f.notices.at(-1).metadata, { azpr: { setup: true } });
+});
+
+test('the notice of a refused /pr-setup option is not marked: no dialog opens over what it says', async t => {
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  for (const [options, problem] of [['--language zh-TW', /^\[AZPR\] There are no settings yet\./], ['--token abc', /^\[AZPR\] Unknown or repeated setup option\./], ['--language', /^\[AZPR\] A setup option needs a value\./]]) {
+    assert.match(await f.invoke('pr-setup', options), problem);
+    assert.equal(f.notices.at(-1).metadata, undefined, `The refusal of ${options} was marked.`);
+  }
+});
+
+test('the check of the saved token uses the one the settings hold themselves when they name no token file', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { pat: NEW_TOKEN });
+  f.azure.state.pat = NEW_TOKEN;
+  assert.equal(rowsOf(await f.rpc.handlers.status({})).token.saved, true);
+  assert.deepEqual(await f.rpc.handlers.check({ organization: 'fixture' }), { ok: true, organization: 'fixture' });
+  assert.equal(f.azure.state.calls.length, 1);
+});
+
+test('the saved token is the one in the token file where the settings also hold one themselves', async t => {
+  const f = await fixture(t);
+  await loadedWith(t, f, { pat: NEW_TOKEN, patFile: f.pat });
+  assert.ok(rowsOf(await f.rpc.handlers.status({})).token.description.endsWith(` The saved token is in ${f.pat}.`));
+  // The fake service accepts the token of the file alone.
+  f.azure.state.pat = FAKE_PAT;
+  assert.deepEqual(await f.rpc.handlers.check({ organization: 'fixture' }), { ok: true, organization: 'fixture' }, 'The check sent the token of azure.pat.');
+});
+
+test('the settings never name another organization with the earlier token file, also not between two writes of one save', async t => {
+  const f = await fixture(t), pairs = [];
+  await loadedWith(t, f, { patFile: f.pat });
+  // Every text that is put in the place of the settings file, by whichever call.
+  const watch = name => replaced(t, fsPromises, name, original => async (from, to, ...rest) => {
+    const result = await original(from, to, ...rest);
+    if (String(to) === f.path) { const { organization, patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure; pairs.push([organization, patFile]); }
+    return result;
+  });
+  const restore = ['link', 'rename'].map(watch);
+  try { assert.equal((await f.rpc.handlers.save({ changes: { organization: 'elsewhere' }, token: NEW_TOKEN })).ok, true); } finally { restore.forEach(put => put()); }
+  assert.deepEqual(pairs, [['elsewhere', join(f.root, 'pat-elsewhere')]], 'Organization and token file were not switched in one write.');
+});
+
+/** The fixture with settings that are saved and loaded: its organization is "fixture", its token FAKE_PAT in `f.pat`. */
+async function loadedFixture(t, extra = {}) {
+  const f = await fixture(t);
+  await saveSetup(f.context, f.path, f.args);
+  t.after(await f.setup({ environment: environmentOf(f), ...extra }));
+  return f;
+}
+
+test('a new token file that was made stays, and the save is reported as done, when its temporary file cannot be removed', async t => {
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  const { result, failed } = await withFailingUnlink(t, path => /\/azpr\/pat\.[0-9a-f-]+\.tmp$/.test(path),
+    () => f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }));
+  assert.equal(failed, 1, 'The cleanup failed after the token file was made.');
+  assert.deepEqual([result.ok, result.problem, result.status?.state], [true, undefined, 'ready'], 'A token file that was made was reported as failed.');
+  const { organization, patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure;
+  assert.deepEqual([organization, await readFile(patFile, 'utf8')], ['fixture', FAKE_PAT]);
+});
+
+test('a save is reported as done when the setup lock cannot be removed after it', async t => {
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  const { result, failed } = await withFailingUnlink(t, path => path === `${f.path}.setup.lock`,
+    () => f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }));
+  assert.equal(failed, 1, 'The lock could not be removed.');
+  assert.deepEqual([result.ok, result.problem, result.status?.state], [true, undefined, 'ready'], 'A save that took place was reported as failed for its lock.');
+  const { organization, patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure;
+  assert.deepEqual([organization, await readFile(patFile, 'utf8')], ['fixture', FAKE_PAT]);
+});
+
+test('whoever reads the settings and the token file they name at any step of a save has the token of that organization', async t => {
+  const f = await loadedFixture(t), pairs = new Set();
+  const look = async () => {
+    const { organization, patFile } = JSON.parse(await readFile(f.path, 'utf8')).azure;
+    pairs.add(`${organization}: ${await readFile(patFile, 'utf8').catch(error => error.code)}`);
+  };
+  // Before and after everything the save does to a file.
+  const restore = ['open', 'link', 'rename', 'unlink'].map(name => replaced(t, fsPromises, name, original => async (...args) => {
+    await look();
+    try { return await original(...args); } finally { await look(); }
+  }));
+  try { assert.equal((await f.rpc.handlers.save({ changes: { organization: 'elsewhere' }, token: NEW_TOKEN })).ok, true); }
+  finally { restore.forEach(put => put()); }
+  assert.deepEqual([...pairs], [`fixture: ${FAKE_PAT}`, `elsewhere: ${NEW_TOKEN}`], 'A reader during the save had one organization with the token of another.');
+});
+
+test('another organization and the name of its token file are put into the settings file by one write', async t => {
+  const f = await loadedFixture(t), writes = [];
+  const restore = replaced(t, fsPromises, 'rename', rename => async (from, to) => {
+    await rename(from, to);
+    if (String(to) === f.path) writes.push(JSON.parse(await readFile(f.path, 'utf8')).azure);
+  });
+  try { assert.equal((await f.rpc.handlers.save({ changes: { organization: 'elsewhere' }, token: NEW_TOKEN })).ok, true); } finally { restore(); }
+  assert.deepEqual(writes.map(azure => [azure.organization, azure.patFile]), [['elsewhere', join(f.root, 'pat-elsewhere')]], 'The settings file was not written exactly once, with both.');
+});
+
+test('an access check that gets no answer in time says so, and offers the proxy', async t => {
+  // A network that never answers: the request ends only when the check gives it up.
+  const fetch = (_url, init) => new Promise((_resolve, reject) => { init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }); });
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f), fetch, checkTimeoutMs: 20 }));
+  const { check } = f.rpc.handlers;
+  assert.deepEqual(await check({ organization: 'fixture', token: FAKE_PAT }),
+    { ok: false, fix: 'proxy', problem: 'Azure DevOps did not answer within 20 seconds. This network may need a proxy.' });
+  assert.deepEqual(await check({ organization: 'fixture', token: FAKE_PAT, proxy: 'http://proxy.example:8080' }),
+    { ok: false, fix: 'proxy', problem: 'Azure DevOps did not answer within 20 seconds.' }, 'With a proxy, none is suggested.');
+});
+
+test('/pr-setup takes the options of a first setup and one for each row of the dialogs, and no other', async t => {
+  const f = await loadedFixture(t);
+  // An option has to be written somewhere in the source to be taken: each word there that looks like one is tried.
+  const words = [...new Set((await readFile(new URL('../src/setup.mjs', import.meta.url), 'utf8')).match(/--[a-z][a-z-]*/g))];
+  const taken = words.filter(word => {
+    try { return parseSetupArguments(word) !== null; } catch (error) { return !error.message.includes('Unknown or repeated setup option'); }
+  });
+  const listed = (await f.invoke('pr-setup', '--help')).match(/ is changed without --replace: (.+?)\. A model takes /)[1].match(/--[a-z-]+/g);
+  assert.deepEqual(taken.sort(), ['--organization', '--model', '--pat-file', '--replace', ...listed].sort(), 'An option is taken that no row has.');
+  const rows = (await f.rpc.handlers.status({})).rows.filter(row => !['organization', 'token'].includes(row.id));
+  assert.equal(listed.length, rows.length, 'Every other row has its option.');
+});
+
+test('the dialogs\' server part checks and saves no setting that is not one of its rows', async t => {
+  const f = await loadedFixture(t), { status, validate, save } = f.rpc.handlers;
+  const before = await readFile(f.path, 'utf8'), rows = (await status({})).rows.map(row => row.id);
+  const names = value => value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).flatMap(([name, inner]) => [name, ...names(inner)]) : [];
+  const others = [...new Set(names(JSON.parse(before)))].filter(name => !rows.includes(name));
+  for (const name of ['concurrency', 'callTimeoutSeconds', 'archiveMegabytes', 'verifyTls', 'patFile', 'enabled']) assert.ok(others.includes(name), name);
+  for (const name of others) for (const [method, handler] of Object.entries({ validate, save })) {
+    assert.deepEqual(await handler({ changes: { [name]: '7' } }), { ok: false, fix: '', problem: 'Setup does not know one of the settings it was given.' }, `${method} took ${name}, which is no row`);
+  }
+  assert.equal(await readFile(f.path, 'utf8'), before);
+});
+
+test('an option of /pr-setup takes and refuses the same answers as the dialog of its row, and saves the same', async t => {
+  const f = await loadedFixture(t), base = await readFile(f.path, 'utf8'), ca = join(f.root, 'ca.pem');
+  await writeFile(ca, TEST_CA);
+  const words = ['on', 'off', 'yes', 'no', 'true', 'false', 'ON', 'Off', '1', '0', ' on ', '', 'none'], models = ['fixture/model', 'fixture/model*3', 'fixture/model*5', 'fixture/absent', ...words];
+  const table = { proxy: ['--proxy', ['http://proxy.example:8080', 'proxy.example', ...words]], caFile: ['--ca-file', [ca, 'relative.pem', ...words]],
+    reviewModel: ['--review-model', models], quickModel: ['--quick-model', models], deepModel: ['--deep-model', models], language: ['--language', ['ja', 'Traditional Chinese', ...words]],
+    afterReview: ['--after-review', ['publish', 'Publish', ...words]], report: ['--report', ['full', 'Full', ...words]], progress: ['--progress', words], panel: ['--panel', ['manual', 'auto', ...words]], debug: ['--debug', words] };
+  assert.deepEqual(Object.keys(table), (await f.rpc.handlers.status({})).rows.map(row => row.id).filter(id => !['organization', 'token'].includes(id)), 'Every row with an option of its own is tried.');
+  // What each way leaves in the settings file, or says instead.
+  const outcome = async work => {
+    await writeFile(f.path, base);
+    const problem = await work();
+    return problem ?? await readFile(f.path, 'utf8');
+  };
+  for (const [id, [flag, answers]] of Object.entries(table)) for (const answer of answers) {
+    const dialog = await outcome(async () => (await f.rpc.handlers.save({ changes: { [id]: answer } })).problem);
+    const option = await outcome(() => saveSetup(f.context, f.path, parseSetupArguments(`${flag} "${answer}"`)).then(() => undefined, error => error.message.replace('[AZPR] ', '')));
+    assert.equal(option, dialog, `${flag} "${answer}" is not what the dialog of ${id} makes of it`);
+  }
+});
+
+test('a token file is replaced as a whole: who has it open still reads the old token', async t => {
+  const f = await loadedFixture(t), reader = await fsPromises.open(f.pat, 'r');
+  try {
+    assert.equal((await f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture' })).ok, true);
+    assert.equal(await readFile(f.pat, 'utf8'), NEW_TOKEN);
+    assert.equal(await reader.readFile('utf8'), FAKE_PAT, 'The token was written into the file that was there instead of putting a whole one in its place.');
+  } finally { await reader.close(); }
+});
+
+test('a token file that others could read is owner-only once its token is replaced', async t => {
+  const f = await loadedFixture(t);
+  for (const [open, token] of [[0o644, NEW_TOKEN], [0o640, FAKE_PAT]]) {
+    await chmod(f.pat, open);
+    assert.equal((await f.rpc.handlers.save({ token, organization: 'fixture' })).ok, true);
+    assert.deepEqual([await readFile(f.pat, 'utf8'), await mode(f.pat)], [token, 0o600], 'The new token file kept the mode of the old one.');
+  }
+});
+
+test('a token file of another user is not replaced', async t => {
+  const f = await loadedFixture(t);
+  // Only this file looks foreign: its directory and the settings file stay the user's own.
+  let looked = 0;
+  const restore = replaced(t, fsPromises, 'lstat', lstat => async (path, ...rest) => {
+    const info = await lstat(path, ...rest);
+    if (String(path) === f.pat) { looked++; info.uid += 1; }
+    return info;
+  });
+  let result;
+  try { result = await f.rpc.handlers.save({ token: NEW_TOKEN, organization: 'fixture' }); } finally { restore(); }
+  assert.ok(looked > 0);
+  assert.deepEqual([result.ok, result.problem], [false, 'The token file must be a regular file owned by you, without hard links; it was left as it is.'], 'The token file\'s owner was not looked at.');
+  assert.equal(await readFile(f.pat, 'utf8'), FAKE_PAT);
+});
+
+const foreignCommand = name => ({ name, description: 'Another plugin\'s command', async execute() {} });
+const everyCommand = ['pr-setup', ...Object.keys(COMMANDS)].sort();
+/**
+ * How long something that must not happen is given to happen: a whole first setup of another AZPR, from its start to
+ * its load, and a token check. That is more of the same work than what is looked for would need.
+ */
+async function yardstick(t) {
+  const other = await fixture(t);
+  t.after(await other.setup({ environment: environmentOf(other) }));
+  const saved = await other.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT });
+  assert.deepEqual([saved.ok, saved.status.state], [true, 'ready']);
+  assert.equal((await other.rpc.handlers.check({ organization: 'fixture' })).ok, true);
+}
+/** Start AZPR while the host lists its commands once and then no more; returns what lets it answer again. */
+async function unlisted(t, f, second = () => {}) {
+  const list = f.context.command.list;
+  let asked = 0;
+  f.context.command.list = async () => { if (++asked > 1) { second(); throw new Error('host away'); } return list(); };
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  assert.ok(asked > 1, 'The commands were listed again right before registering them.');
+  return () => { f.context.command.list = list; };
+}
+/** A first setup that is saved while the host does not list its commands: nothing is loaded, and only /pr-setup is left. */
+async function unloadedSetup(t, f) {
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  const list = f.context.command.list;
+  f.context.command.list = async () => { throw new Error('host away'); };
+  await f.invoke('pr-setup', `--organization fixture --model fixture/model --pat-file "${f.pat}"`);
+  assert.deepEqual([...f.commands.keys()], ['pr-setup']);
+  return list;
+}
+
+test('where the commands cannot be listed while AZPR starts, none but /pr-setup is registered, and the next /pr-setup tries again', async t => {
+  const f = await fixture(t), theirs = foreignCommand('pr-deep');
+  const answers = await unlisted(t, f, () => f.commands.set('pr-deep', theirs));
+  assert.deepEqual([...f.commands.keys()].sort(), ['pr-deep', 'pr-setup'], 'A command was registered on a guess.');
+  assert.equal(f.commands.get('pr-deep'), theirs, 'Another plugin\'s command was replaced.');
+  answers();
+  await f.invoke('pr-setup', '--help');
+  assert.deepEqual([...f.commands.keys()].sort(), everyCommand);
+  assert.equal(f.commands.get('pr-deep'), theirs);
+});
+
+test('a save in the dialogs that loads nothing puts back the commands that could not be registered earlier', async t => {
+  // Settings that stay unusable after the save: the token file they name is not there.
+  const unusable = await fixture(t);
+  await writeSettingsFile(unusable, settingsText(withMissingSettings({ ...minimalSettings(unusable), azure: { organization: 'fixture', pat: '', patFile: join(unusable.root, 'no token') } }).settings));
+  // Settings that another process saved: they wait for the restart.
+  const elsewhere = await fixture(t);
+  const back = {};
+  for (const [f, state, arrange] of [[unusable, 'required', () => {}], [elsewhere, 'restart', () => saveSetup(elsewhere.context, elsewhere.path, elsewhere.args)]]) {
+    const answers = await unlisted(t, f);
+    assert.deepEqual([...f.commands.keys()], ['pr-setup']);
+    answers();
+    await arrange();
+    const saved = await f.rpc.handlers.save({ changes: { language: 'ja' } });
+    assert.deepEqual([saved.ok, saved.status.state, f.agents.size], [true, state, 0]);
+    back[state] = [...f.commands.keys()].sort();
+  }
+  assert.deepEqual(back, { required: everyCommand, restart: everyCommand }, 'A save did not try again.');
+});
+
+test('a load waits until the commands that say "setup required" are back: it asks the host for nothing before', async t => {
+  const f = await fixture(t), list = await unloadedSetup(t, f);
+  let answer, asked = 0;
+  const asking = new Promise(reached => {
+    f.context.command.list = async () => { if (++asked === 1) await new Promise(resolve => { answer = resolve; reached(); }); return list(); };
+  });
+  const help = f.commands.get('pr-setup').execute({ sessionID: 'origin', prompt: { text: '--help' } });
+  await asking;
+  const saving = f.rpc.handlers.save({ changes: { language: 'ja' } });
+  await yardstick(t);
+  const before = asked, written = JSON.parse(await readFile(f.path, 'utf8')).outputLanguage;
+  answer();
+  const [saved] = await Promise.all([saving, help]);
+  assert.equal(written, 'ja', 'The save had written its settings, and only its load was left.');
+  assert.equal(before, 1, 'The load ran while the commands were being put back.');
+  assert.deepEqual([saved.ok, saved.status.state], [true, 'ready']);
+});
+
+test('the commands that say what is missing never come back by a list that is older than a load', async t => {
+  const f = await fixture(t), list = await unloadedSetup(t, f), theirs = foreignCommand('pr-review');
+  let answer, asked = 0;
+  const asking = new Promise(reached => {
+    f.context.command.list = async () => {
+      const turn = ++asked;
+      // During the load, whose first look this is, another plugin takes a name; the look after the load failed is not answered.
+      if (turn === 2) f.commands.set('pr-review', theirs);
+      if (turn > 3) throw new Error('host away');
+      const listed = await list();
+      // The list for putting the commands back is as old as the question.
+      if (turn === 1) await new Promise(resolve => { answer = resolve; reached(); });
+      return listed;
+    };
+  });
+  const help = f.commands.get('pr-setup').execute({ sessionID: 'origin', prompt: { text: '--help' } });
+  await asking;
+  const saving = f.rpc.handlers.save({ changes: { language: 'ja' } });
+  await yardstick(t);
+  answer();
+  const [saved] = await Promise.all([saving, help]);
+  assert.deepEqual([saved.ok, saved.status.state, asked], [true, 'restart', 4], 'The load failed, and could not list the commands after it.');
+  assert.equal(f.commands.get('pr-review'), theirs, 'Another plugin\'s command was replaced by a list older than the load.');
+  f.context.command.list = list;
+  await f.invoke('pr-setup', '--help');
+  assert.deepEqual([[...f.commands.keys()].sort(), f.commands.get('pr-review')], [everyCommand, theirs]);
+});
+
+test('an error that is not AZPR\'s own is not passed on in an answer of the dialogs\' server part', async t => {
+  const f = await fixture(t), detail = 'EIO: /home/someone/secret-detail';
+  t.after(await f.setup({ environment: environmentOf(f), settingsPrepared: () => { throw new Error(detail); } }));
+  assert.deepEqual(await f.rpc.handlers.save({ changes: { organization: 'fixture', model: 'fixture/model' }, token: FAKE_PAT }),
+    { ok: false, fix: '', problem: 'The settings could not be saved; nothing was changed. Check the file permissions of the settings directory.' });
+  await assert.rejects(lstat(f.path), { code: 'ENOENT' });
+});
+
+test('a token that the settings hold themselves is said to be there and is in no answer', async t => {
+  const f = await fixture(t);
+  await writeSettingsFile(f, JSON.stringify({ ...minimalSettings(f), azure: { organization: 'fixture', pat: FAKE_PAT, patFile: '' } }));
+  t.after(await f.setup({ environment: environmentOf(f) }));
+  const { status, save } = f.rpc.handlers, listed = await status({});
+  assert.deepEqual([listed.state, rowsOf(listed).token.saved, rowsOf(listed).token.value], ['ready', true, 'in the settings file']);
+  const saved = await save({ changes: { language: 'ja' } });
+  assert.equal(saved.ok, true);
+  assert.equal(JSON.parse(await readFile(f.path, 'utf8')).azure.pat, FAKE_PAT);
+  for (const [what, answer] of Object.entries({ status: listed, save: saved })) assert.ok(!JSON.stringify(answer).includes(FAKE_PAT), `The ${what} answer holds the token.`);
+});
+
+test('a check that Azure DevOps does not answer in time names the proxy as what to enter', async t => {
+  const f = await fixture(t);
+  t.after(await f.setup({ environment: environmentOf(f), checkTimeoutMs: 20, fetch: () => new Promise(() => {}) }));
+  const direct = await f.rpc.handlers.check({ organization: 'fixture', token: FAKE_PAT });
+  const through = await f.rpc.handlers.check({ organization: 'fixture', token: FAKE_PAT, proxy: 'http://proxy.example:8080' });
+  assert.match(direct.problem, /^Azure DevOps did not answer within \d+ seconds\. This network may need a proxy\.$/);
+  assert.match(through.problem, /^Azure DevOps did not answer within \d+ seconds\.$/);
+  assert.deepEqual([direct.ok, direct.fix, through.ok, through.fix], [false, 'proxy', false, 'proxy']);
+});
+
+test('setup asks Azure DevOps one thing at a time: a second token check is sent when the first has ended', async t => {
+  const f = await fixture(t);
+  let release, sent = 0;
+  const held = new Promise(resolve => { release = resolve; });
+  let first;
+  const reached = new Promise(resolve => { first = resolve; });
+  const fetch = async (url, init) => { if (++sent === 1) { first(); await held; } return f.azure.fetch(url, init); };
+  t.after(await f.setup({ environment: environmentOf(f), fetch }));
+  const check = () => f.rpc.handlers.check({ organization: 'fixture', token: FAKE_PAT });
+  const one = check();
+  await reached;
+  const two = check();
+  await yardstick(t);
+  const during = sent;
+  release();
+  assert.deepEqual(await Promise.all([one, two]), [{ ok: true, organization: 'fixture' }, { ok: true, organization: 'fixture' }]);
+  assert.deepEqual([during, sent], [1, 2], 'The second check was sent while the first was under way.');
+});
+
+test('a token check does not wait for the Azure DevOps requests of what runs with the settings in use', async t => {
+  const f = await fixture(t);
+  await writeSettingsFile(f, JSON.stringify({ ...minimalSettings(f), azure: { ...minimalSettings(f).azure, concurrency: 1 } }));
+  let release, holding, signal;
+  const held = new Promise(resolve => { release = resolve; }), reached = new Promise(resolve => { holding = resolve; });
+  // The first request of /pr-check takes the one slot of the runtime's queue, until that queue gives it up.
+  const fetch = async (url, init) => { if (!signal && String(url).includes('/repositories/')) { signal = init.signal; holding(); await held; } return f.azure.fetch(url, init); };
+  t.after(await f.setup({ environment: environmentOf(f), fetch, azureTimeoutMs: 5000 }));
+  const report = checkReport(f);
+  await reached;
+  const checked = await f.rpc.handlers.check({ organization: 'fixture', token: FAKE_PAT });
+  const givenUp = signal.aborted;
+  release();
+  await report;
+  assert.deepEqual(checked, { ok: true, organization: 'fixture' });
+  assert.equal(givenUp, false, 'The check was sent only after the runtime\'s request had ended.');
+});

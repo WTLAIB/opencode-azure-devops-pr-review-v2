@@ -366,3 +366,48 @@ test('whatever is answered, reported again or left unsettled, every reported fin
     }
   }
 });
+
+test('a file that the change list does not name is compared with what stands at its path in the other version, also where that is another file: a stated limit', async () => {
+  const o = { '/a.js': lines('a', 'b', 'c') }, y = { '/a.js': lines('a', 'B', 'c') };
+  // No list at all, and one that was cut short before this file.
+  for (const changes of [[], [{ path: '/other.js', changeType: ['edit'] }]]) {
+    const { state, evidence } = await verdict(['head:/a.js:1', 'head:/a.js:2', 'base:/a.js:2', 'base:/a.js:3'], { o, y, changes, complete: false });
+    assert.deepEqual([state, evidence], ['fixed', ['head:/a.js:2', 'base:/a.js:2']], `what differs counts, and only that, with ${changes.length} file(s) listed`);
+  }
+  // /from.js was renamed onto the path of another file: without the list its unchanged lines count as changed.
+  const onto = { o: { '/a.js': lines('gone'), '/from.js': lines('one', 'two') }, y: { '/a.js': lines('one', 'two') } };
+  assert.deepEqual((await verdict(['head:/a.js:1-2'], { ...onto, changes: [], complete: false })).evidence, ['head:/a.js:1-2'], 'more than was changed');
+});
+
+test('the findings of one session have at most 60,000 characters of what it is told of them: one more is a second session', async () => {
+  const sized = (id, line, size) => { const item = row(id, `/a.js:${line}`); item.finding.evidence = 'x'.repeat(size); return item; };
+  const { payload } = await check({ rows: [sized('F-1', 1, 30000), sized('F-2', 2, 0)], ...REPO, answers: [answerOf(said('F-1', 'open'), said('F-2', 'open'))] });
+  // An empty text is not told: its key, quotes and comma come with the first character.
+  const [first, second] = payload.assignment.findings.map(told => JSON.stringify(told).length), room = 60000 - first - second - ',"evidence":""'.length;
+  const sessions = size => checkTasks({ rows: [sized('F-1', 1, 30000), sized('F-2', 2, size)], origins: new Map([[O, { commit: O, base: BASE }]]) }, ROLE).map(task => task.rows.map(item => item.id).join(' '));
+  assert.deepEqual(sessions(room), ['F-1 F-2'], 'exactly 60,000 characters');
+  assert.deepEqual(sessions(room + 1), ['F-1', 'F-2'], '60,001 characters');
+});
+
+test('a session is not told what an earlier review left on a finding\'s row: its state, who reported it, how it was rated', async () => {
+  const marks = { unsettled: true, alsoReported: [{ id: 'F-8', sessions: ['1/1 pass 2'], severity: 'low' }], ratedSeverity: 'medium', ratingReason: 'Rarely reached.', unchangedCode: O };
+  const payloadOf = async more => (await check({ rows: [row('F-1', '/a.js:2', more)], ...REPO, answers: [answerOf(said('F-1', 'open'))] })).payload;
+  const { assignment } = await payloadOf(marks);
+  assert.deepEqual(assignment.findings, [{ id: 'F-1', location: 'base:/a.js:2', summary: 'Summary of F-1.', evidence: 'Evidence of F-1.', counterevidence: 'Counterevidence of F-1.', suggestion: 'Suggestion for F-1.' }], 'the finding is told with a mark of its row');
+  assert.deepEqual(await payloadOf(marks), await payloadOf({}), 'the marks change what the session is given');
+});
+
+test('a session is not told what the reviewers of this run reported, also where their stages ended before it starts', async () => {
+  const [task] = checkTasks({ rows: [row('F-1')], origins: new Map([[O, { commit: O, base: BASE, changes: [{ path: '/a.js', changeType: ['edit'] }], complete: true }]]) }, ROLE);
+  const payloadOf = async stages => {
+    let given;
+    const runStage = async (run, role, payload) => { given = payload; return { checks: [] }; };
+    const worker = checkRunner({ azure: {}, runStage, progress() {}, settings: { outputLanguage: 'en' } }, { id: 'run', active: true, stages }, { snapshot: { head: Y, base: NOW, files: [], changes: [] }, store: { pack: async value => value }, placed: new Set(), locate: async () => ({ ok: true }) });
+    assert.equal((await worker(task)).error, undefined);
+    return given;
+  };
+  const ended = { stage: 'reviewer-1', role: 'azpr-review-reviewer', status: 'COMPLETE', result: { status: 'COMPLETE', findings: [{ severity: 'high', location: 'head:/a.js:2', summary: 'Reported in this run.', evidence: 'Seen in this run.' }] } };
+  const before = await payloadOf([]);
+  assert.deepEqual(before.assignment.findingIds, ['F-1']);
+  assert.deepEqual(await payloadOf([ended]), before, 'the session is given what this run reports');
+});

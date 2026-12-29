@@ -1451,3 +1451,402 @@ test('the panel opens again when the screen returns to a session in which it was
   never.back();
   assert.equal(never.opened.length, 0, 'Where it was not open, a return opens nothing.');
 });
+
+/** What the panel's component was given as its panel, as the host hands it over: a test counts there what the view asks of it. */
+const panelInput = () => globalThis.azprCreated.findLast(created => created.props?.panel?.name === 'azpr.panel').props.panel;
+const clickOn = element => { element.props.onMouseDown(event()); element.props.onMouseUp(event()); };
+
+test('a click on a step, on a session\'s row or on `close` acts and never asks the host to give the panel the keyboard', async t => {
+  for (const [name, target, acted] of [
+    ['a step', ui => ui.rows[1].element, ui => ui.log.shown.length],
+    ['a session\'s row', ui => ui.sessionRow('ses_one'), ui => ui.log.opened.length],
+    ['`close`', ui => ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close')), ui => ui.log.closed],
+  ]) {
+    const ui = panelTui([previewNotice], [undefined], { focused: false }), asked = [];
+    t.after(ui.stop);
+    panelInput().focus = () => asked.push('focus');
+    ui.context.keymap.dispatch = command => asked.push(command);
+    clickOn(target(ui));
+    await settle();
+    assert.equal(acted(ui), 1, `The click on ${name} counts.`);
+    assert.deepEqual(asked, [], `A click on ${name} must leave the keyboard where it was.`);
+  }
+});
+
+test('a click on a session\'s row or on `close` counts also when what the panel offers changed while the button was held', async t => {
+  for (const [name, target, expected] of [
+    ['a session\'s row', ui => ui.sessionRow('ses_one'), [['ses_one'], 0]],
+    ['`close`', ui => ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close')), [[], 1]],
+  ]) {
+    const ui = panelTui([previewNotice]);
+    t.after(ui.stop);
+    const element = target(ui);
+    assert.deepEqual(works(ui), ['publish', 'adjust', 'reset']);
+    element.props.onMouseDown(event());
+    ui.tell(startedNotice);
+    assert.deepEqual(works(ui), ['stop'], 'Another notice\'s offer stands there now.');
+    element.props.onMouseUp(event());
+    await settle();
+    assert.deepEqual([ui.log.opened, ui.log.closed], expected, `The click on ${name} has no offer to match.`);
+  }
+});
+
+test('/pr-setup opens no dialog while no session is on screen, whichever session its notice is of', async t => {
+  const ui = tui([undefined]);
+  t.after(plugin.setup(ui.context));
+  for (const route of [{ type: 'home' }, { type: 'plugin', id: 'other' }, undefined]) {
+    ui.screen.route = route;
+    ui.notice('a', { azpr: { setup: true } });
+    await settle();
+    assert.deepEqual([ui.places(), ui.log.shown], [[], []], `Nothing may open over the route ${route?.type}.`);
+  }
+  ui.screen.route = { type: 'session', sessionID: 'a' };
+  ui.notice('a', { azpr: { setup: true } });
+  await settle();
+  assert.deepEqual(ui.log.shown, ['select: AZPR settings']);
+});
+
+test('a panel that opens again because the screen returned to its session closes, without a word, where it would take the whole screen or keep the keyboard', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [name, options, closed] of [
+    ['with the keyboard still in it', { focused: true }, 1],
+    ['full screen', { focused: false, presentation: 'fullscreen' }, 1],
+    ['the keyboard handed back', { focused: false }, 0],
+  ]) {
+    const ui = closedPanel(options);
+    t.after(ui.stop);
+    let on = CONVERSATION;
+    ui.context.ui.router.current = () => ({ type: 'session', sessionID: on });
+    ui.slots.app();
+    const go = sessionID => { on = sessionID; ui.changed(); pass(t); };
+    // Asked for, so that nothing but the return opens it unasked.
+    ui.command('azpr.panel').run();
+    ui.screen.panel = undefined;
+    go('ses_another00000000000000001');
+    go(CONVERSATION);
+    assert.equal(ui.opened.length, 2, 'The return opened it again.');
+    ui.mount();
+    pass(t);
+    assert.deepEqual([ui.log.closed, ui.said()], [closed, []], `Opened by the return, ${name}.`);
+  }
+});
+
+// Every kind of notice that offers steps, with the steps it offers.
+const offeringNotices = [['a review\'s receipt', reviewNotice, ['plan', 'adjust', 'reset']], ['a preview', previewNotice, ['publish', 'adjust', 'reset']], ['a run that started', startedNotice, ['stop']]];
+
+test('a notice that arrives sends nothing and asks nothing, whether the panel is open or opens for it', async t => {
+  for (const [name, notice, steps] of offeringNotices) {
+    for (const [how, ui] of [['open', panelTui([])], ['opening for it', closedPanel({ focused: false })]]) {
+      t.after(ui.stop);
+      ui.tell(notice);
+      await settle();
+      assert.deepEqual(works(ui), steps, name);
+      assert.deepEqual([ui.log.sent, ui.log.shown], [[], []], `On ${name}, the panel ${how}: only a person picks a step.`);
+    }
+  }
+});
+
+test('a panel that stays open sends nothing and asks nothing, however much time passes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  for (const [name, notice, steps] of offeringNotices) {
+    const ui = panelTui([notice], [], { focused: false });
+    t.after(ui.stop);
+    ui.mount();
+    for (let minute = 0; minute < 10; minute++) { t.mock.timers.tick(60_000); await settle(); }
+    assert.deepEqual(works(ui), steps, name);
+    assert.deepEqual([ui.log.sent, ui.log.shown], [[], []], `Ten minutes of ${name} on screen pick no step.`);
+  }
+});
+
+test('a step that becomes available while the panel is drawn is only shown, not picked', async t => {
+  for (const [name, notice, steps] of offeringNotices) {
+    const ui = panelTui([]);
+    t.after(ui.stop);
+    assert.deepEqual(works(ui), []);
+    // The notice is there without its event, and everything that follows what the panel shows runs again.
+    ui.arrive(notice);
+    ui.changed();
+    await settle();
+    ui.changed();
+    await settle();
+    assert.deepEqual(works(ui), steps, name);
+    assert.deepEqual([ui.log.sent, ui.log.shown], [[], []], `Drawing the steps of ${name} picks none of them.`);
+  }
+});
+
+test('a first setup asks with the host\'s own prompt, select, confirm and alert: only the token field is drawn by the view', async t => {
+  const ui = tui(['fixture', '', TOKEN, 'fixture/a', true]);
+  t.after(plugin.setup(ui.context));
+  const row = (id, kind, title) => ({ id, kind, title, label: title, description: `${title}.`, value: '', current: '' });
+  const rows = [row('organization', 'text', 'Organization'), row('proxy', 'text', 'Proxy'), row('token', 'secret', 'Token'), row('reviewModel', 'model', 'Model')];
+  ui.server.status = async () => ({ version: 1, state: 'required', editable: true, rows });
+  ui.server.save = async () => ({ ok: true, status: { state: 'ready', rows } });
+  ui.context.data.location.model.list = () => [{ providerID: 'fixture', id: 'a', capabilities: { tools: true } }];
+  // Counted beside the fake's own log: whatever else the view drew would come this way.
+  const show = ui.context.ui.dialog.show;
+  let drawn = 0;
+  ui.context.ui.dialog.show = (...given) => { drawn++; return show(...given); };
+  ui.handlers.command.run();
+  await settle();
+  assert.deepEqual([ui.log.shown, drawn], [['prompt: Organization', 'prompt: Proxy', 'secret: Token', 'select: Model', 'confirm: Save AZPR\'s settings?', 'alert: AZPR is set up'], 1]);
+  assert.deepEqual([ui.places().at(-1), ui.left()], ['save@/projects/a', 0]);
+});
+
+test('a step\'s key does what a click on that step does', async t => {
+  for (const notice of [reviewNotice, previewNotice, startedNotice]) {
+    const { rows, stop } = panelTui([notice]);
+    stop();
+    for (const [index, { item }] of rows.entries()) {
+      // Left at its first question, where it asks one.
+      const outcome = async pick => {
+        const ui = panelTui([notice], [undefined]);
+        t.after(ui.stop);
+        pick(ui);
+        await settle();
+        return { sent: ui.log.sent, asked: ui.log.shown.map(dialog => dialog.title) };
+      };
+      const byKey = await outcome(ui => { const command = ui.command(`azpr.panel.${item.id}`); assert.equal(command.bind, item.key); command.run(); });
+      assert.deepEqual(byKey, await outcome(ui => clickOn(ui.rows[index].element)), `The key of the step ${item.id}.`);
+      assert.equal(byKey.sent.length + byKey.asked.length, 1, `The key of the step ${item.id} picks it.`);
+      if (item.id === 'plan') assert.deepEqual(byKey.sent, [{ sessionID: CONVERSATION, name: 'pr-comment', text: `${REVIEW} --seen 0f1e2d3c4b5a` }]);
+    }
+  }
+});
+
+test('the inbox of a session that a receipt names is read only once the host has loaded the session and it says that it is this conversation\'s', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const [ours] = reviewSessions, theirs = { ...ours, metadata: { azpr: { ...ours.metadata.azpr, conversation: 'ses_someoneelses00000000000001' } } };
+  for (const [name, loaded, reads] of [['this conversation\'s', ours, true], ['another conversation\'s', theirs, false]]) {
+    const sessions = [], ui = panelTui([], [], { sessions }), listed = [], answers = new Map();
+    t.after(ui.stop);
+    ui.context.client.session.inbox.list = async ({ sessionID }) => { listed.push(sessionID); return []; };
+    ui.context.data.session.sync = id => new Promise(answer => answers.set(id, answer));
+    ui.tell(reviewNotice);
+    ui.changed();
+    await settle();
+    assert.ok(answers.has(PASS), 'The session the receipt names is looked up.');
+    assert.ok(!listed.includes(PASS), 'Until the lookup has answered nothing the session holds may be read.');
+    sessions.push(loaded);
+    answers.get(PASS)();
+    await settle();
+    ui.changed();
+    await settle();
+    assert.equal(listed.includes(PASS), reads, `The session turned out to be ${name}.`);
+  }
+});
+
+/** What stands from `node` down to the first thing `wanted` names, both included, by what the screen shows at this moment; undefined without one. */
+function pathTo(node, wanted, above = []) {
+  if (!node || typeof node !== 'object') return undefined;
+  if ('shows' in node) return pathTo(typeof node.shows === 'function' ? node.shows() : node.shows, wanted, above);
+  const path = [...above, node];
+  if (wanted(node)) return path;
+  const drawn = 'when' in (node.props ?? {}) && !node.props.when ? undefined : node.props?.children;
+  for (const child of node.component ? [drawn].flat() : node.children ?? []) {
+    const found = pathTo(child, wanted, path);
+    if (found) return found;
+  }
+  return undefined;
+}
+/** The list that draws a thing by its name: a step, or a session's row. */
+const listOf = name => node => Array.isArray(node.props?.each) && node.props.each.includes(name);
+/** What the view handed to the panel it drew last for this terminal UI: the host's `panel` and the view's `state`. */
+const handedToPanel = ui => globalThis.azprCreated.findLast(created => created.props.context === ui.context && created.props.panel).props;
+
+test('a session the server says was deleted leaves the panel\'s list, whatever the host still holds of it, and is not looked up again', async t => {
+  const ui = panelTui([previewNotice], [], { sessions: reviewSessions }), synced = [];
+  t.after(ui.stop);
+  await settle();
+  ui.context.data.session.sync = async id => { synced.push(id); };
+  const { state } = handedToPanel(ui);
+  assert.ok(pathTo(ui.root, listOf(PASS)), 'The session is listed.');
+  ui.happens('session.deleted', { sessionID: PASS });
+  assert.ok(ui.context.data.session.get(PASS), 'The host still holds it.');
+  assert.equal(state.known()[PASS], 'missing', 'The event makes the session count as deleted.');
+  assert.deepEqual([pathTo(ui.root, listOf(PASS)), Boolean(pathTo(ui.root, listOf(RATED)))], [undefined, true], 'Its row is gone, and only its row.');
+  await state.lookup(PASS);
+  assert.deepEqual(synced, [], 'The host is asked nothing about it.');
+});
+
+test('the models a setup offers are those of the place it was opened for, also when another session comes on screen meanwhile', async t => {
+  const offered = [];
+  const ui = tui([() => { ui.screen.route = { type: 'session', sessionID: 'b' }; return 'review'; }, options => { offered.push(...options.options.map(option => option.value)); }, undefined]);
+  const status = await ui.server.status();
+  ui.server.status = async () => ({ ...status, rows: [...status.rows, { id: 'review', group: 'Models', label: 'Review', kind: 'model', title: 'Review model', value: '', entries: [] }] });
+  const asked = [], { model, provider } = ui.context.data.location;
+  // Each project offers a model of its own name.
+  model.sync = async at => { asked.push(`model.sync@${at?.directory}`); };
+  provider.sync = async at => { asked.push(`provider.sync@${at?.directory}`); };
+  provider.list = at => { asked.push(`provider.list@${at?.directory}`); return []; };
+  model.list = at => { asked.push(`model.list@${at?.directory}`); return [{ id: at?.directory, providerID: 'fixture', capabilities: { tools: true } }]; };
+  t.after(plugin.setup(ui.context));
+  ui.handlers.command.run();
+  await settle();
+  assert.deepEqual(offered, ['fixture//projects/a'], 'The dialog offers the models of the project the setup was opened for.');
+  assert.deepEqual(asked.sort(), ['model.list@/projects/a', 'model.sync@/projects/a', 'provider.list@/projects/a', 'provider.sync@/projects/a']);
+  assert.equal(ui.left(), 0);
+});
+
+test('the steps stand on the panel\'s own ground: nothing from the panel down to their row draws a background', t => {
+  const ui = panelTui([previewNotice], [], { theme: { text: { base: 'base', muted: 'muted' }, border: { base: 'rule' }, background: { base: 'ground', raised: { base: 'raised', high: 'high' } } } });
+  t.after(ui.stop);
+  const boxes = pathTo(ui.root, listOf('publish')).filter(node => node.tag);
+  assert.deepEqual([boxes[0] === ui.root, boxes.at(-1).props.flexWrap], [true, 'wrap']);
+  const line = boxes.at(-2).children.find(node => node.props?.border);
+  assert.deepEqual([...boxes, line].map(node => node.props.backgroundColor), [undefined, undefined, undefined, undefined], 'The panel, the block of the steps, their row and the line above it.');
+});
+
+test('a press of another button does not forget the pointer\'s last movement: the release the host makes up after it is still known as one', t => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(performance, 'now', () => now);
+  const ui = panelTui([previewNotice]);
+  t.after(ui.stop);
+  const closing = ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close'));
+  // A release that is taken for a real one is stopped where it is handled; one the host made up goes on.
+  let stopped = 0;
+  const release = { button: 0, stopPropagation() { stopped++; } };
+  for (const [name, element] of [['a step', ui.rows[2].element], ['a session\'s row', ui.sessionRow(PASS)], ['close', closing]]) {
+    stopped = 0;
+    element.props.onMouseDown(event());
+    element.props.onMouseDrag(event());
+    now += 60_000;
+    element.props.onMouseDown({ ...event(), button: 2 });
+    element.props.onMouseUp(release);
+    assert.equal(stopped, 0, `The movement on ${name} is still known after a press of another button.`);
+    element.props.onMouseDown(event());
+    element.props.onMouseUp(release);
+    assert.equal(stopped, 1, `A press of the left button on ${name} begins anew.`);
+  }
+});
+
+test('a button held still on a session\'s row or `close` is a click for any time', t => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(performance, 'now', () => now);
+  const ui = panelTui([previewNotice]);
+  t.after(ui.stop);
+  const closing = ui.all.find(node => typeof node.props?.onMouseUp === 'function' && node.children?.some(child => child?.text === 'close'));
+  for (const element of [ui.sessionRow(PASS), closing]) {
+    element.props.onMouseDown(event());
+    now += 3_600_000;
+    element.props.onMouseUp(event());
+  }
+  assert.deepEqual([ui.log.opened, ui.log.closed], [[PASS], 1], 'An hour without a movement: the row opens its session, and `close` closes the panel.');
+});
+
+test('the keys of the steps take and lose their colour with the keyboard while the panel is open', t => {
+  const ui = panelTui([previewNotice], [], { focused: false });
+  t.after(ui.stop);
+  const { panel } = handedToPanel(ui);
+  // The steps as they were handed out when the panel was drawn: what they were given is read again, not made again.
+  const steps = globalThis.azprCreated.slice(-ui.rows.length);
+  assert.deepEqual(steps.map(step => step.props.item?.id), ['publish', 'adjust', 'reset']);
+  const keys = () => steps.map(step => step.component(step.props).children[0].props.fg);
+  assert.deepEqual(keys(), ['muted', 'muted', 'muted']);
+  panel.focused = true;
+  assert.deepEqual(keys(), ['link', 'link', 'link'], 'The keyboard came to the open panel.');
+  panel.focused = false;
+  assert.deepEqual(keys(), ['muted', 'muted', 'muted'], 'And left it.');
+});
+
+test('nothing around the steps is made anew while the panel\'s content is worked out again: no condition they stand under is keyed', t => {
+  const ui = panelTui([previewNotice]);
+  t.after(ui.stop);
+  // A keyed <Show> makes everything in it anew with each new value, and the offer is a new object every time.
+  const conditions = pathTo(ui.root, listOf('publish')).filter(node => node.component && 'when' in node.props);
+  assert.ok(conditions.length > 0);
+  assert.deepEqual(conditions.map(node => Boolean(node.props.keyed)), conditions.map(() => false));
+});
+
+test('an answer does not count once the open panel was handed another session, also one that shows the same offer', async t => {
+  const ui = panelTui([previewNotice], [options => {
+    // One of AZPR's own sessions follows the conversation: the same notice offers the same steps there.
+    handedToPanel(ui).panel.sessionID = RATED;
+    ui.screen.panel = { name: 'azpr.panel', sessionID: RATED };
+    return options.options[1].value;
+  }], { sessions: reviewSessions });
+  t.after(ui.stop);
+  ui.command('azpr.panel.publish').run();
+  await settle();
+  assert.deepEqual(works(ui), ['publish', 'adjust', 'reset'], 'The other session shows that offer too.');
+  assert.deepEqual([ui.log.sent, ui.log.toasts.map(toast => toast.message)], [[], [CHANGED]]);
+});
+
+test('the line about a run that ended with nothing to show stands under the header, above everything from before that run', async t => {
+  // The stand-in for `insert` appends whatever it is given; here it keeps the place the compiled view names.
+  const placed = source.replace(/^import \{ insert as _\$insert \} from .*$/m, 'const _$insert = (parent, shows, before) => { const at = parent.children.indexOf(before); parent.children.splice(at < 0 ? parent.children.length : at, 0, { shows }); };')
+    .replace(/from "(\.\/[^"]+)"/g, (_, path) => `from ${JSON.stringify(new URL(path, VIEW).href)}`);
+  const { default: view } = await import(`data:text/javascript,${encodeURIComponent(placed)}`);
+  const NEXT = '0c0ffee0';
+  const ui = panelTui([previewNotice, { text: `[AZPR ${NEXT}] STARTED /pr-review (1 pass: fixture/a). Work continues in this OpenCode process; the result will return to this conversation. Stop with /pr-stop ${NEXT}.` },
+    { text: `[AZPR ${NEXT}] INCOMPLETE; verification none\nReason (review): --since reviewed nothing: nothing changed since review ${REVIEW}.` }]);
+  t.after(ui.stop);
+  t.after(view.setup(ui.context));
+  const shown = ui.slots['session.panel'](handedToPanel(ui).panel).props.children;
+  const root = shown.component(shown.props);
+  const says = text => node => node.text === text || (node.children ?? []).some(child => typeof child.shows === 'function' && child.shows() === text);
+  const wanted = { header: says('close'), line: says(`Run ${NEXT} ended without a report (INCOMPLETE): see its receipt. Below is what was here before.`), document: node => node.tag === 'scrollbox' };
+  const column = pathTo(root, wanted.document).at(-2);
+  const order = column.children.flatMap(child => Object.keys(wanted).filter(name => pathTo(child, wanted[name])));
+  assert.deepEqual(order, ['header', 'line', 'document']);
+});
+
+test('after an undo in any session the sessions of the conversation on screen are asked for again', async t => {
+  const ui = panelTui([previewNotice]), synced = [];
+  t.after(ui.stop);
+  await settle();
+  ui.context.client.session.list = async () => ({ data: reviewSessions, cursor: {} });
+  ui.context.data.session.sync = async id => { synced.push(id); };
+  ui.happens('session.revert.committed', { sessionID: 'ses_another00000000000000001', to: 'msg_000000' });
+  await settle();
+  assert.deepEqual(synced, [PASS, RATED]);
+});
+
+test('with one of AZPR\'s own sessions on screen the sessions of its conversation are asked for again after an undo and a reconnection', async t => {
+  for (const type of ['session.revert.committed', 'server.connected']) {
+    const ui = panelTui([previewNotice], [], { on: PASS, sessions: reviewSessions }), synced = [];
+    t.after(ui.stop);
+    await settle();
+    ui.context.client.session.list = async () => ({ data: reviewSessions, cursor: {} });
+    ui.context.data.session.sync = async id => { synced.push(id); };
+    ui.happens(type, { sessionID: CONVERSATION });
+    await settle();
+    assert.deepEqual(synced, [PASS, RATED], type);
+  }
+});
+
+test('nothing between the panel\'s edge and the scroll area keeps a right margin: the bar is in the panel\'s last column', t => {
+  const view = panelTui([previewNotice]);
+  t.after(view.stop);
+  // The elements from the panel's outermost box down to the scroll area.
+  const pathBetween = (node, above = []) => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (node.tag === 'scrollbox') return above;
+    for (const child of node.children ?? []) { const found = pathBetween(child.shows ?? child, [...above, node]); if (found) return found; }
+    return undefined;
+  };
+  const around = pathBetween(view.root);
+  assert.equal(around?.[0], view.root);
+  assert.ok(around.length > 1, 'The panel\'s outer box and the column in it hold the scroll area.');
+  for (const [depth, box] of around.entries()) {
+    assert.deepEqual(['padding', 'paddingX', 'paddingRight', 'margin', 'marginX', 'marginRight'].filter(name => box.props[name]), [], `Box ${depth} around the scroll area keeps a right margin.`);
+  }
+});
+
+test('what a session\'s row cannot fit is cut, not made narrower: its dot, its state and its label keep their width', t => {
+  const view = panelTui([previewNotice]);
+  t.after(view.stop);
+  const texts = view.sessionRow('ses_made_up').children.map(child => child.shows ?? child).filter(node => node.tag === 'text').slice(0, 3);
+  assert.deepEqual(texts.map(node => node.props.flexShrink), [0, 0, 0], 'The dot, the state and the label do not shrink.');
+});
+
+test('a left press on a row\'s place where the scroll area does not show the row is stopped too: the keyboard stays where it was', t => {
+  const view = panelTui([previewNotice]);
+  t.after(view.stop);
+  const place = { x: 2, y: 4, width: 60, height: 1 }, row = view.sessionRow('ses_one');
+  view.all.find(node => node.tag === 'scrollbox').viewport = { x: 2, y: 5, width: 60, height: 20 };
+  let stopped = 0;
+  row.props.onMouseDown({ button: 0, x: 3, y: 4, currentTarget: place, stopPropagation() { stopped++; } });
+  assert.equal(stopped, 1, 'The press on a row out of sight does not reach the host.');
+});
