@@ -24,6 +24,13 @@ export const within = (promise, ms = 5000) => {
   let timer;
   return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
 };
+// How long a test waits for a notice or a receipt before it fails. The longest such wait of a passing suite took a
+// second and a half, and under four seconds while three suites ran at once. Without a limit, a test whose notice did
+// not come kept its whole file from ending.
+export const NOTICE_WAIT_MS = 60_000;
+// The clock of that limit is the process's own, taken before any test mocks its timers: a mocked clock would run out
+// with the time that such a test skips.
+const { setTimeout: startClock, clearTimeout: stopClock } = globalThis;
 // A directory that goes with its test.
 export const temporary = async (t, prefix = 'azpr-v2-runtime-') => {
   const directory = await mkdtemp(join(tmpdir(), prefix));
@@ -111,6 +118,24 @@ export async function fixture(t, opts = {}) {
   const agents = new Map([['build', { id: 'build', permissions: [] }]]);
   const commands = new Map();
   const hooks = new Map(), sessions = new Map(), calls = [], notices = [], waiters = new Set();
+  // What `waitFor` and `command` wait with: the first truthy result of `find(notices)`, checked on every new notice.
+  // Once the limit has passed the wait rejects with `late`, so the test fails at the line that waited and the tests
+  // after it run; `late` is made where the wait begins, so that its stack names that line. The clock keeps the
+  // process: with nothing else to wait for, it would end with this test unfinished and the later ones not run. A wait
+  // that nobody awaits fails nothing, and one that its test left behind ends with that test, clock and all.
+  const waits = new Set(), noticeWaitMs = opts.noticeWaitMs ?? NOTICE_WAIT_MS;
+  const lateNotice = what => new Error(`${what} did not come within ${noticeWaitMs / 1000} s.`);
+  const noticed = (find, late) => {
+    const wait = new Promise((resolve, reject) => {
+      const end = () => { stopClock(clock); waiters.delete(check); waits.delete(end); };
+      const check = () => { const found = find(notices); if (found) { end(); resolve(found); } };
+      const clock = startClock(() => { end(); reject(late); }, noticeWaitMs);
+      waits.add(end); waiters.add(check); check();
+    });
+    wait.catch(() => {});
+    return wait;
+  };
+  t.after(() => { for (const end of waits) end(); });
   // OpenCode's session event feed: tests publish events such as streamed text deltas. Like OpenCode 2.2.0 and
   // later, a subscription that names types receives only those.
   const feeds = new Set(), subscriptions = [];
@@ -410,25 +435,16 @@ export async function fixture(t, opts = {}) {
   t.after(cleanup);
   return { directory, stateDirectory, settings, agents, commands, sessions, calls, notices, context, emit, invoke, cleanup, azure, registry, feeds, subscriptions, publish, project,
     prompts: () => calls.filter(call => call.kind === 'prompt'),
-    // Resolves with the first truthy result of `find(notices)`, checked on every new notice.
-    waitFor: find => new Promise(resolve => {
-      const check = () => { const found = find(notices); if (found) { waiters.delete(check); resolve(found); } };
-      waiters.add(check); check();
-    }),
+    // Resolves with the first truthy result of `find(notices)`, checked on every new notice; fails at the limit.
+    waitFor: find => noticed(find, lateNotice('The notice this test waits for')),
     sessionsFor: role => [...sessions.values()].filter(session => session.agent === role),
     async command(name = 'pr-review', text = azure.prUrl(), origin = 'ordinary') {
-      const before = notices.length;
+      const before = notices.length, late = lateNotice(`The receipt of the run that /${name} started`);
       await commands.get(name).execute({ sessionID: origin, prompt: { text }, delivery: 'steer' });
       const started = notices.slice(before).find(n => n.sessionID === origin && /\] STARTED /.test(n.text));
       if (!started) return notices.filter(n => n.sessionID === origin).at(-1)?.text;
       const prefix = started.text.split(']')[0] + ']';
-      return new Promise(resolve => {
-        const check = () => {
-          const done = notices.slice(before).find(n => n.sessionID === origin && n.text.startsWith(prefix) && RECEIPT.test(n.text));
-          if (done) { waiters.delete(check); resolve(done.text); }
-        };
-        waiters.add(check); check();
-      });
+      return noticed(() => notices.slice(before).find(n => n.sessionID === origin && n.text.startsWith(prefix) && RECEIPT.test(n.text))?.text, late);
     },
   };
 }
