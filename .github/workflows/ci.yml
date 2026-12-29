@@ -18,10 +18,14 @@ permissions:
 # fixture keeps its profile in a directory of its own, so none depends on another's run. The last job passes only
 # where every other job passed; in a pull request's run it carries the name of the check that main's ruleset
 # requires.
+# Every job has a time limit. A job whose fixture or test does not end is stopped after 15 minutes, where GitHub
+# would let it run for six hours (the slowest took two and a half minutes when the limit was set), and the last job
+# then fails. A run so ends before the publication stops waiting for it (publish.yml).
 jobs:
   checks:
     name: Checks and unit tests
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +41,7 @@ jobs:
   fresh:
     name: Host / fresh installation
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -52,6 +57,7 @@ jobs:
   native:
     name: Host / native packed package
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -62,6 +68,7 @@ jobs:
   lifecycle:
     name: Host / replacement, failures and cleanup
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -86,6 +93,7 @@ jobs:
   panel:
     name: Terminal UI / panel, installed from source
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -99,6 +107,7 @@ jobs:
   panel-native:
     name: Terminal UI / panel, as the plugin manager installs it
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -110,6 +119,7 @@ jobs:
   setup:
     name: Terminal UI / setup, installed from source
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -121,6 +131,7 @@ jobs:
   setup-native:
     name: Terminal UI / setup, as the plugin manager installs it
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - *checkout
       - *node
@@ -139,6 +150,7 @@ jobs:
     if: always()
     needs: [checks, fresh, native, lifecycle, panel, panel-native, setup, setup-native]
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
     steps:
       - name: Every other job passed
         env:
