@@ -708,3 +708,27 @@ test('a name that could not be written back, or whose write the host did not rep
   }
   assert.deepEqual(records, [{ outcome: 'failed' }, { outcome: 'unconfirmed' }], 'Each record says how it ended and holds no name.');
 });
+
+test('the preview on screen holds the summary and every comment whole, as they are posted, however long a comment is', async t => {
+  const long = Array.from({ length: 55 }, (_, i) => `Step ${i + 1} of the failure, which the comment tells in full.`).join('\n');
+  const f = await fixture(t, { files: ['/src/Main.java'], answer: input => {
+    if (ROLES[input.role].format !== 'comment-plan') return undefined;
+    const plan = defaultAnswer(input);
+    return { ...plan, comments: plan.comments.map(comment => ({ ...comment, body: `${comment.body}\n\n${long}` })) };
+  } });
+  await f.command();
+  const onScreen = [];
+  for (const flag of ['', '--show']) {
+    await f.command('pr-comment', flag);
+    onScreen.push(buildPanel(panelSource(f), 'ordinary').markdown);
+  }
+  assert.match(await f.command('pr-comment', '--publish'), /\] POSTED/);
+  const posted = f.azure.state.threads.map(thread => thread.comments[0].content);
+  // Each one without its marker, which is no text for a person; the panel leaves out blank lines at most.
+  const lines = text => text.replace(/\n*<!-- azpr-comment:[a-f0-9]{32} -->\s*$/, '').split('\n').filter(line => line.trim()).join('\n');
+  const inline = posted.filter(content => content.includes(long));
+  assert.ok(inline.length >= 1 && inline.every(content => content.length > 3000) && posted.length > inline.length, 'A summary and at least one long comment were posted.');
+  for (const [index, markdown] of onScreen.entries()) {
+    for (const content of posted) assert.ok(lines(markdown).includes(lines(content)), `${['The preview', 'The saved preview (--show)'][index]} shows only part of a comment that was posted: ${content.slice(0, 80)}`);
+  }
+});

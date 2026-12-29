@@ -444,3 +444,74 @@ test('the next round is offered also where the findings are too many to list in 
     assert.deepEqual([(await savedReview(g, reviewId(next))).method.since.review, nextIn(g, next).again], [reviewId(first), `/pr-review ${page} --since --no-comment`]);
   }
 });
+
+test('whether a PR can be wrapped up is the same answer for the same record, however long ago the review was', async t => {
+  const { f, state, url } = await rounds(t);
+  const records = [];
+  for (const [first, ready] of [[[at('/src/A.java', 5, 'low')], true], [[at('/src/A.java', 5, 'high')], false]]) {
+    state.first = first;
+    const record = await savedReview(f, reviewId(await f.command('pr-review', url)));
+    records.push([record, wrapUp(deserializeReview(record))]);
+    assert.equal(records.at(-1)[1].ready, ready);
+  }
+  await f.cleanup();
+  const now = Date.now(), day = 24 * 60 * 60 * 1000;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  for (const days of [2, 365, 3650]) {
+    t.mock.timers.setTime(now + days * day);
+    for (const [record, answer] of records) assert.deepEqual(wrapUp(deserializeReview(record)), answer, `${days} days later`);
+  }
+  t.mock.timers.reset();
+});
+
+test('a review that --since cannot build on is shown without a next round, also when a later review of the PR can be built on', async t => {
+  const { f, state, azure, url } = await rounds(t);
+  state.first = [at('/src/A.java', 5, 'high')];
+  azure.state.fail.iterations = () => NO_MERGE_BASE;
+  const barred = reviewId(await f.command('pr-review', url));
+  delete azure.state.fail.iterations;
+  const later = reviewId(await f.command('pr-review', url, 'elsewhere'));
+  const offers = answer => [answer.includes('--since'), nextIn(f, answer)?.again];
+  // The later one is what the command would go on from, and it offers the round itself.
+  assert.deepEqual(offers(await f.command('pr-comment', later, 'elsewhere')), [true, roundSent('--no-comment')]);
+  for (const options of ['', ' --show', ' --publish']) {
+    const answer = await f.command('pr-comment', `${barred}${options}`);
+    assert.match(answer, options === ' --show' ? /^\[AZPR\] Saved preview of review / : options ? /\] POSTED; / : /\] PREVIEW; /);
+    assert.deepEqual(offers(answer), [false, undefined], `/pr-comment${options}`);
+  }
+});
+
+test('a review whose mode has another rating model now, or whose rating was switched on or off since, is shown without a next round', async t => {
+  const RATERS = ['', false, 'fixture/rater'];
+  await Promise.all(RATERS.map(async rater => {
+    const rated = value => s => { s.models.quick.reviewers = ['fixture/quick']; s.models.quick.rater = value; };
+    const { f, state, azure, url } = await rounds(t, { settings: rated(rater) });
+    state.first = [at('/src/A.java', 5, 'high')];
+    const R = reviewId(await f.command('pr-quick', url));
+    await f.command('pr-comment', R);
+    await f.cleanup();
+    for (const now of [...RATERS, 'fixture/another-rater']) {
+      const g = await fixture(t, { directory: f.directory, azure, settings: rated(now) }), answer = await g.command('pr-comment', `${R} --show`);
+      assert.ok(answer.startsWith('[AZPR] Saved preview of review '), answer.slice(0, 200));
+      assert.deepEqual([answer.includes('\nThe next round, while review '), nextIn(g, answer)?.again], now === rater ? [true, roundSent('--no-comment', { command: '/pr-quick' })] : [false, undefined], `rated by ${JSON.stringify(rater)}, now ${JSON.stringify(now)}`);
+      await g.cleanup();
+    }
+  }));
+});
+
+test('the next round is offered while another conversation reviews the same PR', async t => {
+  let hold, entered;
+  const { f, state, url } = await rounds(t, { async during({ role }) { if (role === 'azpr-review-reviewer' && hold) { entered(); await hold; } } });
+  state.first = [at('/src/A.java', 5, 'high')];
+  const R = reviewId(await f.command('pr-review', url));
+  await f.command('pr-comment', '');
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  const under = new Promise(resolve => { entered = resolve; }), other = f.command('pr-review', url, 'elsewhere');
+  try {
+    await under;
+    const answer = await f.command('pr-comment', `${R} --show`);
+    assert.deepEqual([answer.includes('\nThe next round, while review '), nextIn(f, answer)?.again], [true, roundSent('--no-comment')]);
+  } finally { release(); }
+  assert.match(await other, COMPLETE);
+});

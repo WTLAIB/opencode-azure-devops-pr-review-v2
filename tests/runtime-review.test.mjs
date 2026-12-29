@@ -17,7 +17,7 @@ import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
   defect, deferred, draftSession, finding, fixture, garbled, nextIn, ownFinding, partialAnswer,
   previewIds, quickSettings, receiptParts, reportSession, reviewId, savedReview, savedReviews, sleep, stageRecords,
-  twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers, eventually
+  twoPullRequests, within, gate, unplacedAnswer, temporary, namingReviewers, eventually, nextRound, offersRound, roundSent
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -2875,4 +2875,67 @@ test('a comment on the PR whose text differs from the preview\'s is never change
   assert.match(await f.command('pr-comment', `${adjusted} --severity ${first}=medium`), /\] PREVIEW/);
   assert.match(await f.command('pr-comment', `${adjusted} --publish`), /Already on the PR with earlier text/);
   untouched('An adjusted review');
+});
+
+test('an adjustment that a panel step sends once publication has begun is refused like a typed one, also with the word for the comments as they are now', async t => {
+  const f = await fixture(t);
+  const review = reviewId(await f.command());
+  assert.match(await f.command('pr-comment', '--publish'), /\] POSTED; /);
+  const again = await f.command('pr-comment', ''), word = f.notices.findLast(notice => notice.text === again).metadata.azpr.next.state;
+  assert.match(word, /^[a-f0-9]{12}$/);
+  const [id] = (await savedReview(f, review)).final.dispositions.filter(row => row.status === 'REPORTED').map(row => row.id), prompts = f.prompts().length;
+  const answer = text => f.command('pr-comment', text).then(receipt => `taken: ${receipt.slice(0, 200)}`, error => error.message);
+  for (const adjust of [`--exclude ${id}`, `--severity ${id}=low`, '--reset']) {
+    const typed = await answer(`${review} ${adjust}`);
+    assert.match(typed, new RegExp(`Publication of review ${review}'s comments has started, so its findings can no longer be adjusted`), adjust);
+    assert.equal(await answer(`${review} ${adjust} --seen ${word}`), typed, `${adjust} of the panel is answered like the typed one.`);
+  }
+  assert.equal(f.prompts().length, prompts, 'Nothing was planned.');
+  assert.equal(Object.hasOwn(await savedReview(f, review), 'adjustments'), false, 'Nothing was saved.');
+  // The word was the current one: a step that is not an adjustment is taken with it.
+  assert.match(await f.command('pr-comment', `${review} --publish --seen ${word}`), /\] POSTED; /);
+});
+
+test('the check of earlier findings reaches the data directory of its own run, and not that of the review it checks', async t => {
+  // Looked at after the run: a turn would take a failed assertion for a failure of its session.
+  const seen = [];
+  let earlier = '';
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'], async during({ session, role, turn, invoke, emit }) {
+    if (role !== 'azpr-review-fix-check' || turn > 1) return;
+    // What a tool returned is kept in the run's data, so the run has its directory from here on.
+    await invoke(session, 'azpr_read_file', { path: '/src/A.java' });
+    const own = (await readdir(join(f.stateDirectory, 'data'))).map(name => join(f.stateDirectory, 'data', name)).filter(path => path !== earlier);
+    for (const directory of [...own, earlier]) seen.push([directory, (await emit('permission', 'evaluate', { sessionID: session.id, agent: role, action: 'external_directory', resources: [join(directory, '*')], effect: 'ask' })).effect]);
+  } });
+  earlier = (await savedReview(f, reviewId(await f.command()))).dataDirectory;
+  f.azure.push({ head: 'e'.repeat(40), sources: { '/src/B.java': 'a changed first line\n' } });
+  const receipt = await f.command('pr-review', `${f.azure.prUrl()} --since`);
+  assert.match(receipt, COMPLETE);
+  const { dataDirectory } = await savedReview(f, reviewId(receipt));
+  assert.notEqual(dataDirectory, earlier);
+  assert.deepEqual(seen, [[dataDirectory, 'allow'], [earlier, 'deny']]);
+});
+
+test('the variant persistent is told by its name also of a model that the catalog does not have, by /pr-check and by the command', async t => {
+  const f = await fixture(t, { settings(s) { s.models.review.reviewers[1] = 'fixture/absent#persistent'; s.models.deep.rater = 'fixture/absent#persistent'; } });
+  const list = f.context.model.list;
+  f.context.model.list = async () => ({ data: (await list()).data.filter(model => model.id !== 'absent') });
+  const named = label => `The selected ${label} model names the variant persistent, which AZPR cannot use: `;
+  const check = await f.command('pr-check');
+  for (const [text, label] of [[check, 'review.reviewers[1]'], [check, 'deep.rater'], [await f.command(), 'review.reviewers[1]'], [await f.command('pr-deep'), 'deep.rater']]) {
+    assert.ok(text.includes(named(label)), `${label}: ${text}`);
+    assert.doesNotMatch(text, /unavailable in the host catalog/, label);
+  }
+  assert.equal(f.sessions.size, 0);
+});
+
+test('the receipt of a publication that posted only a part names the next round and offers it', async t => {
+  const f = await fixture(t);
+  await f.command();
+  let failures = 1;
+  f.azure.state.fail.createThread = () => { if (failures-- > 0) return azureError(503, 'ServiceUnavailableException', 'Service temporarily unavailable.'); };
+  const partial = await f.command('pr-comment', '--publish');
+  assert.match(partial, /\] PARTIALLY_POSTED; /);
+  assert.equal(receiptParts(partial).round, nextRound('/pr-review --since'));
+  assert.equal(offersRound(f, partial), roundSent('--no-comment'));
 });

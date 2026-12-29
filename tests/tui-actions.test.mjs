@@ -571,3 +571,38 @@ test('what is typed into the list of findings: an ID finds that finding alone, w
   assert.deepEqual(titles('a'), ['F-3 — the same guard as F-1 is missing', 'F-11 — token leaks into the log', 'Apply, and plan the preview again']);
   assert.equal(again.options[0].footer, 'left out');
 });
+
+test('an adjustment names every level that is not the review\'s own, also one that was changed before and stays as it is', () => {
+  // The list of levels replaces the saved one: a level that is not named again would be lost.
+  const adjusted = offer({}, [{ id: 'F-1', severity: 'low', original: 'medium', summary: 'a' }, { id: 'R-2', severity: 'high', summary: 'b' }, { id: 'F-3', severity: 'low', summary: 'c' }]);
+  assert.deepEqual([...savedAdjustments(adjusted).levels], [['F-1', 'low']]);
+  const leftOut = adjustCommand(adjusted, { excluded: new Set(['F-3']), levels: new Map([['F-1', 'low']]) });
+  assert.equal(leftOut.text, `${REVIEW} --exclude F-3 --severity F-1=low ${SEEN}`, 'The saved level is named beside a finding that is left out now.');
+  const another = adjustCommand(adjusted, { excluded: new Set(), levels: new Map([['F-1', 'low'], ['F-3', 'high']]) });
+  assert.equal(another.text, `${REVIEW} --exclude none --severity F-1=low,F-3=high ${SEEN}`, 'And beside a level that is changed now.');
+});
+
+test('an action runs until the server took its command: no other one is asked or sent before that', async () => {
+  const unplanned = offer({ plan: true, publish: false, posts: 0 });
+  // One that is sent at once, and one that was asked about first.
+  for (const [id, next, answers] of [['plan', unplanned, []], ['publish', offer(), ['post']]]) {
+    const commands = [], reached = Promise.withResolvers(), taken = Promise.withResolvers();
+    const h = host(answers, { send: (sessionID, command) => { commands.push(command.text); reached.resolve(); return taken.promise; } });
+    const first = h.actions.run(id, next, SESSION);
+    await reached.promise;
+    // Not awaited here: one that was sent would wait for the server as the first one does.
+    const others = [h.actions.run('plan', unplanned, SESSION), h.actions.run('reset', offer({}, [{ id: 'F-1', severity: 'low', original: 'high', summary: 'a' }]), SESSION)];
+    assert.deepEqual([commands.length, h.shown.length], [1, answers.length], `Another action began while the command of "${id}" was on its way.`);
+    taken.resolve();
+    await Promise.all([first, ...others]);
+    await h.actions.run('plan', unplanned, SESSION);
+    assert.equal(commands.length, 2, 'Once it was taken, the next action runs.');
+  }
+});
+
+test('a finding that is picked after the terminal part was unloaded is not asked about', async () => {
+  const h = host([() => { h.actions.stop(); return 'F-1'; }, 'low']);
+  await h.actions.run('adjust', offer(), SESSION);
+  assert.deepEqual(h.titles(), ['Adjust the findings before posting'], 'Only the list was shown.');
+  assert.deepEqual([h.left(), h.sent, h.toasts], [1, [], []]);
+});

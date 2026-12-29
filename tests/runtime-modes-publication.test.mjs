@@ -12,7 +12,8 @@ import {
   COMPLETE, RECEIPT, UNSETTLED_ABORT_MS, commentStep, completeAnswer, defaultAnswer, defect,
   deferred, duplicateFixture, finding, findingPerFile, fixture, holdOnce, noCommentStep, ownFinding, panelOf, panelSource,
   partialAnswer, previewIds, quickSettings, ratingSession, reviewId, savedBy04, savedReview,
-  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings, garbled
+  savedReviews, sleep, stageRecords, twoPullRequests, within, gate, unplacedAnswer, noFindings, garbled, commentData,
+  offersNothing
 } from './runtime-fixture.mjs';
 import { replaced } from './replaced.mjs';
 
@@ -1462,4 +1463,125 @@ test('a typed --publish that plans the preview itself posts the summary also whe
   assert.match(receipt, new RegExp(`\\] POSTED; source review=${review}\\n`), 'A typed --publish was ended like the automatic one.');
   assert.equal(f.azure.state.threads.length, 4, 'The repeated summary was not posted.');
   assert.equal(f.azure.state.threads.at(-1).threadContext ?? null, null, 'What was posted is the summary.');
+});
+
+// A review whose first session deletion is held, so that a command can act on it before its receipt arrives.
+async function earlyReview(t, options) {
+  const hold = holdOnce();
+  hold.armed = true;
+  t.after(() => hold.release());
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.debug.enabled = false; }, remove: hold.hook, ...options });
+  await f.commands.get('pr-review').execute({ sessionID: 'ordinary', prompt: { text: f.azure.prUrl() }, delivery: 'steer' });
+  await hold.waiting;
+  const review = reviewId(f.notices.find(notice => /\] STARTED \/pr-review/.test(notice.text)).text);
+  return { f, review, receipt: () => { hold.release(); return f.waitFor(notices => notices.find(notice => notice.text.startsWith(`[AZPR ${review}] COMPLETE`))); } };
+}
+
+test('a review\'s receipt offers nothing once a command adjusted the review before it, also where the planning failed and left no preview', async t => {
+  const { f, review, receipt } = await earlyReview(t, { answer: ({ role }) => ROLES[role].format === 'comment-plan' ? { $provider: 401 } : undefined });
+  assert.match(await f.command('pr-comment', `${review} --severity F-1=low`), /\] INCOMPLETE; source review=/);
+  const saved = await savedReview(f, review);
+  assert.deepEqual([saved.plan, saved.adjustments.severity], [null, { 'F-1': 'low' }], 'The adjustment stands, without a preview.');
+  assert.equal(Object.hasOwn(await receipt(), 'metadata'), false, 'The report shows the findings unadjusted: nothing is offered under it.');
+  assert.equal(Object.hasOwn(buildPanel(panelSource(f), 'ordinary'), 'next'), false);
+});
+
+test('a review\'s receipt offers nothing under its report where a finding was excluded since and the planning was stopped before it left a preview', async t => {
+  const planning = gate(t);
+  const { f, review, receipt } = await earlyReview(t, { abortTimeoutMs: UNSETTLED_ABORT_MS, during: ({ role }) => ROLES[role].format === 'comment-plan' ? planning.pause() : undefined });
+  const adjusting = f.command('pr-comment', `${review} --exclude F-1`);
+  await planning.entered.promise;
+  await f.command('pr-stop', '');
+  assert.match(await adjusting, /\] CANCELLED; source review=/);
+  const saved = await savedReview(f, review);
+  assert.deepEqual([saved.plan, saved.adjustments.excluded], [null, ['F-1']], 'The exclusion stands, without a preview.');
+  assert.equal(Object.hasOwn(await receipt(), 'metadata'), false, 'The offer would be of findings that the report does not show so.');
+});
+
+test('a command of the terminal panel is refused for a review of another conversation, like a typed one', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'] });
+  const review = reviewId(await f.command());
+  const preview = await f.command('pr-comment', '');
+  // The word is the review's current one, so that only the conversation is wrong.
+  const { state } = f.notices.findLast(notice => notice.text === preview).metadata.azpr.next;
+  for (const text of [`${review} --publish`, `${review} --publish --seen ${state}`]) {
+    await assert.rejects(f.commands.get('pr-comment').execute({ sessionID: 'another', prompt: { text }, delivery: 'steer' }), /^Error: \[AZPR\] No completed review is available for this conversation\./, text);
+  }
+  assert.equal(f.azure.state.threads.length, 0);
+  assert.match(await f.command('pr-comment', `${review} --publish --seen ${state}`), /\] POSTED; source review=/, 'In its own conversation the same command is taken.');
+});
+
+test('a command of the terminal panel sends the notices of a typed one', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'] });
+  const review = reviewId(await f.command());
+  const noticesOf = async text => {
+    const from = f.notices.length, receipt = await f.command('pr-comment', text), run = reviewId(receipt);
+    const sent = f.notices.slice(from).filter(notice => /^\[AZPR [a-f0-9]{8}\] (?:STARTED|PROGRESS)\b/.test(notice.text));
+    return { receipt, sent: JSON.parse(JSON.stringify(sent).replaceAll(run, 'RUN')) };
+  };
+  const typed = await noticesOf(review);
+  const { state } = f.notices.findLast(notice => notice.text === typed.receipt).metadata.azpr.next;
+  const picked = await noticesOf(`${review} --seen ${state}`);
+  assert.match(typed.sent[0].text, new RegExp(`^\\[AZPR RUN\\] STARTED /pr-comment\\b.* It acts on review ${review} `));
+  assert.deepEqual(picked.sent, typed.sent, 'Only the run ID differs.');
+});
+
+test('a preview planned again while the first run\'s record is retired replaces that run\'s preview: the run looks at the review after that wait', async t => {
+  const hold = holdOnce(kind => kind === 'retire');
+  t.after(() => hold.release());
+  const f = await fixture(t, { files: ['/src/Main.java'], runRecordHook: hold.hook });
+  const review = reviewId(await f.command());
+  hold.armed = true;
+  const first = f.command('pr-comment', '');
+  assert.equal(await within(hold.waiting.then(() => true)), true, 'The first run retires its record.');
+  assert.match(await f.command('pr-comment', '', ratingSession(f, review)), /\] PREVIEW; source review=/);
+  hold.release();
+  const late = await first;
+  assert.match(late, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] REPLACED; source review=${review}\\n`), 'The look at the review comes after the last wait.');
+  assert.ok(offersNothing(f, late));
+});
+
+test('a planning that is stopped while an earlier preview is still saved encloses none and offers nothing', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'], abortTimeoutMs: UNSETTLED_ABORT_MS });
+  const review = reviewId(await f.command());
+  await f.command('pr-comment', '');
+  const { plan } = await savedReview(f, review);
+  // Stopped during its preflight, while the host's list of models is awaited: the saved preview is not cleared yet.
+  const lookup = gate(t), list = f.context.model.list;
+  f.context.model.list = async () => { await lookup.pause(); return list(); };
+  const planning = f.command('pr-comment', '');
+  await lookup.entered.promise;
+  await f.command('pr-stop', '');
+  const receipt = await planning;
+  assert.match(receipt, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] CANCELLED; source review=${review}\\n`));
+  assert.equal(commentData(receipt), '', 'It encloses no preview.');
+  assert.ok(offersNothing(f, receipt), 'The earlier preview is not shown, so no step of it is offered.');
+  assert.ok(plan.comments.length > 0);
+  assert.deepEqual((await savedReview(f, review)).plan, plan, 'The earlier preview is still saved.');
+});
+
+test('a review that is stopped or runs out of time leaves the saved preview of the review before it', async t => {
+  // The limit of a whole run is reached when the test says so: its timer is the first one of that length a run sets.
+  const limit = 7200;
+  let expire, held;
+  replaced(t, globalThis, 'setTimeout', original => (callback, ms, ...rest) => {
+    if (ms === limit * 1000) expire ??= callback;
+    return original(callback, ms, ...rest);
+  });
+  const f = await fixture(t, { files: ['/src/Main.java'], settings: s => { s.runTimeoutSeconds = limit; }, abortTimeoutMs: UNSETTLED_ABORT_MS,
+    during: ({ role }) => held && ROLES[role].format === 'initial' ? held.pause() : undefined });
+  const review = reviewId(await f.command());
+  await f.command('pr-comment', '');
+  const shown = await f.command('pr-comment', '--show');
+  assert.ok(shown.startsWith(`[AZPR] Saved preview of review ${review}`));
+  for (const [status, end] of [['CANCELLED', () => f.command('pr-stop', '')], ['TIMED_OUT', () => expire()]]) {
+    held = gate(t);
+    expire = undefined;
+    const running = f.command();
+    await held.entered.promise;
+    await end();
+    held.release.resolve();
+    assert.match(await running, new RegExp(`^\\[AZPR [a-f0-9]{8}\\] ${status}; verification none\\n`));
+    assert.equal(await f.command('pr-comment', '--show'), shown, `${status}: the preview is still there, as it was.`);
+  }
 });
