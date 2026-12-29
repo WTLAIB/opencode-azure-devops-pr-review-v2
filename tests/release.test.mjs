@@ -606,6 +606,20 @@ test('CI\'s jobs run side by side: only the job that waits for all the others wa
   assert.deepEqual(waiting, [jobs.find(job => /^ {4}name: .*Ubuntu 22\.04 \/ Node 22/m.test(job.block)).id], 'No other job waits for one.');
 });
 
+test('every job of CI has a time limit, and a run of CI ends before the publication stops waiting for it', () => {
+  const jobs = ciJobs(read('.github/workflows/ci.yml'));
+  const limits = new Map(jobs.map(job => [job.id, [...job.block.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map(match => Number(match[1]))]));
+  assert.deepEqual([...limits].filter(([, minutes]) => minutes.length !== 1 || minutes[0] < 1).map(([id]) => id), [], 'Without a limit, a job whose fixture or test does not end runs for six hours.');
+  // A job starts once the jobs it waits for have ended, so a run lasts as long as its longest chain of them.
+  const waitsFor = new Map(jobs.map(job => [job.id, /^ {4}needs: \[(.*)\]$/m.exec(job.block)?.[1].split(', ') ?? []]));
+  assert.deepEqual([...waitsFor].filter(([, ids]) => ids.length).map(([id]) => id), jobs.filter(job => /^\s*(["']?)needs\1\s*:/m.test(job.block)).map(job => job.id), 'This test reads from one line which jobs a job waits for.');
+  const ends = id => limits.get(id)[0] + Math.max(0, ...waitsFor.get(id).map(ends));
+  const run = Math.max(...jobs.map(job => ends(job.id)));
+  const wait = stepScript(read('.github/workflows/publish.yml'), 'Wait until CI has passed');
+  const waited = Number(/\$\(seq 1 (\d+)\)/.exec(wait)[1]) * Number(/^\s*sleep (\d+)$/m.exec(wait)[1]) / 60;
+  assert.ok(run < waited, `A run of CI lasts up to ${run} minutes, and the publication waits ${waited} minutes for it.`);
+});
+
 test('every host fixture under tests/ is run by CONTRIBUTING\'s list and by a job of CI', () => {
   const files = filesUnder('tests/').filter(path => /^tests\/host-v2-[^/]+\.mjs$/.test(path)).sort();
   assert.ok(files.length > 0, 'There are host fixtures.');
@@ -615,6 +629,9 @@ test('every host fixture under tests/ is run by CONTRIBUTING\'s list and by a jo
   }
 });
 
+/** The time that `npm test` gives each test and each test file, in milliseconds. */
+const testLimit = Number(/ --test-timeout=(\d+) /.exec(pkg.scripts.test)?.[1]);
+
 test('npm run check runs each of its checks and stops at the first that fails; npm test runs every test file', () => {
   assert.deepEqual(pkg.scripts.check.split(' && '), [
     'for f in src/*.mjs src/*.js server.js scripts/*.mjs; do node --check "$f" || exit 1; done',
@@ -623,7 +640,39 @@ test('npm run check runs each of its checks and stops at the first that fails; n
     'sh -n install.sh',
     'sh -n uninstall.sh',
   ]);
-  assert.equal(pkg.scripts.test, 'node --test tests/*.test.mjs');
+  assert.equal(pkg.scripts.test, `node --test --test-timeout=${testLimit} tests/*.test.mjs`);
+});
+
+test('a test file that does not end fails npm test and is ended, sooner than any job that runs npm test is stopped', async () => {
+  const running = filesUnder('.github/workflows/').sort().flatMap(path => ciJobs(read(path)).filter(job => /^\s*(?:- )?(?:run: )?npm test$/m.test(job.block))
+    .map(job => [`${path}: ${job.id}`, Number(/^ {4}timeout-minutes: (\d+)$/m.exec(job.block)?.[1]) * 60_000]));
+  assert.deepEqual(running.map(([job]) => job), ['.github/workflows/ci.yml: checks', '.github/workflows/publish.yml: publish'], 'The jobs that run npm test.');
+  for (const [job, stopped] of running) assert.ok(testLimit < stopped, `${job} is stopped after ${stopped} ms, and only before that does the output name the file that did not end (after ${testLimit} ms).`);
+  // The command of npm test itself with a limit of a second, on a file whose test never ends and keeps its process alive.
+  const dir = mkdtempSync(join(tmpdir(), 'azpr-test-limit-'));
+  let pid;
+  const alive = () => { try { return process.kill(pid, 0); } catch { return false; } };
+  try {
+    writeFileSync(join(dir, 'never.test.mjs'), [
+      'import test from \'node:test\';',
+      'import { writeFileSync } from \'node:fs\';',
+      'writeFileSync(\'pid\', String(process.pid));',
+      'test(\'never ends\', () => new Promise(() => { setInterval(() => {}, 1_000_000); }));',
+    ].join('\n'));
+    const args = pkg.scripts.test.split(' ').slice(1).map(arg => arg.startsWith('--test-timeout=') ? '--test-timeout=1000' : arg === 'tests/*.test.mjs' ? 'never.test.mjs' : arg);
+    // Inside a test file the runner runs no file; it knows that it is inside one by this variable.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT'));
+    const result = spawnSync(process.execPath, ['--test-reporter=tap', ...args], { cwd: dir, env, encoding: 'utf8', timeout: 30_000 });
+    if (existsSync(join(dir, 'pid'))) pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
+    assert.equal(result.status, 1, `npm test fails where a file does not end:\n${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^not ok 1 - never\.test\.mjs$[^]*?test timed out after 1000ms/m, 'The output names the file that ran out of its time.');
+    assert.ok(pid, 'The file was run.');
+    for (let waited = 0; alive() && waited < 5000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(alive(), false, 'The process of the file is ended: none is left behind.');
+  } finally {
+    if (pid && alive()) process.kill(pid, 'SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** The four files of the terminal part. */
