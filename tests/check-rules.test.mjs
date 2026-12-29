@@ -183,7 +183,7 @@ test('what stands in the data block of a notice went through enclose', () => {
 test('npm run check runs every rule on the sources of src/, and fails where one is broken', t => {
   const { check } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts;
   assert.ok(check.split('&&').map(part => part.trim()).includes('node scripts/check-rules.mjs'), 'The check is a step of its own, whose failure ends the check.');
-  assert.deepEqual(Object.keys(RULES).sort(), ['azureMethods', 'methodKind', 'noticeBlocks', 'reviewWrites', 'setupDialogs', 'setupWrites', 'sinceCommand'], 'Each rule has a test here.');
+  assert.deepEqual(Object.keys(RULES).sort(), ['azureMethods', 'methodKind', 'noticeBlocks', 'reviewWrites', 'setupDialogs', 'setupWrites', 'sinceCommand', 'viewReads'], 'Each rule has a test here.');
   for (const name of ['runtime.mjs', 'azure.mjs', 'tui-view.jsx', 'plugin.js']) assert.ok(shipped[`src/${name}`], `${name} is among the sources.`);
   const root = mkdtempSync(join(tmpdir(), 'azpr-check-rules-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -196,4 +196,23 @@ test('npm run check runs every rule on the sources of src/, and fails where one 
   assert.deepEqual([good.status, good.stderr], [0, '']);
   assert.equal(bad.status, 1, 'A broken rule fails the check.');
   assert.match(bad.stderr, /^src\/new\.mjs:2: \[methodKind\] .*reviewMethod\(review\)/, 'It says where, which rule, and what to do instead.');
+});
+
+test('the terminal view reads nothing of a session from the server by itself: only the functions it hands to createReader do', () => {
+  assert.match(shipped['src/tui-view.jsx'], /createReader\(\{[^]*?client\.session\.inbox\.list\(/, 'The view hands the reading of an inbox to createReader.');
+  kept('viewReads', 'The view reads a session past createReader (tui-model.mjs), where the order and the races of its answers are tested.');
+  finds('viewReads', /is used outside createReader: the view reads a session from the server only in the functions it hands to createReader/, [
+    ['src/tui-view.jsx', 'context.client.session.inbox.list({ sessionID })'],
+    ['src/tui-view.jsx', 'context.client?.message?.list?.({ sessionID })'],
+    ['src/tui-view.jsx', 'context["client"].session.list({})'],
+    ['src/tui-view.jsx', 'const { client } = context'],
+    ['src/tui-view.jsx', 'const session = context.client.session'],
+    ['src/tui-view.jsx', 'data.session.sync(sessionID)'],
+    ['src/tui-view.jsx', 'const { session } = data; session.sync(sessionID)'],
+  ], [
+    // The reader's functions, a command, the RPC of the setup and what the host holds already are no reading by the view.
+    ['src/tui-view.jsx', 'createReader({ inbox: (id) => context.client.session.inbox.list({ id }), lookup: (id) => data.session.sync(id) }); context.client.session.command({}); context.client.rpc(SETUP_RPC); data.session.message.list(id); context.data.location.model.sync()'],
+    ['src/tui-model.mjs', 'export const read = context => context.client.session.inbox.list({})'],
+  ]);
+  assert.deepEqual(brokenRules({ 'src/tui-view.jsx': '\ncontext.client.session.inbox.list({ sessionID })' }, ['viewReads']).map(line => line.slice(0, line.indexOf(' is used'))), ['src/tui-view.jsx:2: [viewReads] client.session.inbox.list'], 'It says what is read, and where.');
 });
