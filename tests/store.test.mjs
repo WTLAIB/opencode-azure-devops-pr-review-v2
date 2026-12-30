@@ -4,7 +4,7 @@ import fsPromises, { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink
 import { closeSync, constants as fsConstants, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createReviewStore, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID, savePerformance } from '../src/store.mjs';
+import { createReviewStore, withTexts, createReviewWrites, serializeReview, deserializeReview, stateRoot, processIdentity, processState, BOOT_ID, savePerformance } from '../src/store.mjs';
 import { createCommentData } from '../src/comment-data.mjs';
 import { replaced } from './replaced.mjs';
 import { execFileSync } from 'node:child_process';
@@ -96,6 +96,95 @@ test('reviews round-trip with Sets and Maps and survive a new store instance', a
   assert.deepEqual(deserializeReview(serializeReview(loaded[0])).reportSessions, loaded[0].reportSessions);
   const info = await stat(join(directory, 'reviews', 'aaaaaaaa.json'));
   assert.equal(info.mode & 0o777, 0o600);
+});
+
+/** Two stores and a check that a repeated save of a review wrote the bytes an ordinary save of the same state writes. */
+async function comparedSaves(t) {
+  const [plain, shared] = [await root(t), await root(t)], store = await createReviewStore({ root: plain }), other = await createReviewStore({ root: shared });
+  const save = texts => value => other.save(value, texts);
+  const same = async (save, value, what) => {
+    await store.save(value);
+    await save(value);
+    const [expected, written] = await Promise.all([plain, shared].map(directory => readFile(join(directory, 'reviews', `${value.id}.json`))));
+    assert.ok(expected.equals(written), what);
+  };
+  return { store: other, same, repeated: work => withTexts(texts => work(save(texts))) };
+}
+const FIXED_FIELDS = ['snapshot', 'final', 'toolText', 'plan', 'provenance'];
+// What JSON writes in a form of its own, once in the body and once more where the body is a string.
+const odd = 'q"\\ \n\r\t\u0000\u001f\u007f\u2028\u2029\ufeff \ud800 \udc00 😀 中 e\u0301 "}","body":"{ </x>';
+const fullReview = () => ({ ...review('abcdef12', '2026-01-01T00:00:00Z'), data: { private: true }, snapshot: { head: odd, files: [{ path: '/a' }] }, final: { findings: [{ id: 'F-1', summary: odd }], none: undefined, zero: -0, large: 1e21 },
+  toolText: [{ key: odd, text: odd }], plan: { summary: null, comments: [{ marker: 'm', content: odd }] }, provenance: { models: [odd] }, commentEvidence: [], [odd]: odd, absent: undefined, closingSessions: undefined });
+
+test('each of a command\'s repeated saves writes the bytes an ordinary save of the same state writes, whatever changed since the one before', async t => {
+  const { store, same, repeated } = await comparedSaves(t), value = fullReview();
+  const changes = {
+    'nothing changed': () => {},
+    'a row of the publication was added': () => value.publication.set('n', { state: 'SENDING', error: odd }),
+    'a row was changed in place': () => { const row = value.publication.get('n'); Object.assign(row, { state: 'VERIFIED', threadId: 7 }); delete row.error; },
+    'evidence was added in place': () => value.commentEvidence.push({ key: odd }),
+    'a session was added': () => value.reportSessions.add('ses_b'),
+    'a session is closing': () => { value.closingSessions = new Set(['ses_b']); },
+    'no session is closing any more': () => { delete value.closingSessions; },
+    'the review was used': () => { value.usedAt = '2026-01-02T00:00:00Z'; },
+    'the review was adjusted': () => { value.adjustments = { excluded: ['F-1'], severity: {}, changes: [] }; },
+    'its private data has a directory': () => { value.dataDirectory = '/d'; },
+    'a field of a later version was added': () => { value.later = { a: [1] }; },
+    'that field was changed in place': () => { value.later.a.push(2); },
+    ...Object.fromEntries(FIXED_FIELDS.flatMap(field => [
+      [`${field} was replaced`, () => { value[field] = { other: odd }; }], [`${field} was replaced by an equal value`, () => { value[field] = structuredClone(value[field]); }],
+      [`${field} is null`, () => { value[field] = null; }], [`${field} is absent`, () => { value[field] = undefined; }], [`${field} is there again`, () => { value[field] = [field]; }],
+    ])),
+    'the first field is gone': () => { delete value[Object.keys(value)[0]]; value.id = 'abcdef12'; },
+  };
+  await repeated(async save => {
+    for (const [what, change] of Object.entries(changes)) { change(); await same(save, value, what); await same(save, value, `${what}, saved once more`); }
+  });
+  assert.deepEqual((await store.saved('abcdef12')).toolText, ['toolText'], 'The file reads back as a review.');
+});
+
+test('what repeated saves write once cannot be changed in place: the change throws and no earlier text stands for it', async t => {
+  const { store, same, repeated } = await comparedSaves(t);
+  const inside = { snapshot: v => v.files[0], final: v => v.findings[0], toolText: v => v[0], plan: v => v.comments[0], provenance: v => v.models };
+  assert.deepEqual(Object.keys(inside), FIXED_FIELDS);
+  const value = fullReview();
+  await repeated(async save => {
+    await same(save, value, 'The first save.');
+    for (const [field, pick] of Object.entries(inside)) {
+      assert.throws(() => { pick(value[field]).changed = true; }, TypeError, field);
+      assert.throws(() => { value[field].changed = true; }, TypeError, field);
+    }
+    await same(save, value, 'The save after the refused changes.');
+  });
+});
+
+test('the texts that repeated saves share end with the command\'s work, also where it fails, and no two commands share them', async t => {
+  const { repeated } = await comparedSaves(t);
+  // Counts how often a field that is written once is turned into text.
+  let made = 0;
+  const value = { ...fullReview(), final: { toJSON: () => { made++; return { a: 1 }; } } };
+  const texts = async work => { const before = made; await work(); return made - before; };
+  let kept;
+  assert.equal(await texts(() => repeated(async save => { kept = save; await save(value); await save(value); await save(value); })), 1);
+  assert.equal(await texts(async () => { await kept(value); await kept(value); }), 2, 'A save after the end makes every text anew and keeps none.');
+  assert.equal(await texts(() => assert.rejects(repeated(async save => { kept = save; await save(value); await save(value); throw new Error('stopped'); }), /stopped/)), 1);
+  assert.equal(await texts(async () => { await kept(value); await kept(value); }), 2, 'Nor does a failure leave them.');
+  assert.equal(await texts(() => repeated(async first => { await first(value); await repeated(async second => { await second(value); await first(value); await second(value); }); })), 2);
+  assert.equal(await repeated(async () => 'result'), 'result');
+});
+
+test('a repeated save that fails leaves the review as it was last saved, and the next one writes the state of then', async t => {
+  const { store, same, repeated } = await comparedSaves(t), value = fullReview(), reviews = join(store.root, 'reviews');
+  await repeated(async save => {
+    await save(value);
+    const before = await readFile(join(reviews, 'abcdef12.json'));
+    value.plan = { other: true };
+    const restore = replaced(t, fsPromises, 'rename', () => async () => { throw Object.assign(new Error('Fixture rename failed'), { code: 'EIO' }); });
+    try { await assert.rejects(save(value), /Fixture rename failed/); } finally { restore(); }
+    assert.ok(before.equals(await readFile(join(reviews, 'abcdef12.json'))));
+    value.publication.set('n', { state: 'POSTED' });
+    await same(save, value, 'The save after the failed one.');
+  });
 });
 
 test('corrupted or tampered review files are ignored', async t => {

@@ -13,7 +13,7 @@ import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEa
   postedRows, postedCover } from '../src/comments.mjs';
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
-import { serializeReview, deserializeReview } from '../src/store.mjs';
+import { createReviewStore, withTexts, serializeReview, deserializeReview } from '../src/store.mjs';
 import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { replaced } from './replaced.mjs';
 import { byMarker, deferred, sleep, within } from './runtime-fixture.mjs';
@@ -690,6 +690,56 @@ test('what became of each comment is saved before anything is done for the next 
   const result = await publishPlan({ run, review, azure: api, attempts, persist });
   assert.deepEqual([result.status, result.counts], ['PARTIALLY_POSTED', { VERIFIED: 3, FAILED: 2, UNCERTAIN: 2 }]);
   assert.deepEqual(unsaved, [], 'Each result is saved right after its create, before the next item or the read-back.');
+});
+
+test('every save of a publication writes the bytes an ordinary save of the same state writes, whatever became of the comments', async t => {
+  const roots = await Promise.all([1, 2].map(() => mkdtemp(join(tmpdir(), 'azpr-saves-'))));
+  t.after(() => Promise.all(roots.map(directory => rm(directory, { recursive: true, force: true }))));
+  const [ordinary, store] = await Promise.all(roots.map(directory => createReviewStore({ root: directory })));
+  const states = new Set();
+  let saves = 0;
+  // One publication, as a comment command runs it; each of its saves is compared.
+  const publish = ({ review, api, run, attempts }, options = {}) => withTexts(texts => publishPlan({ run, review, azure: api, attempts, ...options, persist: async () => {
+    await ordinary.save(review);
+    await store.save(review, texts);
+    const [expected, written] = await Promise.all(roots.map(directory => readFile(join(directory, 'reviews', `${review.id}.json`))));
+    assert.ok(expected.equals(written), `Save ${++saves}`);
+    for (const entry of review.publication.values()) states.add(entry.state);
+  } }));
+  const settled = async (...args) => (await publish(...args)).counts;
+
+  // Items a person decides about are held back first and posted by a later publication; then the comments are adjusted
+  // rows, a comment for two findings and one the summary alone names, and every kind of answer.
+  const ordered = await orderedReview(t), mixed = { ...ordered, ...publisher(ordered.azure) };
+  const markers = publicationItems(ordered.review.plan).map(item => item.marker);
+  assert.deepEqual(await settled(mixed, { only: new Set(markers.slice(-1)) }), { VERIFIED: 1 });
+  let turn = 0;
+  ordered.azure.state.fail.createThread = () => [undefined, azureError(400, 'InvalidArgumentValueException', 'No.'),
+    { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{}' }][turn++ % 3];
+  assert.deepEqual(await settled(mixed, { compare: true }), { ALREADY_PRESENT: 1, VERIFIED: 2, FAILED: 2, UNCERTAIN: 2 });
+  // Published again: what is there, what is not known, and what failed and is sent now.
+  delete ordered.azure.state.fail.createThread;
+  assert.deepEqual(await settled(mixed, { compare: true }), { ALREADY_PRESENT: 3, VERIFIED: 2, UNCERTAIN: 2 });
+
+  // Stopped during a create, and resumed by a later process from what the last save left.
+  const stopped = await orderedReview(t), first = { ...stopped, ...publisher(stopped.azure) };
+  Object.assign(stopped.review, { id: 'abcdef13', origin: 'ses_a', completedAt: '2026-01-01T00:00:00Z' });
+  let creates = 0;
+  stopped.azure.state.fail.createThread = () => { if (++creates === 3) { first.run.active = false; return azureError(503, 'ServiceUnavailableException', 'Busy.'); } };
+  await assert.rejects(publish(first));
+  delete stopped.azure.state.fail.createThread;
+  const resumed = { ...publisher(stopped.azure, first.attempts), review: await store.saved('abcdef13') };
+  assert.deepEqual(await settled(resumed, { now: () => Date.now() + 60 * 60 * 1000 }), { VERIFIED: 5, ALREADY_PRESENT: 2 });
+
+  // Placed on other lines, and not placed at all.
+  await settled(await movedReview(t, 'added\n' + reviewedText));
+  assert.deepEqual(await settled(await movedReview(t, 'code for F-1\nnew\n')), { VERIFIED: 2, CHANGED: 1 });
+  // Halted by an attempt that cannot be recorded.
+  const halted = await plannedReview(t, fakeAzure()), refused = { ...halted, ...publisher(fakeAzure()) };
+  refused.attempts.fail = true;
+  assert.deepEqual(await settled(refused), { FAILED: 3 });
+  assert.deepEqual([...states].sort(), ['ALREADY_PRESENT', 'CHANGED', 'FAILED', 'POSTED', 'SENDING', 'UNCERTAIN', 'VERIFIED']);
+  assert.ok(saves > 30, `${saves} saves`);
 });
 
 test('a publication halted after a create sends no summary, and the next one sends what is left, the summary last', async t => {

@@ -113,7 +113,7 @@ export const MAX_ARCHIVE_MEGABYTES = 1024;
 // Whether the panel in OpenCode's terminal UI opens by itself (a run starts, a report or preview arrives) or only with /pr-panel.
 export const TERMINAL_PANEL = Object.freeze(['auto', 'manual']);
 
-const deepFreeze = value => { for (const item of Object.values(value)) if (item !== null && typeof item === 'object') deepFreeze(item); return Object.freeze(value); };
+export const deepFreeze = value => { for (const item of Object.values(value)) if (item !== null && typeof item === 'object') deepFreeze(item); return Object.freeze(value); };
 /**
  * Every setting that has a default, with it, in the order of config/settings.example.json. The review
  * models (models.review.reviewers) and azure.organization have none: a person chooses them. An empty list
