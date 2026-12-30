@@ -194,11 +194,24 @@ const opensNothing = line => {
 };
 
 /**
- * The nearest line above `index` that is indented less than the changed line:
- * the opening of the enclosing function, class, object or section.
+ * The first row from a place on that can open a block (none at the file's end). The places must be asked for in
+ * ascending order: the search goes on where the last one stopped, so all hunks together pass each row once.
  */
-function enclosingLine(rows, index, reach) {
-  const changed = rows.slice(index).find(row => !opensNothing(row.text));
+function openingFrom(rows) {
+  let at = 0;
+  return index => {
+    at = Math.max(at, index);
+    while (at < rows.length && opensNothing(rows[at].text)) at++;
+    return rows[at];
+  };
+}
+
+/**
+ * The nearest line above `index` that is indented less than the changed line:
+ * the opening of the enclosing function, class, object or section. `changed`
+ * is the first row from `index` on that can open a block, if there is one.
+ */
+function enclosingLine(rows, index, reach, changed) {
   const reference = changed ? indentOf(changed.text) : 0;
   if (!reference) return -1;
   for (let i = index - 1, seen = 0; i >= 0 && seen < reach; i--, seen++) {
@@ -264,8 +277,9 @@ export function diffHunks(baseText, headText, options = {}) {
     if (last && block.start <= last.end + 1 + after + before) { last.end = block.end; continue; }
     windows.push({ first: block.start, end: block.end });
   }
+  const opening = openingFrom(rows);
   const hunks = windows.map(({ first, end }) => {
-    const header = enclosingLine(rows, first, titleReach);
+    const header = enclosingLine(rows, first, titleReach, opening(first));
     let start = Math.max(0, first - before);
     if (header >= 0 && first - header <= headerReach) start = Math.min(start, header);
     const stop = Math.min(rows.length - 1, end + after);
