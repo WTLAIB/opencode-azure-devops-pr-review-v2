@@ -2,11 +2,11 @@
 // models and Azure DevOps, and the helpers that read what a run left. Each of those files runs in a process of
 // its own, so nothing here is shared between them at run time.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, cp, rm, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
-import { ROLES } from '../src/config.mjs';
+import { PROMPTS, ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 import { createReviewStore } from '../src/store.mjs';
@@ -100,7 +100,8 @@ export function defaultAnswer({ role, packet }) {
 
 export async function fixture(t, opts = {}) {
   const directory = opts.directory ?? await temporary(t);
-  await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
+  await mkdir(join(directory, 'prompts'), { recursive: true });
+  await Promise.all(PROMPTS.map(name => copyFile(new URL(`src/prompts/${name}.md`, ROOT), join(directory, 'prompts', `${name}.md`))));
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   // Two passes of two models for /pr-review and for /pr-deep; /pr-quick stays off unless a test names its model
   // (`quickSettings`). The rater is the example's: empty, so that the first reviewer model rates.

@@ -303,7 +303,9 @@ test('a name that anyone else gives a conversation around that moment stands: on
     process.on('unhandledRejection', note);
     t.after(() => process.off('unhandledRejection', note));
     let answer;
-    const f = await fixture(t, { titles: new Map(), feedFailure: true, conversation: id => new Promise(resolve => { answer = () => resolve({ id, location: { directory: f.directory } }); }) });
+    // The held read also holds the lookup with which the command itself asks whose session it was typed in; the
+    // short limit ends that one, which otherwise waits five seconds for an answer that comes only after it.
+    const f = await fixture(t, { titles: new Map(), feedFailure: true, removeTimeoutMs: 30, conversation: id => new Promise(resolve => { answer = () => resolve({ id, location: { directory: f.directory } }); }) });
     await f.commands.get('pr-check').execute({ sessionID: 'ordinary', prompt: { text: f.azure.prUrl() }, delivery: 'steer' });
     await settled();
     await pause(30);
