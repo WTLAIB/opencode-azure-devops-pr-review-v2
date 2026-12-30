@@ -210,6 +210,48 @@ function enclosingLine(rows, index, reach) {
 
 // Strings and numbers; a repeated change differs only in these.
 const LITERAL = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?\b/g;
+const LITERAL_START = /["']|\b\d+(?:\.\d+)?\b/g;
+const TO_QUOTE = { '"': /"(?:[^"\\]|\\.)*/y, "'": /'(?:[^'\\]|\\.)*/y };
+// Up to this length a line costs little however often LITERAL searches it, and the expression alone is the fastest.
+const SHORT_LINE = 256;
+// A line that LITERAL reads in time linear in its length: a short one, or one without an escaped quote. A search
+// from a quote ends at the next quote of its kind unless a backslash stands before that one, so without such a pair
+// no two searches that fail read the same characters.
+const plain = text => text.length <= SHORT_LINE || !(text.includes('\\"') || text.includes("\\'"));
+
+/**
+ * The matches of LITERAL in a line, and the line with each replaced by a NUL, in time linear in its length.
+ * From every quote LITERAL searches for the closing one, so a line with an open quote and many escaped ones after it
+ * would cost the square of its length. A search that found no closing quote answers for each later quote of its kind
+ * up to where it stopped: that quote is escaped, and a search from it reads the same pairs and stops at the same place.
+ */
+export function literalsOf(text) {
+  if (plain(text)) return { values: text.match(LITERAL) ?? [], shape: text.replace(LITERAL, '\u0000') };
+  const values = [], openUntil = { '"': 0, "'": 0 };
+  let shape = '', copied = 0;
+  LITERAL_START.lastIndex = 0;
+  for (let found; (found = LITERAL_START.exec(text));) {
+    const [start] = found, { index } = found, search = TO_QUOTE[start];
+    let end = LITERAL_START.lastIndex;
+    if (search) {
+      if (index < openUntil[start]) continue;
+      search.lastIndex = index;
+      if (search.test(text)) end = search.lastIndex;
+      if (text[end] !== start) { openUntil[start] = end; continue; }
+      LITERAL_START.lastIndex = ++end;
+    }
+    values.push(text.slice(index, end));
+    shape += `${text.slice(copied, index)}\u0000`;
+    copied = end;
+  }
+  return { values, shape: shape + text.slice(copied) };
+}
+
+// Each half of literalsOf by itself. A plain line is read by LITERAL alone, as it always was: with a pair made for
+// every changed line, the diff of a 60,000-line file took an eighth longer on Node.
+const literalValues = text => (plain(text) ? text.match(LITERAL) ?? [] : literalsOf(text).values);
+const literalShape = text => (plain(text) ? text.replace(LITERAL, '\u0000') : literalsOf(text).shape);
+
 const span = (lines, side) => {
   const numbers = lines.map(row => row[side]).filter(number => number > 0);
   return numbers.length ? `${numbers[0]}-${numbers.at(-1)}` : 'none';
@@ -231,8 +273,8 @@ function changeBlocks(rows, foldRepeats) {
   const groups = new Map();
   for (const block of blocks) {
     const lines = rows.slice(block.start, block.end + 1);
-    block.values = lines.flatMap(row => row.text.match(LITERAL) ?? []);
-    const signature = lines.map(row => row.kind + row.text.replace(LITERAL, '\u0000').trim()).join('\n');
+    block.values = lines.flatMap(row => literalValues(row.text));
+    const signature = lines.map(row => row.kind + literalShape(row.text).trim()).join('\n');
     if (!groups.has(signature)) groups.set(signature, []);
     groups.get(signature).push(block);
   }
