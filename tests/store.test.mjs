@@ -335,10 +335,110 @@ test('sweep removes only stale unreferenced data', async t => {
   await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o000);
   try { assert.deepEqual(await store.sweep(), []); } finally { await chmod(join(store.dirs.reviews, 'bbbbbbbb.json'), 0o600); }
   await stat(unread.directory);
+  // Nor where the directory of the reviews cannot be listed: that says nothing of what they name.
+  await chmod(store.dirs.reviews, 0o000);
+  try { assert.deepEqual(await store.sweep(), []); } finally { await chmod(store.dirs.reviews, 0o700); }
+  await stat(unread.directory);
   // An entry of a review's name that is no regular file is not opened: the sweep leaves everything for later.
   await symlink(join(directory, 'elsewhere.json'), join(store.dirs.reviews, 'cccccccc.json'));
   assert.deepEqual(await store.sweep(), []);
   await stat(unread.directory);
+});
+
+// The names of the saved reviews whose files are opened or read from here on.
+function reviewsRead(t, store) {
+  const read = [];
+  for (const name of ['open', 'readFile']) replaced(t, fsPromises, name, original => (path, ...rest) => {
+    if (String(path).startsWith(store.dirs.reviews)) read.push(String(path).slice(store.dirs.reviews.length + 1, -'.json'.length));
+    return original(path, ...rest);
+  });
+  return read;
+}
+const DAY = 24 * 3600 * 1000;
+const day = number => `2026-01-0${number}T00:00:00Z`;
+
+test('no saved review is read to keep the limit while no more files than it are there; one file more, and they are', async t => {
+  const store = await createReviewStore({ root: await root(t), limit: 3 });
+  for (const [id, at] of [['aaaaaaaa', 1], ['bbbbbbbb', 2]]) await store.save(review(id, day(at)));
+  const read = reviewsRead(t, store);
+  assert.deepEqual(await store.enforceLimit(), []);
+  await store.save(review('cccccccc', day(3)));
+  // The temporary file of a write and a file of another name are no saved reviews and do not count.
+  for (const name of ['dddddddd.json.1.2.tmp', 'notes.json']) await writeFile(join(store.dirs.reviews, name), 'x');
+  assert.deepEqual(await store.enforceLimit(), []);
+  assert.deepEqual(read, []);
+  await store.save(review('dddddddd', day(4)));
+  assert.deepEqual(await store.enforceLimit(), ['aaaaaaaa']);
+  assert.deepEqual(read.sort(), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd']);
+});
+
+test('the oldest saved reviews beyond the limit go, however many; a file that is no saved review counts for none and stays', async t => {
+  const store = await createReviewStore({ root: await root(t), limit: 2 });
+  await writeFile(join(store.dirs.reviews, '00000000.json'), '{not json');
+  await symlink(join(store.dirs.reviews, 'nowhere'), join(store.dirs.reviews, '11111111.json'));
+  const data = await createCommentData({ root: store.dirs.data }), unnamed = await createCommentData({ root: store.dirs.data });
+  await store.save(review('eeeeeeee', day(1), { dataDirectory: data.directory }));
+  await store.save(review('dddddddd', day(2), { dataDirectory: join(store.dirs.data, 'gone') }));
+  // More files than the limit, and no more saved reviews than it.
+  assert.deepEqual(await store.enforceLimit(), []);
+  await stat(data.directory);
+  for (const [id, at] of [['cccccccc', 3], ['bbbbbbbb', 4], ['aaaaaaaa', 5]]) await store.save(review(id, day(at)));
+  assert.deepEqual(await store.enforceLimit(id => id === 'cccccccc'), ['eeeeeeee', 'dddddddd'], 'By age, not by name; one in use stays.');
+  assert.deepEqual(await store.enforceLimit(), ['cccccccc']);
+  assert.deepEqual((await readdir(store.dirs.reviews)).sort(), ['00000000.json', '11111111.json', 'aaaaaaaa.json', 'bbbbbbbb.json']);
+  await assert.rejects(stat(data.directory));
+  await stat(unnamed.directory);
+});
+
+test('a lower limit takes the reviews that a higher one kept', async t => {
+  const directory = await root(t), higher = await createReviewStore({ root: directory, limit: 4 });
+  for (const [id, at] of [['aaaaaaaa', 1], ['bbbbbbbb', 2], ['cccccccc', 3], ['dddddddd', 4]]) await higher.save(review(id, day(at)));
+  assert.deepEqual(await higher.enforceLimit(), []);
+  assert.deepEqual(await (await createReviewStore({ root: directory, limit: 2 })).enforceLimit(), ['aaaaaaaa', 'bbbbbbbb']);
+  assert.deepEqual(await higher.enforceLimit(), []);
+});
+
+test('a review saved by another process while the limit is kept stays, and the next pass counts it', async t => {
+  const directory = await root(t), store = await createReviewStore({ root: directory, limit: 2 }), other = await createReviewStore({ root: directory, limit: 2 });
+  for (const [id, at] of [['aaaaaaaa', 1], ['bbbbbbbb', 2], ['cccccccc', 3]]) await store.save(review(id, day(at)));
+  let saved;
+  const restore = replaced(t, fsPromises, 'open', original => async (...args) => {
+    await (saved ??= other.save(review('dddddddd', day(4))));
+    return original(...args);
+  });
+  assert.deepEqual(await store.enforceLimit(), ['aaaaaaaa']);
+  restore();
+  assert.ok(saved, 'The other save came while the reviews were read.');
+  assert.deepEqual(await store.enforceLimit(), ['bbbbbbbb']);
+  assert.deepEqual((await store.load()).map(kept => kept.id), ['cccccccc', 'dddddddd']);
+});
+
+test('the sweep after a load reads no review again where only what the loaded ones name is stale; any other stale data has it read them all', async t => {
+  const now = Date.now(), store = await createReviewStore({ root: await root(t), now: () => now });
+  const aged = async () => { const data = await createCommentData({ root: store.dirs.data }); await utimes(data.directory, (now - 2 * DAY) / 1000, (now - 2 * DAY) / 1000); return data.directory; };
+  const named = await aged(), foreign = await aged(), fresh = (await createCommentData({ root: store.dirs.data })).directory;
+  await store.save(review('aaaaaaaa', day(1), { dataDirectory: named }));
+  await store.save(review('bbbbbbbb', day(2)));
+  const loaded = await store.load(), read = reviewsRead(t, store);
+  // Another process saves a review after the load: only its file says that its data is referenced.
+  await store.save(review('cccccccc', day(3), { dataDirectory: foreign }));
+  read.length = 0;
+  assert.deepEqual(await store.sweep(loaded), []);
+  assert.deepEqual(read.sort(), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
+  const all = await store.load();
+  read.length = 0;
+  assert.deepEqual(await store.sweep(all), []);
+  assert.deepEqual(read, []);
+  // Stale data that no review names goes, except where a review's file cannot be read.
+  const orphan = await aged();
+  await symlink(join(store.dirs.reviews, 'nowhere'), join(store.dirs.reviews, 'dddddddd.json'));
+  assert.deepEqual(await store.sweep(all), []);
+  await rm(join(store.dirs.reviews, 'dddddddd.json'));
+  assert.deepEqual(await store.sweep(all), [orphan]);
+  // So does the data of a loaded review whose record another process removed since.
+  await rm(join(store.dirs.reviews, 'aaaaaaaa.json'));
+  assert.deepEqual(await store.sweep(all), [named]);
+  for (const path of [foreign, fresh]) await stat(path);
 });
 
 test('receipts are written privately and bounded', async t => {

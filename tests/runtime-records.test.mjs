@@ -1,7 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: the record of a run, a run whose process ended first, and what a receipt says was not saved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { chmod, readFile, readdir, writeFile, rm } from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, readFile, readdir, stat, utimes, writeFile, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
@@ -1477,4 +1477,23 @@ test('a recovery that cannot put the sessions it keeps on record gives its claim
   const h = await fixture(t, { directory: first.directory, azure: first.azure });
   await h.cleanup();
   assert.deepEqual([interruptedReceipts(h).length, (await sessionRecords(h)).kept, await runFiles(h)], [1, [['ses_left_ffff0102']], []]);
+});
+
+test('a load reads its saved reviews once: the sweep of stale data takes what they name from the load', async t => {
+  const { first, store } = await leave(t, () => []);
+  const named = join(store.dirs.data, 'azpr-old'), old = new Date(Date.now() - 48 * 3600 * 1000);
+  await mkdir(named);
+  await utimes(named, old, old);
+  await store.save(saved('aaaa0001', '2026-01-01T00:00:00.000Z', { dataDirectory: named }));
+  let opened = 0, again = 0, swept = false;
+  const ofReviews = path => String(path).startsWith(store.dirs.reviews);
+  replaced(t, fsPromises, 'open', original => (path, ...rest) => { if (ofReviews(path)) opened++; return original(path, ...rest); });
+  replaced(t, fsPromises, 'readFile', original => (path, ...rest) => { if (ofReviews(path)) again++; return original(path, ...rest); });
+  replaced(t, fsPromises, 'readdir', original => (path, ...rest) => { if (path === store.dirs.data) swept = true; return original(path, ...rest); });
+  await fixture(t, { directory: first.directory, azure: first.azure });
+  await eventually(() => swept, 'The load did not sweep.');
+  // The sweep would read the reviews right after it looked at the data.
+  await sleep(100);
+  assert.deepEqual([opened, again], [1, 0]);
+  await stat(named);
 });
