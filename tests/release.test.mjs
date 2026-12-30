@@ -64,6 +64,13 @@ test('the tested OpenCode release is chosen in one place: the README shows it, C
   }
 });
 
+test('CI installs the tested host with one binary, that of the platform its jobs run on, at the release it read', () => {
+  // With another release of the binary, or none, npm passes all the same: the host's install script then downloads
+  // the right one by itself. Without --omit=optional npm downloads every build for Linux x64.
+  const installs = read('.github/workflows/ci.yml').split('\n').filter(line => line.includes('@opencode/cli')).map(line => line.trim());
+  assert.deepEqual(installs, ['npm install --prefix "$RUNNER_TEMP/azpr-host" --no-audit --no-fund --omit=optional "@opencode/cli@$version" "@opencode/cli-linux-x64@$version"']);
+});
+
 /**
  * The blocks of a file in which a statement about a release stands: of a page its paragraphs, list items and table
  * rows, of any other file its comments, and each line of code by itself (`code`).
