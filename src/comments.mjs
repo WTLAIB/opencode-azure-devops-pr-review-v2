@@ -882,12 +882,59 @@ export function summaryMarker(target, head, inlineMarkers) {
   return markerTag(hash([targetKey(target), 'summary', head, [...inlineMarkers].sort()]));
 }
 
+/** A line without the spaces and tabs around it. As an expression (`[ \t]+$`), a long run of them inside the line costs its square. */
+function trimBlanks(line) {
+  const blank = index => line[index] === ' ' || line[index] === '\t';
+  let start = 0, end = line.length;
+  while (start < end && blank(start)) start++;
+  while (end > start && blank(end - 1)) end--;
+  return line.slice(start, end);
+}
+
+/**
+ * What the lines kept of observed texts may cost at a time, in characters: those of a text and, for what a line takes
+ * beside its own, `LINE_CHARACTERS` for each of its lines. Kept lines take about two and a half times that in memory:
+ * some 80 MB at most, whatever the lines are like.
+ */
+const KEPT_LINES_CHARACTERS = 32 * 1024 * 1024, LINE_CHARACTERS = 32;
+
+/**
+ * The lines of an observed text for the search of a quote: as they are (`lines`), trimmed (`trimmed`), and trimmed as
+ * lines that another one follows in a quoted range (`followed`). Made once for a text and kept in `kept`, which holds
+ * texts that cost at most `limit` together; the text kept first goes first, and a text that alone costs more is not
+ * kept: its lines are made again for the next quote.
+ */
+export function searchableLines(text, kept, limit = KEPT_LINES_CHARACTERS) {
+  let made = kept.get(text);
+  if (made) return made;
+  const lines = text.split(/\r?\n/);
+  // The empty element after a final line break is no line of the file.
+  if (lines.at(-1) === '') lines.pop();
+  const trimmed = lines.map(trimBlanks);
+  // A carriage return left at the end of a line belongs to the line break once the range is joined.
+  const followed = text.includes('\r\r\n') ? lines.map(line => trimBlanks(line.endsWith('\r') ? line.slice(0, -1) : line)) : trimmed;
+  made = { lines, trimmed, followed, cost: text.length + LINE_CHARACTERS * lines.length };
+  if (made.cost > limit) return made;
+  let cost = made.cost;
+  for (const other of kept.values()) cost += other.cost;
+  for (const [other, { cost: its }] of kept) {
+    if (cost <= limit) break;
+    kept.delete(other);
+    cost -= its;
+  }
+  kept.set(text, made);
+  return made;
+}
+
 /**
  * Resolve a quoted anchor against source text observed during the review.
  * Prefer the declared lines; otherwise accept one unique matching range.
+ * `kept` holds the lines of the texts that were searched (`searchableLines`),
+ * for the next quote that is not on its declared lines; a quote that is on
+ * them adds nothing to it.
  */
-export function restoreAnchor(comment, review) {
-  const trim = value => value.split(/\r?\n/).map(line => line.replace(/^[ \t]+|[ \t]+$/g, '')).join('\n');
+export function restoreAnchor(comment, review, kept = new Map()) {
+  const trim = value => value.split(/\r?\n/).map(trimBlanks).join('\n');
   const forms = new Set([trim(comment.anchor), trim(comment.anchor.replace(/\\"/g, '"'))]);
   const count = comment.endLine - comment.startLine + 1;
   const observations = (review.toolText ?? []).filter(observation => {
@@ -899,21 +946,22 @@ export function restoreAnchor(comment, review) {
   for (const observation of observations) {
     // Split only as far as the range needs; the empty element after a final line break is no line of the file,
     // as in the search below.
-    const lines = observation.output.split(/\r?\n/, comment.endLine + 1);
-    if (lines.at(-1) === '' && lines.length <= comment.endLine) lines.pop();
+    const known = kept.get(observation.output)?.lines, lines = known ?? observation.output.split(/\r?\n/, comment.endLine + 1);
+    if (!known && lines.at(-1) === '' && lines.length <= comment.endLine) lines.pop();
     const selected = lines.slice(comment.startLine - 1, comment.endLine), anchor = selected.join('\n');
     if (selected.length === count && forms.has(trim(anchor))) declared.set(JSON.stringify([anchor]), { anchor, startLine: comment.startLine, endLine: comment.endLine });
   }
   if (declared.size === 1) return { ...[...declared.values()][0], found: true };
   if (declared.size > 1) return { anchor: comment.anchor, startLine: comment.startLine, endLine: comment.endLine, found: true };
-  const candidates = new Map();
+  const candidates = new Map(), quotes = [...forms].map(form => form.split('\n')).filter(quote => quote.length === count);
   for (const observation of observations) {
-    const lines = observation.output.split(/\r?\n/);
-    if (lines.at(-1) === '') lines.pop();
-    for (let start = 0; start + count <= lines.length; start++) {
-      const anchor = lines.slice(start, start + count).join('\n');
-      if (!forms.has(trim(anchor))) continue;
-      candidates.set(`${start}`, { anchor, startLine: start + 1, endLine: start + count });
+    const { lines, trimmed, followed } = searchableLines(observation.output, kept);
+    // The line of the text at `index` as the quote's line at `offset` has to read.
+    const reads = (index, offset) => (offset < count - 1 ? followed : trimmed)[index + offset];
+    const firsts = count > 1 ? followed : trimmed;
+    for (const quote of quotes) for (let start = firsts.indexOf(quote[0]); start !== -1; start = firsts.indexOf(quote[0], start + 1)) {
+      if (!quote.every((line, offset) => line === reads(start, offset))) continue;
+      candidates.set(`${start}`, { anchor: lines.slice(start, start + count).join('\n'), startLine: start + 1, endLine: start + count });
       if (candidates.size > 1) return { anchor: comment.anchor, startLine: comment.startLine, endLine: comment.endLine, found: false, ambiguous: true };
     }
   }
@@ -1066,8 +1114,10 @@ const aliases = (value, names) => {
  * quoted lines (`occupiedLines`).
  * With `allowSummary: false` a summary note is dropped, never repaired: only
  * the page the runtime chose writes it.
+ * `keptLines` holds the lines of the observed texts that quotes were searched
+ * in (`restoreAnchor`), for every answer checked with the same map.
  */
-export function evaluatePlanPage(answerText, { review, assigned, final = false, repeats = [], sources = [], discussions = null, posted = null, allowSummary = true }) {
+export function evaluatePlanPage(answerText, { review, assigned, final = false, repeats = [], sources = [], discussions = null, posted = null, allowSummary = true, keptLines = new Map() }) {
   const corrections = [], issues = [];
   const parsed = parseModelJSON(answerText, { keys: ['status', 'comments', 'skipped'] });
   if (!parsed.value) {
@@ -1137,7 +1187,7 @@ export function evaluatePlanPage(answerText, { review, assigned, final = false, 
     }
     let restored;
     if (!problems.length) {
-      restored = restoreAnchor({ path, startLine, endLine, anchor }, review);
+      restored = restoreAnchor({ path, startLine, endLine, anchor }, review, keptLines);
       if (restored.startLine !== startLine) corrections.push({ action: 'restore-anchor-location', findingId: label, from: startLine, to: restored.startLine });
       if (restored.ambiguous && !final) problems.push('the anchor text appears several times in the observed source; quote more lines to make it unique');
       else if (!restored.found) problems.push('the anchor text was not found in the HEAD source; quote the exact lines from sourceExcerpts');
