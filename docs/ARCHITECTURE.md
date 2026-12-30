@@ -986,8 +986,10 @@ only, else `CHANGED`; see
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
 the iteration context itself), records each result immediately, and reads all
-markers back (`VERIFIED`). A marker belongs to the thread whose opening
-comment holds it; a reply that quotes it counts only where no opening comment
+markers back (`VERIFIED`); a repeated publication that finds every item on the
+PR lists the threads only once ([when](COMMENTING.md#publication)). A marker
+belongs to the thread whose opening comment holds it; a reply that quotes it
+counts only where no opening comment
 does. A publication first records, in the plan's order, what needs no request
 (an item whose marker is on the PR, one an earlier attempt created, one whose
 earlier attempt is still settling) and saves it before anything is read or
