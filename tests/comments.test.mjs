@@ -7,10 +7,10 @@ import {
   publishableFindings, reviewMethod, repeatProblems, placeOf, evaluateGrouping, groupingRepairPrompt,
   automaticPublicationProblems, automaticPublicationRepeats,
   INLINE_SOFT_LIMIT, INLINE_HARD_LIMIT, commentFindings, adjustmentInput, describeAdjustments, hasAdjustments, resolveAdjustments, ownFile,
-  everyFindingExcluded, publicationStarted, describeEarlierText, excludedReferences, adjustExamples, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
+  everyFindingExcluded, parseLocation, publicationStarted, describeEarlierText, excludedReferences, adjustExamples, previewNextSteps, previewActions, commentToken, sharedMarker, linesMarker,
   sinceOf, givenRows, postedRows, postedCover, retiredReferences, automaticPublicationNothingNew, everAdjusted, adjustedByCommand, planRepairPrompt,
 } from '../src/comments.mjs';
-import { commentAttribution } from '../src/attribution.mjs';
+import { commentAttribution, severityIcons } from '../src/attribution.mjs';
 import { parsePullRequestUrl } from '../src/azure.mjs';
 import { parseCommentRequest } from '../src/output.mjs';
 import { readable } from '../src/tui-model.mjs';
@@ -49,6 +49,70 @@ test('titles are normalized to the finding\'s severity label without double pref
   assert.equal(normalizeTitle('**🟡 medium: Title**', 'medium'), '🟡 medium: **Title**');
   assert.equal(normalizeTitle('issue (high): Title', 'high'), '🔴 high: Title');
   assert.equal(normalizeTitle('Plain title', 'medium'), '🟡 medium: Plain title');
+});
+
+// Every string of up to `length` of the pieces, the empty one first.
+function* joined(pieces, length) {
+  yield '';
+  if (length) for (const rest of joined(pieces, length - 1)) for (const piece of pieces) yield piece + rest;
+}
+const processorMs = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
+test('a severity label is found with any blanks between its parts, and what stands around it stays', () => {
+  // The expression up to 0.11.2, which says what a label is; it takes the cube of a long run of blanks.
+  const LABEL = /^(\*\*)?\s*(?:[🔴🟡🔵]\s*)?(\*\*)?\s*(?:issue\s*\(\s*)?(?:high|medium|low)\s*\)?\s*(\*\*)?\s*[:：]\s*/iu;
+  let labels = 0;
+  const same = body => {
+    const trimmed = body.trim(), label = LABEL.exec(trimmed), rest = trimmed.slice(label?.[0].length ?? 0);
+    const reopen = label && (label[1] || label[2]) && !label[3] && !rest.startsWith('**') ? '**' : '';
+    if (label) labels++;
+    assert.equal(normalizeTitle(body, 'low'), `${severityIcons.low} low: ${reopen}${rest}`, JSON.stringify(body));
+  };
+  for (const text of joined(['**', '*', ' ', '\n', '🔴', 'issue(', 'high', ')', ':'], 5)) same(text);
+  // A label's parts in their order, each there or not, with one of these gaps after it.
+  const gaps = ['', ' ', '\n', '\u00a0\t'];
+  let seed = 1;
+  const draw = choices => choices[((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 16) % choices.length];
+  for (let count = 0; count < 50000; count++) {
+    same([['**', ''], ['🔴', '🟡', '\ud83d', ''], ['**', ''], ['issue', ''], ['(', ''], ['high', 'Medium', 'LOW'], [')', ''], ['**', ''], [':', '：', ':', ''], ['**', 'x', '']]
+      .map(part => draw(part) + draw(gaps)).join(''));
+  }
+  assert.ok(labels > 10000, `only ${labels} texts held a label`);
+});
+
+test('a location is read the same with any blanks in and around it', () => {
+  // The expression up to 0.11.2, which says what a location is; it takes the square of a long run of blanks.
+  const PLACE = /^\/+([^:/][^:]*?)(?::(\d+)(?:-(\d+))?)?\s*$/;
+  const before = location => {
+    const text = location.trim(), side = /^(head|base):/.exec(text)?.[1], match = PLACE.exec(side ? text.slice(side.length + 1) : text);
+    if (!match || /[\0\r\n]/.test(match[1])) return null;
+    const start = match[2] ? Number(match[2]) : null;
+    return { side: side ?? 'head', path: `/${match[1]}`, start, end: match[3] ? Number(match[3]) : start };
+  };
+  let places = 0;
+  for (const prefix of ['', 'head:', 'base:/a']) for (const rest of joined(['/', ':', 'a', '1', '-', ' ', '\n', '\u00a0'], 5)) {
+    const expected = before(prefix + rest);
+    if (expected) places++;
+    assert.deepEqual(parseLocation(prefix + rest), expected, JSON.stringify(prefix + rest));
+  }
+  assert.ok(places > 10000, `only ${places} texts named a place`);
+});
+
+test('no run of blanks in a title or a location takes longer than a moment', () => {
+  const run = ' '.repeat(65536);
+  for (const [name, read, text] of [
+    // Three parts of the label could share the blanks after the severity: 4,096 of them took half a minute and more.
+    ['after the severity', body => normalizeTitle(body, 'high'), `high${run.slice(0, 4096)}x`],
+    ['after bold marks', body => normalizeTitle(body, 'high'), `**${run}x`],
+    ['between all parts', body => normalizeTitle(body, 'high'), ['**', '🔴', '**', 'issue', '(', 'high', ')', '**', 'x'].join(run.slice(0, 4096))],
+    ['in a path', parseLocation, `/a${run}x`],
+    ['before a line number that is none', parseLocation, `/a${run}:x`],
+  ]) {
+    const started = processorMs();
+    read(text);
+    const took = processorMs() - started;
+    assert.ok(took < 1500, `blanks ${name} took ${Math.round(took)} ms`);
+  }
 });
 
 test('a clean page is accepted; formatting slips are corrected instead of failing the page', () => {
