@@ -819,6 +819,22 @@ test('streamed output is activity: an answer that keeps streaming past the windo
   for (const options of f.subscriptions) assert.deepEqual(options, { types: [...PROGRESS_EVENT_TYPES] }, 'AZPR subscribes to progress events only.');
 });
 
+test('streamed output is activity in every review of a process: the feed of the host\'s events, closed when a review ends, opens again', async t => {
+  let streaming = false;
+  const f = await fixture(t, { stageIdleMs: 400, async during({ session, role, turn, publish }) {
+    if (!streaming || role !== 'azpr-review-reviewer' || turn) return;
+    // Longer than the window, and nothing but streamed text tells of it.
+    for (let chunk = 0; chunk < 9; chunk++) { await sleep(100); publish({ type: 'session.text.delta', data: { sessionID: session.id, assistantMessageID: 'msg_stream', delta: 'x' } }); }
+  } });
+  assert.match(await f.command(), /\] COMPLETE/);
+  assert.equal(f.feeds.size, 0, 'The first review closed its feed.');
+  streaming = true;
+  const receipt = await f.command();
+  assert.match(receipt, /\] COMPLETE/);
+  assert.doesNotMatch(receipt, /failure=idle|Inactivity notice|attempt=2/, 'The streaming answer of the later review was not stopped.');
+  assert.equal(f.sessionsFor('azpr-review-reviewer').length, 2, 'One session in each review.');
+});
+
 test('working stages are never stopped: every event restarts the window, a running AZPR tool and an announced host retry wait count', async t => {
   const f = await fixture(t, { stageIdleMs: 400, async during({ session, role, turn, invoke, emit }) {
     if (turn) return;
