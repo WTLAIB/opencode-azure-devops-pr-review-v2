@@ -12,7 +12,7 @@ import { readPatFile, setupAzurePrReview } from '../src/runtime.mjs';
 import { CONTEXT_LIMITS } from '../src/attribution.mjs';
 import { ROLES } from '../src/config.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION } from '../src/host.mjs';
-import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
+import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import {
   COMPLETE, RECEIPT, ROOT, TESTED, UNSETTLED_ABORT_MS, checkWith, clone, commentCommands, commentData, commentStep, completeAnswer, defaultAnswer,
   defect, deferred, draftSession, finding, fixture, garbled, nextIn, ownFinding, partialAnswer,
@@ -2322,6 +2322,92 @@ test('/pr-check is deterministic and needs no model session', async t => {
   assert.equal(f.prompts().length, 0);
   f.azure.state.fail.threads = () => azureError(403, 'UnauthorizedRequestException', 'TF401027: You need the Git GenericRead permission.');
   assert.match(await f.command('pr-check'), /\] NOT_READY[\s\S]*PR discussions \| FAILED \| Azure DevOps refused PR threads \(HTTP 403/);
+});
+
+// A /pr-check whose last four reads (the commit list, the file at HEAD, the file at BASE and the discussions) are
+// held until a test ends them (`end`, in the order it chooses), each with what `answers` makes of it. The queue has
+// the room that the settings give it by default: the fixture's own holds three calls.
+const LAST_READS = ['commits', 'HEAD', 'BASE', 'threads'];
+async function heldCheck(t, answers = () => undefined) {
+  const f = await fixture(t, { settings: s => { s.azure.concurrency = 6; } }), held = new Map();
+  for (const route of ['commits', 'items', 'threads']) f.azure.state.fail[route] = async (call, state) => {
+    const read = route !== 'items' ? route : call.query['versionDescriptor.version'] === state.head ? 'HEAD' : 'BASE', answer = deferred();
+    held.set(read, answer);
+    await answer.promise;
+    return answers(read);
+  };
+  const receipt = f.command('pr-check');
+  await eventually(() => held.size === LAST_READS.length, 'A read waited for the answer to another one that it does not need.');
+  return { f, receipt, async end(order) { for (const read of order) { held.get(read).resolve(); await sleep(10); } } };
+}
+
+test('/pr-check reads the commit list, the file at HEAD, the file at BASE and the discussions side by side', async t => {
+  const { f, receipt, end } = await heldCheck(t);
+  assert.deepEqual(f.azure.state.calls.map(call => call.route), ['pr', 'iterations', 'changes', 'commits', 'items', 'items', 'threads']);
+  await end(LAST_READS);
+  assert.match(await receipt, /\] READY/);
+});
+
+test('/pr-check gives the same rows in the same order whichever read ends first, also where several fail', async t => {
+  const rowsOf = receipt => receipt.split('\n').filter(line => /^\| (?:PR metadata|Changed files|HEAD source read|BASE source read|PR discussions) \|/.test(line));
+  for (const failing of [[], ['HEAD', 'threads'], ['BASE', 'threads'], LAST_READS]) {
+    const said = [];
+    for (const order of [LAST_READS, LAST_READS.toReversed()]) {
+      const { receipt, end } = await heldCheck(t, read => (failing.includes(read) ? azureError(403, 'UnauthorizedRequestException', 'No.') : undefined));
+      await end(order);
+      said.push(rowsOf(await receipt));
+    }
+    assert.deepEqual(said[1], said[0]);
+    assert.deepEqual(said[0].map(line => line.split(' | ').slice(0, 2).join(' ')), ['| PR metadata ok', '| Changed files ok',
+      ...[['HEAD source read', 'HEAD'], ['BASE source read', 'BASE'], ['PR discussions', 'threads']].map(([name, read]) => `| ${name} ${failing.includes(read) ? 'FAILED' : 'ok'}`)]);
+  }
+});
+
+test('/pr-check says an error of the PR without waiting for another read, and asks for nothing after it', async t => {
+  const f = await fixture(t), never = new Promise(() => {});
+  f.azure.state.fail.pr = () => azureError(404, 'GitPullRequestNotFoundException', 'TF401180: The requested pull request was not found.');
+  for (const route of ['iterations', 'changes', 'commits', 'items', 'threads']) f.azure.state.fail[route] = () => never;
+  assert.match(await f.command('pr-check'), /\] NOT_READY[\s\S]*PR metadata \| FAILED \| Azure DevOps could not find PR \(HTTP 404/);
+  assert.deepEqual(f.azure.state.calls.map(call => call.route), ['pr']);
+});
+
+test('/pr-check asks for the PR, its iterations, its changes, its commits, two files and its discussions once each, and for nothing after a failure of the first three', async t => {
+  const f = await fixture(t, { files: ['/src/Main.java'] }), { state } = f.azure;
+  const pr = '/org/pid/_apis/git/repositories/rid/pullRequests/123', items = '/org/pid/_apis/git/repositories/rid/items';
+  const file = version => ({ path: '/src/Main.java', 'versionDescriptor.version': version, 'versionDescriptor.versionType': 'commit', download: 'false' });
+  const requests = [['/org/proj/_apis/git/repositories/repo/pullRequests/123', {}], [`${pr}/iterations`, {}], [`${pr}/iterations/1/changes`, { $top: '2000' }],
+    [`${pr}/commits`, { $top: '100' }], [items, file(state.head)], [items, file(state.base)], [`${pr}/threads`, {}]].map(([path, query]) => ({ path, query: { ...query, 'api-version': '7.1' } }));
+  const refused = () => azureError(403, 'UnauthorizedRequestException', 'No.');
+  const noSnapshot = () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS } });
+  for (const [route, answer, count] of [[null, null, 7], ['pr', refused, 1], ['iterations', refused, 2], ['changes', refused, 3], ['commits', refused, 7], ['items', refused, 7], ['threads', refused, 7],
+    // A PR that no snapshot can be built from is known for one once its commits were read.
+    ['pr', noSnapshot, 4]]) {
+    state.calls.length = 0;
+    state.fail = route ? { [route]: answer } : {};
+    assert.match(await f.command('pr-check'), !route || route === 'commits' ? /\] READY/ : /\] NOT_READY/);
+    const made = state.calls.map(({ path, query }) => ({ path, query })), expected = requests.slice(0, count);
+    if (answer === noSnapshot) for (const request of expected) request.path = request.path.replace('/pid/', '/proj/').replace('/rid/', '/repo/');
+    assert.deepEqual(made, expected, `${route ?? 'nothing'} fails`);
+  }
+});
+
+test('/pr-stop ends a /pr-check whose reads are under way side by side', async t => {
+  const { f, receipt } = await heldCheck(t);
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  assert.match(await receipt, /\] CANCELLED/);
+  assert.equal(f.azure.state.calls.length, 7);
+});
+
+test('/pr-stop ends a /pr-check that has the commit list and still reads the files and the discussions: a read that the stop ended is no row that failed', async t => {
+  const { f, receipt, end } = await heldCheck(t);
+  await end(['commits']);
+  // Time for the answer to arrive: from then on only the three rows are waited for.
+  await sleep(100);
+  assert.match(await f.command('pr-stop', ''), /cancellation requested/);
+  const text = await receipt;
+  assert.match(text, /\] CANCELLED/);
+  assert.doesNotMatch(text, /NOT_READY|source read|PR discussions/);
+  assert.equal(f.azure.state.calls.length, 7);
 });
 
 test('/pr-check warns where the saved reviews are kept in the temporary directory, because the normal state directory cannot be used', async t => {

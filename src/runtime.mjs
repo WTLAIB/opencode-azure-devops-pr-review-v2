@@ -1583,9 +1583,30 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       checks.push({ name: 'Project boundary', ok: true, warning: true,
         detail: `This OpenCode has no permission hook, so AZPR cannot keep private reviewers' native read, glob and grep inside the project; the host's own permission rules decide which paths they can read. OpenCode ${TESTED_HOST_VERSION}, the tested version, has the hook.` });
     }
-    let snapshot;
+    // What is read once the changed files are known: one file at HEAD, one at BASE and the discussions. None of them
+    // needs another one or the commit messages, so they are read side by side; each gives its own row.
+    const row = async (name, read) => {
+      try { return { name, ok: true, detail: await read() }; }
+      catch (error) { if (!run.active) throw error; return { name, ok: false, detail: errorText(error) }; }
+    };
+    const sourceRow = (snapshot, name, skip, version) => row(name, async () => {
+      const change = snapshot.changes.find(item => !item.changeType.includes(skip));
+      if (!change) return 'No applicable file in the change list.';
+      const path = change.changeType.includes('rename') && version === snapshot.base && change.originalPath ? change.originalPath : change.path;
+      const file = await azure.readFile(run, snapshot, path, version);
+      return `${path} at ${version.slice(0, 12)}${file.binary ? ' (binary)' : file.tooLarge ? ' (too large to review)' : ''}`;
+    });
+    let snapshot, reads;
     try {
-      snapshot = await azure.snapshot(run, request.target);
+      snapshot = await azure.snapshot(run, request.target, { beside(early) {
+        reads = Promise.all([
+          sourceRow(early, 'HEAD source read', 'delete', early.head),
+          sourceRow(early, 'BASE source read', 'add', early.base),
+          row('PR discussions', async () => `${(await azure.threads(run, early)).length} thread(s) readable`),
+        ]);
+        // They fail only where the run was stopped. Where the snapshot fails then too, nobody waits for them.
+        reads.catch(() => {});
+      } });
       // A completed or abandoned PR is reviewed and commented on like an active one: its status is a warning.
       checks.push({ name: 'PR metadata', ok: true, ...(snapshot.status === 'active' ? {} : { warning: true }),
         detail: `PR #${snapshot.prId} is ${snapshot.status}; head ${snapshot.head.slice(0, 12)}, base ${snapshot.base.slice(0, 12)}${snapshot.status === 'active' ? '' : '. Reviews and comments work on it as on an active PR'}` });
@@ -1595,18 +1616,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       checks.push({ name: 'PR metadata', ok: false, detail: errorText(error) });
       return { status: 'NOT_READY', report: renderCheckReport(null, checks, run.readiness) };
     }
-    const sample = (side, skip) => snapshot.changes.find(change => !change.changeType.includes(skip)) ?? null;
-    for (const [name, change, version] of [['HEAD source read', sample('head', 'delete'), snapshot.head], ['BASE source read', sample('base', 'add'), snapshot.base]]) {
-      if (!change) { checks.push({ name, ok: true, detail: 'No applicable file in the change list.' }); continue; }
-      const path = change.changeType.includes('rename') && version === snapshot.base && change.originalPath ? change.originalPath : change.path;
-      try {
-        const file = await azure.readFile(run, snapshot, path, version);
-        checks.push({ name, ok: true, detail: `${path} at ${version.slice(0, 12)}${file.binary ? ' (binary)' : file.tooLarge ? ' (too large to review)' : ''}` });
-      }
-      catch (error) { if (!run.active) throw error; checks.push({ name, ok: false, detail: errorText(error) }); }
-    }
-    try { const threads = await azure.threads(run, snapshot); checks.push({ name: 'PR discussions', ok: true, detail: `${threads.length} thread(s) readable` }); }
-    catch (error) { if (!run.active) throw error; checks.push({ name: 'PR discussions', ok: false, detail: errorText(error) }); }
+    checks.push(...await reads);
     return { status: checks.every(check => check.ok) ? 'READY' : 'NOT_READY', report: renderCheckReport(snapshot, checks, run.readiness) };
   }
 

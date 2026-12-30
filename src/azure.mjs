@@ -727,15 +727,26 @@ export function createAzureClient({ organization, pat, baseUrl = DEFAULT_BASE_UR
     },
     /**
      * Read the PR, its latest iteration and every changed file into a runtime-owned snapshot. `listing`: also keep
-     * what the snapshot was built from beside it (`listingOf`), as a review made with `--since` needs it.
+     * what the snapshot was built from beside it (`listingOf`), as a review made with `--since` needs it. `beside`: a
+     * caller whose next reads do not need the commit messages starts them there, while the commit list is read. It is
+     * handed the snapshot without those messages, and is not called where none can be built. The reads before the
+     * commit list stay one after another: each needs what the one before it answered, and the commit list itself
+     * waits for them so that nothing is asked for after one of them failed.
      */
-    async snapshot(run, target, { listing = false } = {}) {
+    async snapshot(run, target, { listing = false, beside } = {}) {
       const pr = await request(run, { path: `${encodeURIComponent(target.project)}/_apis/git/repositories/${encodeURIComponent(target.repository)}/pullRequests/${target.pullRequestId}`, label: 'PR' });
       const scope = { projectId: pr?.repository?.project?.id ?? target.project, repositoryId: pr?.repository?.id ?? target.repository, prId: target.pullRequestId };
       const all = await iterations(run, scope);
       const latest = latestIteration(all);
       const listed = latest ? await iterationChanges(run, scope, latest.id) : { changes: [], complete: true, plain: true };
-      return buildSnapshot({ pr, iterations: all, ...listed, commits: await pullRequestCommits(run, scope) }, target, { listing });
+      const build = commits => buildSnapshot({ pr, iterations: all, ...listed, commits }, target, { listing });
+      const commits = pullRequestCommits(run, scope);
+      if (beside) {
+        let early;
+        try { early = build([]); } catch { /* The build below says it, once the commit list has ended. */ }
+        if (early) beside(early);
+      }
+      return build(await commits);
     },
     /**
      * What Azure DevOps lists as changed between two iterations of the PR (`from` earlier than `to`): the files by
