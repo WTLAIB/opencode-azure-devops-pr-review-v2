@@ -17,7 +17,7 @@ import { createReviewSession, requestReview, interruptSession, appendReport, cla
 import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem, roleShell } from './config.mjs';
 import { parseUniqueJSON, parseReviewRequest, parseCommentRequest, reviewFlag, visibleText } from './output.mjs';
 import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations, createReadMetrics, phaseTimings, performanceSummary } from './diagnostics.mjs';
-import { createCommentData, captureObservation, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
+import { createCommentData, captureObservation, savedSource, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
 import { prepareComments, plansWithoutModel, publishPlan, discussionDigest, PLANNING_PARALLEL_PAGES } from './comment-work.mjs';
 import { automaticPublicationProblems, automaticPublicationRepeats, automaticPublicationNothingNew, publicationItems, publishableFindings, reviewMethod, sinceOf,
   everAdjusted, adjustedByCommand, hasAdjustments, resolveAdjustments, everyFindingExcluded, publicationStarted, describeAdjustments, describeEarlierText, excludedReferences, retiredReferences,
@@ -2251,13 +2251,15 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
         // The disclosure of a review made with `--since` names the comment model only where a planner session runs
         // for this plan, which the PR's threads decide: it is set here, once they were read.
         if (since) disclose(plansWithoutModel(review, cover) ? null : firstModel(settings, review.profile));
+        // The HEAD text of a file a reviewer read is saved with the review: Azure DevOps is asked for the others only.
+        const savedText = savedSource(data, review.toolText ?? [], review.snapshot.head);
         // Planning pages run side by side, never more than the configured sessions.
         const parallelPages = Math.min(PLANNING_PARALLEL_PAGES, settings.workflow.parallelSessions);
         // The grouping pass, which looks for one defect at several places before the pages are made, is a stage like a page.
         review.plan = await prepareComments(review, data, (payload, handler) => runStage(run, planner, payload, handler,
           { label: payload.commentWork.kind === 'group' ? 'grouping' : `page ${payload.commentWork.page} of ${payload.commentWork.pages}` }),
           { progress: message => progress(run, message), discussions, posted, cover, parallel: parallelPages, active: () => run.active,
-            fetchSource: path => azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
+            fetchSource: async path => await savedText(path) ?? azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
         review.planCreatedAt = new Date().toISOString();
         // The plan is this run's from here on: what its receipt says of the plan's save is said of this save.
         planned = true;

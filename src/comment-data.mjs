@@ -326,6 +326,16 @@ export async function anchorObservations(store, observations, comments, head, wa
   return selected.flatMap(item => typeof text(item.outputRef) === 'string' ? [{ ...item, output: text(item.outputRef) }] : []);
 }
 
+/**
+ * Reads a file's text at the reviewed HEAD from what the review saved; undefined where it holds no usable one. An
+ * observation holds the whole text of its file at its commit, whatever range the session was shown, and `read`
+ * gives a value only where it is what its digest says.
+ */
+export function savedSource(store, observations, head) {
+  const saved = new Map(observations.flatMap(({ input, outputRef }) => input?.version === head && typeof input.path === 'string' ? [[input.path, outputRef]] : []));
+  return async path => saved.has(path) ? store.read(saved.get(path)).catch(() => undefined) : undefined;
+}
+
 export function compactDispositions(dispositions) {
   return dispositions.map(({ id, status, reason, mergedInto }) => ({ id, status, reason, ...(mergedInto ? { mergedInto } : {}) }));
 }

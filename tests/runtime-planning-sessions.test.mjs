@@ -1,7 +1,7 @@
 // The runtime's tests, in parts (tests/runtime-*.test.mjs). This part: comment planning, and a run's sessions and their deletion.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fsPromises, { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import fsPromises, { chmod, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
@@ -9,7 +9,7 @@ import { COMMENT_TURN_CHARACTERS, PAGE_CHARACTERS } from '../src/comment-data.mj
 import { createReviewStore } from '../src/store.mjs';
 import { fakeAzure, azureError, FAKE_PAT } from './fake-azure.mjs';
 import {
-  COMPLETE, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, findingPerFile,
+  COMPLETE, SINCE_HEAD, UNSETTLED_ABORT_MS, defaultAnswer, defect, deferred, draftSession, eventually, findingPerFile,
   fixture, garbled, oldReviews, quickSettings, repeating, reportSession, reviewId,
   runFiles, savedReview, savedReviews, sessionRecords, sleep, stageRecords, within, gate, unplacedAnswer, unansweredDeletion, temporary,
   instructionLoad, placeSystem
@@ -41,6 +41,83 @@ test('planning gets runtime-read discussions and source; transient thread reads 
     for (const file of await readdir(debug)) assert.ok(!(await readFile(join(debug, file), 'utf8')).includes(secret), `${file} must not contain the PAT.`);
   }
   assert.equal(JSON.parse(await readFile(join(debug, 'result.json'), 'utf8')).azureRetries, 1);
+});
+
+// A preview: its receipt, the files it asked Azure DevOps for and what its planners were sent, in a fixed order.
+const previewed = async (f, id = '') => {
+  const calls = f.azure.state.calls.length, prompts = f.prompts().length;
+  const receipt = await f.command('pr-comment', id);
+  assert.match(receipt, /\] PREVIEW/);
+  const inputs = f.prompts().slice(prompts).map(call => call.text).sort();
+  return { inputs, asked: f.azure.state.calls.slice(calls).filter(call => call.route === 'items').map(call => `${call.query['versionDescriptor.version']}:${call.query.path}`).sort(),
+    excerpts: inputs.flatMap(text => JSON.parse(text).sourceExcerpts ?? []) };
+};
+
+test('a preview asks Azure DevOps for no file that a reviewer read, also after a restart', async t => {
+  const files = ['/src/A.java', '/src/B.java', '/src/C.java'], answer = findingPerFile(files);
+  const f = await fixture(t, { files, answer });
+  const id = reviewId(await f.command());
+  const first = await previewed(f);
+  assert.deepEqual([first.asked, [...new Set(first.excerpts.map(item => item.path))].sort()], [[], files]);
+  await f.cleanup();
+  const g = await fixture(t, { directory: f.directory, azure: f.azure, answer });
+  const again = await previewed(g, id);
+  assert.deepEqual([again.asked, again.excerpts], [[], first.excerpts]);
+});
+
+test('planners are sent the same whether a file\'s text was saved by the review or comes from Azure DevOps, which is asked only where the saved text is missing or damaged', async t => {
+  // Texts that a save or a second decoding could change, each longer than the range that the first reader is shown.
+  const sources = {
+    '/src/A.java': Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('fixture code\r\nsecond\rstill second\r\n\r\nlast, without a line end')]),
+    '/src/B.java': Buffer.concat([Buffer.from('fixture code\nno UTF-8: '), Buffer.from([0xff, 0xc3, 0x28]), Buffer.from('\n雪 \u2028 end\n\n')]),
+    '/src/C.java': `fixture code\n${Array.from({ length: 600 }, (_, line) => `line ${line + 2}\n`).join('')}`,
+  };
+  const files = Object.keys(sources);
+  const f = await fixture(t, { files, answer: findingPerFile(files), azure: fakeAzure({ files, sources }),
+    async during({ role, turn, invoke, session }) {
+      if (ROLES[role].format === 'initial' && !turn) for (const path of files) await invoke(session, 'azpr_read_file', { path, version: 'head', startLine: 1, endLine: 1 });
+    } });
+  const id = reviewId(await f.command());
+  const saved = await previewed(f);
+  assert.deepEqual([saved.asked, [...new Set(saved.excerpts.map(item => item.path))].sort()], [[], files]);
+  const observed = new Map((await savedReview(f, id)).toolText.map(item => [item.input.path, item.outputRef]));
+  assert.deepEqual([...observed.keys()].sort(), files);
+  const pagesFiles = async ({ file }) => (await readdir(join(file, '..'))).filter(name => name.startsWith(file.split('/').at(-1))).map(name => join(file, '..', name));
+  // An object alone that is damaged is restored from its pages, so nothing is asked for it.
+  for (const { file } of observed.values()) await writeFile(file, 'fixture code\ndamaged\n');
+  assert.deepEqual(await previewed(f), saved);
+  // The value of A is damaged in every file of it, that of B is gone; C is as it was saved.
+  for (const file of await pagesFiles(observed.get('/src/A.java'))) await writeFile(file, 'fixture code\ndamaged\n');
+  for (const file of await pagesFiles(observed.get('/src/B.java'))) await rm(file);
+  const mended = await previewed(f), head = f.azure.state.head;
+  assert.deepEqual(mended.asked, [`${head}:/src/A.java`, `${head}:/src/B.java`]);
+  assert.deepEqual(mended.inputs, saved.inputs);
+});
+
+test('when Azure DevOps refuses to read files, planners are sent what they are sent otherwise: the excerpts of the text the review saved, and with them the findings that may share a comment', async t => {
+  const files = ['/src/A.java', '/src/B.java'];
+  const f = await fixture(t, { files, answer: findingPerFile(files) });
+  await f.command();
+  const read = await previewed(f);
+  f.azure.state.fail.items = () => azureError(403, 'AccessDeniedException', 'Refused.');
+  const refused = await previewed(f);
+  assert.deepEqual([refused.asked, refused.inputs], [[], read.inputs]);
+  assert.deepEqual([...new Set(refused.excerpts.map(item => `${item.path} ${item.text.split('\n')[0]}`))].sort(), files.map(path => `${path} 1 | fixture code`));
+  // Without a file's text no finding of it is offered for a comment of several.
+  assert.ok(refused.inputs.some(text => JSON.parse(text).repeatCandidates?.length), 'The planner is offered findings that may share a comment.');
+});
+
+test('a preview asks Azure DevOps for the file of a finding that no reviewer of its review read, at that review\'s commit', async t => {
+  const f = await fixture(t, { files: ['/src/A.java', '/src/B.java'] });
+  await f.command();
+  // The next review carries the findings of A.java and gives its reviewers B.java alone.
+  f.azure.push({ head: SINCE_HEAD, sources: { '/src/B.java': 'fixture code\nchanged\n' } });
+  assert.match(await f.command('pr-review', `${f.azure.prUrl()} --since`), COMPLETE);
+  // The PR moves once more, and A.java with it: the preview reads the file as that review read the others.
+  f.azure.push({ head: '9'.repeat(40), sources: { '/src/A.java': 'fixture code\nof a later commit\n' } });
+  const preview = await previewed(f);
+  assert.deepEqual(preview.asked, [`${SINCE_HEAD}:/src/A.java`]);
+  assert.deepEqual([...new Set(preview.excerpts.map(item => `${item.path} ${item.text.split('\n')[1]}`))].sort(), ['/src/A.java 2 | second line of /src/A.java', '/src/B.java 2 | changed']);
 });
 
 test('comment pages are planned two at a time, never more than parallelSessions; planner evidence carries its page', async t => {
