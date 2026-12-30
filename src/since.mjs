@@ -189,6 +189,58 @@ export function unfit(earlier) {
   return '';
 }
 
+// ------------------------------------------------------------------ requests before the first session
+
+// How many files, or comparisons of iterations, are asked for at a time before the sessions: fewer than Azure DevOps
+// calls run at once by default (`azure.concurrency`), so that another conversation's command does not wait for them all.
+const LANES = 4;
+/**
+ * What `work` answers for each item, in the items' order: they are taken in that order, `LANES` at a time. Once one
+ * failed no further item is taken, and when those under way have ended the failure of the first in order is thrown:
+ * the one that taking them one after another would have met.
+ */
+async function inLanes(items, work) {
+  const answers = [], failures = new Map();
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length && !failures.size) {
+      const index = next++;
+      try { answers[index] = await work(items[index]); } catch (error) { failures.set(index, error); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(items.length, LANES) }, lane));
+  if (failures.size) throw failures.get(Math.min(...failures.keys()));
+  return answers;
+}
+
+// What may wait for its second reader, in characters of one byte each: 16 MB, which holds both versions of 200
+// source files of 40 KB, or one version of the largest file that is read (10 MB). It is held while the sessions run, for each
+// `--since` review under way, so it is well below what a run's own cache of files may hold (azure.mjs).
+const SHARED_CHARACTERS = 16 * 1024 * 1024;
+/**
+ * One reading of a file's bytes for the two that need them: `first`, which places the earlier findings before the
+ * sessions, and `second`, which asks after them whether code is as it was (`sameCode`). Each asks once for a file at a
+ * commit (`rangeMapper`). What `first` read is held until `second` takes it; a file that would exceed the limit is not
+ * held, and `second` reads it again.
+ */
+function sharedReads(read) {
+  const held = new Map(), keyOf = (path, version) => `${version}\n${path}`, sizeOf = file => file.latin1?.length ?? 0;
+  let characters = 0;
+  return {
+    async first(path, version) {
+      const file = await read(path, version);
+      if (characters + sizeOf(file) <= SHARED_CHARACTERS) { held.set(keyOf(path, version), file); characters += sizeOf(file); }
+      return file;
+    },
+    async second(path, version) {
+      const key = keyOf(path, version), file = held.get(key);
+      if (!file) return read(path, version);
+      held.delete(key); characters -= sizeOf(file);
+      return file;
+    },
+  };
+}
+
 // ------------------------------------------------------------------ carried findings
 
 // A location as the review check accepted it (`checkLocation` in review-work.mjs): no side is HEAD.
@@ -289,6 +341,7 @@ function knownState(row, origin, { earlier, head }) {
  * `inline` is decided anew against L_Y by the review check's rule. A read that fails for another reason than a
  * missing, binary or too large file rejects: no place is given up because a read failed. Which failure is a missing
  * file is the mapper's word (`map`; a run gives it Azure DevOps' own for an item that is not there).
+ * The mapper is asked about several files at a time (`inLanes`), and about the findings of one file one after another.
  * @param {{earlier: object, head: string, base: string, baseThen?: string|null, listX: Map<string, object>, listY: Map<string, object>, renames?: string[][], changes: object[], map: Function}} input `head` and `base` are Y and B_Y; `baseThen` is the base when the PR was at Y before
  * @returns {Promise<{rows: object[], retired: object[], placed: Map<string, string>}>} the kept rows in the earlier review's order, what was retired, and by ID where the findings stand at Y whose lines are shown unchanged
  */
@@ -297,25 +350,44 @@ export async function carryFindings({ earlier, head, base, baseThen = null, list
   const decided = new Map(), placed = new Map(), replaced = replacedFiles({ listX, listY, renames });
   const retire = (row, reason, more = {}) => ({ retired: { id: row.id, review: earlier.id, status: row.status, reason, ...more } });
   const rows = earlier.final.dispositions, parts = location => LOCATION.exec(String(location ?? '').trim());
+  // The reported findings in the rows' order, each to place or with what was decided of it without a place; and by path
+  // those of them whose lines only the file's bytes show, the paths in the order in which the findings first need them.
+  const places = [], unread = new Map();
   for (const row of rows) {
     if (row?.status !== 'REPORTED') continue;
-    if (!isObject(row.finding) || !parts(row.finding.location)) { decided.set(row.id, retire(row, 'location', retiredText(row.finding))); continue; }
+    if (!isObject(row.finding) || !parts(row.finding.location)) { places.push({ row, decision: retire(row, 'location', retiredText(row.finding)) }); continue; }
     const was = row.finding.location, origin = originOf(row, earlier), known = knownState(row, origin, { earlier, head });
     const then = origin.commit === head && head !== earlier.snapshot.head ? parts(origin.location) : null;
     const back = then !== null && (then[1] !== 'base' || base === baseThen), from = back ? origin.location : was;
     const match = parts(from), side = match[1] ?? 'head', path = match[2], file = `${match[1] ? `${match[1]}:` : ''}${path}`;
     const start = match[3] ? Number(match[3]) : null, end = match[4] ? Number(match[4]) : start;
-    const linesNow = async () => {
+    const place = { row, was, origin, known, side, path, file, start, end, lines: null };
+    places.push(place);
+    // Its lines now, null where they are not shown to be the same, undefined where the bytes have to say it.
+    const linesNow = () => {
       if (!start) return null;
       if (back) return from;
       if (side === 'base') return base === earlier.snapshot.base || sameFingerprint(baseEntry(listX, path), baseEntry(listY, path)) ? was : null;
       if (replaced(path)) return null;
       if (sameFingerprint(listX.get(path), listY.get(path))) return was;
-      const mapped = await map(path, start, end);
-      if (mapped.problem) return null;
-      return mapped.start === start && mapped.end === end ? was : `${file}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}`;
+      return undefined;
     };
-    const lines = await linesNow(), location = lines ?? file;
+    place.lines = linesNow();
+    if (place.lines !== undefined) continue;
+    if (!unread.has(path)) unread.set(path, []);
+    unread.get(path).push(place);
+  }
+  await inLanes([...unread.values()], async group => {
+    for (const place of group) {
+      const { was, path, file, start, end } = place, mapped = await map(path, start, end);
+      place.lines = mapped.problem ? null
+        : mapped.start === start && mapped.end === end ? was : `${file}:${mapped.start}${mapped.end === mapped.start ? '' : `-${mapped.end}`}`;
+    }
+  });
+  // Each is decided in its turn, in the rows' order.
+  for (const { row, decision, was, origin, known, side, path, file, lines } of places) {
+    if (decision) { decided.set(row.id, decision); continue; }
+    const location = lines ?? file;
     if (lines) placed.set(row.id, lines);
     const { check, origin: said, unsettled, ...kept } = row;
     decided.set(row.id, { carried: { ...kept, finding: { ...row.finding, location },
@@ -518,23 +590,23 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
 
   // A file is gone only where Azure DevOps says that no item is at its path in that commit: any other read that
   // fails (a 404 for the repository or the commit among them) ends the run, and no place is given up for it.
-  const map = rangeMapper((path, version) => azure.fileBytes(run, snapshot, path, version), X, Y, { missing: noSuchFile });
+  const reads = sharedReads((path, version) => azure.fileBytes(run, snapshot, path, version));
+  const map = rangeMapper(reads.first, X, Y, { missing: noSuchFile });
   // The iterations before this one whose source was a commit, and the PR's merge base then (null where they do not say one).
   const recordsOf = commit => listing.iterations.filter(item => item.source === commit && item.id < iY);
   const baseAt = commit => { const bases = new Set(recordsOf(commit).map(item => item.common)); return bases.size === 1 ? [...bases][0] : null; };
   const { rows, retired, placed } = await carryFindings({ earlier, head: Y, base: snapshot.base, baseThen: baseAt(Y), listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], changes: snapshot.changes, map });
   // The commits the findings to check were reported at, each with the base then and every entry of what changed since,
   // as far as Azure DevOps says it.
-  const origins = new Map();
-  for (const { origin: { commit } } of rows.filter(row => row.status === 'REPORTED' && !row.check)) {
-    if (origins.has(commit)) continue;
+  const commits = [...new Set(rows.filter(row => row.status === 'REPORTED' && !row.check).map(row => row.origin.commit))];
+  const origins = new Map(await inLanes(commits, async commit => {
     const iteration = Math.max(0, ...recordsOf(commit).map(item => item.id));
     const changed = commit === X ? compared : iteration ? await azure.changesBetween(run, snapshot, iteration, iY).catch(error => {
       if (run.active === false) throw error;
       return null;
     }) : null;
-    origins.set(commit, { commit, base: baseAt(commit), changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true });
-  }
+    return [commit, { commit, base: baseAt(commit), changes: changed?.entries ?? [], complete: changed?.complete === true && changed.plain === true }];
+  }));
   // What the earlier review says of the chain before it: only a review made with `--since` itself says anything, and
   // each value is taken by its form, as every reader of that record takes it.
   const before = madeSince(earlier.method) && isObject(earlier.method.since) ? earlier.method.since : null;
@@ -563,7 +635,7 @@ export async function prepareSince({ azure }, run, { request, mode, snapshot, ea
   // Which round of the chain this is, by the earlier review's own record alone: a push makes the next one.
   const { number, atLeast } = roundOf(earlier);
   const same = Y === X ? null : sameCode({ X, Y, listX: listX.files, listY: listing.files, renames: compared?.renames ?? [], covered,
-    read: (path, version) => azure.fileBytes(run, snapshot, path, version), stopped: () => run.active === false });
+    read: reads.second, stopped: () => run.active === false });
   return {
     review: earlier.id, commit: X, iteration: iX, round: Y === X ? number : number + 1, roundAtLeast: atLeast, same, marked: sinceRecord(earlier.method)?.round ? X : null, reviewed: scope.reviewed, carried: scope.carried, left: left.length,
     rows, placed, origins, retired: [...retiredBefore, ...retired], lastId, gaps, adjustments,
