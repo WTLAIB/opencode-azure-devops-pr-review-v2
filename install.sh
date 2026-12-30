@@ -118,8 +118,13 @@ if [ -e "$root/$target" ]; then
 fi
 stage=$(mktemp -d "$root/.azpr-v2-stage.XXXXXX")
 mkdir -p "$stage/new/$target/prompts"
-for file in $runtime_files; do cp "$src/src/$file" "$stage/new/$target/"; done
-for name in $prompt_names; do cp "$src/src/prompts/$name.md" "$stage/new/$target/prompts/"; done
+# One cp for the files of a directory: a process for each takes longer than the copying.
+set --
+for file in $runtime_files; do set -- "$@" "$src/src/$file"; done
+cp "$@" "$stage/new/$target/"
+set --
+for name in $prompt_names; do set -- "$@" "$src/src/prompts/$name.md"; done
+cp "$@" "$stage/new/$target/prompts/"
 cp "$src/LICENSE" "$stage/new/$target/LICENSE"
 # OpenCode 2.0.22 resolves local package directories through server, then index.
 # Keep the entry inside the staged package so replacement and rollback own it.

@@ -594,6 +594,24 @@ for (const args of [[], ['--replace']]) test(`a package that is only partly in p
   assert.deepEqual(Object.keys(before).filter(name => after[name] !== before[name]), [], 'Every file has its bytes and its mode.');
 });
 
+test('a required file that vanishes after the checks fails the replacement: the original package stays, without a staged copy or a lock', () => {
+  const s = setup(); minimalSource(s); ok(install(s, ['--settings', profile(s)]));
+  const before = tree(s.root), bin = join(s.temp, 'vanishing-bin'); mkdirSync(bin);
+  // The first copy of the installation takes the file away, which the checks before it still found.
+  writeFileSync(join(bin, 'cp'), '#!/bin/sh\nrm -f -- "$VANISHES"\nexec /bin/cp "$@"\n');
+  chmodSync(join(bin, 'cp'), 0o755);
+  // One file of each copy: a module, a prompt and the license.
+  for (const file of ['src/diff.mjs', 'src/prompts/dedupe.md', 'LICENSE']) {
+    const path = join(s.source, file);
+    const result = install(s, ['--replace'], { env: { ...process.env, PATH: bin + ':' + process.env.PATH, VANISHES: path } });
+    bad(result);
+    assert.ok(result.stderr.includes(path), `${file}: the message names the file by its path.`);
+    assert.ok(!existsSync(path), `${file}: it was there for the checks and not for its copy.`);
+    assert.deepEqual(tree(s.root), before, `${file}: every file has its bytes and its mode, and nothing is added.`);
+    cpSync(join(pkg, file), path);
+  }
+});
+
 test('failed automatic recovery retains the original package and prints its recovery path', () => {
   const s = setup(), file = profile(s); ok(install(s, ['--settings', file]));
   const raw = readFileSync(file, 'utf8');
