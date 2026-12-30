@@ -89,7 +89,7 @@ if (native) {
 // ------------------------------------------------------------------ the terminal
 // Every screen the fixture looked at, to search for the token afterwards.
 const screens = [];
-const { socketDirectory, tmux, screen, closeTerminal, see, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work, onScreen: shown => screens.push(shown) });
+const { socketDirectory, tmux, screen, screenLater, closeTerminal, see, seeLater, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work, onScreen: shown => screens.push(shown) });
 /** Paste as a terminal does, in one piece: what a person does with a token. */
 const paste = text => { tmux('set-buffer', '--', text); tmux('paste-buffer', '-p', '-t', 'azpr'); };
 // The row of a model dialog that switches a mode off (the check's report behind the dialogs says "stays off" too).
@@ -101,7 +101,7 @@ const OFF_ROW = /Off +\/pr-(?:review|quick|deep) stays off/;
  */
 async function pick(typed, row, others, what) {
   type(typed);
-  await see(shown => {
+  await seeLater(shown => {
     const lines = shown.split('\n'), at = lines.findIndex(line => row.test(line));
     return at >= 0 && others.every(other => { const below = lines.findIndex(line => other.test(line)); return below < 0 || below > at; });
   }, what);
@@ -193,16 +193,16 @@ try {
   // the summary says what that model becomes.
   await see(/Model for \/pr-review/, 'The model was not asked for after the token was accepted.');
   await see(/Fixture AI/, 'The models are not listed under their provider.');
-  assert.doesNotMatch(screen(), OFF_ROW, 'A first setup offers to leave /pr-review without a model.');
+  assert.doesNotMatch(await screenLater(), OFF_ROW, 'A first setup offers to leave /pr-review without a model.');
   type('strong');
-  await see(shown => /Review Strong +fixture\/reviewer/.test(shown) && !/Chat Small +fixture\/chat/.test(shown), 'Typing does not filter the model list.');
+  await seeLater(shown => /Review Strong +fixture\/reviewer/.test(shown) && !/Chat Small +fixture\/chat/.test(shown), 'Typing does not filter the model list.');
   key('Enter');
   // The host gives this model variants: the model's own default is the first choice.
   await see(/Variant of fixture\/reviewer/, 'The variants of the chosen model were not offered.');
   await see(/[●▪] Default/, 'The model\'s own default is not the preselected variant.');
   key('Enter');
   await see(/Save AZPR's settings\?/, 'No summary was shown before saving.');
-  assert.doesNotMatch(screen(), /Model for \/pr-review: \d+ pass/, 'A first setup asked for the passes.');
+  assert.doesNotMatch(await screenLater(), /Model for \/pr-review: \d+ pass/, 'A first setup asked for the passes.');
   await see(new RegExp(`Organization: fixture[\\s\\S]*Proxy: none[\\s\\S]*Token: the one just entered[\\s\\S]*${wrapped('Model: fixture/reviewer (two passes of /pr-review, one of /pr-quick)').source}`), 'The summary does not show what will be saved.');
   key('Enter');
   await see(/AZPR is set up/, 'The setup did not end with its result.');
@@ -250,7 +250,7 @@ try {
   await see(/Organization +fixture/, 'The list does not show the organization.');
   await see(/Access token +saved\b/, 'The list does not show that a token is saved.');
   await see(/Review models for \/pr-review +reviewer ×2/, 'The list does not show the review models, what they are for and that the model reviews twice.');
-  await see(/Quick models for \/pr-quick +reviewer(?! ×)/, 'The list does not show the quick models, what they are for and their one pass.');
+  await seeLater(/Quick models for \/pr-quick +reviewer(?! ×)/, 'The list does not show the quick models, what they are for and their one pass.');
   await see(/Deep models for \/pr-deep +off/, 'The list does not show the deep models and what they are for.');
   const listRows = await status();
   assert.deepEqual(['reviewModel', 'quickModel', 'deepModel'].map(id => { const row = rowOf(listRows, id); return [row.label, row.hint, row.value, row.current, row.entries, row.usual, row.most]; }), [
@@ -262,14 +262,14 @@ try {
   // higher variant of the same one. One model is asked for, then the passes: a model named for /pr-deep reviews
   // twice unless the person says otherwise. Leaving that dialog saves nothing: /pr-deep stays off.
   type('deep');
-  await see(shown => /Deep models for \/pr-deep +off/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
+  await seeLater(shown => /Deep models for \/pr-deep +off/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
   key('Enter');
   await see(/Model for \/pr-deep/, 'The deep model dialog did not open.');
   await see(/Stronger than the review model, or a higher variant/, 'The dialog does not say what makes a deep model one.');
   // /pr-deep is off, so the row that switches it off is the one in use: it comes first, under its own heading.
   await see(/[●▪] Off +\/pr-deep stays off/, 'Switching /pr-deep off is not offered first, as what is in use.');
   type('strong');
-  await see(shown => /Review Strong +fixture\/reviewer/.test(shown) && !/Stronger than the review model/.test(shown), 'Typing does not filter the models.');
+  await seeLater(shown => /Review Strong +fixture\/reviewer/.test(shown) && !/Stronger than the review model/.test(shown), 'Typing does not filter the models.');
   key('Enter');
   await see(/Variant of fixture\/reviewer/, 'The variants of the chosen model were not offered.');
   await see(/A higher variant reasons longer/, 'The variant dialog does not say what a higher variant does.');
@@ -277,18 +277,18 @@ try {
   await see(/Model for \/pr-deep: 2 passes/, 'After the model the passes of /pr-deep were not asked for.');
   await see(/Use these 2 passes +reviewer, reviewer/, 'The first row does not keep the usual two passes of the chosen model.');
   await escape();
-  await see(shown => /Deep models for \/pr-deep +off/.test(shown) && !/Model for \/pr-deep/.test(shown), 'Leaving the passes dialog did not return to the list unchanged.');
+  await seeLater(shown => /Deep models for \/pr-deep +off/.test(shown) && !/Model for \/pr-deep/.test(shown), 'Leaving the passes dialog did not return to the list unchanged.');
   assert.equal(await readFile(settingsFile, 'utf8'), savedText, 'Leaving the dialogs of a model row with Escape changed the settings file.');
   assert.equal((await status()).state, 'ready');
 
   // The language: a change to settings that are in use is saved at once, waits for a restart and says so.
   key('C-u');
   type('language');
-  await see(shown => /Output language +en/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
+  await seeLater(shown => /Output language +en/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
   key('Enter');
   await see(/Language of reports and comments/, 'The language dialog did not open.');
   type('繁體');
-  await see(shown => /繁體中文/.test(shown) && !/Deutsch/.test(shown), 'Typing does not filter the languages.');
+  await seeLater(shown => /繁體中文/.test(shown) && !/Deutsch/.test(shown), 'Typing does not filter the languages.');
   key('Enter');
   await see(wrapped('Saved. It takes effect after the OpenCode service restarts'), 'A change to settings that are in use does not name the restart.');
   await see(/AZPR settings · restart needed/, 'The list does not say that a restart is needed.');
@@ -311,11 +311,11 @@ try {
   const beforeEdit = await readFile(settingsFile, 'utf8');
   key('C-u');
   type('Review models');
-  await see(shown => /Review models for \/pr-review +reviewer ×2/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
+  await seeLater(shown => /Review models for \/pr-review +reviewer ×2/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
   key('Enter');
   await see(/Model for \/pr-review/, 'The review model dialog did not open.');
   await see(/[●▪] Review Strong +fixture\/reviewer/, 'The model in use is not the preselected one.');
-  assert.doesNotMatch(screen(), OFF_ROW, '/pr-review can be left without a model.');
+  assert.doesNotMatch(await screenLater(), OFF_ROW, '/pr-review can be left without a model.');
   key('Enter');
   await see(/Variant of fixture\/reviewer/, 'The variants of the chosen model were not offered.');
   key('Enter');
@@ -327,13 +327,13 @@ try {
   assert.deepEqual(passAt, [...passAt].sort((a, b) => a - b), 'The rows of the passes dialog are not in their order, with keeping what is listed first.');
   // One pass less: a single pass is the least, so nothing more can be taken away.
   await pick('Take', /Take the last pass away/, [/Use these 2 passes/, /Add a pass/], 'Typing does not filter the rows of the passes dialog.');
-  await see(/Model for \/pr-review: 1 pass\b(?!es)/, 'Taking the last pass away did not leave one pass.');
-  await see(/Use this pass +reviewer\b(?!,)/, 'The first row does not keep the one pass that is left.');
-  assert.doesNotMatch(screen(), /Take the last pass away/, 'The only pass can be taken away.');
+  await seeLater(/Model for \/pr-review: 1 pass\b(?!es)/, 'Taking the last pass away did not leave one pass.');
+  await seeLater(/Use this pass +reviewer\b(?!,)/, 'The first row does not keep the one pass that is left.');
+  assert.doesNotMatch(await screenLater(), /Take the last pass away/, 'The only pass can be taken away.');
   // A pass of another model: its dialog lists the models, without the row that switches a mode off.
   await pick('another', /Add a pass of another model/, [/Use this pass/, /Add a pass of the same model/], 'Typing does not filter the rows of the passes dialog.');
   await see(/Model of pass 2/, 'The model of the second pass was not asked for.');
-  assert.doesNotMatch(screen(), OFF_ROW, 'The model of a further pass can be "off".');
+  assert.doesNotMatch(await screenLater(), OFF_ROW, 'The model of a further pass can be "off".');
   await pick('Chat Small', /Chat Small +fixture\/chat/, [/Review Strong +fixture\/reviewer/, /Free +opencode\//], 'Typing does not filter the models of the second pass.');
   await see(/Variant of fixture\/chat/, 'The variants of the second pass\'s model were not offered.');
   key('Enter');
@@ -345,7 +345,7 @@ try {
   await pick('another', /Add a pass of another model/, [/Use these 2 passes/, /Add a pass of the same model/, /Take the last pass away/], 'Typing does not filter the rows of the passes dialog.');
   await see(/Model of pass 3/, 'The model of the third pass was not asked for.');
   await escape();
-  await see(shown => /Model for \/pr-review: 2 passes/.test(shown) && /Use these 2 passes +reviewer, chat(?!,)/.test(shown) && !/Model of pass 3/.test(shown), 'Leaving the model of a further pass did not return to the passes chosen so far.');
+  await seeLater(shown => /Model for \/pr-review: 2 passes/.test(shown) && /Use these 2 passes +reviewer, chat(?!,)/.test(shown) && !/Model of pass 3/.test(shown), 'Leaving the model of a further pass did not return to the passes chosen so far.');
   // The same model once more, twice: four passes are the most, so no further pass can be added.
   await pick('same', /Add a pass of the same model/, [/Use these 2 passes/, /Add a pass of another model/, /Take the last pass away/], 'Typing does not filter the rows of the passes dialog.');
   await see(/Model for \/pr-review: 3 passes/, 'A pass of the same model was not added.');
@@ -353,15 +353,15 @@ try {
   await pick('same', /Add a pass of the same model/, [/Use these 3 passes/, /Add a pass of another model/, /Take the last pass away/], 'Typing does not filter the rows of the passes dialog.');
   await see(/Model for \/pr-review: 4 passes/, 'A fourth pass was not added.');
   await see(/Use these 4 passes +reviewer, chat, chat, chat/, 'The first row does not list the four passes.');
-  assert.doesNotMatch(screen(), /Add a pass/, 'A fifth pass is offered.');
+  assert.doesNotMatch(await screenLater(), /Add a pass/, 'A fifth pass is offered.');
   // Two of them are taken away again, and the settings file has not changed through all of it.
   await pick('Take', /Take the last pass away/, [/Use these 4 passes/], 'Typing does not filter the rows of the passes dialog.');
   await see(/Model for \/pr-review: 3 passes/, 'Taking the last pass away did not leave three passes.');
   await pick('Take', /Take the last pass away/, [/Use these 3 passes/, /Add a pass/], 'Typing does not filter the rows of the passes dialog.');
-  await see(/Use these 2 passes +reviewer, chat(?!,)/, 'Taking the last pass away did not leave the two passes of two models.');
+  await seeLater(/Use these 2 passes +reviewer, chat(?!,)/, 'Taking the last pass away did not leave the two passes of two models.');
   assert.equal(await readFile(settingsFile, 'utf8'), beforeEdit, 'The passes dialog changed the settings file before its first row was taken.');
   // The language's own note is gone by now, so the one that follows is this save's.
-  await see(shown => !wrapped('Saved. It takes effect after the OpenCode service restarts').test(shown), 'The note of the earlier save is still shown.', 30000);
+  await seeLater(shown => !wrapped('Saved. It takes effect after the OpenCode service restarts').test(shown), 'The note of the earlier save is still shown.', 30000);
   // The first row is the one Enter takes: the list is saved, and waits for the restart like every change.
   key('Enter');
   await see(wrapped('Saved. It takes effect after the OpenCode service restarts'), 'A changed list of models does not name the restart.');
@@ -373,7 +373,7 @@ try {
   const reopen = async () => {
     key('C-u');
     type('Review models');
-    await see(shown => /Review models for \/pr-review +reviewer \+ chat/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
+    await seeLater(shown => /Review models for \/pr-review +reviewer \+ chat/.test(shown) && !/Organization +fixture/.test(shown), 'Typing does not filter the settings.');
     key('Enter');
     await see(/Model for \/pr-review/, 'The review model dialog did not open again.');
     await see(/[●▪] Review Strong +fixture\/reviewer/, 'The first model of the saved list is not the preselected one.');
@@ -384,18 +384,18 @@ try {
   await see(/Variant of fixture\/reviewer/, 'The variants of the chosen model were not offered.');
   key('Enter');
   await see(/Model for \/pr-review: 2 passes/, 'After the model the passes of /pr-review were not asked for.');
-  await see(/Use these 2 passes +reviewer, chat(?!,)/, 'The saved first model picked again does not start from the saved passes.');
+  await seeLater(/Use these 2 passes +reviewer, chat(?!,)/, 'The saved first model picked again does not start from the saved passes.');
   key('Enter');
-  await see(backInList, 'Taking the saved passes did not return to the list.');
+  await seeLater(backInList, 'Taking the saved passes did not return to the list.');
   assert.equal(await readFile(settingsFile, 'utf8'), editedText, 'Taking the passes a row shows changed the settings file.');
   // Another model than the saved first one starts with the usual passes of that model: two for /pr-review.
   await reopen();
   await pick('Chat Small', /Chat Small +fixture\/chat/, [/Review Strong +fixture\/reviewer/, /Free +opencode\//], 'Typing does not filter the models.');
   await see(/Variant of fixture\/chat/, 'The variants of the other model were not offered.');
   key('Enter');
-  await see(/Use these 2 passes +chat, chat(?!,)/, 'Another model than the saved first one does not start with its usual two passes.');
+  await seeLater(/Use these 2 passes +chat, chat(?!,)/, 'Another model than the saved first one does not start with its usual two passes.');
   await escape();
-  await see(backInList, 'Leaving the passes dialog did not return to the list.');
+  await seeLater(backInList, 'Leaving the passes dialog did not return to the list.');
   assert.equal(await readFile(settingsFile, 'utf8'), editedText, 'Leaving the passes of another model changed the settings file.');
   await escape();
   assert.equal((await status()).state, 'restart');

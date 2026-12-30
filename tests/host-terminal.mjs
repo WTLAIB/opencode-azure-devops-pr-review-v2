@@ -15,6 +15,14 @@ export const sleep = ms => new Promise(done => setTimeout(done, ms));
 const BREAK = '[^\\n]*\\n[^\\n]{0,140}?';
 export const wrapped = text => new RegExp(text.split(' ').map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[/-](?=.)/g, `$&(?:${BREAK})?`)).join(`(?: |${BREAK})`));
 
+/** How often a wait reads the screen, in ms: what it waits for is noticed that soon after it was drawn. */
+const READ_EVERY = 40;
+/**
+ * The moment, in ms, that a drawing is given before the screen is searched for what must *not* be there, clicked, or
+ * taken for one that stands still: something wrong can be drawn a little after what was waited for.
+ */
+export const MOMENT = 200;
+
 /** The earliest tmux the terminal fixtures work with. */
 const TMUX_NEEDED = [3, 2];
 /**
@@ -69,18 +77,30 @@ export async function terminalIn({ fixture, env, binary, work, onScreen = () => 
     const told = said => said && { status: said.status, signal: said.signal, stderr: said.stderr, error: said.error?.message };
     assert.fail(`tmux's server was still there 5 s after kill-server. kill-server: ${JSON.stringify(told(killed))}; the last has-session that answered: ${JSON.stringify(told(answered ?? polled))}`);
   }
-  /** Wait until the screen matches; the failure shows the screen as it was last. */
-  async function see(pattern, what, timeout = 60000) {
+  /** When `see` last noticed something it had to wait for, and so may have seen only just drawn. */
+  let noticed = -Infinity;
+  /** Wait until the screen matches; the failure shows the screen as it was last. It is read again every `every` ms. */
+  async function see(pattern, what, timeout = 60000, every = READ_EVERY) {
     const deadline = Date.now() + timeout;
-    let shown = '';
+    let shown = '', waited = false;
     while (Date.now() < deadline) {
       shown = screen();
       const match = typeof pattern === 'function' ? pattern(shown) : pattern.exec(shown);
-      if (match) return match;
-      await sleep(200);
+      if (match) {
+        if (waited && every < MOMENT) noticed = performance.now();
+        return match;
+      }
+      await sleep(every);
+      waited = true;
     }
     assert.fail(`${what}\n--- screen ---\n${shown}`);
   }
+  /** Give what `see` noticed its moment. Where nothing was just noticed, there is nothing to wait for. */
+  const settle = () => sleep(Math.max(0, Math.ceil(noticed + MOMENT - performance.now())));
+  /** `see` for a pattern that says what must not be on the screen (any more), and before a click: it reads no sooner than a moment after what was noticed last, and a moment apart. */
+  const seeLater = async (pattern, what, timeout = 60000) => { await settle(); return see(pattern, what, timeout, MOMENT); };
+  /** The screen, to look for what must not follow what was just noticed. */
+  const screenLater = async () => { await settle(); return screen(); };
   const type = text => tmux('send-keys', '-t', 'azpr', '-l', '--', text);
   const key = name => tmux('send-keys', '-t', 'azpr', name);
   /** Escape on its own: a key that follows at once would make it the prefix of an Alt chord. */
@@ -103,9 +123,10 @@ export async function terminalIn({ fixture, env, binary, work, onScreen = () => 
   const open = async (url, session, width, height) => {
     const started = tmux('new-session', '-d', '-s', 'azpr', '-x', String(width), '-y', String(height), '-c', work, binary, '--server', url, '--session', session);
     assert.equal(started.status, 0, `tmux could not start the TUI: ${started.stderr || started.error?.message || 'no message'}`);
-    await see(/ctrl\+p\s+commands/, 'The TUI did not start.');
+    // What is typed next needs a TUI that takes it: a start is not noticed sooner than a moment allows.
+    await see(/ctrl\+p\s+commands/, 'The TUI did not start.', 60000, MOMENT);
   };
-  return { socketDirectory, tmux, screen, closeTerminal, see, type, key, escape, command, open };
+  return { socketDirectory, tmux, screen, screenLater, closeTerminal, see, seeLater, type, key, escape, command, open };
 }
 
 export const run = (command, args, options = {}) => { const result = spawnSync(command, args, { encoding: 'utf8', timeout: 180000, ...options }); assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stderr}${result.stdout}`); return result.stdout; };
