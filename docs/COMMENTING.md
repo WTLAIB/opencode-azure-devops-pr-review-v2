@@ -636,6 +636,17 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    recorded thread is listed with its comment deleted is `DELETED`; one whose
    marker is simply not found is `UNVERIFIED`.
 
+A publication you start again when the review's record says that every item is
+on the PR (`VERIFIED` or `ALREADY_PRESENT`) lists the threads while it reads
+the PR and its iterations. Where that list shows every item, it is the only
+one: nothing is sent, step 4 has nothing to read back, and every item is
+`ALREADY_PRESENT`. Where it lacks an item, or was answered more than a second
+before the PR was, it is dropped and steps 2 to 4 follow as above, so nothing
+is ever sent by a list that is older than the head; where it could not be
+read, the publication ends with that error, as when the list of step 2 cannot
+be read. A comment deleted on the PR after that one list was read is reported
+as `DELETED` by the next publication.
+
 Items are sent one at a time, each create answered before the next: the
 inline comments first, in the reverse of the order in which the summary's
 index lists their findings, and the summary last. What is already on the PR,

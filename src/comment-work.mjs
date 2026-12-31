@@ -509,6 +509,10 @@ function placeComments(run, review, azure, head) {
   };
 }
 
+// How old the list of threads that a repeated publication reads beside the versions may be, once the versions are
+// known, to stand for the PR as it is: a read of the versions that waited for a retry leaves it older.
+const EARLY_LIST_MS = 1000;
+
 /**
  * Publish a saved plan with deterministic Azure DevOps calls.
  * - Reads the PR's versions once. Where its source commit is the reviewed one, every item is sent as planned.
@@ -523,6 +527,10 @@ function placeComments(run, review, azure, head) {
  *   `sendingOrder`; what the result lists (the items left unplaced) and the receipts list (`renderPublication`)
  *   follow the plan's order.
  * - Skips items whose marker already exists on the PR (idempotent re-runs).
+ * - Where the review's ledger says that every item is on the PR, a person's publication lists the threads beside the
+ *   read of the versions, and a list that shows every item is the only one: nothing is sent and nothing is read back.
+ *   A list that lacks an item, or is older than `EARLY_LIST_MS` once the versions are known, is dropped and the
+ *   threads are listed after the versions, as for any publication; one that could not be read ends the publication.
  * - Coordinates through `attempts` (per PR, shared by every review; not a
  *   lock between processes): an attempt is saved before its request and
  *   nothing is sent if that fails; a create that returned a thread ID is never
@@ -541,13 +549,28 @@ function placeComments(run, review, azure, head) {
 export async function publishPlan({ run, review, azure, attempts, progress, persist, now = () => Date.now(), only, compare = false, automatic = false }) {
   const items = publicationItems(review.plan).filter(item => !only || only.has(item.marker));
   const ledger = review.publication ??= new Map();
-  const current = await azure.versions(run, review.snapshot);
+  const repeated = !automatic && items.length > 0 && items.every(item => ['VERIFIED', 'ALREADY_PRESENT'].includes(ledger.get(item.marker)?.state));
+  const beside = new AbortController();
+  const reading = azure.versions(run, review.snapshot);
+  // The list beside the versions, with the time of its answer; what it failed with waits for the place of the list.
+  const listing = repeated ? azure.threads(run, review.snapshot, beside.signal).then(threads => ({ threads, at: now() }), error => ({ error })) : null;
+  // Without the versions the publication ends, and the list with it.
+  const current = await reading.catch(error => { beside.abort(); throw error; });
   const moved = current.head !== review.snapshot.head ? { reviewed: review.snapshot.head, current: current.head, shifted: 0, changed: [] } : null;
   // A person decides whether a review is posted to a PR whose source moved after it: nothing is sent automatically.
   if (moved && automatic) return { status: 'MOVED', moved, ...(current.status !== 'active' ? { prStatus: current.status } : {}) };
   const place = moved ? placeComments(run, review, azure, current.head) : null;
-  const listed = await azure.threads(run, review.snapshot);
-  const present = markersInThreads(listed);
+  const early = await listing;
+  // A list that could not be read ends the publication as the list after the versions does: it is not asked for again.
+  if (early?.error) throw early.error;
+  let listed = early?.threads ?? null, present = markersInThreads(listed ?? []);
+  // Nothing is ever sent by the list that was read beside the versions, and it stands for the PR only while it is new:
+  // the versions' read may have waited for a retry while a comment landed on the PR or was deleted there.
+  const complete = Boolean(listed) && now() - early.at <= EARLY_LIST_MS && items.every(item => present.has(item.marker));
+  if (!complete) {
+    listed = await azure.threads(run, review.snapshot);
+    present = markersInThreads(listed);
+  }
   const texts = compare ? markerTexts(listed) : null;
   const at = () => new Date(now()).toISOString();
   const record = (item, entry) => ledger.set(item.marker, {
@@ -645,7 +668,9 @@ export async function publishPlan({ run, review, azure, attempts, progress, pers
   }
   let readBack = 'complete';
   try {
-    const listedAfter = await azure.threads(run, review.snapshot);
+    // Where the one list showed every item, nothing waits to be read back; a stop still ends the publication here.
+    if (complete && !run.active) throw new Error(run.reason || 'Publication stopped.');
+    const listedAfter = complete ? listed : await azure.threads(run, review.snapshot);
     const after = markersInThreads(listedAfter), removedAfter = deletedThreads(listedAfter);
     const textsAfter = compare ? markerTexts(listedAfter) : null;
     for (const item of items) {
