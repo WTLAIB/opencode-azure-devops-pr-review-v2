@@ -48,10 +48,11 @@ again, its oldest records leave it unchanged and that page links them.
   Each is in the records of its release; the list that this summary carried
   through 0.6.1 is in
   [validation history](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/63a0d53dd21f3134540fad128791ff3daacfddbc/docs/VALIDATION_HISTORY.md#live-runs-by-release-as-the-summary-listed-them-through-061).
-  The latest: with 0.11.0 and gpt-6.1-terra, six reviews of a test PR, five of
-  them made with `--since`, with the comments of three posted, one of them
-  after a forced push: none was posted twice ([the
-  record](#comments-of-reviews-made-with---since-on-azure-devops-2026-12-26)).
+  The latest: with the candidate of 0.11.3 on the test PR of 0.11.0's six
+  reviews, `/pr-check`, a publication repeated for comments that are on the PR
+  (nothing was posted) and a comment preview planned with gpt-6.1-terra; no
+  review was run ([the
+  record](#0113-release-candidate-acceptance-2027-01-01)).
 - **Every release.** Following the [releasing guide](RELEASING.md), the
   candidate is installed from a clean source archive and from its public Git
   commit before it is tagged, and the published npm package is installed from
@@ -185,6 +186,65 @@ not checked again. Measurements stay measurements: the forms of a load and
 its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
+
+## 0.11.3 release candidate acceptance (2027-01-01)
+
+Commit `594380e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
+npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
+on 2.5.0. The commit after it in the pull request adds this record and
+corrects sentences of the changelog, the release notes and
+`docs/COMMENTING.md`; it changes no source. The change from 0.11.2 is fourteen
+pull requests
+([139](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/139) to
+[152](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/152)),
+each with its own measurements, and a correction of one of them. They shorten
+what AZPR does between the models' answers, and the tests. The host runs were
+made in a sandbox without network.
+
+| Check | Result |
+| --- | --- |
+| `npm ci`, `npm run check` and `npm test` | Passed, 1,665 tests |
+| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. The merge of the fourteen pull requests, `7080323`, passed them on both as well. |
+| What a model is given, what is posted and what a review saves | The fourteen pull requests change neither `tests/unchanged-inputs.test.mjs`, which holds digests of all three, nor a prompt. Three differences were decided and are in the [release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.3). |
+| Time, with the source of 0.11.2 and of `7080323` in turn | Simulated services, models that answer at once, 150 ms added to every Azure DevOps request; medians of five runs in milliseconds (three for 300 files). 20 files: `/pr-check` 1,092 to 639, review 4,063 to 4,058, comment preview 795 to 193, publication of 15 comments 2,795 to 2,786, repeated 461 to 160. 300 files: 1,124 to 668, 16,518 to 16,503, 8,633 to 493, publication of 217 comments 38,643 to 34,979. With `--since` after a push that changes 40 of 100 files, at 200 ms: 17,521 to 5,460 until the first session. Without added latency: the publication of 217 comments 5,301 to 1,675, the preview of 300 files 321 to 341. |
+| Deliberately broken copies | Without the bound that `2b7193f` adds, its test fails in three runs of three. On `7080323`, three faults (the event feed opened once per process, a required copy of the installer that may fail, a file more under `src/prompts/`) each fail exactly one test. |
+| CI on `main` | One run each: 155 and 169 seconds before the fourteen pull requests, 147 after; the eight jobs' time together 773 and 785 seconds before, 610 after. |
+| Live, on Azure DevOps Services | The candidate, installed from its Git commit in the maintainer's OpenCode 2.6.7, on the test pull request of [the six reviews of 0.11.0](#comments-of-reviews-made-with---since-on-azure-devops-2026-12-26). `/pr-check` was `READY` with every row `ok`. The publication of a review whose two comments are on the pull request, repeated after the source had moved, ended `POSTED` with both `ALREADY_PRESENT` at their threads. A comment preview of another review, planned again with GPT-6.1 Terra, has the markers of the preview that 0.11.0 planned. A script that shares no code with AZPR read the pull request's threads before, between and after: the same 35 threads and nine comments of AZPR each time. |
+
+### Independent review of the change
+
+Codex with gpt-6.3-astra at its highest effort read the fourteen pull requests
+in two separate sessions on `7080323`. By root cause they named nine points.
+One was new in this version: the search for a quote that is not on its
+declared lines compared it also where it cannot fit, which cost the square of
+a text of repeated lines; `2b7193f` bounds it, with a test. One was a sentence
+of `docs/COMMENTING.md` that promised more than a later publication reports;
+`d252216` corrects it. The others hold and wait for a later version, being as
+in 0.11.2 or small: a list of threads read beside the pull request is judged
+by when it was answered, as every list is; a preview that was stopped still
+reads the texts saved with its review; the line that opens a block has its
+indentation read once for each hunk; a list that was not used stays in memory
+until its publication ends; and two points of tests.
+A second round read the two corrections and this release's own text. It
+confirmed the bound and its test, and named five sentences of the changelog,
+the release notes and `docs/COMMENTING.md` that said more than the code does:
+of what a later publication finds, of a difference in a review made with
+`--since`, and of three conditions. The commit that adds this record corrects
+them.
+
+### Not verified
+
+- With real reviewer models: no review was run with this version, and no
+  comment was posted. The live publication posted nothing by design.
+- Every time above was measured with simulated services. Whether the live
+  preview asked Azure DevOps for a file was not measured, since debug was off:
+  by the code it did not, the file of its comments being among the texts saved
+  with the review.
+- A file that Azure DevOps refuses at the time of a preview, a 429 and a
+  connection that breaks off were simulated only.
+- The time of a long changed line on OpenCode's engine was measured with the
+  binary of OpenCode 2.6.7 run as Bun on the function, not in a review.
+- CI's times are one run each.
 
 ## 0.11.2 after publication (2026-12-28)
 

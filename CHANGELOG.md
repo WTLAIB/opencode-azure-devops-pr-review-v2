@@ -5,21 +5,24 @@
 What AZPR does between the models' answers takes less time. No setting, command
 or flag is new.
 
-- A comment preview takes the files that a reviewer read from the saved review
-  and no longer downloads them. Where Azure DevOps answers a request after
+- For the excerpts that a comment preview gives its planner, the files that a
+  reviewer read come from the saved review and are no longer downloaded. Where
+  Azure DevOps answers a request after
   150 ms, the preview of a PR of 20 files took 0.8 s and takes 0.2 s; of 300
   files, 8.6 s and 0.5 s.
 - A review made with `--since` reads the files that place the earlier findings
-  four at a time and each of them once, `/pr-check` sends its last four reads
-  together, and a publication that finds every comment on the PR lists the
-  PR's threads once.
+  four at a time and, but for very large ones, once; `/pr-check` sends its
+  last four reads together; and a publication repeated when every comment is
+  on the PR lists the PR's threads once, where that one list shows them all
+  and is no older than a second.
 - A changed line of tens of kilobytes with an open quote could stop AZPR for
   seconds, and so could a quote that had moved in a very large file. Both now
   take time that grows with their length.
-- Three things differ: what a comment planner is given where Azure DevOps
+- Four things differ: what a comment planner is given where Azure DevOps
   refuses a file at the time of a preview, what the receipt of a publication
-  that posts nothing says, and how a reviewer is shown one kind of very long
-  changed line. The release notes say how.
+  that posts nothing says, how one kind of very long changed line is folded
+  for a reviewer, and what a review made with `--since` says of wrapping up
+  where a second read of a file would have failed. The release notes say how.
 
 [Release notes](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.3) ·
 [Publication](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/v0.11.3/docs/COMMENTING.md#publication)
