@@ -5,7 +5,7 @@ import fileSystem, { chmod, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, pairable, sourceWindow, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
-import { createCommentData, captureObservation, observationIndex, anchorObservations, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
+import { createCommentData, captureObservation, observationIndex, anchorObservations, savedSource, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
 import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
@@ -13,7 +13,7 @@ import { parseLocation, publicationItems, sendingOrder, assemblePlan, describeEa
   postedRows, postedCover } from '../src/comments.mjs';
 import { renderPublication, publicationEntries, movedPublication, renderOtherPlaces, listedPlaces, listablePlace, commentAttribution } from '../src/attribution.mjs';
 import { PROMPTS, roleFor, buildAgents, validateSettings } from '../src/config.mjs';
-import { serializeReview, deserializeReview } from '../src/store.mjs';
+import { createReviewStore, withTexts, serializeReview, deserializeReview } from '../src/store.mjs';
 import { fakeAzure, azureError, AZURE_HEADERS, FAKE_PAT } from './fake-azure.mjs';
 import { replaced } from './replaced.mjs';
 import { byMarker, deferred, sleep, within } from './runtime-fixture.mjs';
@@ -692,6 +692,56 @@ test('what became of each comment is saved before anything is done for the next 
   assert.deepEqual(unsaved, [], 'Each result is saved right after its create, before the next item or the read-back.');
 });
 
+test('every save of a publication writes the bytes an ordinary save of the same state writes, whatever became of the comments', async t => {
+  const roots = await Promise.all([1, 2].map(() => mkdtemp(join(tmpdir(), 'azpr-saves-'))));
+  t.after(() => Promise.all(roots.map(directory => rm(directory, { recursive: true, force: true }))));
+  const [ordinary, store] = await Promise.all(roots.map(directory => createReviewStore({ root: directory })));
+  const states = new Set();
+  let saves = 0;
+  // One publication, as a comment command runs it; each of its saves is compared.
+  const publish = ({ review, api, run, attempts }, options = {}) => withTexts(texts => publishPlan({ run, review, azure: api, attempts, ...options, persist: async () => {
+    await ordinary.save(review);
+    await store.save(review, texts);
+    const [expected, written] = await Promise.all(roots.map(directory => readFile(join(directory, 'reviews', `${review.id}.json`))));
+    assert.ok(expected.equals(written), `Save ${++saves}`);
+    for (const entry of review.publication.values()) states.add(entry.state);
+  } }));
+  const settled = async (...args) => (await publish(...args)).counts;
+
+  // Items a person decides about are held back first and posted by a later publication; then the comments are adjusted
+  // rows, a comment for two findings and one the summary alone names, and every kind of answer.
+  const ordered = await orderedReview(t), mixed = { ...ordered, ...publisher(ordered.azure) };
+  const markers = publicationItems(ordered.review.plan).map(item => item.marker);
+  assert.deepEqual(await settled(mixed, { only: new Set(markers.slice(-1)) }), { VERIFIED: 1 });
+  let turn = 0;
+  ordered.azure.state.fail.createThread = () => [undefined, azureError(400, 'InvalidArgumentValueException', 'No.'),
+    { status: 200, headers: { 'content-type': 'application/json', ...AZURE_HEADERS }, body: '{}' }][turn++ % 3];
+  assert.deepEqual(await settled(mixed, { compare: true }), { ALREADY_PRESENT: 1, VERIFIED: 2, FAILED: 2, UNCERTAIN: 2 });
+  // Published again: what is there, what is not known, and what failed and is sent now.
+  delete ordered.azure.state.fail.createThread;
+  assert.deepEqual(await settled(mixed, { compare: true }), { ALREADY_PRESENT: 3, VERIFIED: 2, UNCERTAIN: 2 });
+
+  // Stopped during a create, and resumed by a later process from what the last save left.
+  const stopped = await orderedReview(t), first = { ...stopped, ...publisher(stopped.azure) };
+  Object.assign(stopped.review, { id: 'abcdef13', origin: 'ses_a', completedAt: '2026-01-01T00:00:00Z' });
+  let creates = 0;
+  stopped.azure.state.fail.createThread = () => { if (++creates === 3) { first.run.active = false; return azureError(503, 'ServiceUnavailableException', 'Busy.'); } };
+  await assert.rejects(publish(first));
+  delete stopped.azure.state.fail.createThread;
+  const resumed = { ...publisher(stopped.azure, first.attempts), review: await store.saved('abcdef13') };
+  assert.deepEqual(await settled(resumed, { now: () => Date.now() + 60 * 60 * 1000 }), { VERIFIED: 5, ALREADY_PRESENT: 2 });
+
+  // Placed on other lines, and not placed at all.
+  await settled(await movedReview(t, 'added\n' + reviewedText));
+  assert.deepEqual(await settled(await movedReview(t, 'code for F-1\nnew\n')), { VERIFIED: 2, CHANGED: 1 });
+  // Halted by an attempt that cannot be recorded.
+  const halted = await plannedReview(t, fakeAzure()), refused = { ...halted, ...publisher(fakeAzure()) };
+  refused.attempts.fail = true;
+  assert.deepEqual(await settled(refused), { FAILED: 3 });
+  assert.deepEqual([...states].sort(), ['ALREADY_PRESENT', 'CHANGED', 'FAILED', 'POSTED', 'SENDING', 'UNCERTAIN', 'VERIFIED']);
+  assert.ok(saves > 30, `${saves} saves`);
+});
+
 test('a publication halted after a create sends no summary, and the next one sends what is left, the summary last', async t => {
   const { review, azure } = await orderedReview(t);
   const { api, run, attempts } = publisher(azure);
@@ -1355,6 +1405,189 @@ test('automatic publication sends nothing to a PR whose source moved, the summar
   const { review } = await plannedReview(t, azure);
   const { api, run, attempts } = publisher(azure);
   assert.equal((await publishPlan({ run, review, azure: api, attempts, automatic: true })).status, 'POSTED');
+});
+
+// What a publication of this review says and records, without the times.
+const outcomeOf = async (azure, api, run, review, entries, options = {}) => {
+  const attempts = memoryAttempts();
+  Object.assign(attempts.entries, structuredClone(entries));
+  const before = azure.state.calls.length, own = { ...review, publication: structuredClone(options.ledger ?? review.publication) };
+  const result = await publishPlan({ run, review: own, azure: api, attempts, compare: Boolean(options.compare) });
+  const timeless = ({ at, ...entry }) => entry;
+  return { said: { result, receipt: renderPublication(own, result), ledger: [...own.publication].map(([marker, entry]) => [marker, timeless(entry)]), attempts: Object.entries(attempts.entries).map(([marker, entry]) => [marker, timeless(entry)]) },
+    routes: azure.state.calls.slice(before).map(call => call.route) };
+};
+
+test('a repeated publication with nothing to post makes one round trip: the threads are listed once, beside the read of the head', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  // The first publication left every item VERIFIED, the second ALREADY_PRESENT; the third is to a PR that moved.
+  for (const at of [head, head, H2]) {
+    azure.state.head = at;
+    const asked = deferred(), before = azure.state.calls.length;
+    // The PR is answered only once the threads were asked for.
+    azure.state.fail.pr = async () => { await asked.promise; };
+    azure.state.fail.threads = () => { asked.resolve(); };
+    const result = await within(publishPlan({ run, review, azure: api, attempts }), 10_000);
+    assert.deepEqual([result.status, result.counts, result.readBack, result.moved?.current], ['POSTED', { ALREADY_PRESENT: 3 }, 'complete', at === head ? undefined : H2]);
+    assert.deepEqual(azure.state.calls.slice(before).map(call => call.route), ['pr', 'iterations', 'threads']);
+  }
+});
+
+test('a publication whose record does not say that every item is on the PR, and an automatic one, list the threads after the head and read them back', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  let headRead = false;
+  azure.state.fail.pr = async () => { headRead = false; await sleep(5); headRead = true; };
+  const early = [];
+  azure.state.fail.threads = () => { if (!headRead) early.push('threads'); };
+  const requests = async options => {
+    const before = azure.state.calls.length;
+    await publishPlan({ run, review, azure: api, attempts, ...options });
+    return azure.state.calls.slice(before).map(call => call.route);
+  };
+  const [marker] = review.plan.comments.map(item => item.marker), create = 'createThread';
+  assert.deepEqual(await requests(), ['pr', 'iterations', 'threads', create, create, create, 'threads'], 'a first publication');
+  const verified = structuredClone(review.publication);
+  // The comment is on the PR, and this review's record of it says something else, or nothing.
+  for (const state of ['POSTED', 'UNVERIFIED', 'UNCERTAIN', 'SENDING', 'FAILED', 'DELETED', 'CHANGED', null]) {
+    review.publication = structuredClone(verified);
+    if (state) review.publication.get(marker).state = state;
+    else review.publication.delete(marker);
+    assert.deepEqual(await requests(), ['pr', 'iterations', 'threads', 'threads'], String(state));
+  }
+  assert.deepEqual(await requests({ automatic: true }), ['pr', 'iterations', 'threads', 'threads'], 'automatic');
+  // The comment is not on the PR either: it is sent.
+  azure.state.threads = azure.state.threads.filter(thread => !thread.comments[0].content.includes(marker));
+  await attempts.remove([marker]);
+  review.publication = structuredClone(verified);
+  review.publication.get(marker).state = 'FAILED';
+  assert.deepEqual(await requests(), ['pr', 'iterations', 'threads', create, 'threads'], 'one item left');
+  assert.deepEqual(early, [], 'The threads were asked for before the head was read.');
+});
+
+test('a comment that lands on the PR while the read of the head waits is never posted a second time', async t => {
+  for (const [name, prepare] of Object.entries({
+    'nothing was published before': () => {},
+    'an attempt whose outcome is unknown settles during the wait': ({ review, attempts, clock }) => {
+      for (const item of publicationItems(review.plan)) attempts.entries[item.marker] = { state: 'SENDING', at: new Date(clock.now - 14.5 * 60_000).toISOString(), review: review.id };
+    },
+    'the review\'s record says that the comments are on the PR, and they are not': ({ review }) => {
+      review.publication = new Map(publicationItems(review.plan).map(item => [item.marker, { kind: item.kind ?? 'inline', state: 'VERIFIED', threadId: 7 }]));
+    },
+  })) {
+    const azure = fakeAzure(), clock = { now: Date.parse('2026-01-01T00:00:00Z') };
+    const { review } = await plannedReview(t, azure);
+    const { api, run, attempts } = publisher(azure);
+    prepare({ review, attempts, clock });
+    const items = publicationItems(review.plan);
+    azure.state.fail.pr = async () => {
+      // Long enough for a list that does not wait for the head to be answered without the comments.
+      await sleep(50);
+      clock.now += 60_000;
+      for (const [index, item] of items.entries()) azure.state.threads.push({ id: 70 + index, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: item.content, commentType: 'text' }] });
+    };
+    const result = await publishPlan({ run, review, azure: api, attempts, now: () => clock.now });
+    assert.deepEqual([result.counts, azure.callsTo('createThread').length], [{ ALREADY_PRESENT: 3 }, 0], name);
+    assert.deepEqual(items.map(item => azure.state.threads.filter(thread => thread.comments[0].content.includes(item.marker)).length), [1, 1, 1], name);
+  }
+});
+
+test('a repeated publication says and records what one that lists the threads after the head and again at its end does, whatever became of the comments on the PR', async t => {
+  const first = azure => azure.state.threads[0];
+  const once = ['pr', 'iterations', 'threads'], again = [...once, 'threads', 'threads'];
+  for (const [name, routes, counts, change, compare] of [
+    ['nothing changed', once, { ALREADY_PRESENT: 3 }, () => {}],
+    ['a thread was closed', once, { ALREADY_PRESENT: 3 }, azure => { first(azure).status = 'closed'; }],
+    ['someone replied', once, { ALREADY_PRESENT: 3 }, azure => { first(azure).comments.push({ id: 2, parentCommentId: 1, content: 'Fixed.', commentType: 'text' }); }],
+    ['a comment was edited', once, { ALREADY_PRESENT: 3 }, azure => { first(azure).comments[0].content = `Edited. ${first(azure).comments[0].content}`; }, true],
+    ['the PR was completed', once, { ALREADY_PRESENT: 3 }, azure => { azure.state.status = 'completed'; }],
+    ['a comment was deleted and a reply elsewhere quotes it', once, { ALREADY_PRESENT: 3 }, azure => {
+      const { content } = first(azure).comments[0];
+      deleteOnPr(first(azure));
+      azure.state.threads.push({ id: 5000, status: 'active', isDeleted: false, comments: [{ id: 1, parentCommentId: 0, content: 'See:' }, { id: 2, parentCommentId: 1, content }] });
+    }],
+    // Here the record is wrong: the list beside the head is dropped.
+    ['a comment was deleted', again, { DELETED: 1, ALREADY_PRESENT: 2 }, azure => { deleteOnPr(first(azure)); }],
+    ['a thread is no longer listed', again, { UNVERIFIED: 1, ALREADY_PRESENT: 2 }, azure => { azure.state.threads.shift(); }],
+  ]) {
+    const azure = fakeAzure();
+    const { review } = await plannedReview(t, azure);
+    const { api, run, attempts } = publisher(azure);
+    await publishPlan({ run, review, azure: api, attempts });
+    change(azure);
+    const writes = azure.callsTo('createThread').length;
+    // The same publication without the record of the first one lists the threads twice, in turn.
+    const full = await outcomeOf(azure, api, run, review, attempts.entries, { compare, ledger: new Map() });
+    const repeated = await outcomeOf(azure, api, run, review, attempts.entries, { compare });
+    const sorted = ({ ledger, ...said }) => ({ ...said, ledger: [...ledger].sort(([a], [b]) => (a < b ? -1 : 1)) });
+    assert.deepEqual(sorted(repeated.said), sorted(full.said), name);
+    assert.deepEqual([full.routes, repeated.routes], [[...once, 'threads'], routes], name);
+    assert.deepEqual(repeated.said.result.counts, counts, name);
+    assert.equal(repeated.said.ledger.filter(([, entry]) => entry.earlierText).length, compare ? 1 : 0, name);
+    assert.equal(azure.callsTo('createThread').length, writes, `${name}: nothing is posted again.`);
+  }
+});
+
+test('the receipt of a repeated publication names a read-back that failed only where one was needed', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  // The lists that fail, by their number in the publication.
+  const publishing = async (failing, ledger) => {
+    let lists = 0;
+    azure.state.fail.threads = () => (failing.includes(++lists) ? azureError(400, 'InvalidArgumentValueException', 'No list.') : undefined);
+    return outcomeOf(azure, api, run, review, attempts.entries, { ledger });
+  };
+  const intact = await publishing([]);
+  // A second list would fail; it is not asked for.
+  const second = await publishing([2]);
+  assert.deepEqual(second, intact);
+  // The record says nothing: the threads are listed again at the end, that fails, and the receipt says so. It differs in nothing else.
+  const needed = await publishing([2], new Map());
+  assert.match(needed.said.receipt, /^Publication \(ALREADY_PRESENT=3\); read-back unavailable: [^\n]*No list\.[^\n]*:\n/);
+  assert.equal(needed.said.receipt.replace(/; read-back unavailable: [^\n]*(?=:\n)/, ''), intact.said.receipt);
+  // The list beside the head fails: the publication ends with that error, as one whose list after the head fails,
+  // and the threads are asked for no second time.
+  const before = azure.state.calls.length;
+  await assert.rejects(publishing([1]), /No list\./);
+  assert.deepEqual(azure.state.calls.slice(before).map(call => call.route).sort(), ['iterations', 'pr', 'threads']);
+});
+
+test('the list that a repeated publication reads beside the head stands for the PR only while it is new: more than a second after its answer the threads are listed again and read back', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  // The PR is answered `later` milliseconds, by the publication's clock, after the list of the threads was.
+  const publishing = async later => {
+    const clock = { now: Date.parse('2026-01-01T00:00:00Z') }, asked = deferred(), before = azure.state.calls.length;
+    azure.state.fail.threads = () => { asked.resolve(); };
+    azure.state.fail.pr = async () => { await asked.promise; await sleep(20); clock.now += later; };
+    const result = await within(publishPlan({ run, review, azure: api, attempts, now: () => clock.now }), 10_000);
+    azure.state.fail.threads = azure.state.fail.pr = undefined;
+    return [result.status, result.counts, result.readBack, azure.state.calls.slice(before).map(call => call.route).filter(route => route === 'threads').length];
+  };
+  assert.deepEqual(await publishing(1000), ['POSTED', { ALREADY_PRESENT: 3 }, 'complete', 1]);
+  assert.deepEqual(await publishing(1001), ['POSTED', { ALREADY_PRESENT: 3 }, 'complete', 3]);
+});
+
+test('a repeated publication whose head cannot be read ends with that error and ends the list beside it; one that is stopped while it saves ends stopped', async t => {
+  const azure = fakeAzure();
+  const { review } = await plannedReview(t, azure);
+  const { api, run, attempts } = publisher(azure);
+  await publishPlan({ run, review, azure: api, attempts });
+  let listing;
+  const unread = { ...api, versions: async () => { throw new Error('No head.'); },
+    threads: (_run, _snapshot, signal) => new Promise((_, reject) => { listing = signal; signal.addEventListener('abort', () => reject(signal.reason)); }) };
+  await assert.rejects(publishPlan({ run, review, azure: unread, attempts }), /No head\./);
+  assert.equal(listing.aborted, true);
+  const persist = async () => { run.active = false; run.reason = 'Stopped by the user.'; run.controller.abort(new Error(run.reason)); };
+  await assert.rejects(publishPlan({ run, review, azure: api, attempts, persist }), /Stopped by the user\./);
 });
 
 test('the discussion digest lists only live threads, compactly', () => {
@@ -2671,6 +2904,16 @@ const onPr = (id, thread) => ({ findingId: id, cause: 'existing-thread', threadI
 const noGroups = payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload);
 // What a planner session is assigned: the kind of its work, its page, whether it continues one, and its findings.
 const assignments = payloads => payloads.map(p => [p.commentWork.kind, p.commentWork.page ?? 0, Boolean(p.continuation), p.findings.map(f => f.id)]);
+
+test('a saved text stands for a file only at the reviewed commit and only where it is what was saved', async t => {
+  const { store } = await privateStore(t);
+  const observed = (path, version, text) => captureObservation(store, 'azpr_read_file', { path, version }, text);
+  const gone = await observed('/src/gone.ts', head, 'gone\n');
+  for (const file of [gone.outputRef.file, gone.outputRef.pages, earlierPages(gone.outputRef)]) await rm(file);
+  const read = savedSource(store, [await observed('/src/a.ts', head, 'at HEAD\n'), await observed('/src/a.ts', 'a'.repeat(40), 'at BASE\n'), await observed('/src/base.ts', 'a'.repeat(40), 'at BASE\n'),
+    await observed('/src/empty.ts', head, ''), gone, { ...gone, input: { path: '/src/foreign.ts', version: head }, outputRef: { ...gone.outputRef, file: '/elsewhere.txt' } }, { tool: 'other' }], head);
+  assert.deepEqual(await Promise.all(['a', 'base', 'empty', 'gone', 'foreign', 'unread'].map(name => read(`/src/${name}.ts`))), ['at HEAD\n', undefined, '', undefined, undefined, undefined]);
+});
 
 test('a finding whose comment a --since review knows on the PR is skipped by the runtime and assigned to no planner session', async t => {
   const findings = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((file, index) => placed(`F-${index + 1}`, file));

@@ -50,7 +50,8 @@ const SAVED_PREVIEW = /^\[AZPR\] Saved preview of review ([a-f0-9]{8})\b/;
 const SUMMARY_TABLE = /^\| Severity \| Summary \| [^|\n]+ \|$/;
 const MARKER = /^<!-- azpr-comment:[a-f0-9]{32} -->$/;
 // The opening line of a fenced code block: backticks with no further backtick on the line, or tildes.
-const FENCE = /^ {0,3}(?:(`{3,})(?!.*`)|(~{3,}))/;
+// `(?!`)` holds the run whole: without it the rest of the line is read again for each shorter part of a long run.
+const FENCE = /^ {0,3}(?:(`{3,})(?!`)(?!.*`)|(~{3,}))/;
 
 /**
  * What the runtime itself wrote in a notice: everything before the report or preview it encloses.

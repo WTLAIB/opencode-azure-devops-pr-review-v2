@@ -429,8 +429,9 @@ mode is off by now, with an empty `reviewers` list, is not planned until that
 list names a model; posting a saved preview needs no model). It works in pages of at most four findings
 (more only where one defect at several places keeps its findings together, see above), plus
 segments of the review's report for the summary details. Before planning, the
-runtime reads every live thread once and fetches the HEAD source of each
-finding's file. Each page then receives, inline: the findings,
+runtime reads every live thread once and the HEAD source of each finding's
+file: the text saved with the review where a reviewer read the file, otherwise
+from Azure DevOps. Each page then receives, inline: the findings,
 `sourceExcerpts` (numbered HEAD lines around each finding, the whole file when it
 has at most 400 lines), `existingDiscussions` (live threads with path, line,
 author and the start of the first comment) and the report segment. The
@@ -456,7 +457,7 @@ page's result:
 - Only the first page may write the summary's review note. A note from any
   other page is dropped without a correction turn; when the first page writes
   none, the summary is posted without review notes.
-- A page's anchor checks see the HEAD source the runtime fetched for its own
+- A page's anchor checks see the HEAD source the runtime read for its own
   and earlier pages' findings, exactly as when pages ran one at a time.
 - A checkpoint counts only the page's own work: its details and the tool
   results the runtime recorded for its sessions.
@@ -634,6 +635,17 @@ Publication is deterministic runtime code using the Azure DevOps REST API
    because Azure DevOps may still finish the request. A created item whose
    recorded thread is listed with its comment deleted is `DELETED`; one whose
    marker is simply not found is `UNVERIFIED`.
+
+A publication you start again when the review's record says that every item is
+on the PR (`VERIFIED` or `ALREADY_PRESENT`) lists the threads while it reads
+the PR and its iterations. Where that list shows every item, it is the only
+one: nothing is sent, step 4 has nothing to read back, and every item is
+`ALREADY_PRESENT`. Where it lacks an item, or was answered more than a second
+before the PR was, it is dropped and steps 2 to 4 follow as above, so nothing
+is ever sent by a list that is older than the head; where it could not be
+read, the publication ends with that error, as when the list of step 2 cannot
+be read. A comment deleted on the PR after that one list was read is reported
+as `DELETED` by the next publication.
 
 Items are sent one at a time, each create answered before the next: the
 inline comments first, in the reverse of the order in which the summary's

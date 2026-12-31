@@ -14,6 +14,7 @@ import { constants as fsConstants, readFileSync } from 'node:fs';
 import { chmod, link, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
+import { deepFreeze } from './config.mjs';
 
 export const REVIEW_LIMIT = 20;
 const METRICS_LIMIT = 20;
@@ -22,6 +23,10 @@ export const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const RECEIPT_LIMIT = 50;
 const STALE_DATA_MS = 24 * 60 * 60 * 1000;
 const FORMAT = 1;
+// What a publication does not change of its review: the review's result, what its sessions read and the plan it posts.
+// Everything else is written anew by every save, a field that a later version adds too. `commentEvidence` is not one of
+// them: a planner's tool call that ends late still adds to it.
+const FIXED = new Set(['snapshot', 'final', 'toolText', 'plan', 'provenance']);
 const ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 // Marks a record of sessions that should be gone and could not be deleted. Run and review IDs are hexadecimal.
 const RETRY = 'retry';
@@ -118,6 +123,46 @@ export function serializeReview(review) {
 export function deserializeReview(value) {
   return { ...value, reportSessions: new Set(value.reportSessions ?? []), ...(value.closingSessions ? { closingSessions: new Set(value.closingSessions) } : {}),
     publication: new Map(value.publication ?? []) };
+}
+
+/**
+ * Run `work(texts)` for a command that saves one review many times (a publication saves it twice for each comment).
+ * A save given `texts` makes the text of the `FIXED` fields once. A text stands only for the very value it was made
+ * of: a field that was replaced is written anew, and the value is frozen, so that code that changes it in place
+ * throws instead of having an earlier text saved. The texts are dropped when `work` ends, however it ends.
+ */
+export async function withTexts(work) {
+  const texts = { kept: new Map() };
+  try { return await work(texts); } finally { texts.kept = null; }
+}
+
+// A field of a review with its value, as JSON in the body, which the checksum is of (`plain`), and as it stands in
+// the file, where the body is a string (`escaped`); null where JSON leaves the field out.
+function fieldText(key, value, texts) {
+  const earlier = texts.kept?.get(key);
+  if (earlier && earlier.value === value) return earlier;
+  const json = JSON.stringify(value);
+  if (json === undefined) return null;
+  const text = `${JSON.stringify(key)}:${json}`;
+  const field = { value, plain: Buffer.from(text), escaped: Buffer.from(JSON.stringify(text).slice(1, -1)) };
+  if (texts.kept && FIXED.has(key)) {
+    if (value !== null && typeof value === 'object') deepFreeze(value);
+    texts.kept.set(key, field);
+  }
+  return field;
+}
+
+/** The file of a saved review, byte for byte as a save without `texts` writes it. */
+function reviewFile(review, texts) {
+  const hash = createHash('sha256').update('{'), pieces = [], comma = Buffer.from(',');
+  for (const [key, value] of Object.entries(serializeReview(review))) {
+    const field = fieldText(key, value, texts);
+    if (!field) continue;
+    if (pieces.length) { hash.update(comma); pieces.push(comma); }
+    hash.update(field.plain); pieces.push(field.escaped);
+  }
+  const head = `{"format":${FORMAT},"sha256":"${hash.update('}').digest('hex')}","body":"{`;
+  return Buffer.concat([Buffer.from(head), ...pieces, Buffer.from('}"}')]);
 }
 
 /**
@@ -266,8 +311,8 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     try { return parseReview(await readOwn(join(dirs.reviews, file))); } catch { return null; }
   }
 
-  async function listReviews() {
-    const files = (await readdir(dirs.reviews).catch(() => [])).filter(name => REVIEW_FILE.test(name));
+  const reviewFiles = async () => (await readdir(dirs.reviews)).filter(name => REVIEW_FILE.test(name));
+  async function listReviews(files) {
     const reviews = (await Promise.all(files.map(readReview))).filter(Boolean);
     return reviews.sort((a, b) => String(a.completedAt ?? '').localeCompare(String(b.completedAt ?? '')));
   }
@@ -388,14 +433,17 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * of the others: a later load finds its record again, or `sweep` its data where the record is gone.
      */
     async load() {
-      const reviews = await listReviews();
+      const reviews = await listReviews(await reviewFiles().catch(() => []));
       const evicted = reviews.slice(0, Math.max(0, reviews.length - limit));
       for (const review of evicted) await removeReview(review).catch(() => {});
       return reviews.slice(evicted.length);
     },
-    async save(review) {
+    /** Save a review. With `texts` (`withTexts`) the same bytes are written, and what does not change is made into text once. */
+    async save(review, texts) {
+      const file = join(dirs.reviews, `${review.id}.json`);
+      if (texts) return writeAtomic(file, reviewFile(review, texts));
       const body = JSON.stringify(serializeReview(review));
-      await writeAtomic(join(dirs.reviews, `${review.id}.json`), JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
+      await writeAtomic(file, JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
     },
     /**
      * Remove the oldest reviews on disk beyond the limit; returns the IDs of those it removed with their data.
@@ -404,7 +452,10 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * removes such data later.
      */
     async enforceLimit(inUse = () => false) {
-      const reviews = await listReviews();
+      const files = await reviewFiles().catch(() => []);
+      // No more files than the limit hold no more reviews than that either: none has to be read.
+      if (files.length <= limit) return [];
+      const reviews = await listReviews(files);
       const evicted = [];
       for (const review of reviews.slice(0, Math.max(0, reviews.length - limit))) {
         if (!inUse(review.id) && await removeReview(review).catch(() => false)) evicted.push(review.id);
@@ -412,15 +463,31 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       return evicted;
     },
     remove: removeReview,
-    /** Delete stale unreferenced data. */
-    async sweep() {
+    /**
+     * Delete stale unreferenced data. `loaded` are reviews that `load` has just returned: what one of them names is
+     * referenced while its file is there, and where nothing else is stale, no review is read again.
+     */
+    async sweep(loaded = []) {
+      const files = await reviewFiles().catch(() => null);
+      if (!files) return [];
+      const present = new Set(files);
+      const known = new Set(loaded.filter(review => present.has(`${review.id}.json`)).map(review => review.dataDirectory));
+      const stale = async path => now() - (await stat(path)).mtimeMs >= STALE_DATA_MS;
+      const candidates = [];
+      for (const name of await readdir(dirs.data).catch(() => [])) {
+        const path = join(dirs.data, name);
+        if (!known.has(path) && await stale(path).catch(() => false)) candidates.push(path);
+      }
+      if (!candidates.length) return [];
       // What a review names is referenced whether or not its file is one of AZPR's own (such a review is not loaded,
       // but a failed inventory says nothing of its data); where a review's file or the directory cannot be read at
       // all, no data is taken for unreferenced.
       // Only a regular file is opened: an entry of another kind (a link, a pipe) leaves the whole sweep for later.
+      // The files are listed again here, as late as can be: a review that another process saved since the first list
+      // names data that is in use.
       const referenced = new Set();
       try {
-        for (const name of (await readdir(dirs.reviews)).filter(file => REVIEW_FILE.test(file))) {
+        for (const name of await reviewFiles()) {
           let raw;
           try {
             if (!(await lstat(join(dirs.reviews, name))).isFile()) return [];
@@ -431,10 +498,9 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
         }
       } catch { return []; }
       const removed = [];
-      for (const name of await readdir(dirs.data).catch(() => [])) {
-        const path = join(dirs.data, name);
+      for (const path of candidates) {
         try {
-          if (referenced.has(path) || now() - (await stat(path)).mtimeMs < STALE_DATA_MS) continue;
+          if (referenced.has(path) || !await stale(path)) continue;
           await rm(path, { recursive: true, force: true });
           removed.push(path);
         } catch { /* Another process may own or remove it. */ }

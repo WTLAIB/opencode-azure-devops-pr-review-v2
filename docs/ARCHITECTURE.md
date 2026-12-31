@@ -612,6 +612,19 @@ section says how it runs.
    that base then). Where nothing can have changed, its state is known without
    a check (`knownState`). For each O of the findings that are left the run
    asks what Azure DevOps lists as changed between O's iteration and Y's.
+   The files are read in lanes, at most four files at a time (`inLanes`),
+   fewer than the calls `azure.concurrency` allows by default, so that
+   another conversation's command finds a free slot; the comparisons for the
+   Os are asked for four at a time too. Within a file the reads keep their
+   order, X before Y. Once a read has failed, which it has only after the
+   retries of its request, no further file is begun, and once those under
+   way have ended the run fails with the failure that comes first in the
+   order of the findings. Until then the other lanes read on: a run that
+   fails may have asked for every other file. The bytes read here are held
+   for the
+   question, asked after the sessions, whether code is as it was at X
+   (`unchangedCode`, [below](#whether-a-pr-can-be-wrapped-up)): at most 16 MB
+   of them (`sharedReads`), and a file that would exceed that is read again.
 6. **The fix check** (`checkTasks`, `checkRunner`) runs in the reviewers'
    pool, its sessions first in the queue: up to 20 findings of one O each, in
    the order of their places. A session gets the findings' texts, the two
@@ -869,7 +882,7 @@ Two pages run at a time (`PLANNING_PARALLEL_PAGES`, never more than
 `workflow.parallelSessions`), each continuing in its own lane, and nothing a page
 sees depends on which page finishes first: only the first page may write the
 summary note (the runtime drops a note from any other page without a correction
-turn); a page's anchor checks see the HEAD source the runtime fetched for its own
+turn); a page's anchor checks see the HEAD source the runtime read for its own
 and earlier pages' findings; a checkpoint counts only the page's own details and
 the planner tool results the runtime tagged with its page; and pages are
 assembled in page order, so markers and their ordinals match planning one page
@@ -885,9 +898,15 @@ ends the command as before;
 Each page is validated per item: titles, severity labels, path slashes and
 HTML comment markers are normalized; anchors are restored against source text
 observed during the review; real problems get a repair turn; what remains is
-skipped with a reason. A planner skip names one cause, and the runtime checks
-the facts it states against the finding, the page's source excerpts and the
-live threads it read (a `cannot-anchor` skip whose lines the page showed goes
+skipped with a reason. The first quote that is not on the lines its comment
+declares splits and trims the text it is searched in (`searchableLines`); those
+lines are kept for the quotes after it until the planning ends, up to a limit
+(32 M characters of texts, each line counting as 32 more: about 80 MB of
+memory); a text beyond it alone is split again for each such quote. A planner
+skip names one
+cause, and the runtime checks the facts it states against the finding, the
+page's source excerpts and the live threads it read (a `cannot-anchor` skip
+whose lines the page showed goes
 back for correction). An inline comment also needs a
 finding located on a changed HEAD file and an anchor found in the observed HEAD
 source; otherwise the finding stays in the summary index. The disclosure line
@@ -969,7 +988,14 @@ further once the run was stopped.
 The runtime gives each page what it normally needs: the HEAD source around
 each finding (the whole file when small) and a digest of every live thread, both
 read deterministically; findings are inline. A page usually
-finishes in one model request without tools.
+finishes in one model request without tools. The HEAD source of a file that a
+reviewer read is the text saved with the review (`savedSource` in
+`comment-data.mjs`): the whole file as Azure DevOps returned it for the
+reviewed commit, looked up by commit and path and checked against its digest,
+so it is there after a restart and also when Azure DevOps refuses the read.
+Azure DevOps is asked for a file the review holds no usable text of: one that
+no reviewer read (that of a finding carried by `--since`, say) and one whose
+saved text is missing or damaged.
 
 Publication (runtime) reads the head once (the PR's status stops nothing; one
 that is not active is named in the receipt). Where the head moved after the
@@ -986,8 +1012,10 @@ only, else `CHANGED`; see
 thread, skips items whose marker exists, creates the rest with
 `POST …/threads` (right-side `threadContext` for inline items; Azure DevOps adds
 the iteration context itself), records each result immediately, and reads all
-markers back (`VERIFIED`). A marker belongs to the thread whose opening
-comment holds it; a reply that quotes it counts only where no opening comment
+markers back (`VERIFIED`); a repeated publication that finds every item on the
+PR lists the threads only once ([when](COMMENTING.md#publication)). A marker
+belongs to the thread whose opening comment holds it; a reply that quotes it
+counts only where no opening comment
 does. A publication first records, in the plan's order, what needs no request
 (an item whose marker is on the PR, one an earlier attempt created, one whose
 earlier attempt is still settling) and saves it before anything is read or
@@ -1005,6 +1033,16 @@ request stay as planned, and receipts list the ledger in the plan's order
 recorded thread whose comment someone deleted on the PR; it is not posted
 again); an item left out on a moved PR is `CHANGED`, neither posted nor
 failed. Re-running publication is safe.
+
+Each of those saves writes the whole review, one before each create and one
+after it. The parts a publication does not change (`FIXED` in `store.mjs`:
+the snapshot, the result, what the sessions read, the plan and the
+provenance) are made into text once per publication (`withTexts`), and the
+rest anew by each save, so the file is byte for byte what an ordinary save
+writes. A part that is replaced meanwhile is made anew; one whose text is
+kept is frozen, in this process also after the publication, so code that
+changes it in place fails instead of saving an earlier state. The texts go
+when the publication ends or fails.
 
 A `/pr-comment` command without a review ID acts on the conversation's current
 review: in one of a review's own sessions that review, otherwise the
@@ -1438,7 +1476,10 @@ Reads retry network errors, timeouts, throttling (honouring `Retry-After`) and
 5xx twice with backoff; authentication (HTTP 203 sign-in page or 401),
 permission, validation and not-found errors and every write fail at once. The
 text of files is cached per run; the bytes that placement compares are read
-once per publication, apart from it. With debug enabled each call is logged to
+once per publication, apart from it, and those that a review made with
+`--since` compares once per run, but for what goes beyond the limit that
+[its step 5](#a-review-made-with---since) names. With debug enabled each call
+is logged to
 `azure-calls.jsonl` (method, call, path or range, attempt, status, duration,
 outcome; never comment bodies or credentials). Slots are released in
 `finally`, never by a hook. Every request carries the `azure.proxy`,

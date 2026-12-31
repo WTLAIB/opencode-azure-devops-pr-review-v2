@@ -17,7 +17,7 @@ import { createReviewSession, requestReview, interruptSession, appendReport, cla
 import { COMMANDS, MODES, ROLES, PROMPTS, PLUGIN_ID, PACKAGE_NAME, REPOSITORY, strayCommand, strayNotice, strayRefusal, roleFor, privateAgent, commentRole, allowedTools, buildAgents, validateSettings, withMissingSettings, settingsText, modelRef, stageModel, firstModel, modeReady, raterState, patProblem, roleShell } from './config.mjs';
 import { parseUniqueJSON, parseReviewRequest, parseCommentRequest, reviewFlag, visibleText } from './output.mjs';
 import { createDiagnostics, diagnosticResponse, diagnosticToolError, createStageTiming, collectToolObservations, createReadMetrics, phaseTimings, performanceSummary } from './diagnostics.mjs';
-import { createCommentData, captureObservation, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
+import { createCommentData, captureObservation, savedSource, putOnce, PAGE_CHARACTERS, COMMENT_TURN_CHARACTERS } from './comment-data.mjs';
 import { prepareComments, plansWithoutModel, publishPlan, discussionDigest, PLANNING_PARALLEL_PAGES } from './comment-work.mjs';
 import { automaticPublicationProblems, automaticPublicationRepeats, automaticPublicationNothingNew, publicationItems, publishableFindings, reviewMethod, sinceOf,
   everAdjusted, adjustedByCommand, hasAdjustments, resolveAdjustments, everyFindingExcluded, publicationStarted, describeAdjustments, describeEarlierText, excludedReferences, retiredReferences,
@@ -28,7 +28,7 @@ import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pause
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy, unfit } from './since.mjs';
-import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
+import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT, withTexts } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { literalPath, stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
@@ -247,7 +247,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   // records of sessions that starts now leaves them alone.
   const recoveryHolds = new Map();
   for (const entry of runRecords) if (!recoveryHolds.has(entry.id)) recoveryHolds.set(entry.id, hold(settling, `${entry.id}i`));
-  void store.sweep().catch(() => {});
+  void store.sweep([...completed.values()]).catch(() => {});
   // What an earlier process could not delete is tried again now.
   void releaseExpired();
 
@@ -678,22 +678,23 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
     return { changed: obsolete.length > unanswered.length, recorded };
   }
   // One write of a review's record, queued behind the writes of that review before it. `value` is
-  // the review or a copy with changes not yet applied to it, and is read when the write starts.
-  function writeReview(review, value = () => review) {
+  // the review or a copy with changes not yet applied to it, and is read when the write starts. `texts`
+  // is what the saves of one publication share (`withTexts`).
+  function writeReview(review, value = () => review, texts = undefined) {
     return writes.write(review.id, async () => {
       // An evicted review is gone: a save queued behind its removal must not bring its record back.
       if (completed.get(review.id) !== review) throw new Error('The review is no longer kept.');
       const record = value(), used = record.usedAt, through = changeCount;
       // For tests alone: a save that waits, so that what happens while a review is being saved has a test.
       await options.reviewSaveHook?.(review.id);
-      await store.save(record);
+      await store.save(record, texts);
       savedUse.set(review.id, used);
       carried(review.id, through);
     });
   }
   /** Save the review; false when it could not be saved. */
-  async function persistReview(review) {
-    try { await writeReview(review); return true; } catch { return false; }
+  async function persistReview(review, texts) {
+    try { await writeReview(review, undefined, texts); return true; } catch { return false; }
   }
   /**
    * What a run changed of a review (the review itself, its preview, its publication record, its use as the current
@@ -704,9 +705,9 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   function noteChange(run, review, mark) { run.changes.set(mark, { review: review.id, at: ++changeCount }); }
   function carried(id, through) { if ((savedThrough.get(id) ?? 0) < through) savedThrough.set(id, through); }
   /** A save of a review for a run, after the changes `marks` name; whether it succeeded. */
-  async function saveFor(run, review, mark) {
+  async function saveFor(run, review, mark, texts) {
     noteChange(run, review, mark);
-    return persistReview(review);
+    return persistReview(review, texts);
   }
   /**
    * What a run's receipt names as not saved, as things stand now: each change that no save carried, a source
@@ -1583,9 +1584,30 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       checks.push({ name: 'Project boundary', ok: true, warning: true,
         detail: `This OpenCode has no permission hook, so AZPR cannot keep private reviewers' native read, glob and grep inside the project; the host's own permission rules decide which paths they can read. OpenCode ${TESTED_HOST_VERSION}, the tested version, has the hook.` });
     }
-    let snapshot;
+    // What is read once the changed files are known: one file at HEAD, one at BASE and the discussions. None of them
+    // needs another one or the commit messages, so they are read side by side; each gives its own row.
+    const row = async (name, read) => {
+      try { return { name, ok: true, detail: await read() }; }
+      catch (error) { if (!run.active) throw error; return { name, ok: false, detail: errorText(error) }; }
+    };
+    const sourceRow = (snapshot, name, skip, version) => row(name, async () => {
+      const change = snapshot.changes.find(item => !item.changeType.includes(skip));
+      if (!change) return 'No applicable file in the change list.';
+      const path = change.changeType.includes('rename') && version === snapshot.base && change.originalPath ? change.originalPath : change.path;
+      const file = await azure.readFile(run, snapshot, path, version);
+      return `${path} at ${version.slice(0, 12)}${file.binary ? ' (binary)' : file.tooLarge ? ' (too large to review)' : ''}`;
+    });
+    let snapshot, reads;
     try {
-      snapshot = await azure.snapshot(run, request.target);
+      snapshot = await azure.snapshot(run, request.target, { beside(early) {
+        reads = Promise.all([
+          sourceRow(early, 'HEAD source read', 'delete', early.head),
+          sourceRow(early, 'BASE source read', 'add', early.base),
+          row('PR discussions', async () => `${(await azure.threads(run, early)).length} thread(s) readable`),
+        ]);
+        // They fail only where the run was stopped. Where the snapshot fails then too, nobody waits for them.
+        reads.catch(() => {});
+      } });
       // A completed or abandoned PR is reviewed and commented on like an active one: its status is a warning.
       checks.push({ name: 'PR metadata', ok: true, ...(snapshot.status === 'active' ? {} : { warning: true }),
         detail: `PR #${snapshot.prId} is ${snapshot.status}; head ${snapshot.head.slice(0, 12)}, base ${snapshot.base.slice(0, 12)}${snapshot.status === 'active' ? '' : '. Reviews and comments work on it as on an active PR'}` });
@@ -1595,18 +1617,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       checks.push({ name: 'PR metadata', ok: false, detail: errorText(error) });
       return { status: 'NOT_READY', report: renderCheckReport(null, checks, run.readiness) };
     }
-    const sample = (side, skip) => snapshot.changes.find(change => !change.changeType.includes(skip)) ?? null;
-    for (const [name, change, version] of [['HEAD source read', sample('head', 'delete'), snapshot.head], ['BASE source read', sample('base', 'add'), snapshot.base]]) {
-      if (!change) { checks.push({ name, ok: true, detail: 'No applicable file in the change list.' }); continue; }
-      const path = change.changeType.includes('rename') && version === snapshot.base && change.originalPath ? change.originalPath : change.path;
-      try {
-        const file = await azure.readFile(run, snapshot, path, version);
-        checks.push({ name, ok: true, detail: `${path} at ${version.slice(0, 12)}${file.binary ? ' (binary)' : file.tooLarge ? ' (too large to review)' : ''}` });
-      }
-      catch (error) { if (!run.active) throw error; checks.push({ name, ok: false, detail: errorText(error) }); }
-    }
-    try { const threads = await azure.threads(run, snapshot); checks.push({ name: 'PR discussions', ok: true, detail: `${threads.length} thread(s) readable` }); }
-    catch (error) { if (!run.active) throw error; checks.push({ name: 'PR discussions', ok: false, detail: errorText(error) }); }
+    checks.push(...await reads);
     return { status: checks.every(check => check.ok) ? 'READY' : 'NOT_READY', report: renderCheckReport(snapshot, checks, run.readiness) };
   }
 
@@ -2251,13 +2262,15 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
         // The disclosure of a review made with `--since` names the comment model only where a planner session runs
         // for this plan, which the PR's threads decide: it is set here, once they were read.
         if (since) disclose(plansWithoutModel(review, cover) ? null : firstModel(settings, review.profile));
+        // The HEAD text of a file a reviewer read is saved with the review: Azure DevOps is asked for the others only.
+        const savedText = savedSource(data, review.toolText ?? [], review.snapshot.head);
         // Planning pages run side by side, never more than the configured sessions.
         const parallelPages = Math.min(PLANNING_PARALLEL_PAGES, settings.workflow.parallelSessions);
         // The grouping pass, which looks for one defect at several places before the pages are made, is a stage like a page.
         review.plan = await prepareComments(review, data, (payload, handler) => runStage(run, planner, payload, handler,
           { label: payload.commentWork.kind === 'group' ? 'grouping' : `page ${payload.commentWork.page} of ${payload.commentWork.pages}` }),
           { progress: message => progress(run, message), discussions, posted, cover, parallel: parallelPages, active: () => run.active,
-            fetchSource: path => azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
+            fetchSource: async path => await savedText(path) ?? azure.fileContent(run, review.snapshot, path, review.snapshot.head) });
         review.planCreatedAt = new Date().toISOString();
         // The plan is this run's from here on: what its receipt says of the plan's save is said of this save.
         planned = true;
@@ -2310,7 +2323,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       const attempts = await store.attempts(targetKey(review.target)).catch(error => {
         throw new Error(`The publication attempt record could not be read (${errorText(error)}); nothing was posted.`);
       });
-      const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review), automatic: Boolean(auto) });
+      const result = await withTexts(texts => publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication', texts), only, compare: everAdjusted(review), automatic: Boolean(auto) }));
       // Automatic publication sent nothing to a PR whose source is not the reviewed commit: the preview waits for a person.
       if (result.status === 'MOVED') {
         moved = result.moved;
