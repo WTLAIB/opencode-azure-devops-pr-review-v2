@@ -351,6 +351,25 @@ test('many quotes that are not on their declared lines cost little more than one
   assert.ok(many < 20 * one, `One quote: ${one.toFixed(1)} ms, forty: ${many.toFixed(1)} ms.`);
 });
 
+test('a quote nearly as long as a text of repeated lines is looked up in a time that grows with the text, not with its square', () => {
+  // Every line of the text opens the quote. One line too long for the text: no place holds it. As long as the text and
+  // declared one line down: only the first line can open it.
+  const look = (lines, extra) => {
+    const text = 'x\n'.repeat(lines), source = readings([text]);
+    const comment = { path: '/src/a.ts', startLine: 2, endLine: lines + 1 + extra, anchor: `${text}x`.split('\n').slice(0, lines + extra).join('\n') };
+    return shortest(() => {
+      const { startLine, endLine, found } = restoreAnchor(comment, source);
+      assert.deepEqual([startLine, endLine, found], extra ? [2, lines + 2, false] : [1, lines, true]);
+    });
+  };
+  for (const extra of [1, 0]) {
+    const short = look(2048, extra), long = look(32768, extra);
+    // Sixteen times the lines. Comparing the quote from every line that opens it, also where it cannot fit, makes
+    // this over a hundred.
+    assert.ok(long < 60 * short, `${extra ? 'No place' : 'One place'}: 2,048 lines ${short.toFixed(2)} ms, 32,768 lines ${long.toFixed(2)} ms.`);
+  }
+});
+
 test('a quote is looked up in lines with long runs of blanks in a time that does not grow with the runs', () => {
   // The same number of characters each time, in fewer lines with longer runs.
   const look = gap => {

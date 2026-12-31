@@ -960,7 +960,9 @@ export function restoreAnchor(comment, review, kept = new Map()) {
     // The line of the text at `index` as the quote's line at `offset` has to read.
     const reads = (index, offset) => (offset < count - 1 ? followed : trimmed)[index + offset];
     const firsts = count > 1 ? followed : trimmed;
-    for (const quote of quotes) for (let start = firsts.indexOf(quote[0]); start !== -1; start = firsts.indexOf(quote[0], start + 1)) {
+    // Only where the quote's lines fit: a start nearer the end holds none of it, and comparing it there would cost
+    // the square of a quote that is nearly as long as the text.
+    for (const quote of quotes) for (let start = firsts.indexOf(quote[0]); start !== -1 && start + count <= lines.length; start = firsts.indexOf(quote[0], start + 1)) {
       if (!quote.every((line, offset) => line === reads(start, offset))) continue;
       candidates.set(`${start}`, { anchor: lines.slice(start, start + count).join('\n'), startLine: start + 1, endLine: start + count });
       if (candidates.size > 1) return { anchor: comment.anchor, startLine: comment.startLine, endLine: comment.endLine, found: false, ambiguous: true };
