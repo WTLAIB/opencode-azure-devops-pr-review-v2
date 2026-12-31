@@ -58,16 +58,20 @@ import { TESTED_HOST_VERSION } from '../src/host.mjs';
  * corrects a finding it leaves the review's findings, and its comment on the PR
  * is as it was and is linked in the report, for a person to close. Receipts, reports
  * and previews say whether the PR can be wrapped up and which round it is, and
- * nothing of that is posted. The fresh run also
- * stalls a model stream until the stage inactivity watchdog stops it, while an
- * answer that keeps streaming longer than the watchdog's window runs on.
+ * nothing of that is posted. The fresh run and --native also
+ * stall a model stream until the stage inactivity watchdog stops it, while an
+ * answer that keeps streaming longer than the watchdog's window runs on. That
+ * step waits a whole window, so it has a second OpenCode host of its own, which
+ * runs beside the other steps from a copy of the same installation, with its own
+ * directories, provider and Azure DevOps; what that host leaves is in the
+ * evidence's watchdog/ directory.
  * The fresh run also reaches Azure DevOps over HTTPS only through an
  * authenticating CONNECT proxy with a fixture CA (openssl generates it).
  * It does not validate a real provider, real Azure DevOps, a real corporate
  * proxy or visual rendering.
  */
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import { spawn, spawnSync } from 'node:child_process';
@@ -88,12 +92,17 @@ if (!replacement) assert.equal(spawnSync('openssl', ['version'], { timeout: 1500
 const fixturesRoot = join(sourceRoot, '.local');
 await mkdir(fixturesRoot, { recursive: true });
 const fixture = await mkdtemp(join(fixturesRoot, 'host-v2-smoke-'));
-const directories = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(fixture, name)]));
-await Promise.all(Object.values(directories).map(path => mkdir(path, { recursive: true })));
-// The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
-// private session may read of them is asked of AZPR's permission hook.
-gitIn(directories.work, 'init', '-q');
-gitIn(directories.work, 'commit', '-q', '--allow-empty', '-m', 'Fixture project');
+/** The directories of one host. */
+const directoriesIn = async root => {
+  const made = Object.fromEntries(['config', 'data', 'cache', 'state', 'tmp', 'home', 'work'].map(name => [name, join(root, name)]));
+  await Promise.all(Object.values(made).map(path => mkdir(path, { recursive: true })));
+  // The project is a repository of its own, as a person's is: it ends there, so AZPR's private files are outside it and what a
+  // private session may read of them is asked of AZPR's permission hook.
+  gitIn(made.work, 'init', '-q');
+  gitIn(made.work, 'commit', '-q', '--allow-empty', '-m', 'Fixture project');
+  return made;
+};
+const directories = await directoriesIn(fixture);
 await mkdir(join(directories.config, 'plugins'), { recursive: true });
 const runtimeDirectory = join(directories.config, 'plugins', 'azpr-v2');
 const externalSettings = join(fixture, 'xdg-config', 'azpr', 'settings.json');
@@ -160,7 +169,6 @@ await writeFile(join(directories.work, 'nested', 'notes.txt'), `${NESTED_NOTE}\n
 // name. What a request is for follows from the payload alone (`kind`): a reviewer pass, the duplicate check, the
 // severity rating, comment planning or an ordinary conversation. The model ID tells the two passes of /pr-review
 // apart only where they have a model each ('first' and 'second'); two passes of one model get the same answers.
-const requests = [];
 const overloaded = new Set();
 // What the rater calls in the full review (`raterAsks`), one after another: a tool it has, and those that would tell it a level.
 const RATER_CALLS = [['azpr_read_file', { path: '/src/fixture.js', version: 'head' }], ['read', { path: 'nested/notes.txt' }], ['azpr_pr_threads', {}], ['shell', { command: 'ls', description: 'List files' }]];
@@ -168,7 +176,7 @@ const RATER_CALLS = [['azpr_read_file', { path: '/src/fixture.js', version: 'hea
 const REPOSITORY_TOOLS = ['azpr_find_files', 'azpr_list_files', 'azpr_read_diff', 'azpr_read_file', 'azpr_search_code'];
 // How many seconds the fake provider asks to wait where it reports a used-up limit.
 const RETRY_AFTER = 7200;
-let child, logs = '', raterAsks = false, stall = null, longStream = null, commentImage = false, commentDiscussed = false;
+let raterAsks = false, stall = null, longStream = null, commentImage = false, commentDiscussed = false;
 // What the check of an earlier review's findings (--since) meets: the file whose finding it calls fixed, and the
 // file whose finding's session the provider refuses.
 let correctedFile = null, refusedCheck = null;
@@ -190,7 +198,11 @@ const catalogOf = messages => [...(messages ?? []).filter(message => message.rol
 const withoutWorkspaceRoot = body => body.replace(/Workspace root folder: (?:[^"\\]|\\[^n])*/g, 'Workspace root folder: <project>');
 const kindOf = payload => payload?.assignment?.kind === 'duplicates' ? 'duplicates' : payload?.assignment?.kind === 'rating' ? 'rating' : payload?.assignment?.kind === 'fix-check' ? 'check'
   : Array.isArray(payload?.assignment?.files) ? 'review' : payload?.commentWork?.kind === 'plan' ? 'plan' : 'chat';
-const provider = createServer(async (request, response) => {
+/**
+ * The model of one host: it notes what it is asked in `requests`. `raterCalls` says what a rating session calls before
+ * it answers, and `directories` are the host's own, whose saved reviews a reviewer tries to read.
+ */
+const modelServer = ({ requests, directories, raterCalls }) => createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
   const parsed = JSON.parse(body);
@@ -286,9 +298,9 @@ const provider = createServer(async (request, response) => {
     final = JSON.stringify({ status: 'COMPLETE', report: '', merged: repair
       ? others.map(id => ({ id, mergedInto: kept, reason: '相同根因與修正。' }))
       : [{ id: kept, mergedInto: others[0], reason: '相同根因。' }, { id: others[0], mergedInto: kept, reason: '相同根因。' }] });
-  } else if (kind === 'rating' && raterAsks && toolResults < RATER_CALLS.length) {
+  } else if (kind === 'rating' && toolResults < raterCalls().length) {
     // It reads the finding's file, then asks for what it was not given: each call gets an answer.
-    call = { name: RATER_CALLS[toolResults][0], arguments: RATER_CALLS[toolResults][1] };
+    call = { name: raterCalls()[toolResults][0], arguments: raterCalls()[toolResults][1] };
   } else if (kind === 'rating') {
     // It answers with a level for every finding, above the reviewers'.
     final = JSON.stringify({ status: 'COMPLETE', ratings: payload.assignment.findingIds.map(id => ({ id, severity: 'high', reason: '一般使用就會遺失狀態。' })), report: '' });
@@ -335,16 +347,20 @@ const provider = createServer(async (request, response) => {
   emit({ id: 'chatcmpl_fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
   response.end('data: [DONE]\n\n');
 });
-provider.listen(0, '127.0.0.1');
-await once(provider, 'listening');
-const providerURL = `http://127.0.0.1:${provider.address().port}/v1`;
 
 // ------------------------------------------------- fake Azure DevOps REST
-const azure = fakeAzure({ org: 'fixture', project: 'project', repo: 'repository', prId: 123, files: ['/src/fixture.js', '/src/other.js'] });
-const adoServer = createServer((request, response) => { azure.serve(request, response).catch(error => { response.writeHead(500); response.end(String(error)); }); });
-adoServer.listen(0, '127.0.0.1');
-await once(adoServer, 'listening');
-const azureURL = `http://127.0.0.1:${adoServer.address().port}`;
+const azureServer = azure => createServer((request, response) => { azure.serve(request, response).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+
+/** What one host talks to: a provider and an Azure DevOps of its own, so that what one host asks is never counted for another. */
+const servicesFor = async (directories, raterCalls = () => []) => {
+  const requests = [], azure = fakeAzure({ org: 'fixture', project: 'project', repo: 'repository', prId: 123, files: ['/src/fixture.js', '/src/other.js'] });
+  const servers = [modelServer({ requests, directories, raterCalls }), azureServer(azure)];
+  for (const server of servers) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); }
+  const [providerURL, azureURL] = servers.map(server => `http://127.0.0.1:${server.address().port}`);
+  return { requests, azure, servers, providerURL: `${providerURL}/v1`, azureURL };
+};
+const services = await servicesFor(directories, () => raterAsks ? RATER_CALLS : []);
+const { requests, azure, providerURL } = services;
 
 // A foreign MCP server: ordinary sessions see its tool, private reviewers must not.
 const foreignPath = join(fixture, 'foreign-mcp.mjs');
@@ -383,13 +399,14 @@ await writeFile(join(directories.config, 'opencode.json'), JSON.stringify({
 
 // ------------------------------------------------------------------- host
 const password = randomUUID();
-const env = {
+const environmentIn = (root, directories, azureURL) => ({
   PATH: '/usr/bin:/bin', LANG: 'C.UTF-8',
-  XDG_CONFIG_HOME: join(fixture, 'xdg-config'), XDG_DATA_HOME: directories.data, XDG_CACHE_HOME: directories.cache, XDG_STATE_HOME: directories.state, npm_config_cache: npmCache,
+  XDG_CONFIG_HOME: join(root, 'xdg-config'), XDG_DATA_HOME: directories.data, XDG_CACHE_HOME: directories.cache, XDG_STATE_HOME: directories.state, npm_config_cache: join(directories.cache, 'npm'),
   TMPDIR: directories.tmp, OPENCODE_TEST_HOME: directories.home, OPENCODE_CONFIG_DIR: directories.config, OPENCODE_PASSWORD: password,
   OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_FFF: '1',
   AZPR_TEST_AZURE_BASE_URL: azureURL,
-};
+});
+const env = environmentIn(fixture, directories, services.azureURL);
 if (native) {
   const added = spawnSync(binary, ['plugin', 'add', nativePackage], { cwd: directories.work, env, encoding: 'utf8', timeout: 120000 });
   assert.equal(added.status, 0, added.stderr);
@@ -398,31 +415,57 @@ if (native) {
   assert.ok(config.plugins.includes(nativePackage));
 }
 const auth = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
-const stopHost = async () => {
-  if (child && child.exitCode === null && child.signalCode === null) {
-    const stopping = child, exited = once(stopping, 'exit');
-    stopping.kill('SIGTERM');
-    let timer;
-    try { await Promise.race([exited, new Promise(resolveStopped => { timer = setTimeout(() => { stopping.kill('SIGKILL'); resolveStopped(); }, 5000).unref(); })]); }
-    finally { clearTimeout(timer); }
-  }
+// The processes that this run started. Whatever ends it, none of them stays.
+const running = new Set();
+const tracked = child => { running.add(child); child.once('exit', () => running.delete(child)); return child; };
+process.on('exit', () => { for (const child of running) child.kill('SIGKILL'); });
+/** One OpenCode host, which the steps stop and start again. `url` and `logs` are those of the last start and of all of them. */
+const hostIn = (directories, env) => {
+  const host = { url: null, logs: '' };
+  let child;
+  host.stop = async () => {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const stopping = child, exited = once(stopping, 'exit');
+      stopping.kill('SIGTERM');
+      let timer;
+      try { await Promise.race([exited, new Promise(resolveStopped => { timer = setTimeout(() => { stopping.kill('SIGKILL'); resolveStopped(); }, 5000).unref(); })]); }
+      finally { clearTimeout(timer); }
+    }
+  };
+  host.start = async () => {
+    child = tracked(spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: directories.work, env, stdio: ['ignore', 'pipe', 'pipe'] }));
+    let startup = '';
+    const ready = new Promise((resolveReady, rejectReady) => {
+      child.once('error', rejectReady);
+      child.once('exit', code => rejectReady(new Error(`Host exited before readiness: ${code}`)));
+      child.stdout.on('data', data => { host.logs += data; startup += data; const found = startup.match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (found) resolveReady(found[1]); });
+      child.stderr.on('data', data => { host.logs += data; });
+    });
+    host.url = await Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(new Error('Fixture host startup timeout')), 30000).unref())]);
+    return host.url;
+  };
+  return host;
 };
-const startHost = async () => {
-  child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], { cwd: directories.work, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let startup = '';
-  const ready = new Promise((resolveReady, rejectReady) => {
-    child.once('error', rejectReady);
-    child.once('exit', code => rejectReady(new Error(`Host exited before readiness: ${code}`)));
-    child.stdout.on('data', data => { logs += data; startup += data; const found = startup.match(/server listening on (http:\/\/127\.0\.0\.1:\d+)/); if (found) resolveReady(found[1]); });
-    child.stderr.on('data', data => { logs += data; });
-  });
-  return Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(new Error('Fixture host startup timeout')), 30000).unref())]);
+/** Ends one host with its services, and leaves what they saw under `root`. */
+const finish = async (root, { host, services }) => {
+  await host.stop();
+  for (const server of services.servers) {
+    server.closeAllConnections();
+    await new Promise(resolveClosed => server.close(resolveClosed));
+  }
+  await writeFile(join(root, 'azure-calls.json'), JSON.stringify(services.azure.state.calls, null, 2));
+  await writeFile(join(root, 'host.log'), host.logs);
+  await writeFile(join(root, 'provider-requests.json'), JSON.stringify(services.requests, null, 2));
 };
 
-try {
-  let url = await startHost();
+const prUrl = 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/123';
+// The first line of a review's receipt: status, coverage (with several passes: how many files every pass reviewed) and verification.
+const COMPLETE_TWO_PASSES = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass; verification none\n/;
+const COMPLETE_ONE_PASS = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/;
+/** What the steps ask of one host, whose project is `work`. */
+const clientOf = (host, work) => {
   const rawApi = async (path, body) => {
-    const response = await fetch(url + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': directories.work }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+    const response = await fetch(host.url + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: auth, 'content-type': 'application/json', 'x-opencode-directory': work }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
     const raw = await response.text();
     if (!response.ok) throw new Error(`Fixture API ${path}: ${response.status} ${raw}`);
     return raw ? JSON.parse(raw) : undefined;
@@ -440,13 +483,114 @@ try {
     } while (Date.now() < end);
     throw new Error('Fixture AZPR command catalog did not finish loading.');
   };
+  const newOrigin = async title => (await api('/api/session', { title, location: { directory: work } })).data.id;
+  const latest = async origin => (await api(`/api/session/${origin}/inbox`)).data.at(-1)?.payload?.text ?? '';
+  const inbox = async origin => (await api(`/api/session/${origin}/inbox`)).data.map(item => item.payload?.text ?? '');
+  const waitForMcp = async () => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const connected = new Set(((await api('/api/mcp')).data ?? []).filter(server => server.status?.status === 'connected').map(server => server.name));
+      if (connected.has('foreign') && connected.has('foreign-codemode')) return;
+      await new Promise(resolveReady => setTimeout(resolveReady, 100));
+    }
+    throw new Error('Fixture MCP did not connect.');
+  };
+  return { rawApi, api, waitForCommands, waitForMcp, newOrigin, latest, inbox };
+};
+
+/**
+ * The host of the watchdog step (4c), which waits a whole inactivity window of a minute: it runs beside the main host, from a
+ * copy of that host's installation and settings, made while neither of the two is up. What it writes, its diagnostics
+ * included, is under `watchdog` in the evidence; the two hosts only read the instruction file, the MCP script and the
+ * packed package that they share.
+ */
+let watchdog = null;
+const prepareWatchdog = async () => {
+  const root = join(fixture, 'watchdog'), own = await directoriesIn(root), ownServices = await servicesFor(own);
+  watchdog = { root, services: ownServices, host: hostIn(own, environmentIn(root, own, ownServices.azureURL)), client: null, result: null };
+  watchdog.client = clientOf(watchdog.host, own.work);
+  // Links stay as they are: made absolute, they would lead into the main host's cache.
+  for (const name of ['config', 'cache']) await cp(directories[name], own[name], { recursive: true, verbatimSymlinks: true });
+  const copied = JSON.parse(await readFile(installedSettingsPath, 'utf8')), ownSettings = native ? join(root, 'private settings', 'settings.json') : join(own.config, 'plugins', 'azpr-v2', 'settings.json');
+  copied.debug.directory = join(root, 'debug');
+  if (native) {
+    await cp(join(fixture, 'xdg-config'), join(root, 'xdg-config'), { recursive: true });
+    copied.azure.patFile = join(root, 'xdg-config', 'azpr', 'pat');
+    await mkdir(dirname(ownSettings), { mode: 0o700 });
+  }
+  await writeFile(ownSettings, JSON.stringify(copied, null, 2), { mode: 0o600 });
+  for (const file of ['opencode.json', join('plugins', 'network-guard.js')]) {
+    const path = join(own.config, file);
+    await writeFile(path, (await readFile(path, 'utf8')).replaceAll(providerURL, ownServices.providerURL).replaceAll(JSON.stringify(selectedSettings), JSON.stringify(ownSettings)));
+  }
+};
+/** Starts the step beside the main host. Its failure is printed when it comes, and thrown where the result is read. */
+const startWatchdog = async () => {
+  await prepareWatchdog();
+  watchdog.result = watchdogStep(watchdog).catch(error => { throw new Error(`The watchdog step failed on its own host (evidence: ${watchdog.root}): ${error.message}`, { cause: error }); });
+  watchdog.result.catch(error => { if (!ended) console.error(error.message); });
+};
+/**
+ * 4c. The stage inactivity watchdog (workflow.stageIdleSeconds: 60), two reviews at once: a model stream that stops sending is
+ * stopped, interrupted on the host and retried; an answer that keeps streaming longer than the window runs on.
+ */
+async function watchdogStep({ host, client: { api, waitForCommands, waitForMcp, newOrigin, latest, inbox } }) {
+  await host.start();
+  await waitForCommands();
+  await waitForMcp();
+  // A review that has ended first. AZPR follows the host's events only while a stage is watched, so the two reviews below open
+  // that feed again: without this one they would be the first of their process, and nothing here would hold that streamed
+  // output still counts as activity in a later review.
+  const before = await newOrigin('Before the watchdog');
+  await api(`/api/session/${before}/command`, { name: 'pr-quick', text: prUrl, delivery: 'steer' });
+  assert.match(await latest(before), COMPLETE_ONE_PASS);
+  const stallOrigin = await newOrigin('Stalled stream'), streamOrigin = await newOrigin('Long stream');
+  const started = Date.now();
+  await Promise.all([
+    api(`/api/session/${stallOrigin}/command`, { name: 'pr-review', text: `${prUrl} stall-smoke`, delivery: 'steer' }),
+    api(`/api/session/${streamOrigin}/command`, { name: 'pr-review', text: `${prUrl} stream-smoke`, delivery: 'steer' }),
+  ]);
+  const recovered = await latest(stallOrigin);
+  assert.match(recovered, COMPLETE_TWO_PASSES, recovered);
+  assert.ok(recovered.includes(`\n- azpr-review-reviewer [reviewer 1 of 2]: FAILED; session=${stall.sessionID}; model=fixture/first; `), recovered);
+  assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 60 s after (model request 1 was sent|a model step started) \(workflow\.stageIdleSeconds\)\./);
+  assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; [^\n]*attempt=2/);
+  assert.match(recovered, /\nInactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 60 s without activity: azpr-review-reviewer \[reviewer 1 of 2\] after /);
+  assert.match(recovered, /\nRetry notice: a stage failed for a transient reason and ran again in a new session\.\n/);
+  assert.doesNotMatch(recovered, /azpr-review-reviewerb [^\n]*(?:FAILED|attempt=2)/, 'The other pass went on meanwhile, in its one session.');
+  assert.doesNotMatch(recovered, /Cancellation warning/, 'OpenCode confirmed the interrupted session settled.');
+  assert.ok((await inbox(stallOrigin)).some(text => /PROGRESS — Review \(reviewer 1 of 2\) failed \(\[AZPR\] Stage inactivity watchdog stopped this stage/.test(text)), 'The retry notice names the watchdog.');
+  assert.ok(stall.closed !== null, 'OpenCode closed the stalled provider stream after the interrupt.');
+  const stoppedAfter = (stall.closed - stall.at) / 1000;
+  assert.ok(stoppedAfter >= 59 && stoppedAfter < 75, `The stream was closed ${stoppedAfter} s after it stalled.`);
+  const streamed = await latest(streamOrigin);
+  assert.match(streamed, COMPLETE_TWO_PASSES, streamed);
+  assert.ok(longStream?.finishedAt, 'The long answer was streamed to the end.');
+  const streamedFor = (longStream.finishedAt - longStream.at) / 1000;
+  assert.ok(streamedFor > 62, `The answer streamed for ${streamedFor} s, longer than the window.`);
+  assert.doesNotMatch(streamed, /failure=idle|Inactivity notice/, 'Streamed output is activity.');
+  assert.doesNotMatch(streamed, /attempt=2|Retry notice/, 'No new session was needed.');
+  assert.match(streamed, new RegExp(`\\n- azpr-review-reviewer \\[reviewer 1 of 2\\]: COMPLETE; session=${longStream.sessionID}; model=fixture/first(?:; (?!repair-turns)[^\\n;]+)*\\n`), 'The long answer was accepted as it was streamed, without a correction turn.');
+  return `stalled stream stopped after ${stoppedAfter.toFixed(1)} s (failure=idle), closed by OpenCode, retried in a new session; an answer streamed for ${streamedFor.toFixed(1)} s (${longStream.chunks} chunks) ran on; both COMPLETE in ${((Date.now() - started) / 1000).toFixed(1)} s`;
+}
+
+const mainHost = hostIn(directories, env), { start: startHost, stop: stopHost } = mainHost;
+let ended = null;
+/** Ends both hosts and leaves their evidence, once: after the last step, a failed one, or a signal. */
+const endRun = () => ended ??= Promise.all([finish(fixture, { host: mainHost, services }), watchdog && finish(watchdog.root, watchdog)])
+  .then(() => console.error(`Private fixture evidence: ${fixture}`));
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.on(signal, () => {
+  // A second signal does not wait.
+  if (ended) process.exit(code);
+  const exit = () => process.exit(code);
+  endRun().then(exit, exit);
+});
+try {
+  if (!native && !replacement) await startWatchdog();
+  let url = await startHost();
+  const { rawApi, api, waitForCommands, waitForMcp, newOrigin, latest, inbox } = clientOf(mainHost, directories.work);
   await waitForCommands(!native);
   const hostVersion = (await api('/api/info')).version;
   assert.equal(hostVersion, TESTED_HOST_VERSION, `OpenCode ${hostVersion} is not the tested ${TESTED_HOST_VERSION}.`);
-  const newOrigin = async title => (await api('/api/session', { title, location: { directory: directories.work } })).data.id;
-  const latest = async origin => (await api(`/api/session/${origin}/inbox`)).data.at(-1)?.payload?.text ?? '';
-  const inbox = async origin => (await api(`/api/session/${origin}/inbox`)).data.map(item => item.payload?.text ?? '');
-  const prUrl = 'https://dev.azure.com/fixture/project/_git/repository/pullrequest/123';
   const stageRecords = async receipt => JSON.parse(await readFile(join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], 'result.json'), 'utf8')).stages;
   // A completed review as AZPR saved it: the record says how its findings were produced.
   const savedReview = async id => JSON.parse(JSON.parse(await readFile(join(directories.state, 'opencode', 'azpr-v2', 'reviews', `${id}.json`), 'utf8')).body);
@@ -457,9 +601,6 @@ try {
     return (await inbox(holder)).find(text => text.startsWith(`# AZPR ${id} — COMPLETE\n\n`)) ?? '';
   };
   const RECEIPT = /^\[AZPR [a-f0-9]{8}\] [A-Z_]+(?:;|\n|$)/;
-  // The first line of a review's receipt: status, coverage (with several passes: how many files every pass reviewed) and verification.
-  const COMPLETE_TWO_PASSES = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete, 2\/2 file\(s\) in every pass; verification none\n/;
-  const COMPLETE_ONE_PASS = /^\[AZPR [a-f0-9]{8}\] COMPLETE; coverage complete; verification none\n/;
   // What a review's receipt says of its status, in one text for every mode.
   const STATUS = '\nStatus: COMPLETE means at least one review session produced a usable result. A REPORTED finding was checked by its reviewer against the source and by the runtime for form and source only; nothing verified it separately. A finding that failed the runtime\'s checks, or that comes from an answer that was not usable, is NEEDS_INFO. Coverage says whether every changed file was reviewed, and with several passes how many files every pass reviewed. PARTIAL means no session produced a usable result. A review whose PR source moved while it ran says so at the top of its report and describes the commit it reviewed. None of these approves the PR.\n';
   // A review's receipt, found by its STARTED notice (which names the passes): a comment step it hands on may already have notices after it.
@@ -610,18 +751,11 @@ try {
     const config = JSON.parse(await readFile(join(directories.config, 'opencode.json'), 'utf8'));
     config.plugins = config.plugins.map(plugin => plugin === nativePackage ? { package: nativePackage, options: { settingsFile: selectedSettings } } : plugin);
     await writeFile(join(directories.config, 'opencode.json'), JSON.stringify(config, null, 2));
+    await startWatchdog();
     url = await startHost();
     await waitForCommands();
     nativeSetup = `${publishedPackage ? `CLI plugin add ${publishedPackage}` : 'npm pack plus CLI plugin add from an isolated Git commit'}; missing config blocks reviews, and a command sent as an ordinary prompt is refused before setup too; setup validates model and private PAT file without network calls and is loaded without a restart, uses the default XDG PAT file and takes the organization from a PR URL; it writes the model as two review passes and one quick pass, and a review with exactly those settings completes (identical findings of the two passes removed by the runtime, rating by the same model, the default preview after it); default XDG and explicit options.settingsFile both work; external mode-600 settings survive restart; installed package holds no settings or PAT`;
   }
-  const waitForMcp = async () => {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const connected = new Set(((await api('/api/mcp')).data ?? []).filter(server => server.status?.status === 'connected').map(server => server.name));
-      if (connected.has('foreign') && connected.has('foreign-codemode')) return;
-      await new Promise(resolveReady => setTimeout(resolveReady, 100));
-    }
-    throw new Error('Fixture MCP did not connect.');
-  };
   await waitForMcp();
   assert.deepEqual(await privateRoles(), PRIVATE_ROLES, 'One reviewer role per entry of a mode\'s list, the check of an earlier review\'s findings, the duplicate check, the rating and comment planning; none for /pr-deep, which is off.');
   const results = nativeSetup ? { nativeSetup } : {};
@@ -1151,41 +1285,6 @@ try {
   }
   results.usageLimit = `${limits.map(([, type]) => type).join(' and ')}, HTTP 429: one request each and no new session; the receipt names the limit, and until about when to wait where the provider says so`;
 
-  // 4c. The stage inactivity watchdog (workflow.stageIdleSeconds: 60), two reviews
-  // at once: a model stream that stops sending is stopped, interrupted on the
-  // host and retried; an answer that keeps streaming longer than the window runs on.
-  if (replacement) results.watchdog = 'covered by the fresh run';
-  else {
-    const stallOrigin = await newOrigin('Stalled stream'), streamOrigin = await newOrigin('Long stream');
-    const started = Date.now();
-    await Promise.all([
-      api(`/api/session/${stallOrigin}/command`, { name: 'pr-review', text: `${prUrl} stall-smoke`, delivery: 'steer' }),
-      api(`/api/session/${streamOrigin}/command`, { name: 'pr-review', text: `${prUrl} stream-smoke`, delivery: 'steer' }),
-    ]);
-    const recovered = await latest(stallOrigin);
-    assert.match(recovered, COMPLETE_TWO_PASSES, recovered);
-    assert.ok(recovered.includes(`\n- azpr-review-reviewer [reviewer 1 of 2]: FAILED; session=${stall.sessionID}; model=fixture/first; `), recovered);
-    assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: FAILED; [^\n]*failure=idle; error=\[AZPR\] Stage inactivity watchdog stopped this stage: no activity for 60 s after (model request 1 was sent|a model step started) \(workflow\.stageIdleSeconds\)\./);
-    assert.match(recovered, /\n- azpr-review-reviewer \[reviewer 1 of 2\]: COMPLETE; [^\n]*attempt=2/);
-    assert.match(recovered, /\nInactivity notice: the stage inactivity watchdog stopped 1 stage\(s\) \(failure=idle\) after 60 s without activity: azpr-review-reviewer \[reviewer 1 of 2\] after /);
-    assert.match(recovered, /\nRetry notice: a stage failed for a transient reason and ran again in a new session\.\n/);
-    assert.doesNotMatch(recovered, /azpr-review-reviewerb [^\n]*(?:FAILED|attempt=2)/, 'The other pass went on meanwhile, in its one session.');
-    assert.doesNotMatch(recovered, /Cancellation warning/, 'OpenCode confirmed the interrupted session settled.');
-    assert.ok((await inbox(stallOrigin)).some(text => /PROGRESS — Review \(reviewer 1 of 2\) failed \(\[AZPR\] Stage inactivity watchdog stopped this stage/.test(text)), 'The retry notice names the watchdog.');
-    assert.ok(stall.closed !== null, 'OpenCode closed the stalled provider stream after the interrupt.');
-    const stoppedAfter = (stall.closed - stall.at) / 1000;
-    assert.ok(stoppedAfter >= 59 && stoppedAfter < 75, `The stream was closed ${stoppedAfter} s after it stalled.`);
-    const streamed = await latest(streamOrigin);
-    assert.match(streamed, COMPLETE_TWO_PASSES, streamed);
-    assert.ok(longStream?.finishedAt, 'The long answer was streamed to the end.');
-    const streamedFor = (longStream.finishedAt - longStream.at) / 1000;
-    assert.ok(streamedFor > 62, `The answer streamed for ${streamedFor} s, longer than the window.`);
-    assert.doesNotMatch(streamed, /failure=idle|Inactivity notice/, 'Streamed output is activity.');
-    assert.doesNotMatch(streamed, /attempt=2|Retry notice/, 'No new session was needed.');
-    assert.match(streamed, new RegExp(`\\n- azpr-review-reviewer \\[reviewer 1 of 2\\]: COMPLETE; session=${longStream.sessionID}; model=fixture/first(?:; (?!repair-turns)[^\\n;]+)*\\n`), 'The long answer was accepted as it was streamed, without a correction turn.');
-    results.watchdog = `stalled stream stopped after ${stoppedAfter.toFixed(1)} s (failure=idle), closed by OpenCode, retried in a new session; an answer streamed for ${streamedFor.toFixed(1)} s (${longStream.chunks} chunks) ran on; both COMPLETE in ${((Date.now() - started) / 1000).toFixed(1)} s`;
-  }
-
   // 5. Private sessions cannot run auxiliary requests; ordinary sessions can.
   const privateSession = reviewRequests.find(request => request.model === 'second').sessionID;
   const beforeAux = requests.length;
@@ -1235,8 +1334,8 @@ try {
   results.strayCommand = 'an AZPR command sent as an ordinary prompt is refused with a notice in the conversation; no message, no model request; the command then runs there';
 
   // 6. Actual TUI: the invoking conversation stays the origin and can cancel.
-  const tui = spawn('python3', [join(sourceRoot, 'tests', 'tui-background.py'), binary, url, directories.work, fixture],
-    { env: { ...env, AZPR_TUI_HOLD_SECONDS: process.env.AZPR_TUI_HOLD_SECONDS ?? '2' } });
+  const tui = tracked(spawn('python3', [join(sourceRoot, 'tests', 'tui-background.py'), binary, url, directories.work, fixture],
+    { env: { ...env, AZPR_TUI_HOLD_SECONDS: process.env.AZPR_TUI_HOLD_SECONDS ?? '2' } }));
   let tuiOutput = '';
   tui.stdout.on('data', data => { tuiOutput += data; });
   tui.stderr.on('data', data => { tuiOutput += data; });
@@ -1534,13 +1633,17 @@ try {
     }
   }
 
-  // Over the whole run: what OpenCode collects for a conversation's place reached no private session (every request
+  // 4c, which ran beside the steps above.
+  results.watchdog = watchdog ? await watchdog.result : 'covered by the fresh run';
+
+  // Over the whole run and both hosts: what OpenCode collects for a conversation's place reached no private session (every request
   // that carries a stage's payload), and the two texts that must reach no model reached none.
-  const privateRequests = requests.filter(request => request.kind !== 'chat');
+  const allRequests = [...requests, ...(watchdog?.services.requests ?? [])], allCalls = [...azure.state.calls, ...(watchdog?.services.azure.state.calls ?? [])];
+  const privateRequests = allRequests.filter(request => request.kind !== 'chat');
   assert.ok(privateRequests.length > 0 && privateRequests.every(request => !request.marks.length),
     `A private session's request carried a text it must not: ${JSON.stringify(privateRequests.filter(request => request.marks.length).map(request => [request.kind, request.model, request.marks]))}`);
-  assert.ok(requests.every(request => !request.marks.includes('nested') && !request.marks.includes('stray')),
-    `A request carried the nested instruction file or the stray command: ${JSON.stringify(requests.filter(request => request.marks.some(mark => mark !== 'place')).map(request => [request.kind, request.model, request.marks]))}`);
+  assert.ok(allRequests.every(request => !request.marks.includes('nested') && !request.marks.includes('stray')),
+    `A request carried the nested instruction file or the stray command: ${JSON.stringify(allRequests.filter(request => request.marks.some(mark => mark !== 'place')).map(request => [request.kind, request.model, request.marks]))}`);
   assert.ok(requests.some(request => request.kind === 'chat' && request.marks.includes('place')), 'Positive control: an ordinary conversation did carry the configured instruction file.');
   // No private request names image or video generation anywhere: as a tool, in a Code Mode catalog or in a message.
   // That holds for this fixture's data, which names neither; a real PR may name them, and what keeps a private
@@ -1548,15 +1651,7 @@ try {
   assert.ok(privateRequests.every(request => !request.names.length),
     `A private session's request named image or video generation: ${JSON.stringify(privateRequests.filter(request => request.names.length).map(request => [request.kind, request.model, request.names]))}`);
 
-  console.log(JSON.stringify({ status: 'PASS', installation: native ? 'native' : replacement ? 'replace' : 'fresh', host: hostVersion, providerRequests: requests.length, azureCalls: azure.state.calls.length, results, fixture }, null, 2));
+  console.log(JSON.stringify({ status: 'PASS', installation: native ? 'native' : replacement ? 'replace' : 'fresh', host: hostVersion, providerRequests: allRequests.length, azureCalls: allCalls.length, results, fixture }, null, 2));
 } finally {
-  await stopHost();
-  provider.closeAllConnections();
-  await new Promise(resolveClosed => provider.close(resolveClosed));
-  adoServer.closeAllConnections();
-  await new Promise(resolveClosed => adoServer.close(resolveClosed));
-  await writeFile(join(fixture, 'azure-calls.json'), JSON.stringify(azure.state.calls, null, 2));
-  await writeFile(join(fixture, 'host.log'), logs);
-  await writeFile(join(fixture, 'provider-requests.json'), JSON.stringify(requests, null, 2));
-  console.error(`Private fixture evidence: ${fixture}`);
+  await endRun();
 }
