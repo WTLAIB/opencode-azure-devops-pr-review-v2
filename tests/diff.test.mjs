@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, diffHunks, renderHunk, splitLines, changedLines, mapRange, rangeMapper } from '../src/diff.mjs';
+import { diffLines, diffHunks, literalsOf, renderHunk, splitLines, changedLines, mapRange, rangeMapper } from '../src/diff.mjs';
 
 const lcs = (a, b) => {
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -97,6 +97,53 @@ test('a change repeated across a file folds to one line per repeat with the valu
   const renamed = Array.from({ length: 5 }, (_, i) => [`call(${i})`, ...Array(10).fill('pad')]).flat();
   const edited = renamed.map((line, i) => line.startsWith('call') ? (i % 2 ? `invoke(${i})` : `invoke${i}(x)`) : line);
   assert.equal(diffHunks(renamed.join('\n'), edited.join('\n')).hunks.filter(hunk => hunk.repeats).length, 0);
+});
+
+test('folding changed lines of 128 KB takes no time that grows with the square of their length, whichever quote stays open before many escaped ones', () => {
+  for (const quote of ['"', "'"]) {
+    // An open quote, then escaped ones only: each of them could start a string that has no end.
+    const escaped = `{\\${quote}id\\${quote}:7,\\${quote}name\\${quote}:\\${quote}item\\${quote}},`.repeat(128 * 1024 / 32);
+    const file = version => Array.from({ length: 3 }, (_, i) => [`value = ${version + i} ${quote}${escaped}`, ...Array(20).fill('same')]).flat().join('\n');
+    const started = performance.now();
+    const { hunks } = diffHunks(file(10), file(20));
+    const took = performance.now() - started;
+    assert.equal(hunks.filter(hunk => hunk.repeats === 1).length, 2);
+    assert.deepEqual(hunks.at(-1).differences.slice(0, 2), ['10→12', '20→22']);
+    // Milliseconds; the plain expression, which searches the rest of the line from every quote, needs more than a minute.
+    assert.ok(took < 5000, `Folding three changes of a 128 KB line with an open ${quote} took ${Math.round(took)} ms.`);
+  }
+});
+
+test('changed lines that are long and hold an escaped quote fold on what stands outside their strings and numbers, and a repeat names the literals that differ', () => {
+  // Lines of some 400 characters with an escaped quote: the plain expression is not what reads their literals.
+  const long = `say("it\\"s", ${'pad, '.repeat(80)}`, file = (...changes) => changes.flatMap(change => [change, ...Array(20).fill('same')]).join('\n');
+  const folded = diffHunks(file(`${long}"one", 1)`, `${long}"two", 2)`, `${long}"three", 3)`), file(`${long}"uno", 10)`, `${long}"dos", 20)`, `${long}"tres", 30)`));
+  assert.deepEqual(folded.hunks.map(hunk => [hunk.repeats, hunk.differences]),
+    [[undefined, undefined], [1, ['"one"→"two"', '1→2', '"uno"→"dos"', '10→20']], [1, ['"one"→"three"', '1→3', '"uno"→"tres"', '10→30']]]);
+  // What differs at a line's end outside every literal is another change: no hunk repeats one before it.
+  const apart = diffHunks(file(`${long}alpha)`, `${long}beta)`, `${long}gamma)`), file(`${long}alpha())`, `${long}beta())`, `${long}gamma())`));
+  assert.deepEqual(apart.hunks.map(hunk => hunk.repeats), [undefined, undefined, undefined]);
+});
+
+test('the literals of a line are the matches of one plain expression, whatever quotes, backslashes and digits it holds and however long it is', () => {
+  const plain = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?\b/g;
+  // The short line goes through the expression itself; a prefix or a middle without literals makes the same case a long one.
+  const pad = ' pad'.repeat(100);
+  const holds = text => {
+    for (const line of [text, pad + text, `${text}${pad}${text}`]) {
+      const { values, shape } = literalsOf(line);
+      const expected = line.match(plain) ?? [];
+      if (shape === line.replace(plain, '\u0000') && values.length === expected.length && values.every((value, i) => value === expected[i])) continue;
+      assert.deepEqual({ values, shape }, { values: expected, shape: line.replace(plain, '\u0000') }, JSON.stringify(line));
+    }
+  };
+  for (const text of ['', '""', "''", '"', "'", '\\', '"\\', '"a\\"', '"a\\\\"', '\\"a" 1', `"it's" 'say "x"'`, `"open 'closed' 1.5`, `'open "closed" 1.5`,
+    '"\\" \\" 12 \'a\' \\"', '"\\"\\\n"a"', '"\\"\\\u2028"a" 2', '"\\"\\\r"b"', '"a\nb"', '1.2.3', '1.', '.5', '12a 1_0 0x1F 3é é3 ٣1 1😀', '"é\\😀"', "'\\'' 7 \\'8\\'"]) holds(text);
+  // Every text of up to six of the characters that decide.
+  const every = (text, left) => { holds(text); if (left) for (const char of ['"', "'", '\\', '1', '.', '\n']) every(text + char, left - 1); };
+  every('', 6);
+  const random = randomFrom(20261231), pieces = ['"', "'", '\\', '\\"', "\\'", '\\\\', '\\\n', '\\\u2028', '1', '2.5', '.', 'a', 'é', '😀', ' ', '\r', '""', "''"];
+  for (let round = 0; round < 20_000; round++) holds(Array.from({ length: 1 + Math.floor(random() * 40) }, () => pieces[Math.floor(random() * pieces.length)]).join(''));
 });
 
 test('the lines that differ between two versions are those the diff shows; past its limit of edits, only those whose text the other version has nowhere', () => {
