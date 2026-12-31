@@ -898,9 +898,15 @@ ends the command as before;
 Each page is validated per item: titles, severity labels, path slashes and
 HTML comment markers are normalized; anchors are restored against source text
 observed during the review; real problems get a repair turn; what remains is
-skipped with a reason. A planner skip names one cause, and the runtime checks
-the facts it states against the finding, the page's source excerpts and the
-live threads it read (a `cannot-anchor` skip whose lines the page showed goes
+skipped with a reason. The first quote that is not on the lines its comment
+declares splits and trims the text it is searched in (`searchableLines`); those
+lines are kept for the quotes after it until the planning ends, up to a limit
+(32 M characters of texts, each line counting as 32 more: about 80 MB of
+memory); a text beyond it alone is split again for each such quote. A planner
+skip names one
+cause, and the runtime checks the facts it states against the finding, the
+page's source excerpts and the live threads it read (a `cannot-anchor` skip
+whose lines the page showed goes
 back for correction). An inline comment also needs a
 finding located on a changed HEAD file and an anchor found in the observed HEAD
 source; otherwise the finding stays in the summary index. The disclosure line

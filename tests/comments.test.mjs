@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import {
-  evaluatePlanPage, assemblePlan, inlineMarker, summaryMarker, normalizeTitle, restoreAnchor, publicationItems,
+  evaluatePlanPage, assemblePlan, inlineMarker, summaryMarker, normalizeTitle, restoreAnchor, searchableLines, publicationItems,
   publishableFindings, reviewMethod, repeatProblems, placeOf, evaluateGrouping, groupingRepairPrompt,
   automaticPublicationProblems, automaticPublicationRepeats,
   INLINE_SOFT_LIMIT, INLINE_HARD_LIMIT, commentFindings, adjustmentInput, describeAdjustments, hasAdjustments, resolveAdjustments, ownFile,
@@ -179,6 +179,124 @@ test('anchors are restored from observed HEAD text; ambiguous quotes are reporte
   const r = review([finding('F-1')], [{ input: { path: '/src/a.ts', version: head }, output: 'x\nx\n' }]);
   const page = evaluatePlanPage(answer([comment({ anchor: 'x', startLine: 9, endLine: 9 })]), { review: r, assigned: [finding('F-1')] });
   assert.ok(page.issues.some(issue => /appears several times/.test(issue)));
+});
+
+// The search for a quote as it was before the lines of a text were kept: every range put together and trimmed as a whole.
+function searchEveryRange(comment, texts) {
+  const trim = value => value.split(/\r?\n/).map(line => line.replace(/^[ \t]+|[ \t]+$/g, '')).join('\n');
+  const forms = new Set([trim(comment.anchor), trim(comment.anchor.replace(/\\"/g, '"'))]);
+  const count = comment.endLine - comment.startLine + 1, { anchor: quoted, startLine, endLine } = comment;
+  const declared = new Map(), candidates = new Map();
+  for (const text of texts) {
+    const lines = text.split(/\r?\n/, endLine + 1);
+    if (lines.at(-1) === '' && lines.length <= endLine) lines.pop();
+    const selected = lines.slice(startLine - 1, endLine), anchor = selected.join('\n');
+    if (selected.length === count && forms.has(trim(anchor))) declared.set(JSON.stringify([anchor]), { anchor, startLine, endLine });
+  }
+  if (declared.size === 1) return { ...[...declared.values()][0], found: true };
+  if (declared.size > 1) return { anchor: quoted, startLine, endLine, found: true };
+  for (const text of texts) {
+    const lines = text.split(/\r?\n/);
+    if (lines.at(-1) === '') lines.pop();
+    for (let start = 0; start + count <= lines.length; start++) {
+      const anchor = lines.slice(start, start + count).join('\n');
+      if (!forms.has(trim(anchor))) continue;
+      candidates.set(`${start}`, { anchor, startLine: start + 1, endLine: start + count });
+      if (candidates.size > 1) return { anchor: quoted, startLine, endLine, found: false, ambiguous: true };
+    }
+  }
+  return candidates.size === 1 ? { ...[...candidates.values()][0], found: true } : { anchor: quoted, startLine, endLine, found: false };
+}
+const readings = texts => ({ snapshot: { head }, toolText: texts.map(output => ({ input: { path: '/src/a.ts', version: head }, output })) });
+
+test('a quote is found, ambiguous or missing exactly as when every range of the text is put together and compared', () => {
+  let seed = 20261231;
+  const below = limit => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % limit; };
+  const pick = values => values[below(values.length)];
+  const long = 'x'.repeat(5000);
+  const lines = ['', '', ' ', '\t \t', 'a', '  a', 'a\t', '\ta \t', 'a  \t b', 'b', ' b ', 'say "a"', 'say \\"a\\"', '\u00a0a\u00a0', '變數 = 1;', '  變數 = 1;', '\u2028a', 'a\r', '\r', ' \r\r', '\ra', long, ` ${long}\t`, `${long}y`];
+  const seen = { declared: 0, moved: 0, ambiguous: 0, missing: 0, stray: 0 };
+  for (let round = 0; round < 1500; round++) {
+    const make = () => Array.from({ length: 1 + below(12) }, () => pick(lines) + pick(['\n', '\n', '\r\n'])).join('') + pick(['', '', 'a', ' b', '\r']);
+    const first = make(), other = below(2) ? make() : first.replace(/^/gm, pick(['', ' ', '\t']));
+    const texts = pick([[first], [first], [first, other], [first, other, first]]);
+    // One map for all quotes of the round, as in one planning: what an earlier quote left behind changes no later one.
+    const kept = new Map();
+    for (let quote = 0; quote < 4; quote++) {
+      const from = pick(texts).split(/\r?\n/), at = below(from.length), count = 1 + below(3);
+      const own = Array.from({ length: count }, (_, index) => pick([from[at + index] ?? '', from[at + index] ?? '', `${pick([' ', '\t'])}${from[at + index] ?? ''} `]));
+      if (below(5) === 0) own[below(count)] = pick(lines);
+      let anchor = own.join(pick(['\n', '\n', '\r\n']));
+      if (below(4) === 0) anchor = anchor.replace(/"/g, '\\"');
+      const startLine = Math.max(1, at + 1 + pick([0, 0, 1, -1, 7, 400])), comment = { path: '/src/a.ts', startLine, endLine: startLine + count - 1, anchor };
+      const expected = searchEveryRange(comment, texts), found = restoreAnchor(comment, readings(texts), kept);
+      assert.deepEqual(found, expected, JSON.stringify({ comment, texts }));
+      seen[expected.ambiguous ? 'ambiguous' : !expected.found ? 'missing' : expected.startLine === startLine ? 'declared' : 'moved']++;
+      if (expected.found && count > 1 && texts.some(text => text.includes('\r\r\n'))) seen.stray++;
+    }
+  }
+  // The sample holds each outcome often enough to say something about it.
+  for (const [outcome, times] of Object.entries(seen)) assert.ok(times > 100, `${outcome}: ${times}`);
+});
+
+test('the lines of a text are kept only once a quote is not on its declared lines, and only up to a limit', () => {
+  const text = 'first\nsecond\n\n', kept = new Map(), at = (startLine, anchor) => ({ path: '/src/a.ts', startLine, endLine: startLine, anchor });
+  assert.equal(restoreAnchor(at(2, 'second'), readings([text]), kept).found, true);
+  assert.equal(kept.size, 0, 'A quote on its declared line splits no whole text.');
+  assert.equal(restoreAnchor(at(1, 'second'), readings([text]), kept).startLine, 2);
+  assert.deepEqual([...kept.keys()], [text]);
+  // The empty last line stays one, however often it is asked for.
+  for (let time = 0; time < 3; time++) assert.deepEqual(restoreAnchor(at(3, ''), readings([text]), kept), { anchor: '', startLine: 3, endLine: 3, found: true });
+  // A page's answers use the map they are given.
+  const page = new Map(), r = review([finding('F-1')]), check = startLine => evaluatePlanPage(answer([comment({ startLine, endLine: startLine, anchor: 'const value = load();' })]), { review: r, assigned: publishableFindings(r), keptLines: page });
+  check(2);
+  assert.equal(page.size, 0);
+  assert.equal(check(4).result.comments[0].startLine, 2);
+  assert.deepEqual([...page.keys()], [observed[0].output]);
+  // A limit of 100: a text costs its characters and 32 for each line. The text kept first goes first, and one that
+  // alone costs more is not kept.
+  const few = new Map(), holds = add => { searchableLines(add, few, 100); return [...few.keys()]; };
+  assert.deepEqual(holds('aaaa'), ['aaaa']);
+  assert.deepEqual(holds('bbbb'), ['aaaa', 'bbbb']);
+  assert.deepEqual(holds('cccc'), ['bbbb', 'cccc']);
+  assert.deepEqual(holds('d\nd\nd'), ['bbbb', 'cccc'], 'Three lines cost 101.');
+  assert.deepEqual(holds('e'.repeat(68)), ['e'.repeat(68)], 'One line of 68 characters costs the limit.');
+  assert.deepEqual(searchableLines('d\nd\nd', few, 100).lines, ['d', 'd', 'd'], 'A text that is not kept is searched all the same.');
+  // The limit that planning has, 32 MB: sixteen lines that cost 16 MB with their text fit twice, and a text of one
+  // character more fits beside neither.
+  const half = first => `${first}${'x'.repeat(1048542)}\n`.repeat(16), all = new Map(), held = add => { searchableLines(add, all); return [...all.keys()].map(text => text.slice(0, 2)); };
+  assert.deepEqual([held(half('a')), held(half('b')), held(`c${half('c')}`)], [['ax'], ['ax', 'bx'], ['cc']]);
+});
+
+// The shortest of a few runs in the processor time they took, so that what else the machine does is not measured.
+const shortest = run => Math.min(...Array.from({ length: 3 }, () => { const before = process.cpuUsage(); run(); const used = process.cpuUsage(before); return (used.user + used.system) / 1000; }));
+
+test('many quotes that are not on their declared lines cost little more than one of them', () => {
+  const line = index => `  const value${index} = compute(${index});`;
+  const source = readings([Array.from({ length: 60000 }, (_, index) => line(index)).join('\n') + '\n']);
+  // Three quoted lines, declared one line too low; every quote is found.
+  const look = quotes => () => {
+    const kept = new Map();
+    for (let index = 0; index < quotes; index++) {
+      const at = 1000 * (index + 1);
+      assert.equal(restoreAnchor({ path: '/src/a.ts', startLine: at + 2, endLine: at + 4, anchor: [at, at + 1, at + 2].map(line).join('\n') }, source, kept).startLine, at + 1);
+    }
+  };
+  const one = shortest(look(1)), many = shortest(look(40));
+  // Searching the whole text again for each quote makes this about 40.
+  assert.ok(many < 20 * one, `One quote: ${one.toFixed(1)} ms, forty: ${many.toFixed(1)} ms.`);
+});
+
+test('a quote is looked up in lines with long runs of blanks in a time that does not grow with the runs', () => {
+  // The same number of characters each time, in fewer lines with longer runs.
+  const look = gap => {
+    const source = readings([Array.from({ length: (1 << 21) / gap }, (_, index) => `id${index}${' '.repeat(gap)}|value`).join('\n')]);
+    const quote = `id7${' '.repeat(gap)}|value`;
+    return shortest(() => assert.equal(restoreAnchor({ path: '/src/a.ts', startLine: 1, endLine: 1, anchor: quote }, source).startLine, 8));
+  };
+  const short = look(64), long = look(8192);
+  // An expression that looks for the blanks at a line's end from each blank of a run makes this about 100 on Node.
+  assert.ok(long < 10 * short, `Runs of 64 blanks: ${short.toFixed(1)} ms, of 8,192: ${long.toFixed(1)} ms.`);
 });
 
 test('the markers are the ones AZPR 0.6.1 made: a comment that version posted is found again and not posted twice', () => {

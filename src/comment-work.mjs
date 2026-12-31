@@ -367,6 +367,8 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
   const pages = putOnce(store);
   const wanted = () => active() && !failure;
   let observed;
+  // The lines of the texts that quotes were searched in, for every page and correction turn of this planning only.
+  const keptLines = new Map();
   const evidenceIndex = () => observed ??= observationIndex(pages, review.toolText ?? [], wanted);
   async function planPage(index) {
     const parts = [], signatures = new Set();
@@ -400,7 +402,7 @@ export async function prepareComments(review, store, invoke, { progress, fetchSo
         }
         return { ...review, toolText: [...fetched, ...await anchorObservations(store, review.toolText ?? [], comments, review.snapshot.head, wanted)] };
       };
-      const options = { assigned, repeats: repeatCandidates, sources: sourceExcerpts, discussions, posted, allowSummary };
+      const options = { assigned, repeats: repeatCandidates, sources: sourceExcerpts, discussions, posted, allowSummary, keptLines };
       const page = await invoke(payload, {
         async evaluate(answer) {
           const { result, issues, corrections } = evaluatePlanPage(answer, { review: await scoped(answer), ...options });
