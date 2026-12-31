@@ -135,9 +135,10 @@ test('public pages, prompts and comments are in English: no Chinese, Japanese or
 /** The modules a source file loads: by an import, by an export from another module, or at run time. */
 function modulesLoaded(path, text = read(path)) {
   const loaded = [];
-  babel.traverse(parsed(path, text), {
-    'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'({ node }) { if (node.source) loaded.push(node.source.value); },
-    'Import|ImportExpression'() { loaded.push('import()'); },
+  // Every node, without the scopes that `traverse` works out and nothing here reads.
+  babel.types.traverseFast(parsed(path, text), node => {
+    if (/^(?:ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration)$/.test(node.type)) { if (node.source) loaded.push(node.source.value); }
+    else if (/^Import(?:Expression)?$/.test(node.type)) loaded.push('import()');
   });
   return loaded;
 }
@@ -308,6 +309,21 @@ test('the publication waits until CI has passed on the tagged commit, and stops 
     'if [ "$*" != "$request" ]; then echo "not the request for the runs: $*" >&2; exit 2; fi',
     'n=$(cat "$ANSWERS.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$ANSWERS.n"',
     'line=$(sed -n "${n}p" "$ANSWERS"); if [ "$line" = FAIL ]; then exit 1; fi; printf "%s\\n" "$line"'].join('\n');
+  // The step's projection runs in the real node. An answer equal to the one before it gets that one's output, so that
+  // ninety equal answers do not start ninety processes. That holds only for a projection that works from its standard
+  // input alone: of the names it does not declare it may use these, and of `process` its standard input.
+  const projections = [...script.matchAll(/\bnode -e '([^']*)'/g)].map(match => match[1]);
+  assert.deepEqual([projections.length, script.match(/\bnode\b/g).length], [1, 1], 'The step starts node in one place, with its script on the command line.');
+  let outside;
+  babel.traverse(parsed('projection.mjs', projections[0]), { Program(path) { outside = Object.keys(path.scope.globals); } });
+  assert.deepEqual(outside.filter(name => !['JSON', 'console', 'process'].includes(name)), [], 'The projection uses nothing but its input.');
+  assert.deepEqual(modulesLoaded('projection.mjs', projections[0]), [], 'The projection loads no module.');
+  assert.doesNotMatch(projections[0], /\bprocess\b(?!\.stdin\b)/, 'The projection reads its standard input alone: no environment, no arguments.');
+  const node = [
+    'asked="$*"; input=$(cat)',
+    'if [ -f "$ANSWERS.out" ] && [ "$asked$input" = "$(cat "$ANSWERS.in")" ]; then cat "$ANSWERS.out"; exit 0; fi',
+    `output=$(printf '%s\\n' "$input" | "${process.execPath}" "$@") || exit`,
+    'printf "%s\\n" "$asked$input" > "$ANSWERS.in"; printf "%s\\n" "$output" | tee "$ANSWERS.out"'].join('\n');
   const json = runs => JSON.stringify({ total_count: runs.length, workflow_runs: runs.map((run, index) => {
     const [status, conclusion] = run.split('/');
     return { id: index + 1, name: 'CI', event: 'push', head_sha: sha, status, conclusion: conclusion === 'null' ? null : conclusion };
@@ -317,7 +333,7 @@ test('the publication waits until CI has passed on the tagged commit, and stops 
     const dir = mkdtempSync(join(tmpdir(), 'azpr-publish-gate-'));
     try {
       writeFileSync(join(dir, 'answers'), answers.map(answer => answer === 'FAIL' ? answer : json(answer.split(' ').filter(Boolean))).join('\n') + '\n');
-      const result = runStep(script, { cwd: dir, env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha, ANSWERS: join(dir, 'answers') }, stubs: { gh, sleep: 'exit 0' } });
+      const result = runStep(script, { cwd: dir, env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_SHA: sha, ANSWERS: join(dir, 'answers') }, stubs: { gh, node, sleep: 'exit 0' } });
       const verdict = result.status === 0 ? 'publish' : /did not pass/.test(result.stdout) ? 'refused' : /did not finish/.test(result.stdout) ? 'timed out' : `other ${result.status}: ${result.stdout}${result.stderr}`;
       return [verdict, Number(readFileSync(join(dir, 'answers.n'), 'utf8')) - 1];
     } finally { rmSync(dir, { recursive: true, force: true }); }

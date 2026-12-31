@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import {
   NATIVE_TOOL_PERMISSIONS, PROMPTS, ROLES, allowedTools, buildAgents,
   nativeToolPermissions, patProblem, validateSettings, stageModel, firstModel, modeReady, privateAgent,
@@ -452,6 +452,10 @@ test('models.<mode>.rater: "" lets the first reviewer model rate, a model names 
 
 test('the prompt files are these', () => {
   assert.deepEqual([...PROMPTS].sort(), ['comment-plan', 'comment-policy', 'common', 'dedupe', 'fix-check', 'rating', 'review']);
+});
+
+test('src/prompts/ holds the prompt files that PROMPTS names and nothing else, since npm publishes all of it', async () => {
+  assert.deepEqual((await readdir(new URL('../src/prompts/', import.meta.url))).sort(), PROMPTS.map(name => `${name}.md`).sort());
 });
 
 test('tools: an explicit allowlist of AZPR and read tools; denied natives and shell per setting', () => {

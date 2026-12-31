@@ -2,11 +2,11 @@
 // models and Azure DevOps, and the helpers that read what a run left. Each of those files runs in a process of
 // its own, so nothing here is shared between them at run time.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, cp, rm, readdir } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupAzurePrReview } from '../src/runtime.mjs';
-import { ROLES } from '../src/config.mjs';
+import { PROMPTS, ROLES } from '../src/config.mjs';
 import { inlineMarker } from '../src/comments.mjs';
 import { TESTED_HOST_VERSION } from '../src/host.mjs';
 import { createReviewStore } from '../src/store.mjs';
@@ -100,7 +100,8 @@ export function defaultAnswer({ role, packet }) {
 
 export async function fixture(t, opts = {}) {
   const directory = opts.directory ?? await temporary(t);
-  await cp(new URL('src/prompts', ROOT), join(directory, 'prompts'), { recursive: true });
+  await mkdir(join(directory, 'prompts'), { recursive: true });
+  await Promise.all(PROMPTS.map(name => copyFile(new URL(`src/prompts/${name}.md`, ROOT), join(directory, 'prompts', `${name}.md`))));
   const settings = JSON.parse(await readFile(new URL('config/settings.example.json', ROOT), 'utf8'));
   // Two passes of two models for /pr-review and for /pr-deep; /pr-quick stays off unless a test names its model
   // (`quickSettings`). The rater is the example's: empty, so that the first reviewer model rates.
@@ -450,6 +451,19 @@ export async function fixture(t, opts = {}) {
 }
 export const reviewId = receipt => /\[AZPR ([a-f0-9]{8})\]/.exec(receipt)[1];
 export const stageRecords = async receipt => JSON.parse(await readFile(join(/Private debug directory: ([^\n]+)/.exec(receipt)[1], 'result.json'), 'utf8')).stages;
+// The debug files with the responses of one session, once every response of the run could be saved.
+export async function responsesOf(receipt, session) {
+  const directory = /Private debug directory: ([^\n]+)/.exec(receipt)[1];
+  assert.deepEqual(JSON.parse(await readFile(join(directory, 'result.json'), 'utf8')).warnings, []);
+  return (await readdir(directory)).filter(name => name.startsWith(`${session}.response`)).sort();
+}
+// The metrics records of a fixture's runs, the earliest first.
+export async function performanceRecords(f) {
+  const dir = join(f.stateDirectory, 'metrics');
+  return Promise.all((await readdir(dir)).sort().map(async name => JSON.parse(await readFile(join(dir, name), 'utf8'))));
+}
+// What a receipt says of the files that its review left out.
+export const noticeOf = receipt => /\nCoverage notice: ([^\n]*)\n/.exec(receipt)?.[1];
 // The session that holds a review's report, or an unfinished review's draft, as the receipt names it: the session
 // of the last stage that did not fail (with findings, the severity rating).
 export const reportSession = receipt => /\nReport delivery: report queued to session=(\S+)\.\n/.exec(receipt)[1];
@@ -464,6 +478,8 @@ export const draftSession = f => f.notices.findLast(n => /^# AZPR [a-f0-9]{8} â€
 
 export const previewIds = receipt => [...receipt.matchAll(/^### ([A-Z]-\d+) â€” /gm)].map(match => match[1]);
 export const commentData = receipt => /<azpr_comment_data>\n([\s\S]*)\n<\/azpr_comment_data>/.exec(receipt)[1];
+// What a comment command answers, or what refuses it.
+export const commentAnswer = (f, args) => f.command('pr-comment', args).catch(error => error.message);
 export const savedReview = async (f, id) => JSON.parse(JSON.parse(await readFile(join(f.stateDirectory, 'reviews', `${id}.json`), 'utf8')).body);
 
 // One fake Azure DevOps service that answers for whichever PR a request names, so one conversation can
