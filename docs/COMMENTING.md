@@ -644,8 +644,9 @@ one: nothing is sent, step 4 has nothing to read back, and every item is
 before the PR was, it is dropped and steps 2 to 4 follow as above, so nothing
 is ever sent by a list that is older than the head; where it could not be
 read, the publication ends with that error, as when the list of step 2 cannot
-be read. A comment deleted on the PR after that one list was read is reported
-as `DELETED` by the next publication.
+be read. What is done to a comment on the PR after that one list was read (it
+is deleted there, or its text is edited) is found by the next publication,
+not by this one.
 
 Items are sent one at a time, each create answered before the next: the
 inline comments first, in the reverse of the order in which the summary's
