@@ -14,6 +14,7 @@ import { constants as fsConstants, readFileSync } from 'node:fs';
 import { chmod, link, mkdir, open, readdir, readFile, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
+import { deepFreeze } from './config.mjs';
 
 export const REVIEW_LIMIT = 20;
 const METRICS_LIMIT = 20;
@@ -22,6 +23,10 @@ export const BOOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const RECEIPT_LIMIT = 50;
 const STALE_DATA_MS = 24 * 60 * 60 * 1000;
 const FORMAT = 1;
+// What a publication does not change of its review: the review's result, what its sessions read and the plan it posts.
+// Everything else is written anew by every save, a field that a later version adds too. `commentEvidence` is not one of
+// them: a planner's tool call that ends late still adds to it.
+const FIXED = new Set(['snapshot', 'final', 'toolText', 'plan', 'provenance']);
 const ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 // Marks a record of sessions that should be gone and could not be deleted. Run and review IDs are hexadecimal.
 const RETRY = 'retry';
@@ -118,6 +123,46 @@ export function serializeReview(review) {
 export function deserializeReview(value) {
   return { ...value, reportSessions: new Set(value.reportSessions ?? []), ...(value.closingSessions ? { closingSessions: new Set(value.closingSessions) } : {}),
     publication: new Map(value.publication ?? []) };
+}
+
+/**
+ * Run `work(texts)` for a command that saves one review many times (a publication saves it twice for each comment).
+ * A save given `texts` makes the text of the `FIXED` fields once. A text stands only for the very value it was made
+ * of: a field that was replaced is written anew, and the value is frozen, so that code that changes it in place
+ * throws instead of having an earlier text saved. The texts are dropped when `work` ends, however it ends.
+ */
+export async function withTexts(work) {
+  const texts = { kept: new Map() };
+  try { return await work(texts); } finally { texts.kept = null; }
+}
+
+// A field of a review with its value, as JSON in the body, which the checksum is of (`plain`), and as it stands in
+// the file, where the body is a string (`escaped`); null where JSON leaves the field out.
+function fieldText(key, value, texts) {
+  const earlier = texts.kept?.get(key);
+  if (earlier && earlier.value === value) return earlier;
+  const json = JSON.stringify(value);
+  if (json === undefined) return null;
+  const text = `${JSON.stringify(key)}:${json}`;
+  const field = { value, plain: Buffer.from(text), escaped: Buffer.from(JSON.stringify(text).slice(1, -1)) };
+  if (texts.kept && FIXED.has(key)) {
+    if (value !== null && typeof value === 'object') deepFreeze(value);
+    texts.kept.set(key, field);
+  }
+  return field;
+}
+
+/** The file of a saved review, byte for byte as a save without `texts` writes it. */
+function reviewFile(review, texts) {
+  const hash = createHash('sha256').update('{'), pieces = [], comma = Buffer.from(',');
+  for (const [key, value] of Object.entries(serializeReview(review))) {
+    const field = fieldText(key, value, texts);
+    if (!field) continue;
+    if (pieces.length) { hash.update(comma); pieces.push(comma); }
+    hash.update(field.plain); pieces.push(field.escaped);
+  }
+  const head = `{"format":${FORMAT},"sha256":"${hash.update('}').digest('hex')}","body":"{`;
+  return Buffer.concat([Buffer.from(head), ...pieces, Buffer.from('}"}')]);
 }
 
 /**
@@ -393,9 +438,12 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       for (const review of evicted) await removeReview(review).catch(() => {});
       return reviews.slice(evicted.length);
     },
-    async save(review) {
+    /** Save a review. With `texts` (`withTexts`) the same bytes are written, and what does not change is made into text once. */
+    async save(review, texts) {
+      const file = join(dirs.reviews, `${review.id}.json`);
+      if (texts) return writeAtomic(file, reviewFile(review, texts));
       const body = JSON.stringify(serializeReview(review));
-      await writeAtomic(join(dirs.reviews, `${review.id}.json`), JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
+      await writeAtomic(file, JSON.stringify({ format: FORMAT, sha256: checksum(body), body }));
     },
     /**
      * Remove the oldest reviews on disk beyond the limit; returns the IDs of those it removed with their data.

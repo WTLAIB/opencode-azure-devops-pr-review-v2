@@ -28,7 +28,7 @@ import { API_VERSION, createAzureClient, fetchTransport, markersInThreads, pause
 import { REVIEW_TOOL_NAMES, reviewToolDefinitions, runReviewTool } from './review-tools.mjs';
 import { runReview } from './review-work.mjs';
 import { earlierReview, earlierCopy, unfit } from './since.mjs';
-import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT } from './store.mjs';
+import { createReviewStore, createReviewWrites, savePerformance, stateRoot, processIdentity, processState, BOOT_ID, REVIEW_LIMIT, withTexts } from './store.mjs';
 import { PROGRESS_EVENT_TYPES, TESTED_HOST_VERSION, MINIMUM_HOST_VERSION, USED_UP_LIMITS, fetchTransportSupported, hostCapabilities, promptOf, turnState, withoutHostMessages, withoutTools, claudeOption, withPart, requestSlots, isSessionNotFound, isUntitledSession, listOf, packageNamed, pluginEntries, pluginSourceLabel, recordOf, requireMethods, sessionProgress, tokenUsage, unusableVariant, usageTotals, withoutCredentials, withoutPlaceInstructions, claudeInstructions, CLAUDE_INSTRUCTIONS_OPTION, CLAUDE_PROVIDER } from './host.mjs';
 import { literalPath, stageName, reviewProvenance, provenanceReport, commentAttribution, renderFinalReport, renderCommentActions, renderIncompleteDraft, renderReceipt, renderInterruptedReceipt, renderSaveNotices, renderDiagnosticNotices, renderCheckReport, renderPublication, movedPublication, describeReview, conversationTitle, enclose, stagesInOrder, sinceRecord, sinceText, madeSince, UNSAVED_CHOICE } from './attribution.mjs';
 
@@ -678,22 +678,23 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
     return { changed: obsolete.length > unanswered.length, recorded };
   }
   // One write of a review's record, queued behind the writes of that review before it. `value` is
-  // the review or a copy with changes not yet applied to it, and is read when the write starts.
-  function writeReview(review, value = () => review) {
+  // the review or a copy with changes not yet applied to it, and is read when the write starts. `texts`
+  // is what the saves of one publication share (`withTexts`).
+  function writeReview(review, value = () => review, texts = undefined) {
     return writes.write(review.id, async () => {
       // An evicted review is gone: a save queued behind its removal must not bring its record back.
       if (completed.get(review.id) !== review) throw new Error('The review is no longer kept.');
       const record = value(), used = record.usedAt, through = changeCount;
       // For tests alone: a save that waits, so that what happens while a review is being saved has a test.
       await options.reviewSaveHook?.(review.id);
-      await store.save(record);
+      await store.save(record, texts);
       savedUse.set(review.id, used);
       carried(review.id, through);
     });
   }
   /** Save the review; false when it could not be saved. */
-  async function persistReview(review) {
-    try { await writeReview(review); return true; } catch { return false; }
+  async function persistReview(review, texts) {
+    try { await writeReview(review, undefined, texts); return true; } catch { return false; }
   }
   /**
    * What a run changed of a review (the review itself, its preview, its publication record, its use as the current
@@ -704,9 +705,9 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   function noteChange(run, review, mark) { run.changes.set(mark, { review: review.id, at: ++changeCount }); }
   function carried(id, through) { if ((savedThrough.get(id) ?? 0) < through) savedThrough.set(id, through); }
   /** A save of a review for a run, after the changes `marks` name; whether it succeeded. */
-  async function saveFor(run, review, mark) {
+  async function saveFor(run, review, mark, texts) {
     noteChange(run, review, mark);
-    return persistReview(review);
+    return persistReview(review, texts);
   }
   /**
    * What a run's receipt names as not saved, as things stand now: each change that no save carried, a source
@@ -2322,7 +2323,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
       const attempts = await store.attempts(targetKey(review.target)).catch(error => {
         throw new Error(`The publication attempt record could not be read (${errorText(error)}); nothing was posted.`);
       });
-      const result = await publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication'), only, compare: everAdjusted(review), automatic: Boolean(auto) });
+      const result = await withTexts(texts => publishPlan({ run, review, azure, attempts, progress: message => progress(run, message), persist: () => saveFor(run, review, 'publication', texts), only, compare: everAdjusted(review), automatic: Boolean(auto) }));
       // Automatic publication sent nothing to a PR whose source is not the reviewed commit: the preview waits for a person.
       if (result.status === 'MOVED') {
         moved = result.moved;

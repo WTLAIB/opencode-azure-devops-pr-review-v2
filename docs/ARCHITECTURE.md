@@ -1034,6 +1034,16 @@ recorded thread whose comment someone deleted on the PR; it is not posted
 again); an item left out on a moved PR is `CHANGED`, neither posted nor
 failed. Re-running publication is safe.
 
+Each of those saves writes the whole review, one before each create and one
+after it. The parts a publication does not change (`FIXED` in `store.mjs`:
+the snapshot, the result, what the sessions read, the plan and the
+provenance) are made into text once per publication (`withTexts`), and the
+rest anew by each save, so the file is byte for byte what an ordinary save
+writes. A part that is replaced meanwhile is made anew; one whose text is
+kept is frozen, in this process also after the publication, so code that
+changes it in place fails instead of saving an earlier state. The texts go
+when the publication ends or fails.
+
 A `/pr-comment` command without a review ID acts on the conversation's current
 review: in one of a review's own sessions that review, otherwise the
 conversation's review with the latest `completedAt` or `usedAt`. `usedAt` is
