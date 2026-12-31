@@ -422,7 +422,8 @@ test('a HEAD finding on a file that changed has the lines it has now where each 
     'F-18': 'carried /short.js:2',
   });
   // A file is read once per commit, the earlier commit first; the later one only where the earlier gave lines.
-  assert.deepEqual(result.reads, paths.flatMap(path => [`X ${path}`, `Y ${path}`]));
+  assert.deepEqual(paths.map(path => result.reads.filter(read => read.endsWith(` ${path}`))), paths.map(path => [`X ${path}`, `Y ${path}`]));
+  assert.equal(result.reads.length, 2 * paths.length, 'No other file is read.');
   // A carried finding that moved keeps its text and says where it stood; its own fields are the earlier ones.
   const moved = result.rows.find(row => row.id === 'F-1');
   assert.deepEqual(moved, { ...rows[0], finding: { ...rows[0].finding, location: '/a.js:5-6' }, carried: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' }, origin: { review: 'aaaaaaaa', commit: X, location: '/a.js:3-4' } });
@@ -1354,6 +1355,133 @@ test('a read that fails at the PR\'s present commit alone ends the run too: no f
     const world = service(iterations, { at: { [X]: { '/c.js': text }, [Y]: { '/c.js': failure } } });
     await assert.rejects(prepare(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [reported('F-1', '/c.js:1')] }) }), error => error === failure, failure.kind);
   }
+});
+
+// ------------------------------------------------------------------ requests side by side
+
+/**
+ * A `--since` run over `count` changed files (`/f0.js` and on) in which no request ends by itself: whenever the run waits,
+ * `pick` chooses which of the waiting ones ends next (an index of them). `fail` gives the failure of a file's read by
+ * `X /path` or `Y /path`. `log` names each read of a file as it is begun and as it ends, `begun`
+ * those begun, and `peaks` the most files read and the most comparisons of iterations asked for at a time.
+ */
+async function steered({ count, rows, pick = () => 0, fail = {}, before = [], method }) {
+  const paths = Array.from({ length: count }, (_, index) => `/f${index}.js`), text = numbered(12);
+  const list = head => paths.map(path => entry(path, { head: `${path} ${head}` }));
+  const iterations = [...before.map((source, index) => ({ id: index + 1, source, common: B, entries: list('old') })), { id: before.length + 1, source: X, common: B, entries: list('X') }, { id: before.length + 2, source: Y, common: B, entries: list('Y') }];
+  // Two lines are added at the top of every file, and in every third one line 5 changes.
+  const at = { [X]: Object.fromEntries(paths.map(path => [path, lines(...text)])), [Y]: Object.fromEntries(paths.map((path, index) => [path, lines('new 1', 'new 2', ...(index % 3 ? text : numbered(12, { 5: 'changed' })))])) };
+  const world = service(iterations, { at }), { fileBytes, changesBetween } = world.azure;
+  const waiting = [], log = [], reading = [], comparing = [], peaks = { files: 0, comparisons: 0 };
+  const turn = () => new Promise(resolve => waiting.push(resolve));
+  world.azure.fileBytes = async (run, snapshot, path, version) => {
+    const name = `${version === X ? 'X' : 'Y'} ${path}`;
+    log.push(name); reading.push(path); peaks.files = Math.max(peaks.files, new Set(reading).size);
+    await turn();
+    reading.splice(reading.indexOf(path), 1); log.push(`${name} ended`);
+    if (fail[name]) throw fail[name];
+    return fileBytes(run, snapshot, path, version);
+  };
+  world.azure.changesBetween = async (...input) => {
+    comparing.push(input[2]); peaks.comparisons = Math.max(peaks.comparisons, comparing.length);
+    await turn();
+    comparing.splice(comparing.indexOf(input[2]), 1);
+    return changesBetween(...input);
+  };
+  let over = false;
+  const outcome = prepare(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf(iterations.slice(0, -1)), { rows: rows(paths), method }) })
+    .then(result => ({ result }), error => ({ error })).finally(() => { over = true; });
+  while (!over) {
+    await new Promise(resolve => setImmediate(resolve));
+    if (waiting.length) waiting.splice(pick(waiting.length), 1)[0]();
+  }
+  return { ...await outcome, log, peaks, paths, begun: log.filter(name => !name.endsWith(' ended')) };
+}
+/** Ways in which the waiting requests end: in the order they were made, in reverse, and by chance (the same chance at every run). */
+const ENDINGS = { 'in order': () => () => 0, 'in reverse': () => waiting => waiting - 1, 'by chance': () => { let seed = 7; return waiting => (seed = (seed * 48271) % 2147483647) % waiting; } };
+/** Three findings on each file, those of a file apart from each other. */
+const threeEach = paths => [2, 5, 9].flatMap((line, round) => paths.map((path, index) => reported(`F-${round * paths.length + index + 1}`, `${path}:${line}`)));
+
+test('the files that earlier findings stand on are read at most four at a time', async () => {
+  for (const [ending, pick] of Object.entries(ENDINGS)) {
+    const { result, peaks } = await steered({ count: 11, rows: threeEach, pick: pick() });
+    assert.equal(result.placed.size, 29, 'Every finding is placed but those on the four lines that changed.');
+    assert.equal(peaks.files, 4, ending);
+  }
+});
+
+test('the reads of one file keep their order whatever is read beside them: the earlier commit first, the later one once that has ended', async () => {
+  for (const [ending, pick] of Object.entries(ENDINGS)) {
+    const { log, paths } = await steered({ count: 11, rows: threeEach, pick: pick() });
+    for (const path of paths) assert.deepEqual(log.filter(name => name.split(' ')[1] === path), [`X ${path}`, `X ${path} ended`, `Y ${path}`, `Y ${path} ended`], `${ending}: ${path}`);
+  }
+});
+
+test('what is settled of the earlier findings is the same whichever request ends first', async () => {
+  const commits = Array.from({ length: 6 }, (_, index) => commit(`earlier ${index}`));
+  // Findings of six earlier commits, in another order than the iterations'.
+  const rows = paths => threeEach(paths).map((row, index) => (index % 2 ? { ...row, origin: { review: '99999999', commit: commits[(index * 5) % 6], location: row.finding.location } } : row));
+  const settled = async pick => {
+    const { result } = await steered({ count: 11, rows, pick, before: commits, method: { version: 3, since: { review: '99999999', commit: commits[5], lastId: 40, retired: [] } } });
+    return { ...result, same: null, placed: [...result.placed], origins: [...result.origins] };
+  };
+  const expected = await settled(ENDINGS['in order']());
+  assert.deepEqual([expected.rows.length, expected.placed.length, expected.origins.length], [33, 29, 4]);
+  assert.deepEqual(expected.origins.map(([origin]) => origin), [...new Set(expected.rows.map(row => row.origin.commit))], 'In the order of the findings.');
+  for (const ending of ['in reverse', 'by chance']) assert.deepEqual(await settled(ENDINGS[ending]()), expected, ending);
+});
+
+test('what changed since the commits where earlier findings were reported is asked for at most four commits at a time', async () => {
+  const commits = Array.from({ length: 7 }, (_, index) => commit(`earlier ${index}`));
+  const { result, peaks } = await steered({ count: 1, before: commits, method: { version: 3, since: { review: '99999999', commit: commits[6], lastId: 40, retired: [] } },
+    rows: () => commits.map((source, index) => reported(`F-${index + 1}`, '/f0.js:2', { origin: { review: '99999999', commit: source, location: '/f0.js:2' } })) });
+  assert.deepEqual([...result.origins.keys()], commits);
+  assert.equal(peaks.comparisons, 4);
+});
+
+test('after a read fails no further file is begun, and the run fails with the failure that reading one file after another would have met first', async () => {
+  const failed = path => new AzureError(`Azure DevOps refused file ${path}.`, { kind: 'permission', status: 403 });
+  const first = failed('/f1.js'), second = failed('/f3.js');
+  for (const [what, fail, expected] of [['one', { 'X /f3.js': second }, second], ['two, the later one first', { 'X /f3.js': second, 'X /f1.js': first }, first], ['at the later commit', { 'X /f3.js': second, 'Y /f1.js': first }, first]]) {
+    const { error, begun, log } = await steered({ count: 11, rows: threeEach, fail, pick: ENDINGS['in reverse']() });
+    assert.equal(error, expected, what);
+    assert.deepEqual([...new Set(begun.map(name => name.split(' ')[1]))], ['/f0.js', '/f1.js', '/f2.js', '/f3.js'], what);
+    assert.equal(log.length, 2 * begun.length, `${what}: nothing is still being read when the run fails.`);
+  }
+  // Which file comes first is a matter of the findings that need it read: one at the merge base needs nothing read.
+  const zero = failed('/f0.js');
+  const { error } = await steered({ count: 2, rows: ([a, b]) => [reported('F-1', `base:${b}:2`, { inline: false }), reported('F-2', `${a}:2`), reported('F-3', `${b}:2`)], fail: { 'X /f0.js': zero, 'X /f1.js': first }, pick: ENDINGS['in reverse']() });
+  assert.equal(error, zero);
+});
+
+test('a file\'s text of a commit is read once, however many findings point at it and whether code there is as it was included', async () => {
+  const iterations = [first, second()], text = numbered(20);
+  const world = service(iterations, { at: { [X]: { '/c.js': lines(...text) }, [Y]: { '/c.js': lines('added', ...text) } } });
+  const { same, placed } = await prepare(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf([first]), { rows: [2, 5, 9, 14].map((line, index) => reported(`F-${index + 1}`, `/c.js:${line}`)) }) });
+  assert.deepEqual([...placed.values()], ['/c.js:3', '/c.js:6', '/c.js:10', '/c.js:15']);
+  assert.deepEqual([await same('/c.js:12', { reviewed: true }), await same('/c.js:16'), await same('/c.js:1')], [true, true, false]);
+  assert.deepEqual(world.calls.filter(call => call.startsWith('file')), ['file /c.js', 'file /c.js'], 'One read for each of the two commits.');
+});
+
+test('of the files\' bytes at most 16 MB are held for the question whether code is as it was; a file beyond that is read again for it', async () => {
+  // 256 lines that make `size` characters where the mark has four of them; line 201 holds the mark.
+  const MB = 1024 * 1024, text = (mark, size) => Array.from({ length: 256 }, (_, index) => `${index === 200 ? mark : String(index).padStart(4, '0')}${'x'.repeat(size / 256 - 5)}\n`).join('');
+  // How many texts are read again for that question, of `count` files of `size` at two commits.
+  const readAgain = async (count, size, markY = 'is Y') => {
+    const paths = Array.from({ length: count }, (_, index) => `/big${index}.js`), at = mark => Object.fromEntries(paths.map(path => [path, text(mark, size)]));
+    const all = head => paths.map(path => entry(path, { head: `${path} ${head}` })), iterations = [{ ...first, entries: all('X') }, second(all('Y'))];
+    const world = service(iterations, { at: { [X]: at('is X'), [Y]: at(markY) } });
+    const { same } = await prepare(world, { snapshot: snapshotOf(iterations), earlier: reviewOf(snapshotOf(iterations.slice(0, 1)), { rows: paths.map((path, index) => reported(`F-${index + 1}`, `${path}:2`)) }) });
+    const files = () => world.calls.filter(call => call.startsWith('file')).length;
+    assert.equal(files(), 2 * count);
+    for (const path of paths) assert.equal(await same(`${path}:20`, { reviewed: true }), true);
+    return files() - 2 * count;
+  };
+  // Six files of 3 MB: five of the twelve texts fit.
+  assert.equal(await readAgain(6, 3 * MB), 12 - 5);
+  // The limit itself: two texts of 8 MB are both held; where the later one has a character more, it is read again.
+  assert.equal(await readAgain(1, 8 * MB), 0);
+  assert.equal(await readAgain(1, 8 * MB, 'is Y!'), 1);
 });
 
 test('a PR without a merge base is refused for that, before its iterations are looked at', async () => {

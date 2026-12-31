@@ -612,6 +612,19 @@ section says how it runs.
    that base then). Where nothing can have changed, its state is known without
    a check (`knownState`). For each O of the findings that are left the run
    asks what Azure DevOps lists as changed between O's iteration and Y's.
+   The files are read in lanes, at most four files at a time (`inLanes`),
+   fewer than the calls `azure.concurrency` allows by default, so that
+   another conversation's command finds a free slot; the comparisons for the
+   Os are asked for four at a time too. Within a file the reads keep their
+   order, X before Y. Once a read has failed, which it has only after the
+   retries of its request, no further file is begun, and once those under
+   way have ended the run fails with the failure that comes first in the
+   order of the findings. Until then the other lanes read on: a run that
+   fails may have asked for every other file. The bytes read here are held
+   for the
+   question, asked after the sessions, whether code is as it was at X
+   (`unchangedCode`, [below](#whether-a-pr-can-be-wrapped-up)): at most 16 MB
+   of them (`sharedReads`), and a file that would exceed that is read again.
 6. **The fix check** (`checkTasks`, `checkRunner`) runs in the reviewers'
    pool, its sessions first in the queue: up to 20 findings of one O each, in
    the order of their places. A session gets the findings' texts, the two
@@ -1445,7 +1458,10 @@ Reads retry network errors, timeouts, throttling (honouring `Retry-After`) and
 5xx twice with backoff; authentication (HTTP 203 sign-in page or 401),
 permission, validation and not-found errors and every write fail at once. The
 text of files is cached per run; the bytes that placement compares are read
-once per publication, apart from it. With debug enabled each call is logged to
+once per publication, apart from it, and those that a review made with
+`--since` compares once per run, but for what goes beyond the limit that
+[its step 5](#a-review-made-with---since) names. With debug enabled each call
+is logged to
 `azure-calls.jsonl` (method, call, path or range, attempt, status, duration,
 outcome; never comment bodies or credentials). Slots are released in
 `finally`, never by a hook. Every request carries the `azure.proxy`,
