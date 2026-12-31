@@ -79,6 +79,70 @@ test('hunks keep more context before than after, merge when close and open at th
   assert.deepEqual(diffHunks('same\n', 'same\n').hunks, []);
 });
 
+test('every hunk names the enclosing line that a search of its own through the rest of the file finds', () => {
+  // The reference: for each hunk alone, the first line from the change on that can open a block, then the nearest one above that is indented less.
+  const opensNothing = line => {
+    const trimmed = line.trim();
+    return !trimmed || /^(?:#|\/\/|\/\*|\*|--|;|<!--)/.test(trimmed) || /^[)\]}>]+[;,]?$/.test(trimmed) || /^(?:end|fi|done|esac)\b/.test(trimmed);
+  };
+  const indentOf = line => [...line.match(/^[ \t]*/)[0]].reduce((width, char) => width + (char === '\t' ? 4 : 1), 0);
+  const enclosing = (rows, index, reach) => {
+    const changed = rows.slice(index).find(row => !opensNothing(row.text));
+    const reference = changed ? indentOf(changed.text) : 0;
+    if (!reference) return '';
+    for (let i = index - 1, seen = 0; i >= 0 && seen < reach; i--, seen++) {
+      if (rows[i].kind !== '-' && !opensNothing(rows[i].text) && indentOf(rows[i].text) < reference) return rows[i].text.trim().slice(0, 160);
+    }
+    return '';
+  };
+  const random = randomFrom(23), pick = list => list[Math.floor(random() * list.length)];
+  // A line that can open a block is numbered, so a title says which line it is.
+  let number = 0;
+  const quiet = ['', '   ', '# note', '    // note', '  * item', '-- note', '  }', '});', '    end'];
+  const opening = [() => `section${++number}:`, () => `  def f${++number}():`, () => `\tstep${++number}()`, () => `      deep${++number}()`, () => `  long${++number} ${'x'.repeat(3000)}`];
+  const line = share => random() < share ? pick(opening)() : pick(quiet);
+  let titled = 0, untitled = 0, far = 0;
+  for (let round = 0; round < 1500; round++) {
+    const share = pick([0, 0.01, 0.1, 0.6]), end = pick(['\n', '\r\n']), titleReach = pick([400, 400, 30, 3]);
+    const base = Array.from({ length: 1 + Math.floor(random() * pick([12, 120, 900])) }, () => line(share)), head = [...base];
+    if (random() < 0.5) base[0] = head[0] = pick(opening)();
+    const places = [0, head.length - 1, ...Array.from({ length: Math.floor(random() * 12) }, () => Math.floor(random() * head.length))];
+    for (const at of places.slice(Math.floor(random() * 3))) head.splice(at, Math.floor(random() * 3), ...Array.from({ length: Math.floor(random() * 3) }, () => line(0.5)));
+    // Without context, folding and a start that moves up to the block, each run of changed lines is one hunk with its title.
+    const { hunks } = diffHunks(base.join(end), head.join(end), { before: 0, after: 0, headerReach: 0, titleReach, foldRepeats: Infinity });
+    const a = splitLines(base.join(end)), b = splitLines(head.join(end));
+    const rows = diffLines(a, b).map(op => ({ kind: op.kind, text: op.kind === '+' ? b[op.b] : a[op.a] }));
+    const starts = rows.flatMap((row, index) => row.kind !== '=' && (index === 0 || rows[index - 1].kind === '=') ? [index] : []);
+    const expected = starts.map(index => enclosing(rows, index, titleReach));
+    assert.deepEqual(hunks.map(hunk => hunk.title), expected, `round ${round}`);
+    titled += expected.filter(Boolean).length;
+    untitled += expected.filter(title => !title).length;
+    far += starts.filter((index, i) => expected[i] && !enclosing(rows, index, Math.min(titleReach, 100))).length;
+  }
+  assert.ok(titled > 1000 && untitled > 1000 && far > 20, `The sample holds hunks with a block, without one and with a distant one: ${titled}, ${untitled}, ${far}.`);
+});
+
+test('the search for the enclosing lines grows with the file, not with the file times its hunks', () => {
+  // No line of the file can open a block, so the search from any change goes to the file's end; blank lines of some
+  // length make that search the larger part of the time.
+  const base = Array.from({ length: 10000 }, () => ' '.repeat(600)), text = base.join('\n');
+  const letters = value => [...String(value)].map(digit => 'abcdefghij'[digit]).join('');
+  const milliseconds = count => {
+    const every = base.length / count;
+    const head = base.flatMap((line, i) => i % every === 0 ? [`# ${letters(i)}`, line] : [line]).join('\n');
+    const times = Array.from({ length: 5 }, () => {
+      const started = performance.now(), { hunks } = diffHunks(text, head);
+      const time = performance.now() - started;
+      assert.equal(hunks.length, count, 'Every change is a hunk of its own.');
+      return time;
+    });
+    // The fastest of the runs: what else the machine does only adds time.
+    return Math.min(...times);
+  };
+  const few = milliseconds(20), many = milliseconds(400);
+  assert.ok(many < 6 * few, `20 hunks took ${few.toFixed(1)} ms, 400 hunks of the same file ${many.toFixed(1)} ms.`);
+});
+
 test('a change repeated across a file folds to one line per repeat with the values that differ', () => {
   const route = (id, delay) => [`    {`, `      "route_id": "${id}",`, `      "retry_attempts": 3,`, `      "retry_delay_ms": ${delay},`, `      "audit": true`, `    },`];
   const migrated = (id, delay, region) => [`    {`, `      "route_id": "${id}",`, `      "audit": true,`, `      "retry": { "attempts": 3, "delay_ms": ${delay} },`, `      "fallback": "${region}"`, `    },`];
