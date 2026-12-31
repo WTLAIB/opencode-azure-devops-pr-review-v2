@@ -497,6 +497,31 @@ test('commits: messages reach the snapshot shortened; an unreadable list is a wa
   assert.equal(failing.callsTo('commits').length, 3, 'A transient failure is retried like any read.');
 });
 
+test('a snapshot hands itself over beside the read of the commit list, whole but for the commit messages', async () => {
+  const azure = fakeAzure(), events = [];
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  azure.state.fail.commits = async () => { await held; events.push('commits answered'); };
+  let early;
+  const snapshot = await client(azure).snapshot(run(), target, { beside(value) { early = value; events.push('beside'); release(); } });
+  assert.deepEqual(events, ['beside', 'commits answered']);
+  assert.equal(snapshot.commits.length, 1);
+  assert.deepEqual(early, { ...snapshot, commits: [] });
+});
+
+test('nothing is started beside the commit list where the PR makes no snapshot, and a snapshot asks for nothing after a read that failed', async () => {
+  const routes = ['pr', 'iterations', 'changes', 'commits'];
+  for (const failing of ['pr', 'iterations', 'changes']) {
+    const azure = fakeAzure();
+    azure.state.fail[failing] = () => azureError(403, 'UnauthorizedRequestException', 'No.');
+    await assert.rejects(client(azure).snapshot(run(), target, { beside: () => assert.fail('There is no snapshot.') }), { kind: 'permission' });
+    assert.deepEqual(azure.state.calls.map(call => call.route), routes.slice(0, routes.indexOf(failing) + 1));
+  }
+  const azure = fakeAzure();
+  await assert.rejects(client(azure).snapshot(run(), { ...target, pullRequestId: 124 }, { beside: () => assert.fail('There is no snapshot.') }), /returned PR 123 instead of 124/);
+  assert.deepEqual(azure.state.calls.map(call => call.route), routes);
+});
+
 test('repository archives download as zip at a commit and stop at the size limit without reading the rest', async () => {
   const azure = fakeAzure({ files: ['/src/a.ts'], sources: { '/src/a.ts': 'export const a = 1;\n' } });
   const snapshot = { projectId: 'pid', repositoryId: 'rid', head: azure.state.head };
