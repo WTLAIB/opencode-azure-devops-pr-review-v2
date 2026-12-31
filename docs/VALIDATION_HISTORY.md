@@ -19,10 +19,11 @@ publication authorization, or establish model accuracy for other PRs.
 | The acceptance of 0.6.3 and of 0.6.4 and what was checked after their publication | [Validation as of 2026-12-26](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/980ccc5dedbfd67a4c1fcb7831bdbc472426f9ad/docs/VALIDATION.md#064-after-publication-2026-12-23), in commit `980ccc5` |
 | The acceptance of 0.7.0 and what was checked after its publication | [Validation as of 2026-12-26, with the record of 0.11.1](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/83216f2ffb49694ff80835ee8ccaf772eeee2cf3/docs/VALIDATION.md#070-after-publication-2026-12-23), in commit `83216f2` |
 | The acceptance of 0.7.1 and what was checked after its publication | [Validation as of 2026-12-28, at the release of 0.11.2](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/06d1f31d5b680ca7e3a14af32516a8297540e0f6/docs/VALIDATION.md#071-after-publication-2026-12-23), in commit `06d1f31` |
+| The acceptance of 0.7.2 and what was checked after its publication | [Validation as of 2027-01-01, at the release of 0.11.3](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/blob/f127a3a6910f4b581882dd6c343c75cfd75a5419/docs/VALIDATION.md#072-after-publication-2026-12-23), in commit `f127a3a` |
 
 In a clone, `git show 63a0d53:docs/VALIDATION_HISTORY.md` prints the first of these pages and
-`git show b49fa32:docs/VALIDATION.md` the second; with `e176131`, `3c07d71`, `980ccc5`, `83216f2` or
-`06d1f31` in its place, the third, the fourth, the fifth, the sixth or the seventh.
+`git show b49fa32:docs/VALIDATION.md` the second; with `e176131`, `3c07d71`, `980ccc5`, `83216f2`,
+`06d1f31` or `f127a3a` in its place, the third, the fourth, the fifth, the sixth, the seventh or the eighth.
 
 Records that leave the current page later get a row here, which links the page that held them in the commit
 before they left.

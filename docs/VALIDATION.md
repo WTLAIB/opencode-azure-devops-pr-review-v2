@@ -187,6 +187,31 @@ its metadata seen on 2.3.0 and 2.4.1, the startup prompt's frequency on
 2.4.0 and 2.4.1, and the cost of reading a session's messages measured on
 2.4.1.
 
+## 0.11.3 after publication (2027-01-01)
+
+The annotated [`v0.11.3` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.11.3)
+points to `f127a3a`, whose tree is that of `c95de6f`. That commit passed
+[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/53003232744),
+and from its archive the installer, `npm run check` and 1,665 tests. CI passed
+on main and on the tag. The
+[publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/53004361825)
+published through trusted publishing with npm 11.21.3. The registry's integrity
+is that of the downloaded tarball and of a local pack of the tag, its 37 files
+are the tag's, and the provenance names the tag, the workflow, the commit and
+the package's digest. The release's archive matched `SHA256SUMS` and GitHub's
+archive of the tag, and installed.
+
+Registry integrity: `sha512-C5qc/rd7+P9sa7WFO+c+HBbO4Aw7JjDVyek+hqOUb/s9eHwQe9h5dozxVCEmqyfsCWYaCz16uh2LAVbG165+iw==`.
+
+| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
+| --- | --- | --- | --- |
+| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
+
+The registry named the version within three minutes of the upload. The
+maintainer's machine then moved from the candidate's commit to npm 0.11.3
+without a restart: its 37 files are the tag's, its settings unchanged, and
+`/pr-check` was READY with every row `ok`.
+
 ## 0.11.3 release candidate acceptance (2027-01-01)
 
 Commit `594380e` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
@@ -1087,68 +1112,6 @@ review that is the conversation's current one when it is typed.
   `/pr-deep`, on other projects, and on a pull request with hundreds of files.
 - Posting the comments of a review with checked findings on Azure DevOps
   Services: they were posted only on the stand-in.
-
-## 0.7.2 after publication (2026-12-23)
-
-The annotated [`v0.7.2` tag](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/releases/tag/v0.7.2) points to `0525882`,
-whose tree is that of `9d138c8`. That commit passed
-[PR CI](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51301874559), and from its archive
-the installer, `npm run check` and 997 tests. CI passed on main and on the
-tag. The [publish run](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/actions/runs/51302477095)
-published through trusted publishing with npm 11.21.3. The registry's
-integrity is that of the downloaded tarball and of a local pack of the tag,
-its 34 files are the tag's, and the provenance names the tag, the workflow,
-the commit and the package's digest. The release's archive matched
-`SHA256SUMS` and GitHub's archive of the tag, and installed.
-
-Registry integrity: `sha512-2VT1lLWBNGnlzqq/QasnKWxxqj7aX3/TEGLHRkHuV25hbYw/tzmbweGY3tX1Ipawx9EK44msXiQac0C9x4PeAQ==`.
-
-| OpenCode 2.6.7 with simulated services | Native smoke | Panel | Setup |
-| --- | --- | --- | --- |
-| Candidate commit, npm version and Git tag, each | Passed | Passed | Passed |
-
-The registry named the version within three minutes after the publish run
-ended. The maintainer's machine then moved from npm 0.7.1 to npm 0.7.2 without
-a restart: its 34 files are the tag's, its settings unchanged, and `/pr-check`
-was READY with every row `ok`.
-
-## 0.7.2 release candidate acceptance (2026-12-23)
-
-Commit `17b5c15` was tested on Ubuntu 22.04.5 under WSL2 with Node.js 22.23.3,
-npm 10.9.9 and tmux 3.2a, on OpenCode CLI 2.6.7 and, where the table says so,
-on 2.5.0; what follows it in the release changes documents alone. The change
-from `fa4b4b7` corrects two texts: what a review says of files it left out, and
-the next step after a comment preview that failed.
-
-| Check | Result |
-| --- | --- |
-| `npm ci`, `npm run check` and `npm test` | Passed, 997 tests |
-| [All 14 host runs](../CONTRIBUTING.md#work-locally) | Passed in isolated profiles with simulated Azure DevOps and model services: on 2.6.7, and on 2.5.0, the earliest supported release, in a copy whose `TESTED_HOST_VERSION` names it. |
-| A file that does not fit, and its way back, 2.6.7 and 2.5.0 | A simulated model whose context one of two files filled: the review was COMPLETE without that file, the report named it and the receipt named the model. The limit was then raised in `opencode.json` while OpenCode ran, and the command of the receipt, typed as it stands, reviewed that one file. A review under way while `opencode.json` was written again was COMPLETE too. |
-| Whole runs on a stand-in for the host | A file that fits neither reviewer, or only one of them; a pull request of that one file; a session refused by its provider; a file that a reviewer left out; a review that `--since` cannot build on; a run stopped before its receipt or while its report was delivered; a review typed with `--no-comment` where the settings publish, whose follow-up posted nothing either; and a person who looked at another PR's review while the run ended: the receipt's command took the PR of the receipt. |
-| Deliberately broken copies | 65 single faults in the new rules, one at a time: each failed a unit test. |
-| Prompts and settings | The prompt files, the settings example and the defaults are those of 0.7.1. |
-
-### Independent review of the change
-
-Codex with gpt-6.3-astra at its highest effort reviewed the design before the
-code, and then [#114](https://github.com/WTLAIB/opencode-azure-devops-pr-review-v2/pull/114).
-The design review found that the receipt's command lost the comment flag that
-was typed. Two separate sessions on `eea0c5b` found that the command could take
-another PR, that a stopped run still gave it, that an adjusted preview whose
-posting had begun was told to plan again, and a settings page with the bare
-command. The full review of `c97b2f7` found four points. Two were document
-statements that promised too much and were corrected, which changed no code, so
-no further round followed; two rare cases in which the receipt's command is
-refused, at no model session, are left for a later version.
-
-### Not verified
-
-- A real model whose context a file fills. Both the file and the limit were
-  simulated, and whether a provider accepts what a raised limit allows is the
-  provider's to say.
-- A new live review: nothing a model is asked changed since the live run of
-  0.7.1, but for one sentence in the failure of a session.
 
 ## OpenCode 2.6.7 compared with 2.5.1 (2026-12-23)
 
