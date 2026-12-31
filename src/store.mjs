@@ -311,8 +311,8 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
     try { return parseReview(await readOwn(join(dirs.reviews, file))); } catch { return null; }
   }
 
-  async function listReviews() {
-    const files = (await readdir(dirs.reviews).catch(() => [])).filter(name => REVIEW_FILE.test(name));
+  const reviewFiles = async () => (await readdir(dirs.reviews)).filter(name => REVIEW_FILE.test(name));
+  async function listReviews(files) {
     const reviews = (await Promise.all(files.map(readReview))).filter(Boolean);
     return reviews.sort((a, b) => String(a.completedAt ?? '').localeCompare(String(b.completedAt ?? '')));
   }
@@ -433,7 +433,7 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * of the others: a later load finds its record again, or `sweep` its data where the record is gone.
      */
     async load() {
-      const reviews = await listReviews();
+      const reviews = await listReviews(await reviewFiles().catch(() => []));
       const evicted = reviews.slice(0, Math.max(0, reviews.length - limit));
       for (const review of evicted) await removeReview(review).catch(() => {});
       return reviews.slice(evicted.length);
@@ -452,7 +452,10 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
      * removes such data later.
      */
     async enforceLimit(inUse = () => false) {
-      const reviews = await listReviews();
+      const files = await reviewFiles().catch(() => []);
+      // No more files than the limit hold no more reviews than that either: none has to be read.
+      if (files.length <= limit) return [];
+      const reviews = await listReviews(files);
       const evicted = [];
       for (const review of reviews.slice(0, Math.max(0, reviews.length - limit))) {
         if (!inUse(review.id) && await removeReview(review).catch(() => false)) evicted.push(review.id);
@@ -460,15 +463,31 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
       return evicted;
     },
     remove: removeReview,
-    /** Delete stale unreferenced data. */
-    async sweep() {
+    /**
+     * Delete stale unreferenced data. `loaded` are reviews that `load` has just returned: what one of them names is
+     * referenced while its file is there, and where nothing else is stale, no review is read again.
+     */
+    async sweep(loaded = []) {
+      const files = await reviewFiles().catch(() => null);
+      if (!files) return [];
+      const present = new Set(files);
+      const known = new Set(loaded.filter(review => present.has(`${review.id}.json`)).map(review => review.dataDirectory));
+      const stale = async path => now() - (await stat(path)).mtimeMs >= STALE_DATA_MS;
+      const candidates = [];
+      for (const name of await readdir(dirs.data).catch(() => [])) {
+        const path = join(dirs.data, name);
+        if (!known.has(path) && await stale(path).catch(() => false)) candidates.push(path);
+      }
+      if (!candidates.length) return [];
       // What a review names is referenced whether or not its file is one of AZPR's own (such a review is not loaded,
       // but a failed inventory says nothing of its data); where a review's file or the directory cannot be read at
       // all, no data is taken for unreferenced.
       // Only a regular file is opened: an entry of another kind (a link, a pipe) leaves the whole sweep for later.
+      // The files are listed again here, as late as can be: a review that another process saved since the first list
+      // names data that is in use.
       const referenced = new Set();
       try {
-        for (const name of (await readdir(dirs.reviews)).filter(file => REVIEW_FILE.test(file))) {
+        for (const name of await reviewFiles()) {
           let raw;
           try {
             if (!(await lstat(join(dirs.reviews, name))).isFile()) return [];
@@ -479,10 +498,9 @@ export async function createReviewStore({ root = stateRoot(), limit = REVIEW_LIM
         }
       } catch { return []; }
       const removed = [];
-      for (const name of await readdir(dirs.data).catch(() => [])) {
-        const path = join(dirs.data, name);
+      for (const path of candidates) {
         try {
-          if (referenced.has(path) || now() - (await stat(path)).mtimeMs < STALE_DATA_MS) continue;
+          if (referenced.has(path) || !await stale(path)) continue;
           await rm(path, { recursive: true, force: true });
           removed.push(path);
         } catch { /* Another process may own or remove it. */ }

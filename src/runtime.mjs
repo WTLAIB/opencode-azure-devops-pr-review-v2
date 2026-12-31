@@ -247,7 +247,7 @@ export async function setupAzurePrReview(context, baseDirectory, options = {}) {
   // records of sessions that starts now leaves them alone.
   const recoveryHolds = new Map();
   for (const entry of runRecords) if (!recoveryHolds.has(entry.id)) recoveryHolds.set(entry.id, hold(settling, `${entry.id}i`));
-  void store.sweep().catch(() => {});
+  void store.sweep([...completed.values()]).catch(() => {});
   // What an earlier process could not delete is tried again now.
   void releaseExpired();
 
