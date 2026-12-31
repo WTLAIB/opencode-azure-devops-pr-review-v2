@@ -47,10 +47,13 @@ jobs:
       - *node
       - &host
         name: Install the tested host (the version TESTED_HOST_VERSION in src/host.mjs names) into a disposable prefix
+        # The host's binaries are optional dependencies, and of those npm downloads all four builds for Linux x64, of
+        # which one is run. That one is named here and the optional ones are left out, so npm fails where it is
+        # missing. On a CPU without AVX2 the host's install script fetches the baseline build of the same release.
         run: |
           version=$(node --input-type=module -e "import('./src/host.mjs').then(m => process.stdout.write(m.TESTED_HOST_VERSION))")
           test -n "$version"
-          npm install --prefix "$RUNNER_TEMP/azpr-host" --no-audit --no-fund "@opencode/cli@$version"
+          npm install --prefix "$RUNNER_TEMP/azpr-host" --no-audit --no-fund --omit=optional "@opencode/cli@$version" "@opencode/cli-linux-x64@$version"
       - name: Exercise fresh installed package and host lifecycle
         run: node tests/host-v2-smoke.mjs "$RUNNER_TEMP/azpr-host/node_modules/.bin/opencode"
 
