@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { AzureError, buildSnapshot, changedFiles, listedFiles, namedPaths, renamedPaths } from '../src/azure.mjs';
 import { rangeMapper } from '../src/diff.mjs';
-import { SinceRefusal, carryFindings, earlierCopy, earlierReview, fixedComments, markUnchangedCode, prepareSince, replacedFiles, reviewScope, sameCode, sameFingerprint, sameList } from '../src/since.mjs';
+import { LOCATION, SinceRefusal, carryFindings, earlierCopy, earlierReview, fixedComments, markUnchangedCode, prepareSince, replacedFiles, reviewScope, sameCode, sameFingerprint, sameList } from '../src/since.mjs';
 
 const hex = text => createHash('sha1').update(String(text)).digest('hex');
 // Azure DevOps writes a change entry's blob IDs in upper case (measured on a test PR); commits are compared in lower case.
@@ -1520,4 +1520,35 @@ test('a finding that a reviewer reported again stays open without a check only u
   const states = async head => (await carry({ x: a, y: a, head, method: madeWith(3), rows })).rows.map(row => row.check);
   assert.deepEqual(await states(X), rows.map(row => ({ ...row.check, review: 'aaaaaaaa' })));
   assert.deepEqual(await states(Y), [undefined, undefined], 'after a push the earlier report settles nothing');
+});
+
+// ------------------------------------------------------------------ locations
+
+// Every string of up to `length` of the pieces, the empty one first.
+function* joined(pieces, length) {
+  yield '';
+  if (length) for (const rest of joined(pieces, length - 1)) for (const piece of pieces) yield piece + rest;
+}
+const processorMs = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
+test('a location gives the same side, path and lines with any blanks in and around it, trimmed by its reader or not', () => {
+  // The expression up to 0.11.2, which says what a location is; it takes the square of a long run of blanks.
+  const PLACE = /^(?:(head|base):)?(\/[^:\n]+?)(?::(\d+)(?:-(\d+))?)?\s*$/;
+  let places = 0;
+  for (const prefix of ['', 'head:', 'base:/a']) for (const rest of joined(['/', ':', 'a', '1', '-', ' ', '\n', '\u00a0'], 5)) {
+    const text = prefix + rest, expected = PLACE.exec(text);
+    if (expected) places++;
+    assert.deepEqual(LOCATION.exec(text), expected, JSON.stringify(text));
+  }
+  assert.ok(places > 10000, `only ${places} texts named a place`);
+});
+
+test('no run of blanks in a location takes longer than a moment', () => {
+  const run = ' '.repeat(65536);
+  for (const text of [`/a${run}x`, `/a${run}:x`, `/a:1${run}x`, `/${run}\nx`, `/${'a '.repeat(32768)}:`]) {
+    const started = processorMs();
+    LOCATION.exec(text);
+    const took = processorMs() - started;
+    assert.ok(took < 1500, `${JSON.stringify(text.trim().slice(0, 6))}… took ${Math.round(took)} ms`);
+  }
 });

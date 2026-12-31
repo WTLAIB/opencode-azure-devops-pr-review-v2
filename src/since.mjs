@@ -244,7 +244,9 @@ function sharedReads(read) {
 // ------------------------------------------------------------------ carried findings
 
 // A location as the review check accepted it (`checkLocation` in review-work.mjs): no side is HEAD.
-export const LOCATION = /^(?:(head|base):)?(\/[^:\n]+?)(?::(\d+)(?:-(\d+))?)?\s*$/;
+// The path runs up to the colon, or to its last character that is no blank (its first one may be a blank). A lazy path
+// would look for the end of the text from each blank of a long run, which costs the run's square.
+export const LOCATION = /^(?:(head|base):)?(\/[^:\n]+(?=:)|\/[^:\n](?:[^:\n]*[^:\s])?)(?::(\d+)(?:-(\d+))?)?\s*$/;
 
 /** The earlier paths that the entries of a path give in a list (null for an entry that names none); empty where the list has no entry of it. */
 const earlierPaths = (list, path) => {

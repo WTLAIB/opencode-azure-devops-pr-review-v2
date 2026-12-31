@@ -122,7 +122,8 @@ export function publishableFindings(review) {
 export function parseLocation(location) {
   const text = String(location ?? '').trim();
   const side = /^(head|base):/.exec(text)?.[1], rest = side ? text.slice(side.length + 1) : text;
-  const match = /^\/+([^:/][^:]*?)(?::(\d+)(?:-(\d+))?)?\s*$/.exec(rest);
+  // The text is trimmed, so no blanks are asked for at its end: looking for them from each blank of a long run costs its square.
+  const match = /^\/+([^:/][^:]*?)(?::(\d+)(?:-(\d+))?)?$/.exec(rest);
   if (!match || /[\0\r\n]/.test(match[1])) return null;
   const start = match[2] ? Number(match[2]) : null;
   return { side: side ?? 'head', path: `/${match[1]}`, start, end: match[3] ? Number(match[3]) : start };
@@ -1085,7 +1086,8 @@ function openBlock(text) {
 /** Strip any severity label the model wrote, then apply the canonical one. */
 export function normalizeTitle(body, severity) {
   const trimmed = body.trim();
-  const label = /^(\*\*)?\s*(?:[🔴🟡🔵]\s*)?(\*\*)?\s*(?:issue\s*\(\s*)?(?:high|medium|low)\s*\)?\s*(\*\*)?\s*[:：]\s*/iu.exec(trimmed);
+  // Each optional part takes the blanks after it along: parts that could share one long run of them cost its cube.
+  const label = /^(\*\*)?\s*(?:[🔴🟡🔵]\s*)?(?:(\*\*)\s*)?(?:issue\s*\(\s*)?(?:high|medium|low)\s*(?:\)\s*)?(?:(\*\*)\s*)?[:：]\s*/iu.exec(trimmed);
   if (!label) return `${severityIcons[severity]} ${severity}: ${trimmed}`;
   // "**🔴 high: Title**" keeps its bold title after the canonical label.
   const rest = trimmed.slice(label[0].length);

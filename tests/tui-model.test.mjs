@@ -160,6 +160,41 @@ test('what a finding quotes is shown as it will be posted: references and marker
   assert.equal(readable(preview), '## PR Review Summary\n\n| Severity | Summary | Location |\n| --- | --- | --- |\n| 🔴 high | R-1 — \\`x\\` | head:/a.ts:1 |\n\n\nInline comments prepared: 1\n\n### R-1 — /a.ts:1-1\n\n```ts\nconst s = "&#96;";\n```\n\n');
 });
 
+// Every string of up to `length` of the pieces, the empty one first.
+function* joined(pieces, length) {
+  yield '';
+  if (length) for (const rest of joined(pieces, length - 1)) for (const piece of pieces) yield piece + rest;
+}
+const processorMs = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
+test('a line opens a fenced block with backticks and no later one on the line, or with tildes, and only as long a run closes it', () => {
+  // The expression up to 0.11.2, which says what opens a block; it takes the square of a long run of backticks.
+  const OPENS = /^ {0,3}(?:(`{3,})(?!.*`)|(~{3,}))/;
+  const marker = `<!-- azpr-comment:${'a'.repeat(32)} -->`;
+  let opened = 0;
+  for (const line of joined(['`', '```', '~~~', ' ', 'a', '\r', '\u2028'], 5)) {
+    const match = OPENS.exec(line), fence = match?.[1] ?? match?.[2];
+    if (fence) opened++;
+    // A marker is left out where it stands outside a block. The second one tells how long the opening run was.
+    for (const closer of ['```', '`````', '~~~~']) {
+      const closed = fence ? closer[0] === fence[0] && closer.length >= fence.length : false;
+      const expected = [line, '', ...(fence ? [marker] : []), '', closer, '', ...(closed ? [] : [marker]), '', 'end'].join('\n');
+      assert.equal(readable([line, '', marker, '', closer, '', marker, '', 'end'].join('\n')), expected, JSON.stringify([line, closer]));
+    }
+  }
+  assert.ok(opened > 1000, `only ${opened} lines opened a block`);
+});
+
+test('no run of backticks in a document takes longer than a moment', () => {
+  const run = '`'.repeat(131072);
+  for (const line of [`${run}x\``, `${run} ${run}`, run]) {
+    const started = processorMs();
+    readable(line);
+    const took = processorMs() - started;
+    assert.ok(took < 1500, `a line of ${line.length} characters took ${Math.round(took)} ms`);
+  }
+});
+
 test('the report queued to a review session is the last text that starts like one', () => {
   assert.equal(reportIn([{ id: 'a', text: '{"prUrl":"…"}' }, { id: 'b', text: queuedReport(RUN, 'first') }, { id: 'c', text: queuedReport(RUN, 'second') }]), queuedReport(RUN, 'second'));
   assert.equal(reportIn([{ id: 'a', text: 'nothing of ours' }]), '');
