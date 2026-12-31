@@ -167,7 +167,7 @@ delete older.workflow.stageIdleSeconds;
 await writeFile(settingsFile, JSON.stringify(older, null, 2) + '\n', { mode: 0o600 });
 
 // ------------------------------------------------------------------ the terminal
-const { socketDirectory, tmux, screen, closeTerminal, see, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work });
+const { socketDirectory, tmux, screen, screenLater, closeTerminal, see, seeLater, type, key, escape, command, open } = await terminalIn({ fixture, env, binary, work: dirs.work });
 /** Type an answer into the question or list on the screen, and take the row it leaves. */
 const answer = async text => { type(text); await sleep(400); key('Enter'); };
 /** The panel's header stays in place while its content scrolls. */
@@ -176,14 +176,14 @@ const wide = character => /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿가-힣豈-﫿︰
 const columns = text => [...text].reduce((sum, character) => sum + (wide(character) ? 2 : 1), 0);
 /** A left click in the middle of the first place the screen shows `text`. */
 async function click(text) {
-  const lines = (await see(shown => shown.includes(text) && shown, `"${text}" is not on the screen to click.`)).split('\n');
+  const lines = (await seeLater(shown => shown.includes(text) && shown, `"${text}" is not on the screen to click.`)).split('\n');
   const row = lines.findIndex(line => line.includes(text));
   const column = columns(lines[row].slice(0, lines[row].indexOf(text))) + Math.max(1, Math.floor(columns(text) / 2));
   for (const action of ['M', 'm']) tmux('send-keys', '-t', 'azpr', '-l', `\x1b[<0;${column};${row + 1}${action}`);
 }
 /** The middle of the first place inside the panel that shows `text`, as a terminal reports a position: [column, row], from 1. */
 async function spot(text) {
-  const lines = (await see(shown => panelOpen(shown) && shown.includes(text) && shown, `"${text}" is not on the screen with the panel open.`)).split('\n');
+  const lines = (await seeLater(shown => panelOpen(shown) && shown.includes(text) && shown, `"${text}" is not on the screen with the panel open.`)).split('\n');
   const edge = lines.find(line => panelOpen(line)).search(/AZPR [a-f0-9]{8} · /);
   const row = lines.findIndex(line => line.indexOf(text, edge) >= 0);
   assert.ok(row >= 0, `"${text}" is not in the panel.\n--- screen ---\n${lines.join('\n')}`);
@@ -308,7 +308,7 @@ function shiftOf(before, after) {
 /** Wait until the panel is drawn the same in two captures a moment apart, and that drawing passes `ready`. */
 async function steadyShot(ready, what) {
   let last;
-  return see(() => {
+  return seeLater(() => {
     const shot = panelShot();
     const same = shot && last && shot.dump === last.dump;
     last = shot;
@@ -325,7 +325,7 @@ const paneSize = () => ['pane_width', 'pane_height'].map(name => Number(tmux('di
  */
 async function clickOpened(step) {
   const [column, row] = await spot(step), fromEdge = column - paneSize()[0] - 1;
-  await see(() => {
+  await seeLater(() => {
     const cells = capture()[row - 1] ?? [], ground = cells.at(fromEdge)?.bg;
     if (ground !== undefined && ground !== cells.at(-1)?.bg) return true;
     mouse(35, column, row);
@@ -369,7 +369,7 @@ async function quiet(word, what) {
   await sleep(1000);
   assert.doesNotMatch(screen(), DIALOGS, what);
   key('C-u');
-  await see(now => !now.includes(word), `The prompt kept "${word}".`);
+  await seeLater(now => !now.includes(word), `The prompt kept "${word}".`);
 }
 /**
  * A word typed now, without giving the prompt the keyboard first, lands in the prompt: nothing done since took
@@ -380,7 +380,7 @@ async function promptKeeps(word, what) {
   type(word);
   await see(new RegExp(`┃\\s+${word}`), what);
   key('C-u');
-  await see(now => !now.includes(word), `The prompt kept "${word}".`);
+  await seeLater(now => !now.includes(word), `The prompt kept "${word}".`);
 }
 /**
  * The left button pressed in the middle of `text` inside the panel and moved one cell on it, with no release:
@@ -403,13 +403,13 @@ async function handled(word) {
   type(word);
   await see(new RegExp(`┃\\s+${word}`), `The prompt did not show "${word}": the terminal UI has not handled what was sent before it.`);
   key('C-u');
-  await see(shown => !shown.includes(word), `The prompt kept "${word}".`);
+  await seeLater(shown => !shown.includes(word), `The prompt kept "${word}".`);
 }
 /** What the TUI suggests for the start of a command, once `expected` is among it. */
 async function suggested(prefix, expected) {
   key('C-u');
   type(prefix);
-  const shown = await see(now => now.includes(expected) && now, `The TUI did not suggest "${expected}" for ${prefix}.`);
+  const shown = await seeLater(now => now.includes(expected) && now, `The TUI did not suggest "${expected}" for ${prefix}.`);
   key('C-u');
   return shown;
 }
@@ -472,9 +472,9 @@ try {
   // session on screen, which the runtime takes like a typed command.
   await command('pr-review', REVIEW_SUGGESTION, PR_URL);
   const stopped = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'A review that starts did not open the panel.'))[1];
-  await see(reviewersRunning, 'The panel does not list the four reviewer sessions of the first review (two passes over two shards) as running.');
+  await seeLater(reviewersRunning, 'The panel does not list the four reviewer sessions of the first review (two passes over two shards) as running.');
   await see(/\[s\] Stop this run…/, 'While a review is under way the panel does not offer to stop it.');
-  assert.doesNotMatch(screen(), /\[c\] Preview comments|\[p\] Post \d+ comments?|\[a\] Adjust findings…/, 'A run under way offers only to be stopped.');
+  assert.doesNotMatch(await screenLater(), /\[c\] Preview comments|\[p\] Post \d+ comments?|\[a\] Adjust findings…/, 'A run under way offers only to be stopped.');
   // What the panel holds fits in it: no scroll bar is drawn, and its last column is blank.
   const fits = await steadyShot(shot => reviewersRunning(shot.dump) && /\[s\] Stop this run…/.test(shot.dump), 'The panel of the review under way did not settle.');
   assert.deepEqual(fits.area.map(index => fits.rows[index].at(-1).ch).filter(ch => ch !== ' '), [], `A scroll bar is drawn while the panel's content fits.\n${fits.dump}`);
@@ -501,7 +501,7 @@ try {
   await see(new RegExp(`No, let it run\\s+AZPR ${stopped} \\(/pr-review\\)`), 'Letting the run go on is not the first row, or the run is not named.');
   await see(/Yes, stop it\s+Sent requests may still be billed/, 'Stopping is not offered with what it leaves.');
   key('Enter');
-  await see(shown => !/Stop this run\?/.test(shown), 'The question did not close.');
+  await seeLater(shown => !/Stop this run\?/.test(shown), 'The question did not close.');
   await sleep(1500);
   assert.ok(!(await inbox()).some(text => /cancellation requested|\] CANCELLED/.test(text)), 'Declined: nothing was sent.');
   assert.match(screen(), new RegExp(`AZPR ${stopped} · RUNNING`), 'Declined: the run goes on.');
@@ -516,7 +516,7 @@ try {
   // alone and select it; the question answers by the beginning of a row instead, so no row is left to take, and
   // Enter does nothing.
   key('s');
-  await see(shown => /No results found/.test(shown) && !/Yes, stop it|No, let it run/.test(shown), 'The key pressed once more left a row of the question to take.');
+  await seeLater(shown => /No results found/.test(shown) && !/Yes, stop it|No, let it run/.test(shown), 'The key pressed once more left a row of the question to take.');
   key('Enter');
   await sleep(1500);
   assert.match(screen(), /Stop this run\?/, 'Enter closed the question although no row was listed.');
@@ -529,7 +529,7 @@ try {
   key('Enter');
   await see(new RegExp(`AZPR ${stopped} · CANCELLED`), 'The run that was stopped from the panel did not end as CANCELLED.', 60000);
   result.stopSeconds = Math.round((Date.now() - answered) / 100) / 10;
-  await see(shown => !/\[s\] Stop this run…/.test(shown), 'A run that has ended is still offered to be stopped.');
+  await seeLater(shown => !/\[s\] Stop this run…/.test(shown), 'A run that has ended is still offered to be stopped.');
   // Nothing more is coming of that run, and the panel does not say "yet" of it. It was stopped while its four
   // reviewer sessions were at work: no later stage had a session, and none of the four holds a report to keep.
   await see(shown => /4 session\(s\) were deleted when their run ended\./.test(shown) && /This run has no report or preview to show here: see its receipt\./.test(shown), 'The panel does not say that the stopped run left nothing to show.');
@@ -543,14 +543,14 @@ try {
   assert.equal(azure.state.threads.length, 0);
   // The next review starts with the panel closed, as a first one does.
   await click('close');
-  await see(shown => !panelOpen(shown), 'The panel did not close.');
+  await seeLater(shown => !panelOpen(shown), 'The panel did not close.');
   result.stop = 'a run under way is stopped from the panel: asked first with "no" first, by a click and by its key';
 
   // 1. A review that starts opens the panel by itself, with its sessions running, and the prompt keeps the keyboard.
   await command('pr-review', REVIEW_SUGGESTION, PR_URL);
   const review = (await see(/AZPR ([a-f0-9]{8}) · RUNNING/, 'A review that starts did not open the panel.'))[1];
   assert.notEqual(review, stopped);
-  await see(shown => /Sessions \(click one to open it\)/.test(shown) && reviewersRunning(shown), 'The panel does not list the four reviewer sessions as running.');
+  await seeLater(shown => /Sessions \(click one to open it\)/.test(shown) && reviewersRunning(shown), 'The panel does not list the four reviewer sessions as running.');
   type('typed-while-the-panel-opened');
   await see(/┃\s+typed-while-the-panel-opened/, 'The keyboard left the prompt when the panel opened by itself.');
   key('C-u');
@@ -562,7 +562,7 @@ try {
   // rows beside the session's first message, at whichever space the width gives.
   await see(new RegExp(`^.*Panel fixture.*\\[AZPR ${review}\\] Review`, 'm'), 'A click on a session row did not open that session in a tab.');
   await see(wrapped(`[AZPR ${review}] Review (reviewer 2 of 2, part 1 of 2)`), 'The session that opened is not the one whose row was clicked.');
-  await see(shown => !panelOpen(shown), 'The panel followed into the reviewer session.');
+  await seeLater(shown => !panelOpen(shown), 'The panel followed into the reviewer session.');
   await click('Panel fixture');
   await see(panelOpen, 'Back in the conversation the panel did not return.');
   result.rows = 'a click opens the session in a tab; the panel returns with the conversation';
@@ -578,12 +578,12 @@ try {
   // The other five (four reviewer sessions and the duplicate check) were deleted, and are counted.
   await see(/● complete +Severity rating \(report\) ses_/, 'The session that holds the report is not listed.');
   await see(/5 session\(s\) were deleted when their run ended\./, 'The panel does not say that the sessions of the reviewers and of the duplicate check were deleted.');
-  assert.doesNotMatch(screen(), /● [a-z]+ +(?:Review \(|Duplicate check)/, 'A deleted session is still listed.');
+  assert.doesNotMatch(await screenLater(), /● [a-z]+ +(?:Review \(|Duplicate check)/, 'A deleted session is still listed.');
   // No preview follows this review by itself (afterReview is none in this fixture), so the panel offers one, and
   // the findings to adjust before it; nothing can be posted before a preview was read. The review's next round, for
   // what is pushed after it, stands last.
   await see(/\[c\] Preview comments\s+\[a\] Adjust findings…\s+\[r\] Review new commits…/, 'After a review that no preview follows the panel does not offer one, the findings to adjust before it and the next round.');
-  assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?/);
+  assert.doesNotMatch(await screenLater(), /\[p\] Post \d+ comments?/);
   const receipt = (await inbox()).findLast(text => text.startsWith(`[AZPR ${review}] COMPLETE`));
   assert.doesNotMatch(receipt, /<azpr_report_data>/, 'With returnReport: receipt the report is only in its session; the panel read it there.');
   // The receipt states status, coverage and verification apart, and names every stage that ran: the four
@@ -609,7 +609,7 @@ try {
 
   // 4. A comment preview: its run opens the panel as well, and the preview replaces the report.
   await click('close');
-  await see(shown => !panelOpen(shown), 'The panel did not close.');
+  await seeLater(shown => !panelOpen(shown), 'The panel did not close.');
   await command('pr-comment', 'Preview, adjust or publish review comments', '');
   const preview = (await see(/AZPR ([a-f0-9]{8}) · PREVIEW/, 'The preview did not open the panel.', 120000))[1];
   await see(new RegExp(`\\[AZPR ${preview}\\] PREVIEW; source review=${review}`), 'The panel does not name the preview it shows.');
@@ -624,7 +624,7 @@ try {
   // What the preview offers next, as the receipt names it, is listed in the panel: the summary and four comments
   // can be posted, and the findings adjusted. Nothing was adjusted yet, so there is nothing to undo.
   await see(/\[p\] Post 5 comments…\s+\[a\] Adjust findings…\s+\[r\] Review new commits…/, 'The panel does not list what the preview offers, posting first and the next round last.');
-  assert.doesNotMatch(screen(), /\[u\] Reset adjustments/);
+  assert.doesNotMatch(await screenLater(), /\[u\] Reset adjustments/);
   // They are one row at the panel's foot: on the line of the host's status bar, under a line that is level with
   // the lower edge of the prompt, with the last row of the screen empty on both sides.
   const foot = screen().split('\n');
@@ -714,11 +714,11 @@ try {
   // A click inside the panel gives it the keyboard. Its header stays while the content scrolls.
   await click('Sessions (click one to open it)');
   key('PageDown');
-  await see(shown => panelOpen(shown) && !/Sessions \(click one to open it\)/.test(shown), 'PageDown did not scroll the panel.');
+  await seeLater(shown => panelOpen(shown) && !/Sessions \(click one to open it\)/.test(shown), 'PageDown did not scroll the panel.');
   key('Home');
   await see(/Sessions \(click one to open it\)/, 'Home did not scroll the panel back to its top.');
   await escape();
-  await see(shown => !panelOpen(shown), 'Escape did not close the panel that had the keyboard.');
+  await seeLater(shown => !panelOpen(shown), 'Escape did not close the panel that had the keyboard.');
   result.keyboard = 'PageDown, Home and Escape in the panel';
 
   // 6. /pr-panel shows and hides it. It is the panel's only command: sessions are opened from its rows or with
@@ -727,11 +727,11 @@ try {
   await see(panelOpen, '/pr-panel did not show the panel.');
   // The prompt keeps the keyboard, so the same command hides it again; q closes a panel that was given the keyboard.
   await command('pr-panel', 'The sessions of the review in this conversation');
-  await see(shown => !panelOpen(shown), '/pr-panel did not hide the panel.');
+  await seeLater(shown => !panelOpen(shown), '/pr-panel did not hide the panel.');
   await command('pr-panel', 'The sessions of the review in this conversation');
   await click('Sessions (click one to open it)');
   key('q');
-  await see(shown => !panelOpen(shown), 'q did not close the panel that had the keyboard.');
+  await seeLater(shown => !panelOpen(shown), 'q did not close the panel that had the keyboard.');
   assert.doesNotMatch(await suggested('/pr-p', 'The sessions of the review in this conversation'), /pr-panel-auto/, 'The panel has one command.');
   assert.doesNotMatch(await suggested('/pr-s', 'pr-stop'), /pr-sessions/, 'The panel has one command.');
   // --show answers at once with the saved preview, and with the default setting that opens the panel again.
@@ -749,7 +749,7 @@ try {
     assert.equal(item.payload?.metadata === undefined, !offers);
   }
   await click('close');
-  await see(shown => !panelOpen(shown), 'The panel did not close.');
+  await seeLater(shown => !panelOpen(shown), 'The panel did not close.');
   result.commands = '/pr-panel shows and hides and is the only command of the panel';
 
   // 7. A terminal too narrow for two panes: the panel does not take the screen unasked.
@@ -759,7 +759,7 @@ try {
   await see(/AZPR: report or preview ready\. \/pr-panel shows it\./, 'In a narrow terminal the panel did not announce itself instead of opening.');
   assert.match(screen(), /ctrl\+p\s+commands/, 'The conversation is still on the screen.');
   await command('pr-panel', 'The sessions of the review in this conversation');
-  await see(shown => panelOpen(shown) && !/ctrl\+p\s+commands/.test(shown), 'Asked for, the panel did not take the narrow screen.');
+  await seeLater(shown => panelOpen(shown) && !/ctrl\+p\s+commands/.test(shown), 'Asked for, the panel did not take the narrow screen.');
   // Full screen the host draws the panel on its base background, and the track is drawn on that. The wheel scrolls
   // the text there too, and the panel keeps its keys (Escape below).
   const full = await steadyShot(shot => shot.thumb.length > 0, 'The preview shown full screen has no scroll bar.');
@@ -862,19 +862,19 @@ try {
   // has the keyboard, as it has for a person who reads with the mouse: a key of the panel is a letter there.
   await see(/\[p\] Post 5 comments…\s+\[a\] Adjust findings…/, 'The panel does not list what the preview offers next.');
   // The review's next round is not among them: a review command is refused in one of AZPR's own sessions.
-  assert.doesNotMatch(screen(), /Review new commits…/, 'The next round is offered in a session where its command would be refused.');
+  assert.doesNotMatch(await screenLater(), /Review new commits…/, 'The next round is offered in a session where its command would be refused.');
   await click('Sessions (click one to open it)');
   key('End');
-  await see(shown => panelOpen(shown) && !/Sessions \(click one to open it\)/.test(shown) && /\[a\] Adjust findings…/.test(shown), 'The row did not stay in its place while the preview scrolled to its end.');
+  await seeLater(shown => panelOpen(shown) && !/Sessions \(click one to open it\)/.test(shown) && /\[a\] Adjust findings…/.test(shown), 'The row did not stay in its place while the preview scrolled to its end.');
   key('C-x'); key('Left');
   type('p');
   await see(/┃\s+p\s/, 'The prompt did not get the keyboard back.');
-  assert.doesNotMatch(screen(), /Post these comments on the pull request\?/, 'A key of the panel acted while the prompt had the keyboard.');
+  assert.doesNotMatch(await screenLater(), /Post these comments on the pull request\?/, 'A key of the panel acted while the prompt had the keyboard.');
   key('C-u');
   // A click on one of them opens the list of findings: the findings come first, and nothing is to apply yet.
   await click('Adjust findings…');
   await see(/Adjust the findings before posting/, 'A click did not open the list of findings.');
-  assert.doesNotMatch(screen(), /Apply, and plan the preview|apply ctrl\+s/, 'Something is to apply before anything was changed.');
+  assert.doesNotMatch(await screenLater(), /Apply, and plan the preview|apply ctrl\+s/, 'Something is to apply before anything was changed.');
   // An ID typed in full lists that finding alone, with its level. The host's own search would also list the finding
   // in refund.ts, whose words hold a "1" (past the width the row shows), so one frame must show F-1 and no other
   // finding.
@@ -882,7 +882,7 @@ try {
   type('F-1');
   // One frame shows F-1 with its level, no other finding, and no heading above F-1: the host draws a list with a
   // search of its own flat. (The conversation beside the list shows the preview's headings: a finding's ID and its path.)
-  await see(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`|\/)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
+  await seeLater(shown => /F-1 — `invoice` drops the guard\b[^\n]* high\b/.test(shown) && !/F-\d+ — `(?!invoice`|\/)/.test(shown) && !/Findings[^\n]*\n[^\n]*F-1 — /.test(shown),
     'Typing the ID did not list that finding alone, with its level and without a heading: the list was not searched by AZPR\'s own search.');
   key('Enter');
   await see(/F-1: how is it published\?/, 'Picking a finding did not ask what happens to it.');
@@ -894,7 +894,7 @@ try {
   await see(/Apply, and plan the preview again/, 'The list did not come back with the row that applies the change.');
   await see(/F-1 left out/, 'The row that applies the change does not say what changes.');
   await click('apply ctrl+s');
-  const adjustedRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== typedHere && match; }, 'The adjustment picked in the panel did not plan a new preview.', 120000))[1];
+  const adjustedRun = (await seeLater(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== typedHere && match; }, 'The adjustment picked in the panel did not plan a new preview.', 120000))[1];
   // The preview that was planned again is shown from its beginning, though the one before it was read to its end.
   await see(/Sessions \(click one to open it\)/, 'The new preview is not shown from its beginning.');
   await see(/Excluded from publication: F-1/, 'The new preview does not say what a person left out.');
@@ -940,7 +940,7 @@ try {
   await answer('Leave');
   await see(/apply ctrl\+s/, 'The foot of the list does not offer to apply the change.');
   key('C-s');
-  const secondRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== adjustedRun && match[1] !== typedHere && match; }, 'The key at the foot of the list did not apply the adjustment.', 120000))[1];
+  const secondRun = (await seeLater(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== adjustedRun && match[1] !== typedHere && match; }, 'The key at the foot of the list did not apply the adjustment.', 120000))[1];
   await see(/Excluded from publication: F-1, F-2/, 'The second adjustment did not keep the first.');
   await see(/\[p\] Post 3 comments…/, 'The row does not count what is left after the second adjustment.');
   assert.ok((await own()).some(text => text.startsWith(`[AZPR ${secondRun}] PREVIEW; source review=${review}`)), 'The second adjustment has no receipt in the session on screen.');
@@ -955,17 +955,17 @@ try {
   await see(/Post these comments on the pull request\?/, 'The key did not ask before posting.');
   await see(/No, post nothing/, 'Declining is not offered.');
   key('Enter');
-  await see(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
+  await seeLater(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
   await sleep(1500);
   assert.equal(azure.state.threads.length, 0, 'Declined: nothing was posted.');
   await click('Sessions (click one to open it)');
   key('p');
   await see(/Post these comments on the pull request\?/, 'The key did not ask again.');
   await answer('Yes');
-  const postedRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · ([A-Z_]+)/.exec(shown); return match && match[1] !== secondRun && match[2] !== 'RUNNING' && match; }, 'Posting picked in the panel did not end with a receipt.', 120000));
+  const postedRun = (await seeLater(shown => { const match = /AZPR ([a-f0-9]{8}) · ([A-Z_]+)/.exec(shown); return match && match[1] !== secondRun && match[2] !== 'RUNNING' && match; }, 'Posting picked in the panel did not end with a receipt.', 120000));
   assert.equal(postedRun[2], 'POSTED', `The publication ended as ${postedRun[2]}.`);
   assert.equal(azure.state.threads.length, 3, 'The summary and the two comments that were not left out are on the PR.');
-  await see(shown => !/\[p\] Post \d+ comments?…/.test(shown), 'After posting the panel still offers the preview\'s steps.');
+  await seeLater(shown => !/\[p\] Post \d+ comments?…/.test(shown), 'After posting the panel still offers the preview\'s steps.');
   // `close` acts on a release alone, like a session's row, so it keeps the same watch: pressed, moved on and never
   // let go, it does not close the panel at a press somewhere else. That press is on text that can be selected (the
   // panel's own status), and it is the last thing done in this terminal: an OpenTUI before 0.9 keeps such a
@@ -1005,7 +1005,7 @@ try {
   await see(/No, not now\s+If your fixes are not pushed yet/, 'Declining is not the first row, or does not say when to take it.');
   await see(/Yes, review it\s+No comments are prepared or posted/, 'The question does not say what becomes of the comments, which is this review\'s setting (afterReview: none).');
   key('Enter');
-  await see(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
+  await seeLater(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
   await sleep(1500);
   assert.equal((await inbox()).length, toldInOrigin, 'Declined: nothing was sent.');
 
@@ -1042,7 +1042,7 @@ try {
   // runtime refuses it, which a toast says, and posts nothing.
   const refusal = wrapped('/pr-comment was not started:');
   const posts = async () => { await click('Sessions (click one to open it)'); key('p'); await see(/Post these comments on the pull request\?/, 'A step that came back did not ask before posting.'); };
-  const questionClosed = () => see(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
+  const questionClosed = () => seeLater(shown => !/Post these comments on the pull request\?/.test(shown), 'The question did not close.');
   await posts();
   key('Enter');
   await questionClosed();
@@ -1052,7 +1052,7 @@ try {
   await answer('Yes');
   await questionClosed();
   await see(refusal, 'The comments of a preview that is no longer current were not refused.');
-  await see(shown => !refusal.test(shown), 'The toast did not go away.', 30000);
+  await seeLater(shown => !refusal.test(shown), 'The toast did not go away.', 30000);
   assert.deepEqual([azure.state.threads.length, requests.length, (await api('/api/session')).data.map(session => session.id).sort()], [threadsThen, requestsThen, sessionsBeforeSince], 'A review with nothing pushed posted something, asked a model or created a session.');
 
   // Now something is pushed.
@@ -1091,7 +1091,7 @@ try {
   assert.ok(sinceReceipt.includes(`\nThis review carries a person's adjustments from review ${review} (the preview states them): preview its comments first, then post from that preview; \`/pr-comment --publish\` without a preview is refused. \`/pr-comment --reset\` lifts the adjustments.\n`), 'The receipt does not say that the review carries the adjustments of the earlier one.');
   // Four steps do not fit in one row of this panel: they wrap as whole items.
   await see(shown => ['[c] Preview comments', '[a] Adjust findings…', '[u] Reset adjustments…', '[r] Review new commits…'].every(step => shown.includes(step)), 'After a review made with --since that carries adjustments the panel does not offer a preview, the findings to adjust, the reset of what was adjusted and the next round.');
-  assert.doesNotMatch(screen(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
+  assert.doesNotMatch(await screenLater(), /\[p\] Post \d+ comments?|\[s\] Stop this run…/);
   result.since = 'a review made with --since after a push that changed no file, started with the panel\'s step, asked first with "no" first: one session, which checks the earlier findings and holds the report; the panel lists it, shows that report, which opens with the round and what is in the way, and offers a preview, the findings to adjust, the reset of the adjustments it carries and the next round, and nothing to post';
   // Picked again with nothing pushed since that review: its report is back, read from the session that holds it, with
   // that session's row and the same steps.
@@ -1111,7 +1111,7 @@ try {
   await click('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'A step that came back did not ask.');
   key('Enter');
-  await see(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
+  await seeLater(shown => !/Review what was pushed to PR #321\?/.test(shown), 'The question did not close.');
   await sleep(1500);
   assert.equal((await inbox()).length, toldBack, 'Declined: nothing was sent.');
   result.back = 'the step picked with nothing pushed: the run reviews nothing and asks no model, and the panel goes back to what was there (the preview with the comments to post, later the report), its steps with it, under a line that names that run and stays while the text scrolls';
@@ -1135,7 +1135,7 @@ try {
   await openTerminal(170, 46, fork);
   await command('pr-panel', 'The sessions of the review in this conversation');
   await see(new RegExp(`AZPR ${sinceRun} · COMPLETE +close`), 'In the fork the panel is not about what was said last.');
-  assert.match(screen(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
+  assert.match(await screenLater(), passedOver(refusedRun), 'In the fork the panel does not name the run that ended without a report.');
   await clickOpened('Review new commits…');
   await see(/Review what was pushed to PR #321\?/, 'In the fork the step did not ask before a review.');
   await answer('Yes');
@@ -1173,7 +1173,7 @@ try {
   await see(/Stop this run\?/, 'The step did not ask before stopping the comment run.');
   await answer('Yes');
   await see(new RegExp(`AZPR ${halted} · CANCELLED +close`), 'The comment run that was stopped did not end as CANCELLED.', 60000);
-  await see(shown => shown.includes('[c] Preview comments') && shown.includes('[a] Adjust findings…') && !shown.includes('[s] Stop this run…'), 'After a preview was stopped the panel does not offer to plan it again.');
+  await seeLater(shown => shown.includes('[c] Preview comments') && shown.includes('[a] Adjust findings…') && !shown.includes('[s] Stop this run…'), 'After a preview was stopped the panel does not offer to plan it again.');
   plan();
   result.halted = 'a preview that was stopped while it was planned is offered again';
   // The one step that is sent at once: it posts nothing and loses nothing. The planner's answer waits until the place
@@ -1196,7 +1196,7 @@ try {
   await see(/Reset 2 adjustments\?/, 'A click where the run\'s own step had been did not ask before resetting.');
   await see(shown => /No, keep them\s+2 left out/.test(shown) && /Yes, reset them\s+Then the preview is planned again/.test(shown), 'The question does not say what would be lost and what comes after it, or cuts it.');
   key('Enter');
-  await see(shown => !/Reset 2 adjustments\?/.test(shown), 'The question did not close.');
+  await seeLater(shown => !/Reset 2 adjustments\?/.test(shown), 'The question did not close.');
   // Two clicks in a row at that place, as from an impatient hand: whatever the second one meets, nothing is sent.
   clickThere(); clickThere();
   await sleep(2000);
@@ -1208,7 +1208,7 @@ try {
   clickThere();
   await see(/Reset 2 adjustments\?/, 'The step did not ask again.');
   await answer('Yes');
-  const resetRun = (await see(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== planning && match; }, 'The reset did not plan the preview again.', 120000))[1];
+  const resetRun = (await seeLater(shown => { const match = /AZPR ([a-f0-9]{8}) · PREVIEW/.exec(shown); return match && match[1] !== planning && match; }, 'The reset did not plan the preview again.', 120000))[1];
   const lifted = await steadyShot(shot => shot.dump.includes('[a] Adjust findings…') && shot.dump.includes('[r] Review new commits…'), 'The preview planned after the reset does not offer its steps.');
   assert.doesNotMatch(lifted.dump, /Reset adjustments…/, 'There is nothing left to reset, and the step is still offered.');
   const receiptOf = async run => (await inbox()).find(text => text.startsWith(`[AZPR ${run}] PREVIEW; source review=${sinceRun}`));
