@@ -869,7 +869,7 @@ Two pages run at a time (`PLANNING_PARALLEL_PAGES`, never more than
 `workflow.parallelSessions`), each continuing in its own lane, and nothing a page
 sees depends on which page finishes first: only the first page may write the
 summary note (the runtime drops a note from any other page without a correction
-turn); a page's anchor checks see the HEAD source the runtime fetched for its own
+turn); a page's anchor checks see the HEAD source the runtime read for its own
 and earlier pages' findings; a checkpoint counts only the page's own details and
 the planner tool results the runtime tagged with its page; and pages are
 assembled in page order, so markers and their ordinals match planning one page
@@ -969,7 +969,14 @@ further once the run was stopped.
 The runtime gives each page what it normally needs: the HEAD source around
 each finding (the whole file when small) and a digest of every live thread, both
 read deterministically; findings are inline. A page usually
-finishes in one model request without tools.
+finishes in one model request without tools. The HEAD source of a file that a
+reviewer read is the text saved with the review (`savedSource` in
+`comment-data.mjs`): the whole file as Azure DevOps returned it for the
+reviewed commit, looked up by commit and path and checked against its digest,
+so it is there after a restart and also when Azure DevOps refuses the read.
+Azure DevOps is asked for a file the review holds no usable text of: one that
+no reviewer read (that of a finding carried by `--since`, say) and one whose
+saved text is missing or damaged.
 
 Publication (runtime) reads the head once (the PR's status stops nothing; one
 that is not active is named in the receipt). Where the head moved after the

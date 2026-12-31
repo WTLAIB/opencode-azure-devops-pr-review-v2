@@ -5,7 +5,7 @@ import fileSystem, { chmod, mkdir, mkdtemp, readdir, rm, readFile, stat, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareComments, publishPlan, plansWithoutModel, PLANNING_FINDINGS_PER_PAGE, PAGE_CONTINUATIONS, discussionDigest, pairable, sourceWindow, candidatePages, repeatEligible, severitySets, boundedGroups } from '../src/comment-work.mjs';
-import { createCommentData, captureObservation, observationIndex, anchorObservations, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
+import { createCommentData, captureObservation, observationIndex, anchorObservations, savedSource, observationKey, putOnce, pageRows, textPages, pagesOf as writtenPages, ROW_CHARACTERS } from '../src/comment-data.mjs';
 import { HOST_READ_LINE_CHARACTERS } from '../src/host.mjs';
 import { createAzureClient, parsePullRequestUrl, markersInThreads } from '../src/azure.mjs';
 import { createToolQueue } from '../src/tool-queue.mjs';
@@ -2671,6 +2671,16 @@ const onPr = (id, thread) => ({ findingId: id, cause: 'existing-thread', threadI
 const noGroups = payload => payload.commentWork.kind === 'group' ? JSON.stringify({ status: 'READY', groups: [] }) : groupwise(payload);
 // What a planner session is assigned: the kind of its work, its page, whether it continues one, and its findings.
 const assignments = payloads => payloads.map(p => [p.commentWork.kind, p.commentWork.page ?? 0, Boolean(p.continuation), p.findings.map(f => f.id)]);
+
+test('a saved text stands for a file only at the reviewed commit and only where it is what was saved', async t => {
+  const { store } = await privateStore(t);
+  const observed = (path, version, text) => captureObservation(store, 'azpr_read_file', { path, version }, text);
+  const gone = await observed('/src/gone.ts', head, 'gone\n');
+  for (const file of [gone.outputRef.file, gone.outputRef.pages, earlierPages(gone.outputRef)]) await rm(file);
+  const read = savedSource(store, [await observed('/src/a.ts', head, 'at HEAD\n'), await observed('/src/a.ts', 'a'.repeat(40), 'at BASE\n'), await observed('/src/base.ts', 'a'.repeat(40), 'at BASE\n'),
+    await observed('/src/empty.ts', head, ''), gone, { ...gone, input: { path: '/src/foreign.ts', version: head }, outputRef: { ...gone.outputRef, file: '/elsewhere.txt' } }, { tool: 'other' }], head);
+  assert.deepEqual(await Promise.all(['a', 'base', 'empty', 'gone', 'foreign', 'unread'].map(name => read(`/src/${name}.ts`))), ['at HEAD\n', undefined, '', undefined, undefined, undefined]);
+});
 
 test('a finding whose comment a --since review knows on the PR is skipped by the runtime and assigned to no planner session', async t => {
   const findings = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((file, index) => placed(`F-${index + 1}`, file));

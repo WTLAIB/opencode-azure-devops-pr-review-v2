@@ -161,7 +161,9 @@ but AZPR accepts only Azure DevOps Services URLs (`dev.azure.com/<org>` and
   the reviewed commit, from the run's cache where a session read it already),
   the final version recheck and the pre-publication recheck (PR and
   iterations), `/pr-check` reads, the discussion digest for comment planning,
-  HEAD source excerpts for planning, thread creation and marker read-back.
+  the HEAD source for planning of a file whose text the review did not save
+  (no reviewer read it, or the saved text cannot be used), thread creation and
+  marker read-back.
 - **Reviewers** (models) use six read-only AZPR tools, visible only in AZPR's
   private sessions and always bound to the run's repository. They start from
   each file's diff, read whole files only for the context a change needs,
